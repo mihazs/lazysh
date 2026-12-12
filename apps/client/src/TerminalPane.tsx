@@ -200,7 +200,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     try {await writeInput('terminal-user', submit ? [pasted, "\r"] : pasted); return true;}
     catch (error) {reportError(captureUiError(error)); return false;}
   }
-  const sendNamedRef = useRef<(key: string, physical?: KeyboardEvent, owner?:InputOwner) => boolean>(() => false);
+  const sendNamedRef = useRef<(key: string, physical?: KeyboardEvent, owner?:InputOwner, repeatOwner?:typeof repeat.current) => boolean>(() => false);
   const [unappliedEdit, setUnappliedEdit] = useState<UnappliedTerminalEdit | null>(null);
   const editReview = useRef<HTMLDetailsElement>(null);
   // A skipped keyboard edit never pauses typing; its notice fades unless it is being reviewed.
@@ -358,7 +358,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const age=performance.now()-gesture.started;
     startRepeat(()=>{
       if(dpad.current.gesture!==gesture||!ownsDpad(gesture)||!gesture.direction){cancelDpad();return;}
-      if(!sendNamedRef.current(gesture.direction[0].toUpperCase()+gesture.direction.slice(1),undefined,gesture.owner)){cancelDpad();return;}
+      if(!sendNamedRef.current(gesture.direction[0].toUpperCase()+gesture.direction.slice(1),undefined,gesture.owner,repeat.current)){cancelDpad();return;}
       gesture.sent=true;
     },age>=400?80:400-age,gesture.shift);
   }
@@ -1021,7 +1021,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   }
   // Like xterm's keyboard input, sent keys return the reader to the live screen where the TUI answers them.
   function followLive() {session.adapter.followLive();}
-  function sendNamed(key: string, physical?: KeyboardEvent, expectedOwner?:InputOwner) {
+  function sendNamed(key: string, physical?: KeyboardEvent, expectedOwner?:InputOwner, repeatOwner?:typeof repeat.current) {
     const current=()=>activeRef.current&&session.connected&&mounted.current&&access.current()&&(!expectedOwner||(inputOwner.current===expectedOwner&&!expectedOwner.disposed&&expectedOwner.session.id===session.id&&expectedOwner.session.adapter===session.adapter&&dpadView.current.session===session&&pasteView.current.id===session.id&&pasteView.current.adapter===session.adapter&&!document.querySelector('[role="dialog"][aria-modal="true"]')));
     if (!current()) return false;
     if (document.hidden) {clearModifiers(); repeated.current = true; return false;}
@@ -1030,7 +1030,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const adapter = session.adapter;
     const heldShift = repeatShift.current;
     const dispatch = () => {
-      if (session.adapter !== adapter || !current() || document.hidden) return;
+      // Android may defer this write behind native input while the repeat owner changes.
+      if (session.adapter !== adapter || !current() || document.hidden || (repeatOwner && repeat.current !== repeatOwner)) return;
       const state = modifierState.current;
       const prefix = `${state.ctrl || physical?.ctrlKey ? "Ctrl+" : ""}${state.meta || physical?.altKey ? "Alt+" : ""}${((heldShift ?? state.shift) && key.length > 1) || physical?.shiftKey ? "Shift+" : ""}`;
       try {
