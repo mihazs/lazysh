@@ -86,6 +86,8 @@ pub enum Fault {
     NoEtag,
     /// The tag points at another commit than `release.json` records.
     MovedTag,
+    /// Only the tag-reference endpoint responds with HTTP 503.
+    TagUnavailable,
     /// The tagged endpoint responds with the newest release instead of the requested tag.
     WrongTaggedRelease,
     /// Every API call answers this status, optionally with `Retry-After`.
@@ -278,6 +280,9 @@ async fn tagged(State(state): State<Shared>, Path(tag): Path<String>) -> Respons
 }
 async fn reference(State(state): State<Shared>, Path(tag): Path<String>) -> Response {
     let state = state.lock().unwrap();
+    if state.fault == Some(Fault::TagUnavailable) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     match state
         .releases
         .iter()

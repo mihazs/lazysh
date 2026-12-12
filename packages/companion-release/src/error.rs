@@ -45,18 +45,41 @@ impl Detail {
         }
     }
 }
+/// The request whose failure interrupted release selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Release,
+    Tag,
+    Manifest,
+}
+impl Lookup {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Tag => "tag",
+            Self::Manifest => "manifest",
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Error {
     pub kind: Kind,
     pub detail: Option<Detail>,
     pub retry_after_seconds: Option<u64>,
+    pub lookup: Option<Lookup>,
 }
 impl Error {
+    pub(crate) fn at_lookup(mut self, lookup: Lookup) -> Self {
+        self.lookup = Some(lookup);
+        self
+    }
     pub fn unavailable() -> Self {
         Self {
             kind: Kind::Unavailable,
             detail: None,
             retry_after_seconds: None,
+            lookup: None,
         }
     }
     pub fn network(detail: Detail) -> Self {
@@ -64,6 +87,7 @@ impl Error {
             kind: Kind::Network,
             detail: Some(detail),
             retry_after_seconds: None,
+            lookup: None,
         }
     }
     pub fn verification(detail: Detail) -> Self {
@@ -71,6 +95,7 @@ impl Error {
             kind: Kind::Verification,
             detail: Some(detail),
             retry_after_seconds: None,
+            lookup: None,
         }
     }
 }

@@ -16,6 +16,10 @@ const failures={companion_install_busy:'companionInstallAlreadyRunning',companio
 /** What an install failure says to the user: its known kind, or the captured error. */
 export function companionInstallError(error:unknown) {
   const kind=error && typeof error==='object' && 'kind' in error?error.kind:undefined;
+  if(kind==='companion_release_unavailable'){
+    const {detail,phase}=companionInstallFailure(error);
+    if(phase==='checkingRelease' && ['dns','connect','timeout','tls','interrupted'].includes(detail))return new LocalUiError('companionInstallReleaseConnection');
+  }
   return typeof kind==='string' && Object.hasOwn(failures,kind)?new LocalUiError(failures[kind as keyof typeof failures]):captureUiError(error);
 }
 /** Only a host that cannot download (no route to GitHub, or no downloader or digest tool) is offered the upload from this device. */
@@ -25,16 +29,19 @@ const details=['dns','connect','timeout','tls','http','rateLimited','interrupted
 const failureKinds=['companion_install_busy','companion_install_unsupported','companion_release_unavailable','companion_newer_installed','companion_installer_invalid','companion_staging','companion_install_timeout','companion_host_network','companion_host_tool_missing','companion_verification_failed','companion_self_test_failed','companion_rolled_back','companion_host_busy','companion_unsafe_location','companion_no_previous','companion_previous_changed','disconnected','app_locked','ssh_error','remote_command_failed','invalid_output','output_too_large','timeout'] as const;
 type FailureKind=typeof failureKinds[number]|'other'|'none';
 type Route='host'|'device'|'rollback';
-type Observation={phase:Stage|'preflight'|'unavailable';failure:FailureKind;outcome:'idle'|'pending'|'failed'|Result['status'];reason:NonNullable<Result['reason']>|'none';route:Route|'none';detail:typeof details[number]|'none';recheck?:string};
+const lookupSteps=['release','tag','manifest'] as const;
+type Observation={lookup?:typeof lookupSteps[number];phase:Stage|'preflight'|'unavailable';failure:FailureKind;outcome:'idle'|'pending'|'failed'|Result['status'];reason:NonNullable<Result['reason']>|'none';route:Route|'none';detail:typeof details[number]|'none';recheck?:string};
 const initialObservation:Observation={phase:'unavailable',failure:'none',outcome:'idle',reason:'none',route:'none',detail:'none'};
-export function companionInstallFailure(error:unknown):{phase?:Observation['phase'];failure:FailureKind;detail:Observation['detail'];recheck?:string} {
+export function companionInstallFailure(error:unknown):{phase?:Observation['phase'];failure:FailureKind;detail:Observation['detail'];recheck?:string;lookup?:Observation['lookup']} {
   if(!error || typeof error!=='object')return {failure:'other',detail:'none'};
-  const value=error as {kind?:unknown;phase?:unknown;message?:unknown;detail?:unknown};
+  const value=error as {kind?:unknown;phase?:unknown;message?:unknown;detail?:unknown;lookup?:unknown};
   const phase=value.phase===null?'preflight':companionInstallStage({stage:value.phase});
   const recheck=value.kind==='companion_release_unavailable' && phase==='verifying' && typeof value.message==='string'
     && value.message===value.message.trim() && /^lazysh-tag-recheck-v1:(?:transport:(?:timeout|connect|redirect|body|decode|request|other)|status:(?:[1-5][0-9]{2}|other)|body|json|ref|type|sha)$/.test(value.message)?value.message:undefined;
+  const lookup=value.kind==='companion_release_unavailable' && phase==='checkingRelease'
+    ?lookupSteps.find(step=>value.lookup===step):undefined;
   const detail=(details as readonly unknown[]).includes(value.detail)?value.detail as typeof details[number]:'none';
-  return {...(recheck?{recheck}:{}),phase:phase==='cleaningUp'?undefined:phase,failure:failureKinds.includes(value.kind as typeof failureKinds[number])?value.kind as FailureKind:'other',detail};
+  return {...(recheck?{recheck}:{}),...(lookup?{lookup}:{}),phase:phase==='cleaningUp'?undefined:phase,failure:failureKinds.includes(value.kind as typeof failureKinds[number])?value.kind as FailureKind:'other',detail};
 }
 
 type Progress={stage:Stage;bytes?:number;total?:number};
@@ -113,7 +120,7 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
     } catch(error){
       if(owns()){
         const failure=companionInstallFailure(error);
-        setObservation(previous=>({...previous,...(failure.phase?{phase:failure.phase}:{}),failure:failure.failure,detail:failure.detail,recheck:failure.recheck,outcome:'failed'}));
+        setObservation(previous=>({...previous,...(failure.phase?{phase:failure.phase}:{}),failure:failure.failure,detail:failure.detail,recheck:failure.recheck,lookup:failure.lookup,outcome:'failed'}));
         setFallback(!wsl && route==='host' && fallbackKinds.includes(failure.failure));
         setError(companionInstallError(error));
       }
@@ -134,7 +141,7 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
     finally {if(owns())setChecking(false);if(pending.current===current)pending.current=null;}
   }
   const busy=!!stage || checking;
-  return <details ref={details} data-install-recheck={observation.recheck} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t(wsl?'companionInstallWslTitle':'companionInstallTitle')}>
+  return <details ref={details} data-install-recheck={observation.recheck} data-install-lookup={observation.lookup} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t(wsl?'companionInstallWslTitle':'companionInstallTitle')}>
     <summary><span className="settings-icon" data-tone="1" aria-hidden="true"><Download size={17}/></span>{t(wsl?'companionInstallWslTitle':'companionInstallTitle')}</summary>
     <p className="agent-note">{t(wsl?'companionInstallWslExplain':'companionInstallExplain')}</p>
     <div className="tool-bar"><button className="subtle-button" disabled={!visible || busy || !access.current()} onClick={()=>void install('host')}>{stage?t('companionInstallBusy'):t(wsl?'companionInstallWslButton':ready?'companionInstallUpdate':'companionInstallButton')}</button></div>

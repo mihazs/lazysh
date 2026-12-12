@@ -252,6 +252,9 @@ pub struct InstallFailure {
     /// Why the host failed, from a closed list; never remote text.
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<&'static str>,
+    /// A failed release-selection request, independent of the transport detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lookup: Option<&'static str>,
 }
 impl From<SshError> for InstallFailure {
     fn from(error: SshError) -> Self {
@@ -259,6 +262,7 @@ impl From<SshError> for InstallFailure {
             error,
             phase: None,
             detail: None,
+            lookup: None,
         }
     }
 }

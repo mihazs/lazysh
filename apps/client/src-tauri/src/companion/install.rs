@@ -131,6 +131,7 @@ struct Work {
     checking_installed: bool,
     phase: Option<Stage>,
     detail: Option<&'static str>,
+    lookup: Option<&'static str>,
     /// The kept previous version the user asked to restore (rollback only).
     expected_previous: Option<String>,
 }
@@ -190,7 +191,7 @@ impl Operation {
         let selection = publisher
             .select(&target)
             .await
-            .map_err(|error| release::selection_error(error, &mut work.detail))?;
+            .map_err(|error| release::selection_error(error, &mut work.detail, &mut work.lookup))?;
         Ok((host, selection))
     }
     /// The host and the verified release for it: the metadata is all either route asks the publisher for first.
@@ -205,7 +206,7 @@ impl Operation {
         let selection = publisher
             .select(&subject.target(&unix))
             .await
-            .map_err(|error| release::selection_error(error, &mut work.detail))?;
+            .map_err(|error| release::selection_error(error, &mut work.detail, &mut work.lookup))?;
         Ok((unix, selection))
     }
     async fn perform(&self, work: &mut Work, publisher: &release::Publisher) -> Result<Installed> {
@@ -454,6 +455,7 @@ async fn run_work(
             error,
             phase: work.phase,
             detail: work.detail,
+            lookup: work.lookup,
         });
     // Only the device route stages files on the host; the host route cleans up in its own script.
     if work.staging.is_some() {

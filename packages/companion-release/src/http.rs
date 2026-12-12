@@ -1,6 +1,6 @@
 //! The bounded HTTPS client. It talks to GitHub's API only and re-checks every redirect.
 use crate::{
-    error::{transport, Detail, Error, Refused, Result},
+    error::{transport, Detail, Error, Lookup, Refused, Result},
     metadata::{
         manifest_asset, select, tag_version, Manifest, Reference, Release, Selection, MAX_BINARY,
         MAX_MANIFEST, MAX_REFERENCE, MAX_RELEASE, MAX_RELEASES,
@@ -383,7 +383,8 @@ impl Publisher {
             Which::Stable => {
                 let Some((release, etag)) = self
                     .json_if_changed("releases/latest", MAX_RELEASE, etag)
-                    .await?
+                    .await
+                    .map_err(|error| error.at_lookup(Lookup::Release))?
                 else {
                     return Ok(Checked::NotModified);
                 };
@@ -392,7 +393,8 @@ impl Publisher {
             Which::Highest => {
                 let Some((releases, etag)) = self
                     .json_if_changed::<Vec<Release>>("releases?per_page=10", MAX_RELEASES, etag)
-                    .await?
+                    .await
+                    .map_err(|error| error.at_lookup(Lookup::Release))?
                 else {
                     return Ok(Checked::NotModified);
                 };
@@ -413,7 +415,8 @@ impl Publisher {
             } if crate::version(version).is_some() => {
                 let release: Release = self
                     .json(&format!("releases/tags/v{version}"), MAX_RELEASE)
-                    .await?;
+                    .await
+                    .map_err(|error| error.at_lookup(Lookup::Release))?;
                 if tag_version(&release)? != version {
                     return Err(Error::unavailable());
                 }
@@ -427,7 +430,8 @@ impl Publisher {
         let version = tag_version(&release)?.to_owned();
         let reference: Reference = self
             .json(&format!("git/ref/tags/v{version}"), MAX_REFERENCE)
-            .await?;
+            .await
+            .map_err(|error| error.at_lookup(Lookup::Tag))?;
         let (id, size, expected) = manifest_asset(&release)?;
         let bytes = self
             .body(
@@ -436,9 +440,11 @@ impl Publisher {
                 Some(size),
                 true,
             )
-            .await?
+            .await
+            .map_err(|error| error.at_lookup(Lookup::Manifest))?
             .collect()
-            .await?;
+            .await
+            .map_err(|error| error.at_lookup(Lookup::Manifest))?;
         if crate::sha(&bytes) != expected {
             return Err(Error::verification(Detail::DigestMismatch));
         }

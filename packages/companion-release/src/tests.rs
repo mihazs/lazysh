@@ -338,6 +338,40 @@ fn tagged_lookup_refuses_a_different_published_version() {
     assert_eq!(server.companion_downloads(), 0);
 }
 
+#[cfg(feature = "test-support")]
+#[test]
+fn failed_lookup_keeps_the_request_step_and_transport_detail() {
+    use crate::{
+        fake::{Fault, Release, Server},
+        Lookup, Which,
+    };
+
+    let server = Server::start(vec![
+        Release::new("1.0.0").binary("linux-agent-x64", b"companion")
+    ]);
+    let publisher = server.publisher();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    for (fault, step, detail) in [
+        (Fault::Status(503, None), Lookup::Release, Detail::Http),
+        (Fault::TagUnavailable, Lookup::Tag, Detail::Http),
+        (
+            Fault::DropManifest(10),
+            Lookup::Manifest,
+            Detail::Interrupted,
+        ),
+    ] {
+        server.fault(Some(fault));
+        let error = runtime
+            .block_on(publisher.select("linux-agent-x64", Which::Stable))
+            .expect_err("unavailable request must stop selection");
+        assert_eq!(
+            (error.kind, error.lookup, error.detail),
+            (Kind::Network, Some(step), Some(detail))
+        );
+    }
+    assert_eq!(server.companion_downloads(), 0);
+}
+
 #[test]
 fn only_entity_tags_made_of_safe_characters_are_kept_and_sent() {
     for good in ["\"abc123\"", "W/\"9f2c.4-b_e:1+x=/\""] {

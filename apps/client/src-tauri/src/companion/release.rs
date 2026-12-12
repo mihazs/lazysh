@@ -11,8 +11,13 @@ fn rejected() -> SshError {
         "No compatible verified companion installer is published",
     )
 }
-pub(super) fn selection_error(error: shared::Error, detail: &mut Option<&'static str>) -> SshError {
+pub(super) fn selection_error(
+    error: shared::Error,
+    detail: &mut Option<&'static str>,
+    lookup: &mut Option<&'static str>,
+) -> SshError {
     *detail = error.detail.map(shared::Detail::as_str);
+    *lookup = error.lookup.map(shared::Lookup::as_str);
     rejected()
 }
 
@@ -213,21 +218,40 @@ mod tests {
     }
 
     #[test]
-    fn selection_errors_keep_only_the_closed_publisher_detail() {
-        let mut detail = None;
+    fn selection_errors_keep_only_the_closed_publisher_observation() {
+        let (mut detail, mut lookup) = (None, None);
         let error = selection_error(
-            shared::Error::network(shared::Detail::RateLimited),
+            shared::Error {
+                lookup: Some(shared::Lookup::Manifest),
+                ..shared::Error::network(shared::Detail::Connect)
+            },
             &mut detail,
+            &mut lookup,
         );
-        assert_eq!(detail, Some("rateLimited"));
+        assert_eq!((detail, lookup), (Some("connect"), Some("manifest")));
         assert_eq!(error.kind(), "companion_release_unavailable");
+        assert_eq!(
+            error.message(),
+            "No compatible verified companion installer is published"
+        );
+        let observation = serde_json::to_value(InstallFailure {
+            error,
+            phase: Some(Stage::CheckingRelease),
+            detail,
+            lookup,
+        })
+        .unwrap();
+        assert_eq!(observation["phase"], "checkingRelease");
+        assert_eq!(observation["detail"], "connect");
+        assert_eq!(observation["lookup"], "manifest");
 
         selection_error(
             shared::Error::verification(shared::Detail::DigestMismatch),
             &mut detail,
+            &mut lookup,
         );
-        assert_eq!(detail, Some("digestMismatch"));
-        selection_error(shared::Error::unavailable(), &mut detail);
-        assert_eq!(detail, None);
+        assert_eq!((detail, lookup), (Some("digestMismatch"), None));
+        selection_error(shared::Error::unavailable(), &mut detail, &mut lookup);
+        assert_eq!((detail, lookup), (None, None));
     }
 }
