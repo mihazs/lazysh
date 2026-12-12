@@ -1,10 +1,34 @@
 import {reportOwnedTeardownFailure,OwnedProcess, OUTPUT_LIMIT, identity, descendants, type OwnedPid} from './ownedProcess';
-import {chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {chmod, copyFile, cp, mkdir, mkdtemp, open, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir, userInfo} from 'node:os';
 import {basename, dirname, isAbsolute, join, normalize} from 'node:path';
 import {createServer, connect} from 'node:net';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+
+const moshLaunchRecord='bootstrap\n';
+
+/** Failure-only receipt from the owned SSH dispatch log. The alert and file contents stay local. */
+export async function moshStartupFailure(alert:string,directory:string) {
+  const stage=/private Mosh startup receipt/i.test(alert)?'startup-capability':/selected display binding/i.test(alert)?'display-binding':undefined;
+  if(!stage)return;
+  let bootstrapAttempts:number|'unavailable'='unavailable';
+  try {
+    const flags=constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK;
+    const file=await open(join(directory,'mosh-bootstraps'),flags);
+    try {
+      const info=await file.stat();
+      if(info.isFile() && info.size<=64) {
+        const buffer=Buffer.alloc(65),{bytesRead}=await file.read(buffer);
+        const count=bytesRead/moshLaunchRecord.length;
+        if(bytesRead===info.size && Number.isInteger(count)
+          && buffer.subarray(0,bytesRead).equals(Buffer.from(moshLaunchRecord.repeat(count))))bootstrapAttempts=count;
+      }
+    } finally {await file.close();}
+  } catch { /* Preserve the original failure when the observation is unavailable. */ }
+  return {stage,bootstrapAttempts};
+}
 
 export function receiverProbeErrors(text:string) {
   const flags={auth:/Permission denied|Authentication failed/i.test(text),key:/Load key|bad permissions|invalid format/i.test(text),
@@ -272,6 +296,7 @@ export class SshFixture {
         environment.ANDROID_HOME=options.agent.sdk;
       }
       if(options.moshBinary)environment!.PATH=await installOwnedBinary(directory,'mosh-server',options.moshBinary)+':/usr/bin:/bin';
+      if(options.observeMoshBootstraps)await writeFile(join(directory,'mosh-bootstraps'),'',{mode:0o600,flag:'wx'});
       const observeBootstrap=options.observeMoshBootstraps?`case "$SSH_ORIGINAL_COMMAND" in "'mosh-server' new "*|"sh -c 'exec 3>&1; exec "*) printf 'bootstrap\\n' >> ${directory}/mosh-bootstraps;; esac; `:'';
       // Long-lived UI owners share the existing bounded 600s host fixture budget.
       const commandSeconds=options.shellSeconds ?? (options.companion || options.sharedNavigation || options.ownedReceiverRoot || options.tmuxBinary || options.rmuxBinary?companionFixtureBudget/1000:90);
