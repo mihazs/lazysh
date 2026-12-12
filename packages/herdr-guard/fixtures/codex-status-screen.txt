@@ -1,0 +1,8 @@
+  >_ Session status          v0.175.0
+
+   Overview   Configuration         ›
+
+  Token usage:  0 total
+  Limits:       data not available
+
+  ←→  ↑/↓/j/k  c all  u usage  esc

@@ -147,12 +147,14 @@ pub enum Input {
     Submit {
         of: u8,
     },
-    /// Moves a list dialog's highlight by `rows` (negative is up), then Enter when `enter`. Written only while the screen shows `seen` once.
+    /// Moves the highlight on the current dialog. Horizontal movement is limited to Codex status tabs.
     Pick {
         rows: i8,
         enter: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         space: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across: bool,
         seen: Vec<String>,
     },
     /// One modified arrow in Codex's collapsed asynchronous question stack.
@@ -249,6 +251,47 @@ fn seen_valid(seen: &[String]) -> bool {
             .all(|edge| edge.is_some_and(|row| has_text(&row)))
 }
 
+fn status_tab_move(seen: &[String], rows: i8) -> bool {
+    let Some(version) = seen[0].strip_prefix("  >_ Session status ").map(str::trim) else {
+        return false;
+    };
+    let Some(version) = version.strip_prefix('v') else {
+        return false;
+    };
+    if version.split('.').count() != 3
+        || version.split('.').any(|part| part.parse::<u16>().is_err())
+    {
+        return false;
+    }
+    let Some(tabs) = seen.iter().skip(1).find(|row| !row.is_empty()) else {
+        return false;
+    };
+    if !matches!(
+        tabs.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["Overview", "Configuration", "Session" | "›"] | ["‹", "Configuration", "Session"]
+    ) || !matches!(
+        seen.last().map(String::as_str),
+        Some(
+            "  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close"
+                | "  ←→  ↑/↓/j/k  c all  u usage  esc"
+        )
+    ) {
+        return false;
+    }
+    let has = |label: &str| seen.iter().any(|row| row.starts_with(label));
+    let current = match (
+        has("  Token usage:") && has("  Limits:"),
+        has("  Permissions:") && has("  Directory:"),
+        has("  Account:") && has("  Session:"),
+    ) {
+        (true, false, false) => 0,
+        (false, true, false) => 1,
+        (false, false, true) => 2,
+        _ => return false,
+    };
+    rows != 0 && (0..=2).contains(&(current + i16::from(rows)))
+}
+
 impl Input {
     /// A fresh dialog receipt can only move between or activate the two recorded trust choices.
     pub(crate) fn fresh_trust_action(&self, agent: DialogAgent) -> bool {
@@ -304,6 +347,7 @@ impl Input {
                 rows: 0,
                 enter: true,
                 space: false,
+                across: false,
                 ..
             }
             | Self::Dismiss { .. } => true,
@@ -311,6 +355,7 @@ impl Input {
                 rows,
                 enter: false,
                 space: false,
+                across: false,
                 ..
             } => *rows == if marked(first) { 1 } else { -1 },
             _ => false,
@@ -335,8 +380,12 @@ impl Input {
                 rows,
                 enter,
                 space,
+                across,
                 seen,
             } => {
+                if *across {
+                    return !(*enter || *space) && seen_valid(seen) && status_tab_move(seen, *rows);
+                }
                 (-PICK_ROWS..=PICK_ROWS).contains(rows)
                     && (*rows != 0 || *enter || *space)
                     && !(*enter && *space)
@@ -412,6 +461,16 @@ impl Input {
                 }]
             }
             Self::ToggleBlockingNotes { .. } => return vec![DialogKey::Tab],
+            Self::Pick {
+                rows, across: true, ..
+            } => {
+                let key = if *rows < 0 {
+                    DialogKey::Left
+                } else {
+                    DialogKey::Right
+                };
+                (key, usize::from(rows.unsigned_abs()), false)
+            }
             Self::Pick { rows, enter, .. } | Self::PickBlockingQuestion { rows, enter, .. } => {
                 let key = if *rows < 0 {
                     DialogKey::Up
@@ -428,6 +487,10 @@ impl Input {
             keys.push(DialogKey::Space);
         }
         keys
+    }
+
+    pub(crate) fn requires_tail(&self) -> bool {
+        matches!(self, Self::Pick { across: true, .. })
     }
 
     /// Selected Other needs a fresh styled empty-editor proof before any text.
@@ -477,8 +540,8 @@ pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
         && blocking_question_tail_complete(seen, rows[start + seen.len()..].iter().copied())
 }
 
-/// A trust block is live only at the end of the visible screen, not an earlier output above the new prompt.
-pub(crate) fn fresh_trust_at_end(screen: &str, seen: &[String]) -> bool {
+/// A live dialog must end the visible screen, below any previous output.
+pub(crate) fn dialog_at_end(screen: &str, seen: &[String]) -> bool {
     if seen.is_empty() {
         return false;
     }
@@ -752,6 +815,7 @@ mod tests {
             rows,
             enter,
             space: false,
+            across: false,
             seen: seen.clone(),
         };
         assert!(pick(1, false).fresh_trust_action(DialogAgent::Codex));
@@ -764,8 +828,8 @@ mod tests {
         }
         .fresh_trust_action(DialogAgent::Codex));
         let screen = format!("earlier output\n{}\n   \n", seen.join("\n"));
-        assert!(fresh_trust_at_end(&screen, &seen));
-        assert!(!fresh_trust_at_end(&format!("{screen}› New prompt"), &seen));
+        assert!(dialog_at_end(&screen, &seen));
+        assert!(!dialog_at_end(&format!("{screen}› New prompt"), &seen));
         let mut changed = seen.clone();
         changed[4] = "  2. Do something else".into();
         assert!(!Input::Dismiss { seen: changed }.fresh_trust_action(DialogAgent::Codex));
@@ -812,6 +876,7 @@ mod tests {
             rows,
             enter,
             space: false,
+            across: false,
             seen: block(),
         };
         assert_eq!(
@@ -823,6 +888,7 @@ mod tests {
             rows: 1,
             enter: false,
             space: true,
+            across: false,
             seen: block(),
         };
         assert!(toggle.valid());
@@ -831,6 +897,7 @@ mod tests {
             rows: 0,
             enter: true,
             space: true,
+            across: false,
             seen: block()
         }
         .valid());
@@ -855,6 +922,7 @@ mod tests {
                 rows: 1,
                 enter: true,
                 space: false,
+                across: false,
                 seen: vec!["a".into(), "b".into()],
             },
             Input::Dismiss { seen: vec![] },
@@ -870,6 +938,38 @@ mod tests {
         assert!(pick(0, true).valid() && pick(30, true).valid() && pick(-30, false).valid());
         assert!(decode::<Input>(br#"{"kind":"select","option":1,"of":2,"extra":1}"#).is_err());
         assert!(decode::<Input>(br#"{"kind":"cycle_mode"}"#).is_err());
+    }
+
+    #[test]
+    fn codex_status_keys_only_move_within_verified_tabs() {
+        let status: Vec<_> = include_str!("fixtures/codex-status-screen.txt")
+            .lines()
+            .map(String::from)
+            .collect();
+        let pick = |seen, rows, enter, space| Input::Pick {
+            rows,
+            enter,
+            space,
+            across: true,
+            seen,
+        };
+        let to_session = pick(status.clone(), 2, false, false);
+        assert!(to_session.valid() && to_session.requires_tail());
+        assert_eq!(
+            to_session.dialog_keys(),
+            [DialogKey::Right, DialogKey::Right]
+        );
+        for rows in [0, -1, 3] {
+            assert!(!pick(status.clone(), rows, false, false).valid());
+        }
+        assert!(!pick(status.clone(), 1, true, false).valid());
+        assert!(!pick(status.clone(), 1, false, true).valid());
+        let screen = status.join("\n");
+        assert!(dialog_at_end(&screen, &status));
+        assert!(!dialog_at_end(&format!("{screen}\n› Next prompt"), &status));
+        let mut changed = status;
+        changed[0] = "  >_ A different overlay".into();
+        assert!(!pick(changed, 1, false, false).valid());
     }
 
     #[test]

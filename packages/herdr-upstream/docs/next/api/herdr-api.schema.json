@@ -2297,8 +2297,11 @@
             },
             {
               "additionalProperties": false,
-              "description": "Moves a list dialog's highlight by `rows` (negative is up), then Enter when `enter`. Written only while the screen shows `seen` once.",
+              "description": "Moves the highlight on the current dialog. Horizontal movement is limited to Codex status tabs.",
               "properties": {
+                "across": {
+                  "type": "boolean"
+                },
                 "enter": {
                   "type": "boolean"
                 },

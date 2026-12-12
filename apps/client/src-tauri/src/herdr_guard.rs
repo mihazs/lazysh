@@ -880,8 +880,9 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         return Err(Fault::Invalid);
     }
     match input {
-        // Side-by-side arrows are not part of this guarded protocol. Space needs running-server feature proof.
-        Input::Pick { across: true, .. } => return Err(Fault::Invalid),
+        Input::Pick { across: true, .. } if !source.is_codex() || source.is_dialog() => {
+            return Err(Fault::Invalid);
+        }
         Input::Send { .. }
         | Input::RequestStop
         | Input::Select { .. }

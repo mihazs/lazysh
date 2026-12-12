@@ -4,4 +4,4 @@
 
 feat(agents): browse Codex Session status tabs in Agent view
 
-Send /status from the composer, browse Overview, Configuration and Session, then close the dialog to return to the composer.
+On tmux and Managed Herdr, send /status from the composer, browse Overview, Configuration and Session, then close the dialog to return to the composer.

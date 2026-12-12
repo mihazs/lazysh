@@ -91,6 +91,9 @@ impl Source {
             None
         }
     }
+    pub(crate) fn is_codex(&self) -> bool {
+        self.agent == Agent::Codex
+    }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.view == View::Dialog {
             // No transcript: nothing but the agent names what the pane runs.
@@ -315,8 +318,7 @@ pub enum Input {
         enter: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         space: bool,
-        /// The options sit side by side (OpenCode's Skip and Update): `rows` moves the highlight with Left and Right. Only tmux sends it:
-        /// an older host does not know the field and refuses the pick, and Herdr and Zellij refuse it as well.
+        /// Side-by-side options use Left and Right. Managed Herdr only accepts these keys on Codex status tabs.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         across: bool,
         seen: Vec<String>,
