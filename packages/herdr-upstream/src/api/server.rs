@@ -635,6 +635,7 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
         Method::GuardFreshCodexUpdateSkipCapability(_) => {
             "lazysh.guard.fresh_codex_update_skip_capability"
         }
+        Method::GuardFreshThemeCapability(_) => "lazysh.guard.fresh_theme_capability",
         Method::GuardObserveAsyncOther(_) => "lazysh.guard.observe_async_other",
         Method::GuardScrollHistory(_) => "lazysh.guard.scroll_history",
         Method::GuardPrepare(_) => "lazysh.guard.prepare",

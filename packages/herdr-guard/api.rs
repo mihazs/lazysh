@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::guarded_input::protocol::{
-    valid_operation, CancelPreparationParams, Cancellation, ReleaseParams, CHALLENGE_TTL,
-    MAX_ENVELOPE,
+    probe_methods, valid_operation, CancelPreparationParams, Cancellation, ReleaseParams,
+    CHALLENGE_TTL, MAX_ENVELOPE,
 };
 
 struct Abandon {
@@ -46,12 +46,7 @@ pub(super) fn serve(
         && match &request.method {
             Method::GuardClaim(_) | Method::GuardRelease(_) | Method::GuardRevoke(_) => true,
             Method::GuardCancelPreparation(params) => valid_operation(params.preparation),
-            Method::GuardObserve(_)
-            | Method::GuardCapabilities(_)
-            | Method::GuardBlockingQuestionCapability(_)
-            | Method::GuardBlockingQuestionPagesCapability(_)
-            | Method::GuardAsyncOtherCapability(_)
-            | Method::GuardFreshCodexUpdateSkipCapability(_) => true,
+            probe_methods!() => true,
             Method::GuardObserveAsyncOther(params) => params.valid(),
             Method::GuardScrollHistory(params) => params.valid(),
             Method::GuardPrepare(params) => params.valid(),

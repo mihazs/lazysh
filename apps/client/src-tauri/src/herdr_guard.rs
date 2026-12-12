@@ -179,6 +179,7 @@ enum WireResult {
     GuardBlockingQuestionPagesCapability { supported: bool },
     GuardAsyncOtherCapability { supported: bool },
     GuardFreshCodexUpdateSkipCapability { supported: bool },
+    GuardFreshThemeCapability { supported: bool },
     GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
 }
 #[derive(Deserialize)]
@@ -865,6 +866,7 @@ pub enum Action {
     BlockingQuestionPagesCapability,
     AsyncOtherCapability,
     FreshCodexUpdateSkipCapability,
+    FreshThemeCapability,
     ObserveAsyncOther {
         receipt: String,
         source: Source,
@@ -934,6 +936,7 @@ impl Action {
             | Self::BlockingQuestionPagesCapability
             | Self::AsyncOtherCapability
             | Self::FreshCodexUpdateSkipCapability
+            | Self::FreshThemeCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -1012,6 +1015,9 @@ pub enum Reply {
         supported: bool,
     },
     AsyncOtherCapability {
+        supported: bool,
+    },
+    FreshThemeCapability {
         supported: bool,
     },
     AsyncOther {
@@ -1153,6 +1159,7 @@ impl Control {
             | Action::BlockingQuestionPagesCapability
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
+            | Action::FreshThemeCapability
             | Action::ObserveAsyncOther { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
@@ -1257,7 +1264,8 @@ impl Control {
             | Action::BlockingQuestionCapability
             | Action::BlockingQuestionPagesCapability
             | Action::AsyncOtherCapability
-            | Action::FreshCodexUpdateSkipCapability => {
+            | Action::FreshCodexUpdateSkipCapability
+            | Action::FreshThemeCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
                         "lazysh.guard.blocking_question_capability"
@@ -1269,6 +1277,7 @@ impl Control {
                     Action::FreshCodexUpdateSkipCapability => {
                         "lazysh.guard.fresh_codex_update_skip_capability"
                     }
+                    Action::FreshThemeCapability => "lazysh.guard.fresh_theme_capability",
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1292,6 +1301,14 @@ impl Control {
                         supported: matches!(
                             result,
                             Ok(WireResult::GuardFreshCodexUpdateSkipCapability { supported: true })
+                        ),
+                    });
+                }
+                if matches!(action, Action::FreshThemeCapability) {
+                    return Ok(Reply::FreshThemeCapability {
+                        supported: matches!(
+                            result,
+                            Ok(WireResult::GuardFreshThemeCapability { supported: true })
                         ),
                     });
                 }
