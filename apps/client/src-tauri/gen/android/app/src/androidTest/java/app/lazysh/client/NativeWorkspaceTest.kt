@@ -4022,40 +4022,45 @@ class NativeWorkspaceTest {
                 awaitDocument(scenario, stage, "Boolean(document.querySelector(${JSONObject.quote(target)}) && !document.querySelector(${JSONObject.quote(target)}).disabled)")
                 tapOwnedControl(scenario, target, withoutEspresso = true)
             }
+            fun tapObserved(selector: String, ready: String, panel: String, stage: String, condition: String) {
+                val controlTap = "window.ownedAgentControlTap"
+                evaluate(scenario, """
+                    (()=>{const controller=new AbortController(),events=[];
+                      const button=()=>document.querySelector(${JSONObject.quote("$view $selector")});
+                      for (const type of ['pointerdown','pointerup','pointercancel','click']) {
+                        document.addEventListener(type,event=>{
+                          if(events.length>=8)return;
+                          const current=button();
+                          events.push({type,trusted:event.isTrusted,target:event.composedPath().includes(current),
+                            enabled:!!current&&!current.disabled});
+                        },{capture:true,signal:controller.signal});
+                      }
+                      const panel=()=>document.querySelector(${JSONObject.quote("$view $panel")});
+                      $controlTap={read:()=>{
+                          const current=button(),surface=panel();
+                          return {events,present:!!current,enabled:!!current&&!current.disabled,
+                            mounted:!!surface,transcript:!!surface?.querySelector('.agent-turn'),
+                            alert:!!surface?.querySelector('[role=alert],.chat-error')};
+                        },stop:()=>controller.abort()};
+                      return true;})()
+                    """.trimIndent())
+                val controlObservation = "JSON.stringify($controlTap?.read())"
+                try {
+                    tapView(selector, ready)
+                    awaitDocument(scenario, stage, condition,
+                        observe = { remaining -> evaluate(scenario, controlObservation, remaining) })
+                } finally {
+                    runCatching {
+                        evaluate(scenario, "(()=>{const receipt=$controlObservation;$controlTap?.stop();delete $controlTap;return receipt;})()", 1_000)
+                    }.onSuccess { receipt -> println("Owned Agent view tap [$ready] $receipt") }
+                }
+            }
             tapView("button[aria-label^='Switch permission mode']", "the mode switch is ready")
             awaitDocument(scenario, "the Agent view follows the new mode", visibleText("Permission mode: Accept edits"))
             sendFromView("ask layout")
             val question = "section[aria-label='Question']"
-            val answer = "$question button[aria-label='Nested']"
-            val answerTap = "window.ownedAgentAnswerTap"
-            evaluate(scenario, """
-                (()=>{const controller=new AbortController(),events=[];
-                  const button=()=>document.querySelector(${JSONObject.quote("$view $answer")});
-                  for (const type of ['pointerdown','pointerup','pointercancel','click']) {
-                    document.addEventListener(type,event=>{
-                      if(events.length>=8)return;
-                      const current=button();
-                      events.push({type,trusted:event.isTrusted,target:event.composedPath().includes(current),
-                        enabled:!!current&&!current.disabled});
-                    },{capture:true,signal:controller.signal});
-                  }
-                  $answerTap={read:()=>{
-                      const current=button();
-                      return {events,present:!!current,enabled:!!current&&!current.disabled,
-                        alert:!!document.querySelector(${JSONObject.quote("$view $question [role=alert]")})};
-                    },stop:()=>controller.abort()};
-                  return true;})()
-                """.trimIndent())
-            val answerObservation = "JSON.stringify($answerTap?.read())"
-            try {
-                tapView(answer, "the Nested answer is ready")
-                awaitDocument(scenario, "the selected answer reaches the conversation", visibleText("Chose Nested."),
-                    observe = { remaining -> evaluate(scenario, answerObservation, remaining) })
-            } finally {
-                runCatching {
-                    evaluate(scenario, "(()=>{const receipt=$answerObservation;$answerTap?.stop();delete $answerTap;return receipt;})()", 1_000)
-                }.onSuccess { receipt -> println("Owned Agent view answer tap $receipt") }
-            }
+            tapObserved("$question button[aria-label='Nested']", "the Nested answer is ready", question,
+                "the selected answer reaches the conversation", visibleText("Chose Nested."))
             sendFromView("permission request")
             tapView("section[aria-label='Pending approvals'] button.approval-allow", "the permission request is ready")
             awaitDocument(scenario, "the companion approval completes", visibleText("Ran the command."))
@@ -4068,9 +4073,10 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "the sub-agent work is listed", "Boolean(document.querySelector(${JSONObject.quote("$view $toggle")}))")
             if (evaluate(scenario, "document.querySelector(${JSONObject.quote("$view $toggle")})?.getAttribute('aria-expanded')==='true'") != "true")
                 tapView(toggle, "open background work")
-            tapView("$work button.agent-status-open", "open the sub-agent conversation")
-            awaitDocument(scenario, "the sub-agent's own conversation is visible",
-                "Boolean(document.querySelector(${JSONObject.quote("$view div.agent-child")})?.textContent.includes('Found two folders.'))")
+            val child = "div.agent-child"
+            tapObserved("$work button.agent-status-open", "open the sub-agent conversation", child,
+                "the sub-agent's own conversation is visible",
+                "Boolean(document.querySelector(${JSONObject.quote("$view $child")})?.textContent.includes('Found two folders.'))")
             tapView("div.agent-child header button", "return from the sub-agent")
             awaitDocument(scenario, "the main agent conversation is restored", "!document.querySelector(${JSONObject.quote("$view div.agent-child")})")
             sendFromView("hold the build")
