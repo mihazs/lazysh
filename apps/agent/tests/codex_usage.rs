@@ -30,7 +30,7 @@ fn codex_records_actual_last_context_and_windows_without_cumulative_or_account_c
         ],
     );
     let before = fs::read(&path).unwrap();
-    let result = read(&path, 0);
+    let mut result = read(&path, 0);
     assert_eq!(result["schemaVersion"], 1);
     assert_eq!(result["samples"][0]["inputTokens"], 120);
     assert_eq!(result["recordedContext"]["usedTokens"], 132);
@@ -44,10 +44,15 @@ fn codex_records_actual_last_context_and_windows_without_cumulative_or_account_c
     assert_eq!(result["providerWindows"][1]["resetsAt"], Value::Null);
     assert_eq!(result["context"]["remainingTokens"], Value::Null);
     assert_eq!(result["quota"]["remaining"], Value::Null);
-    let output = result.to_string();
-    for secret in ["SECRET", "9999"] {
-        assert!(!output.contains(secret));
-    }
+    assert!(!result.to_string().contains("SECRET"));
+    // The clock's fractional seconds can contain the cumulative-count marker.
+    let observed_at = result
+        .as_object_mut()
+        .unwrap()
+        .remove("observedAt")
+        .unwrap();
+    chrono::DateTime::parse_from_rfc3339(observed_at.as_str().unwrap()).unwrap();
+    assert!(!result.to_string().contains("9999"));
     assert_eq!(fs::read(&path).unwrap(), before);
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
 }
