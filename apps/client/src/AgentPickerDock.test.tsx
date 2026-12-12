@@ -249,6 +249,28 @@ it('answers a Codex approval prompt: moves the highlight to the chosen row, read
   expect(keys()).toEqual([{kind: 'pick', rows: 2, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
 });
 
+it.each(['wide','wrapped'])('does not confirm a %s Codex approval whose command changed after the highlight moved', async width => {
+  const approval = (at: number) => codexApproval(at).flatMap(row =>
+    (width === 'wrapped' ? row.replace('following command?', 'following\n  command?') : row).split('\n'));
+  vi.useFakeTimers();
+  try {
+    bindTo(async body => {
+      answers.push(body);
+      if (body.kind === 'pick' && !body.enter) {
+        screenOf.set(approval(1).map(row => row.replace('$ touch note.txt', '$ touch other.txt')));
+      }
+      return true;
+    });
+    mount(approval(3), {agent: 'Codex', waiting: 'approval'});
+    await act(async () => {await vi.advanceTimersByTimeAsync(400);});
+    expect(option('Yes, proceed').disabled).toBe(false);
+    fireEvent.click(option('Yes, proceed'));
+    await act(async () => {await vi.advanceTimersByTimeAsync(3500);});
+    expect(screen.getByRole('region').textContent).toContain('$ touch other.txt');
+    expect(keys()).toEqual([{kind: 'pick', rows: -2, enter: false}]);
+  } finally {vi.useRealTimers();}
+});
+
 it('reads each agent\'s own dialogs only: another agent\'s screen is never answerable', async () => {
   const unanswerable = async (rows: string[], agent: string) => {
     mount(rows, {agent});

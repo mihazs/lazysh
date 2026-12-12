@@ -308,12 +308,15 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // A list that scrolls as the highlight moves shows other rows, so the chosen option is found by what it says, not by its place.
     const chosen = target === undefined ? undefined : before.options[target];
     const twins = before.options.filter(option => option.label === chosen?.label && option.detail === chosen?.detail).length > 1;
+    const requireSameDialog = custom || before.id === 'approval';
     // The dialog as the screen was read at the tap, and later as read back with the chosen option highlighted: what each key is sent to.
     await screen.readAgain?.();
     let tapped = dialogNow();
     let confirmed = tapped ?? before;
     const highlightsChosen = () => {const now = readLift(screen, agent); const row = now.kind === 'dialog' ? now.dialog.options[now.dialog.highlighted] : undefined;
-      const same = now.kind === 'dialog' && now.dialog.title === before.title && (!custom || now.dialog.signature===before.signature) && row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
+      const same = now.kind === 'dialog' && now.dialog.title === before.title &&
+        (!requireSameDialog || now.dialog.signature === before.signature) &&
+        row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
       if (same) confirmed = now.dialog;
       return same;};
     const settles = async (test: () => boolean) => {for (let attempt = 0; attempt < 20; attempt++) {await pause(150); await screen.readAgain?.(); if (test()) return true;} return false;};

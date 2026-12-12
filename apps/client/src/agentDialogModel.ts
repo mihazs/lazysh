@@ -64,7 +64,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Codex', id: 'sign-in', when: /^Choose how you want to use Codex|^Sign in another way$/},
   {agent: 'Codex', id: 'permissions', when: /^Update Model Permissions$/, danger: [[/^Full Access/, 'dangerous'], [/^Approve for me/, 'caution']]},
   {agent: 'Codex', id: 'model', when: /^Select Model and Effort$|^Select Reasoning Level/},
-  {agent: 'Codex', id: 'approval', when: /^Would you like to run the following command/},
+  {agent: 'Codex', id: 'approval', when: /^Would you like to run the following(?: command\b|$)/},
   {agent: 'Codex', id: 'review', when: /^Select a review preset$/},
   {agent: 'Codex', id: 'skills', when: /^Skills$/},
   {agent: 'Codex', id: 'theme', when: /^Select Syntax Theme$/},
