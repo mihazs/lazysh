@@ -129,23 +129,43 @@ function installCompanionVia(command:'install_companion'|'install_companion_from
   const progress=new Channel<unknown>();progress.onmessage=guardAccessCallback(onProgress);
   return invoke<unknown>(command,{sessionId,...extra,progress}).finally(()=>{progress.onmessage=()=>{};});
 }
-type TerminalAdmission = {lease: AccessLease; tail: Promise<void>; pending: number; overflowed: boolean};
+type TerminalAdmission = {lease: AccessLease; tail: Promise<void>; pending: number; overflowed: boolean;
+  queuedText?: {data: string}};
 const terminalAdmissions = new Map<string,TerminalAdmission>();
 const terminalAdmissionLimit = 32;
+// Even at three UTF-8 bytes per UTF-16 unit, a typing batch stays below the native write limit.
+const terminalTypingBatchUnits = 1024;
+
+function isPrintableKey(data: string) {
+  const code = data.codePointAt(0);
+  return code !== undefined && data.length === (code > 0xffff ? 2 : 1)
+    && code >= 0x20 && (code < 0x7f || code > 0x9f) && (code < 0xd800 || code > 0xdfff);
+}
 
 // The native FIFO starts at admission, so separate async invokes can reorder before reaching it.
 function writeTerminal(sessionId:string,data:string,steps?:string[]) {
   const lease=captureAccess(),previous=terminalAdmissions.get(sessionId);
   const current=previous?.lease.current()?previous:undefined;
+  const typing=steps===undefined && isPrintableKey(data);
+  const batch=current?.queuedText;
+  // Only append to text that has not started the native call. Control keys and paced sequences stay separate.
+  if(current && !current.overflowed && batch && typing && batch.data.length+data.length<=terminalTypingBatchUnits){
+    batch.data+=data;
+    return current.tail;
+  }
   if(current&&(current.overflowed||current.pending>=terminalAdmissionLimit)){
     current.overflowed=true;
     return Promise.reject({kind:'backpressure',message:'Terminal input queue is full'});
   }
   const command=sessionId.startsWith('local:')?'local_write':'write_stdin';
   const args={sessionId,data,...(steps===undefined?{}:{steps:[...steps]})};
-  const dispatch=()=>bindProtectedInvoke(lease)<void>(command,args);
-  const queue=current??{lease,tail:Promise.resolve(),pending:0,overflowed:false};
+  const queue:TerminalAdmission=current??{lease,tail:Promise.resolve(),pending:0,overflowed:false};
+  const dispatch=()=>{
+    if(queue.queuedText===args)queue.queuedText=undefined;
+    return bindProtectedInvoke(lease)<void>(command,args);
+  };
   queue.pending++;
+  queue.queuedText=current && typing ? args : undefined;
   // Failure stops the already queued suffix; never retry a key or send Enter past a refused key.
   const admitted=current?current.tail.then(dispatch):dispatch();
   queue.tail=admitted.finally(()=>{
