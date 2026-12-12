@@ -63,7 +63,15 @@ function herdrSelection(row:LinkedAgent,server:string,extra:Partial<Selection>):
     conversation:Object.freeze({agent,path:row.agent_session.value,herdr:{herdrSession:server,paneId:row.pane_id,terminalId:row.terminal_id}}),...extra};
 }
 /** `partial` is an agent the view names but cannot follow as a conversation; `records` is what a records-only adapter wrote for that session, shown read-only. */
-type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords} | {kind: 'bound'; row: AgentSession; conversation: BoundConversation};
+type TmuxEvidence = Readonly<{scope: string; observed: string}>;
+type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords}
+  | {kind: 'bound' | 'rechecking'; row: AgentSession; conversation: BoundConversation; tmuxEvidence?: TmuxEvidence};
+
+function recheckDraft(binding: Binding, scope: string | undefined, observed?: string): Binding {
+  if ((binding.kind !== 'bound' && binding.kind !== 'rechecking') || !binding.tmuxEvidence || binding.tmuxEvidence.scope !== scope
+    || (observed !== undefined && binding.tmuxEvidence.observed !== observed)) return {kind:'none'};
+  return binding.kind === 'rechecking' ? binding : {...binding, kind:'rechecking'};
+}
 /** The program a tmux pane runs while its agent has not reported yet (`#{pane_current_command}`, as the host reads it), by the agent whose dialogs the card reads. */
 const paneAgents: Readonly<Record<string, string>> = {claude: 'Claude Code', codex: 'Codex'};
 const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId && left.report?.paneServer === right.report?.paneServer;
@@ -80,6 +88,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [access] = useState(captureAccess);
   const invoke = useMemo(() => bindProtectedInvoke(access), [access]);
   const [binding, setBinding] = useState<Binding>({kind: 'finding'});
+  const directScope = tmux && !herdrSession && !zellijSession ? JSON.stringify([sessionId,paneServer,tmuxSession]) : undefined;
   const [paneCommand, setPaneCommand] = useState<string>();
   const [paneId, setPaneId] = useState<string>();
   const [sessions,setSessions] = useState<AgentSession[]>([]);
@@ -152,21 +161,33 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     async function bind() {
       if (flight || document.visibilityState === 'hidden' || !access.current()) return;
       flight = true;
+      let observed: string | undefined;
       try {
-        // The host's reports and the pane this terminal shows are independent reads: together they cost one round trip.
-        const [snapshot, terminal] = await Promise.all([invoke('agent_snapshot', {sessionId}), tmux ? invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}) : undefined]);
-        const reports = parseSnapshot(snapshot).filter(row => onServer(row, paneServer));
+        const holdOnReadFailure = (error: unknown) => {
+          if (alive && access.current()) setBinding(previous=>recheckDraft(previous,directScope));
+          throw error;
+        };
+        // A successful terminal read can still show a pane change when the report read was refused.
+        const [snapshot, terminal] = await Promise.allSettled([
+          invoke('agent_snapshot', {sessionId}).catch(holdOnReadFailure),
+          tmux ? invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}).catch(holdOnReadFailure) : undefined,
+        ]);
         if (!alive || !access.current()) return;
+        if (terminal.status === 'rejected') throw terminal.reason;
+        const destination = tmux ? parseTerminalSnapshot(terminal.value) : undefined;
+        if (destination) observed = JSON.stringify([destination.destination,destination.paneCommand]);
+        if (snapshot.status === 'rejected') throw snapshot.reason;
+        const reports = parseSnapshot(snapshot.value).filter(row => onServer(row, paneServer));
         setSessions(reports.filter(row=>row.agent in conversationAgents && reports.filter(other=>other.sessionId===row.sessionId).length===1));
         // Pane identity is the evidence: TMUX_PANE ties a hook report to this tmux terminal; in a Zellij session, the one report that names a pane of it; in a terminal New agent launched, the one report that names its `LAZYSH_TERMINAL` identifier.
         const own = zellijSession ? reports.filter(row => zellijPane(row.paneId)?.session === zellijSession) : launchedTerminal ? reports.filter(row => row.paneId === `lazysh:${launchedTerminal}`) : [];
-        const destination = tmux ? parseTerminalSnapshot(terminal) : undefined;
         const pane = destination ? destination.destination.paneId : own.length === 1 ? own[0].paneId ?? undefined : undefined;
         const matching = pane === undefined ? [] : reports.filter(row => row.paneId === pane);
         const row = matching.length===1 ? matching[0] : undefined;
         const agent = row && conversationAgents[row.agent as keyof typeof conversationAgents];
         const recordsAgent = row && recordsAgents[row.agent as keyof typeof recordsAgents];
         let conversation:BoundConversation | undefined, records:BoundRecords | undefined;
+        let sourceUnavailable = false;
         if (row && (agent || recordsAgent)) {
           try {
             const found = await conversationSource(invoke, sessionId, (agent ?? recordsAgent)!, row.sessionId);
@@ -175,23 +196,33 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
               const source = {path: found.path,...(found.reference ? {reference: true as const} : {}),...(found.transcriptSessionId ? {transcriptSessionId: found.transcriptSessionId} : {}),report:{sessionId:row.sessionId,agent:row.agent,paneId:pane,paneServer}};
               if (agent) conversation=Object.freeze({agent, ...source}); else if (recordsAgent) records=Object.freeze({agent: recordsAgent, ...source});
             }
-          } catch { /* A detected agent remains visible when its history is unavailable. */ }
+          } catch {sourceUnavailable = true;}
         }
         if (conversation && retained.current && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
         if (conversation && row) rememberBinding(sessionId, {id: row.sessionId, conversation}); else forgetBinding(sessionId);
         if (alive && access.current()) {setPaneCommand(destination?.paneCommand); setPaneId(destination?.destination.paneId);}
-        if (alive && access.current()) setBinding(previous => !row ? {kind: 'none'}
-          : records ? {kind: 'partial', row, records: previous.kind === 'partial' && sameSource(previous.records, records) ? previous.records : records}
-          : !conversation ? {kind: 'partial', row}
-          : {kind: 'bound', row, conversation: previous.kind === 'bound' && sameSource(previous.conversation, conversation) ? previous.conversation : conversation});
+        if (alive && access.current()) setBinding(previous => {
+          if (!row) return {kind:'none'};
+          if (records) return {kind:'partial',row,records:previous.kind==='partial' && sameSource(previous.records,records) ? previous.records : records};
+          if (conversation) return {
+            kind:'bound', row,
+            conversation:previous.kind==='bound' && sameSource(previous.conversation,conversation) ? previous.conversation : conversation,
+            tmuxEvidence:directScope && observed ? {scope:directScope,observed} : undefined,
+          };
+          if (sourceUnavailable && (previous.kind==='bound'||previous.kind==='rechecking') && previous.row.sessionId===row.sessionId && previous.row.agent===row.agent) {
+            const draft = recheckDraft(previous,directScope,observed);
+            if (draft.kind==='rechecking') return draft;
+          }
+          return {kind:'partial',row};
+        });
       } catch {
-        if (alive && access.current()) {setSessions([]);setBinding({kind:'none'});setPaneCommand(undefined);setPaneId(undefined);}
+        if (alive && access.current()) {setSessions([]);setBinding(previous=>recheckDraft(previous,directScope,observed));setPaneCommand(undefined);setPaneId(undefined);}
       } finally { flight = false; }
     }
     void bind();
     const timer = setInterval(() => void bind(), 5000);
     return () => {alive = false; request.current++; clearInterval(timer);};
-  }, [shown, sessionId, tmux, paneServer, zellijSession, launchedTerminal, herdrSession, invoke, access]);
+  }, [shown, sessionId, tmux, paneServer, zellijSession, launchedTerminal, herdrSession, invoke, access, directScope]);
   useEffect(()=>{
     if(!menu)return;
     if(!shown){setMenu(false);return;}
@@ -225,6 +256,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const row = selected ? selected.row : (binding.kind === 'bound' || binding.kind === 'partial' ? binding.row : undefined);
   const conversation=selected?.conversation ?? (binding.kind==='bound'?binding.conversation:undefined);
   const reader=!!conversation;
+  const rechecking=!selected && binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope && access.current();
   // Before the first check of a remembered binding its conversation is shown (and read), nothing else.
   const remembered=!reader && !selected && (herdrSession ? unchecked.current && !!linkedKept : binding.kind==='finding' && !!retained.current);
   // A records-only adapter's records stay read-only: no composer, no dock and no header tools, which are for a conversation the view follows.
@@ -534,7 +566,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
-    {!reader && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
+    {rechecking && <p role="status">{t('agentViewRecheckingDraft')}</p>}
+    {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
       {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
       {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
@@ -570,7 +603,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {!childOpen && freshHerdr && terminalInput?.backend==='herdr' && <AgentFreshInput key={`fresh-input:${focus?.key}`} sessionId={sessionId} agent={freshHerdr.agent} target={freshHerdr} labels={terminalInput} access={access} invoke={invoke}/>}
     {!childOpen && freshBound && freshName && tmuxFreshTarget && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} target={tmuxFreshTarget} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
-      bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onTurnWorking={setTurnWorking} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
+      bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?reason=>setBinding(previous=>{
+        if ((previous.kind!=='bound'&&previous.kind!=='rechecking') || previous.conversation!==kept) return previous;
+        if (reason==='unavailable') {
+          const draft = recheckDraft(previous,directScope);
+          if (draft.kind==='rechecking') return draft;
+        }
+        return {kind:'partial',row:previous.row};
+      }):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onTurnWorking={setTurnWorking} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
       rewindPicker={rewindFor && rewindFor===rewindSource?{close:()=>setRewindFor(undefined),draftKey:draftKey(hostKey??sessionId,kept.agent,kept.report?.sessionId??kept.path)}:undefined}
       onChildOpen={setChildOpen} modelPicker={modelPicker} modelAction={shown && fresh && !childOpen && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
@@ -579,7 +619,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh && !childOpen} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}
+    {kept && (reader || rechecking) && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh && !childOpen} rechecking={rechecking} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={rechecking?undefined:paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}
     <div className="agent-view-status" ref={setStatusSlot} hidden={childOpen}/>
   </section>;
