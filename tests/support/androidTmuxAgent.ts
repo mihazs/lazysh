@@ -32,12 +32,16 @@ export function reportingAgentKeysAre(keys:readonly string[],prompts:readonly (s
 
 const lines=(text:string)=>text.split('\n').filter(Boolean);
 
-export function reportingAgentReceipt(log:string,keys:string,pane:string,prompts:readonly string[]) {
+export function reportingAgentReceipt(log:string,keys:string,pane:string,prompts:readonly string[],wholeSession=false) {
   const rows=lines(log),keyRows=lines(keys);
   const received=keyRows.map(key=>/^[0-9]{1,3}$/.test(key)?String.fromCharCode(Number(key)):'\ufffd').join('');
   return {ready:rows.includes('READY'),keys:keyRows.length,enters:keyRows.filter(key=>key==='13' || key==='10').length,
     prompts:prompts.map(prompt=>({typed:received.includes(prompt),submitted:rows.filter(row=>row===`SUBMIT ${prompt}`).length,
-      echoed:pane.split(`> ${prompt}`).length-1}))};
+      echoed:pane.split(`> ${prompt}`).length-1})), ...(wholeSession?{answer:{
+      asked:rows.filter(row=>row==='ASKING').length,
+      selected:rows.filter(row=>row==='ANSWER 2').length,
+      other:rows.filter(row=>row.startsWith('ANSWER ')&&row!=='ANSWER 2').length,
+    }}:{})};
 }
 
 /**

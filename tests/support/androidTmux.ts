@@ -638,7 +638,8 @@ time.sleep(3600)
     ]);
     if(log.byteLength>limit || keys.byteLength>limit)return {state:'over-limit'};
     const decoder=new TextDecoder();
-    return reportingAgentReceipt(decoder.decode(log),decoder.decode(keys),pane,this.sessionSeed?[this.sessionSeed,...agentSessionPrompts]:[agent.hold,agent.sent,agent.typed]);
+    const prompts=this.sessionSeed?[this.sessionSeed,...agentSessionPrompts]:[agent.hold,agent.sent,agent.typed];
+    return reportingAgentReceipt(decoder.decode(log),decoder.decode(keys),pane,prompts,!!this.sessionSeed);
   }
 
   /**
