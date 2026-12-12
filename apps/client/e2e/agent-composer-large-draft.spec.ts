@@ -1,5 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
 import {openAgentView} from './fixtures/agentViewHost';
+import {designMessages} from './fixtures/agentDesignConversation';
 
 function storedDraft(page:Page,text:string) {
   return page.evaluate(value=>new Promise<boolean>((resolve,reject)=>{
@@ -63,7 +64,7 @@ test('migrates a saved draft before opening the editor and persists clearing it'
   await expect(field).toHaveValue('');
 });
 
-test('keeps an unavailable draft store visible and retries in Agent view',async({page})=>{
+for(const position of ['latest','older'] as const)test(`preserves the ${position} reading position when retrying draft storage`,async({page})=>{
   const text='draft to keep while storage recovers';
   await page.addInitScript(value=>{
     const key=JSON.stringify(['fixture','claude','design-thread']);
@@ -75,13 +76,25 @@ test('keeps an unavailable draft store visible and retries in Agent view',async(
     };
     window.addEventListener('owned:draft-storage-restored',()=>{IDBFactory.prototype.open=original;});
   },text);
-  const agent=await openAgentView(page,{messages:[{id:'stored-turn',role:'assistant',blocks:[{type:'text',text:'A recorded turn'}]}],box:''});
+  const agent=await openAgentView(page,{messages:designMessages,box:''});
+  const list=agent.locator('.chat-messages');
+  const distance=()=>list.evaluate(node=>node.scrollHeight-node.clientHeight-node.scrollTop);
   await expect(agent.getByText('Saved drafts could not be loaded safely. Retry to open the composer.')).toBeVisible();
   await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveCount(0);
   expect(await page.evaluate(()=>localStorage.getItem('lazysh.agentDrafts.v1'))).toContain(text);
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  if(position==='older'){
+    await list.evaluate(node=>{node.scrollTop=0;});
+    await expect(agent.getByRole('button',{name:'Jump to latest'})).toBeVisible();
+  }
   await page.evaluate(()=>window.dispatchEvent(new Event('owned:draft-storage-restored')));
   await agent.getByRole('button',{name:'Retry',exact:true}).click();
   await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue(text);
+  if(position==='latest')await expect.poll(distance).toBeLessThanOrEqual(1);
+  else {
+    await expect(agent.getByRole('button',{name:'Jump to latest'})).toBeVisible();
+    expect(await list.evaluate(node=>node.scrollTop)).toBe(0);
+  }
 });
 
 test('keeps different drafts written by two open Agent views',async({page,context})=>{
