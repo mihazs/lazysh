@@ -3,7 +3,7 @@ import {mkdtemp,readFile,writeFile,rm,stat,symlink,mkdir} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {PassThrough,Writable} from 'node:stream';
-import {OwnedNtfyPackages,ntfyAndroidVariant,ntfyToolFailure,ntfyEnvironment,distributorHasGooglePush,inspectAcceptanceTrust,realNtfyChallenge,realNtfyStartup,relayInput,ntfyHealth,privateInputCommand,writePrivateInput,firstLaunchObservation,permissionActionObservation,validateNtfyReport,nativeFailureStage,settingsObservation,returnStateObservation,challengeStateObservation,challengeDeliveryObservation,challengeTrafficObservation,eventObservation,ntfyClockComparison,observeNtfyClock,OwnedNtfyClock,controlledNtfyClockReadback,sameNtfyClockOwner,absentNtfyPackages} from './support/androidNtfy';
+import {OwnedNtfyPackages,ntfyAndroidVariant,ntfyToolFailure,ntfyEnvironment,distributorHasGooglePush,inspectAcceptanceTrust,realNtfyChallenge,realNtfyStartup,relayInput,ntfyHealth,privateInputCommand,writePrivateInput,firstLaunchObservation,permissionActionObservation,validateNtfyReport,nativeFailureStage,settingsObservation,returnStateObservation,challengeStateObservation,challengeDeliveryObservation,distributorHandoffObservation,challengeTrafficObservation,eventObservation,ntfyClockComparison,observeNtfyClock,OwnedNtfyClock,controlledNtfyClockReadback,sameNtfyClockOwner,absentNtfyPackages} from './support/androidNtfy';
 import {OwnedProcess} from './support/androidSsh';
 
 test('ntfy distribution admission is closed and defaults only to the original FOSS owner',()=>{
@@ -393,6 +393,20 @@ test('challenge delivery retains only closed outcome counts, however the app ord
     sample.replace(' busy=zero','busy=zero'),sample.replace(']','] ').replace('Ntfy app deliveries[','Ntfy app deliveries[private-token '),sample+'x'.repeat(256*1024)])
     expect(challengeDeliveryObservation(bad)).toBeUndefined();
   expect(challengeDeliveryObservation('snapshot unavailable')).toBeUndefined();
+});
+
+test('the ntfy distributor receipt projects only exact handoff markers',()=>{
+  const received='D/NtfyUpDistributor: Sending MESSAGE to app.lazysh.client (token=owned-private-token): 867 bytes';
+  const sent='D/NtfyUpRaiseFg: Sending msg for app.lazysh.client';
+  expect(distributorHandoffObservation(received+'\n'+sent+'\n')).toEqual({received:true,broadcastAttempted:true});
+  expect(distributorHandoffObservation(received)).toEqual({received:true,broadcastAttempted:false});
+  expect(distributorHandoffObservation(sent)).toEqual({received:false,broadcastAttempted:true});
+  expect(distributorHandoffObservation([
+    received.replace('app.lazysh.client','app.lazysh.client.other'),sent+' injected',
+    sent.replace('NtfyUpRaiseFg','OtherTag'),received.replace('bytes','bytes leaked'),
+  ].join('\n'))).toEqual({received:false,broadcastAttempted:false});
+  expect(distributorHandoffObservation('')).toEqual({received:false,broadcastAttempted:false});
+  expect(distributorHandoffObservation(received+'\n'+'x'.repeat(16*1024))).toBeUndefined();
 });
 
 test('challenge relay snapshot retains only bounded flags after failure',()=>{
