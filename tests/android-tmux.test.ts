@@ -8,7 +8,7 @@ import {OwnedSshRelay} from '../apps/client/native-e2e/sshRelay';
 import {androidForceStopRestoreAcceptance,restoreCases,restoreControl,validateInstrumentationRun} from './support/androidForceStopRestore';
 import {close,listen} from './support/androidSshParity';
 import {connect,createServer} from 'node:net';
-import {agentSessionPrompts,reportingAgentSessionDeliveredOnce,reportingAgentDeliveredOnce,reportingAgentKeysAre,reportingAgentPrompts,reportingAgentReceipt} from './support/androidTmuxAgent';
+import {agentSessionPrompts,reportingAgentSessionDeliveredOnce,reportingAgentDeliveredOnce,reportingAgentForms,reportingAgentKeysAre,reportingAgentPrompts,reportingAgentReceipt} from './support/androidTmuxAgent';
 
 /** Runs one tmux command against the owned fixture's server over its SSH, as the app's own action does. */
 const hostTmux=(owned:TmuxFixture)=>async(command:string)=>(await owned.ssh.client(true,`tmux -u -L default ${command}`)).finish('owned tmux window action',5000);
@@ -769,6 +769,9 @@ test('the reporting agent key log admits each prompt once, typed or pasted, and 
   const stray=[...pasted(prompts[0]),...typed(prompts[1]),...typed(prompts[2])];
   for(const keys of [stray.slice(0,-1),[...stray,'13'],[...stray,'27'],['27',...stray],[...typed(prompts[1]),...typed(prompts[0]),...typed(prompts[2])],[...typed(prompts[0]),...typed(prompts[0]),...typed(prompts[1]),...typed(prompts[2])]])
     expect(reportingAgentKeysAre(keys,prompts)).toBe(false);
+  const openCodeForms=reportingAgentForms('opencode');
+  expect(reportingAgentKeysAre([...typed(prompts[0]),...pasted(prompts[1]),...typed(prompts[2])],prompts,openCodeForms)).toBe(true);
+  expect(reportingAgentKeysAre(prompts.flatMap(prompt=>typed(prompt)),prompts,openCodeForms)).toBe(false);
   expect(reportingAgentKeysAre([],prompts)).toBe(false);
 });
 
@@ -816,8 +819,8 @@ test('the tmux failure receipt separates typing, submission and pane echo withou
 });
 
 // The real stand-in agent reports to the real companion from a real tmux pane, as it will for the packaged app.
-test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !process.env.LAZYSH_TEST_AGENT_BIN)('owned tmux reporting agent readback accepts the three deliveries once and refuses a stray key',async()=>{
-  const owned=await TmuxFixture.start(undefined,process.env.LAZYSH_TEST_AGENT_BIN,'tmux',true);
+test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !process.env.LAZYSH_TEST_AGENT_BIN).each(['report','opencode'] as const)('owned tmux reporting agent readback accepts the three deliveries once and refuses a stray key (%s)',async(flavour)=>{
+  const owned=await TmuxFixture.start(undefined,process.env.LAZYSH_TEST_AGENT_BIN,'tmux',flavour);
   let client:OwnedProcess|undefined;
   try {
     const {agent,windows}=owned.metadata();
