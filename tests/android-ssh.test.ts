@@ -1665,9 +1665,11 @@ test('whole-value native clipboard paste selects existing text before paste with
   expect(actions).toEqual(['KEYCODE_A','KEYCODE_PASTE']);
   expect(body).toMatch(/if \(fieldState == "2"\) \{\s*mark\("select-all"\)\s*sendKey\(KeyEvent\.KEYCODE_A, KeyEvent\.META_CTRL_ON\)/);
   expect(body).toMatch(/injectInputEvent\(event, false\)\)[^\S\n]*\n\s*requireTime\(\)/);
-  expect(body).toMatch(/if \(withoutEspresso\) tapOwnedControl\(scenario, selector, true\)\s*else onWebView\(\)/);
+  expect(body).toMatch(/if \(withoutEspresso\) tapOwnedControl\(scenario, selector, true, stableUntil = pasteDeadline\)\s*else onWebView\(\)/);
   expect(body).toContain('withoutEspresso: Boolean = false');
-  expect(source.includes('pasteOwnedText(scenario, composer, sent, label, withoutEspresso = true)')).toBe(true);
+  expect(source).toContain('now - stableSince >= TimeUnit.MILLISECONDS.toNanos(300)');
+  expect(source).toContain('Owned tap target did not settle within the input deadline');
+  expect(source.includes('pasteOwnedText(scenario, composer, text, label, withoutEspresso = true)')).toBe(true);
   expect(body).toMatch(/else onWebView\(\).*webClick\(\)\)\s*requireTime\(\)/);
   expect(body).toContain('TimeUnit.SECONDS.toNanos(5)');
   expect(body).toContain('?.value===${JSONObject.quote(text)}');

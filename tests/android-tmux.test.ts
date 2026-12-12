@@ -8,7 +8,7 @@ import {OwnedSshRelay} from '../apps/client/native-e2e/sshRelay';
 import {androidForceStopRestoreAcceptance,restoreCases,restoreControl,validateInstrumentationRun} from './support/androidForceStopRestore';
 import {close,listen} from './support/androidSshParity';
 import {connect,createServer} from 'node:net';
-import {reportingAgentDeliveredOnce,reportingAgentKeysAre,reportingAgentPrompts,reportingAgentReceipt} from './support/androidTmuxAgent';
+import {agentSessionPrompts,reportingAgentSessionDeliveredOnce,reportingAgentDeliveredOnce,reportingAgentKeysAre,reportingAgentPrompts,reportingAgentReceipt} from './support/androidTmuxAgent';
 
 /** Runs one tmux command against the owned fixture's server over its SSH, as the app's own action does. */
 const hostTmux=(owned:TmuxFixture)=>async(command:string)=>(await owned.ssh.client(true,`tmux -u -L default ${command}`)).finish('owned tmux window action',5000);
@@ -784,6 +784,21 @@ test('the reporting agent readback requires one logged, held, ended and shown de
   expect(()=>reportingAgentDeliveredOnce(log,keys+'\n13',pane,prompts)).toThrow('received a key other than its prompts');
   expect(()=>reportingAgentDeliveredOnce(log,keys,pane.replace(`> ${sent}`,''),prompts)).toThrow('does not show each prompt once');
   expect(()=>reportingAgentDeliveredOnce(log,keys,pane+`\n> ${sent}`,prompts)).toThrow('does not show each prompt once');
+});
+
+test('the full Agent view receipt refuses a repeated answer, approval key, missing end or duplicate prompt',()=>{
+  const seed='seed ab12cd34',initial=[seed];
+  const [ask,permission,background,subagent,stop]=agentSessionPrompts;
+  const rows=['READY','SUBMIT '+seed,'MODE accept edits on','SUBMIT '+ask,'ASKING','ANSWER 2','SUBMIT '+permission,'PERMISSION_ASKED','PERMISSION allow','SUBMIT '+background,'BACKGROUND','SUBMIT '+subagent,'SUBAGENT','BACKGROUND_ENDED','SUBMIT '+stop,'HOLD','SUBAGENT_ENDED','INTERRUPT'];
+  const typedKeys=(prompt:string)=>[...codes(prompt),'13'];
+  const keys=[...initial.flatMap(typedKeys),'27',...typedKeys(ask),'50',...[permission,background,subagent,stop].flatMap(typedKeys),'27'];
+  const pane=agentSessionPrompts.map(prompt=>`> ${prompt}`).join('\n');
+  const verify=(events:string[],raw:string[])=>reportingAgentSessionDeliveredOnce(events.join('\n'),raw.join('\n'),pane,initial);
+  verify(rows,keys);
+  for(const extra of ['ANSWER 2','PERMISSION allow','SUBMIT '+stop])expect(()=>verify([...rows,extra],keys)).toThrow('event receipt mismatch');
+  expect(()=>verify(rows.filter(row=>row!=='SUBAGENT_ENDED'),keys)).toThrow('event receipt mismatch');
+  expect(()=>verify(rows,[...keys,'50'])).toThrow('unexpected pane keys');
+  expect(()=>verify(rows,[...keys,'13'])).toThrow('unexpected pane keys');
 });
 
 test('the tmux failure receipt separates typing, submission and pane echo without logging input',()=>{

@@ -615,6 +615,9 @@ test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android tmux disco
 test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Agent view follows a reporting agent pane across a mid-turn switch, a sent prompt, a typed prompt and Back',async()=>{
   await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux',true));
 },610_000);
+test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Agent view completes the scripted agent session',async()=>{
+  await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux','session'));
+},610_000);
 
 // Two waiting requests of the real companion, one from a non-current window's pane of the owned server and one from another server; the packaged UI taps Open terminal on each.
 test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Open terminal on an approval card selects the pane of the owned tmux server and nothing for another server',async()=>{

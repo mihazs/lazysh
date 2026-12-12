@@ -26,4 +26,23 @@ class WebViewReadbackTest {
         assertEquals("ok", awaitWebViewReadback(10, false) { receive -> receive("ok"); true })
         assertNull(awaitWebViewReadback(10, false) { false })
     }
+    @Test
+    fun optionalPasteFocusEvidenceDoesNotAbortStrictValidationWhenItsCallbackIsLate() {
+        var oldCallback: ((String) -> Unit)? = null
+        val missed = observePasteFocusReadback(1) { receive -> oldCallback = receive; true }
+        assertNull(missed.value)
+        assertEquals(true, missed.dispatchConfirmed)
+        val unavailable = observePasteFocusReadback(1) { false }
+        assertNull(unavailable.value)
+        assertEquals(false, unavailable.dispatchConfirmed)
+        val strict = awaitWebViewReadback(10, false) { receive ->
+            oldCallback?.invoke("late")
+            receive("focused")
+            true
+        }
+        assertEquals("focused", strict)
+        val seen = observePasteFocusReadback(10) { receive -> receive("state"); true }
+        assertEquals("state", seen.value)
+        assertEquals(true, seen.dispatchConfirmed)
+    }
 }

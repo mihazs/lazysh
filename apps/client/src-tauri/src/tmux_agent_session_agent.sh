@@ -12,6 +12,7 @@
 # `session.status` report through `ingest --agent opencode`.
 transcript=$1 log=$2 companion=$3 state=$4 report=$5
 modes=('manual mode on' 'accept edits on' 'plan mode on')
+next_due=0 next_sub_due=0
 mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 queued=()
 session=${transcript%.jsonl}
 opencode_session=ses_5f0c1d2e00aa
@@ -129,6 +130,9 @@ take_queued() {
   buf=
 }
 submit() {
+  # Android can witness held work and then let the next composer prompt finish it, without host-side UI timing.
+  if ((next_due)); then next_due=0; due=1; fi
+  if ((next_sub_due)); then next_sub_due=0; sub_due=1; fi
   if ((held)); then held=0; note HOLD_ENDED; text 'Finished the held work.'; hint '? for shortcuts'; hook Stop ''; fi
   note "SUBMIT $(escape "$buf")"
   user "$buf"
@@ -141,10 +145,11 @@ submit() {
       case $(permission) in
         *'"behavior":"allow"'*) note 'PERMISSION allow'; text 'Ran the command.' ;;
         *) note 'PERMISSION deny'; text 'Not allowed.' ;;
-      esac ;;
-    subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)) ;;
+      esac
+      hook Stop '' ;;
+    subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)); [[ $buf == *"until next"* ]] && { sub_due=$((1 << 62)); next_sub_due=1; } ;;
     workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
-    background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)) ;;
+    background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)); [[ $buf == *"until next"* ]] && { due=$((1 << 62)); next_due=1; } ;;
     *) text "Answered: ${buf:0:40}"; hook Stop '' ;;
   esac
 }

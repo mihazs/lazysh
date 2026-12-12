@@ -3,7 +3,7 @@ import {chmod,lstat,mkdir,open,readdir,readFile,readlink,realpath,writeFile} fro
 import {setTimeout as delay} from 'node:timers/promises';
 import {OwnedProcess,descendants,identity,type OwnedPid} from './ownedProcess';
 import {SshFixture,stopOwnedTree} from './sshFixture';
-import {reportingAgentDeliveredOnce,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript} from './androidTmuxAgent';
+import {agentSessionPrompts,reportingAgentDeliveredOnce,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript,reportingAgentSessionDeliveredOnce} from './androidTmuxAgent';
 
 type OwnedChat={transcript:string;record:string;draft:string;window:'alpha'};
 export const agentLaunchLog='agent-launches';
@@ -261,6 +261,7 @@ export class TmuxFixture {
   private split:TmuxSplitPane|undefined;
   private modes:number[]=[];
   private agent:OwnedAgent|undefined;
+  private sessionSeed:string|undefined;
   private approvals:OwnedApprovals|undefined;
   private other:OwnedProcess|undefined;
   private constructor(readonly ssh:SshFixture,readonly binary:MuxBinary) {this.name=flavours[binary].session;}
@@ -270,7 +271,7 @@ export class TmuxFixture {
    * With `reporting` too, window alpha runs the hook-reporting stand-in agent instead of `sleep`, so the Agent view binds to a real pane.
    * With `approvals` the companion holds two waiting permission requests, one from beta's pane and one from a second owned server.
    */
-  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting=false,launch=false,approvals=false) {
+  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting:boolean|'session'=false,launch=false,approvals=false) {
     binary??=process.env[muxVariable[kind]];
     if(agent!==undefined && !isAbsolute(agent))throw new Error('Explicit current-source companion required');
     if(agent!==undefined && kind!=='tmux')throw new Error('Owned companion requires pinned tmux');
@@ -338,6 +339,16 @@ export class TmuxFixture {
       if(approvals)owned.approvals=await owned.prepareApprovals();
       if(launch)await owned.prepareLaunch();
       await owned.observe();
+      if(reporting==='session') {
+        const seed=owned.sessionSeed=`seed ${ssh.nonce.slice(0,8)}`,pane=owned.windows[0].paneId;
+        await owned.run(['send-keys','-t',pane,'-l',seed]);
+        await owned.run(['send-keys','-t',pane,'Enter']);
+        const until=performance.now()+5000;
+        while(!(await owned.agentLog()).split('\n').includes(`SUBMIT ${seed}`)) {
+          if(performance.now()>=until)throw new Error('Owned Agent view seed was not submitted');
+          await delay(10);
+        }
+      }
       return owned;
     } catch(error) {
       try{await owned.stop();}catch{console.error('Owned tmux startup cleanup also failed');}
@@ -624,7 +635,7 @@ time.sleep(3600)
     ]);
     if(log.byteLength>limit || keys.byteLength>limit)return {state:'over-limit'};
     const decoder=new TextDecoder();
-    return reportingAgentReceipt(decoder.decode(log),decoder.decode(keys),pane,[agent.hold,agent.sent,agent.typed]);
+    return reportingAgentReceipt(decoder.decode(log),decoder.decode(keys),pane,this.sessionSeed?[this.sessionSeed,...agentSessionPrompts]:[agent.hold,agent.sent,agent.typed]);
   }
 
   /**
@@ -636,8 +647,9 @@ time.sleep(3600)
     if(!agent || alpha?.name!=='alpha')throw new Error('Owned tmux reporting agent fixture required');
     await this.untilDetached();
     if(!tmuxAttachHistoryVerified(this.history,1))throw new Error('Owned tmux agent display was not attached exactly once and then detached');
-    const pane=await this.run(['capture-pane','-p','-J','-t',alpha.paneId]);
-    reportingAgentDeliveredOnce(await this.agentLog(),await this.agentFile('agent.log.keys'),pane,[agent.hold,agent.sent,agent.typed]);
+    const pane=await this.run(['capture-pane','-p','-J',...(this.sessionSeed?['-S','-']:[]),'-t',alpha.paneId]);
+    const verify=this.sessionSeed?reportingAgentSessionDeliveredOnce:reportingAgentDeliveredOnce;
+    verify(await this.agentLog(),await this.agentFile('agent.log.keys'),pane,this.sessionSeed?[this.sessionSeed]:[agent.hold,agent.sent,agent.typed]);
   }
   /** After the run: the confirmed draft is in the original pane only (by pane id), once, and that pane is the same process. */
   async verifyChatInput() {
@@ -682,7 +694,7 @@ time.sleep(3600)
   }
   metadata() {
     if(this.windows.length!==2)throw new Error('Owned tmux topology required');
-    return {binary:this.binary,version:this.version,name:this.name,windows:this.windows.map(({index,name,marker,paneId})=>({index,name,marker,paneId})),lifecycle:[...tmuxLifecycleNames],panelSession:tmuxPanelName,defaultName:tmuxDefaultName,...(this.chat?{chat:this.chat}:{}),...(this.agent?{agent:this.agent}:{}),...(this.approvals?{approvals:{pane:this.approvals.pane,other:this.approvals.other}}:{})};
+    return {binary:this.binary,version:this.version,name:this.name,windows:this.windows.map(({index,name,marker,paneId})=>({index,name,marker,paneId})),lifecycle:[...tmuxLifecycleNames],panelSession:tmuxPanelName,defaultName:tmuxDefaultName,...(this.chat?{chat:this.chat}:{}),...(this.agent?{agent:{...this.agent,sessionSeed:this.sessionSeed}}:{}),...(this.approvals?{approvals:{pane:this.approvals.pane,other:this.approvals.other}}:{})};
   }
   private stopping:Promise<void>|undefined;
   /** Idempotent: every caller observes the one teardown's result. */

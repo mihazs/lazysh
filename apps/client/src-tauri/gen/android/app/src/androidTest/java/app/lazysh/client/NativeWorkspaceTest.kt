@@ -290,13 +290,16 @@ class NativeWorkspaceTest {
         return true
     }
 
+    private fun dispatchEvaluation(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long, receive: (String) -> Unit): Boolean =
+        NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
+            dispatchEvaluationIfPresent(activity.window.decorView, expression, receive)
+        } == true
+
     private fun evaluateIfPresent(
         scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000,
         unavailableIfCallbackMissed: Boolean = false,
     ): String? = awaitWebViewReadback(timeoutMillis, unavailableIfCallbackMissed) { receive ->
-        NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
-            dispatchEvaluationIfPresent(activity.window.decorView, expression, receive)
-        } == true
+        dispatchEvaluation(scenario, expression, timeoutMillis, receive)
     }
 
     private fun evaluate(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000): String =
@@ -3986,6 +3989,80 @@ class NativeWorkspaceTest {
             awaitKeyboardSettled(scenario, stage)
             awaitDocument(scenario, "the pane shows the prompt typed $stage", terminalScreenContains("> $text"))
         }
+        fun sendFromView(text: String) {
+            val composer = "$view textarea[aria-label='Draft for this terminal']"
+            val send = "$view button[aria-label='Send to the agent']"
+            // The active agent animates while Espresso waits for the WebView to idle.
+            pasteOwnedText(scenario, composer, text, label, withoutEspresso = true)
+            check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+                androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+            } != null) { "Activity did not respond to the composer keyboard hide request" }
+            // The keyboard can keep the pasted last word as an open composition, which the composer answers with Send off until it ends
+            // (observed on Waydroid: compositionstart and compositionupdate, never compositionend). Leaving the field ends it.
+            evaluate(scenario, "(()=>{document.activeElement?.blur();return true;})()")
+            assertEquals("Native paste must preserve the exact prompt", "true", evaluate(scenario, "document.querySelector(${JSONObject.quote(composer)})?.value===${JSONObject.quote(text)}"))
+            awaitDocument(scenario, "the Agent view composer is bound to the pane", "Boolean(document.querySelector(${JSONObject.quote(send)}) && !document.querySelector(${JSONObject.quote(send)}).disabled)",
+                observe = { remaining -> evaluate(scenario, """(()=>{const row=document.querySelector(${JSONObject.quote("$view .agent-composer")});
+                    const button=row?.querySelector('button[type=submit]');
+                    return JSON.stringify({button:button?.getAttribute('aria-label')??null,disabled:button?.disabled??null,
+                      draft:(row?.querySelector('textarea')?.value??'').length,
+                      notes:Array.from(row?.querySelectorAll('[role=status],[role=alert]')??[]).map(x=>x.textContent.slice(0,120)),
+                      header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
+                      active:document.activeElement?.tagName+':'+(document.activeElement?.getAttribute('aria-label')??'')});})()""", remaining) })
+            awaitKeyboardSettled(scenario, "Agent composer Send")
+            tapOwnedControl(scenario, send, withoutEspresso = true)
+        }
+        fun wholeSession() {
+            // The host seeded the conversation before the display attached; every subsequent pane key comes from Agent view controls.
+            fun visibleText(text: String) = "document.querySelector(${JSONObject.quote(view)})?.textContent.includes(${JSONObject.quote(text)})===true"
+            fun tapView(selector: String, stage: String) {
+                println("lazysh owned agent session: $stage")
+                val target = "$view $selector"
+                awaitDocument(scenario, stage, "Boolean(document.querySelector(${JSONObject.quote(target)}) && !document.querySelector(${JSONObject.quote(target)}).disabled)")
+                tapOwnedControl(scenario, target, withoutEspresso = true)
+            }
+            tapView("button[aria-label^='Switch permission mode']", "the mode switch is ready")
+            awaitDocument(scenario, "the Agent view follows the new mode", visibleText("Permission mode: Accept edits"))
+            sendFromView("ask layout")
+            tapView("section[aria-label='Question'] button[aria-label='Nested']", "the Nested answer is ready")
+            awaitDocument(scenario, "the selected answer reaches the conversation", visibleText("Chose Nested."))
+            sendFromView("permission request")
+            tapView("section[aria-label='Pending approvals'] button.approval-allow", "the permission request is ready")
+            awaitDocument(scenario, "the companion approval completes", visibleText("Ran the command."))
+            val work = "section[aria-label='Background work']"
+            sendFromView("background until next")
+            awaitDocument(scenario, "the background work is counted once",
+                "Boolean(document.querySelector(${JSONObject.quote("$view $work button.agent-status-toggle")})?.textContent.match(/1 (running|not confirmed)/))")
+            sendFromView("subagent until next")
+            val toggle = "$work button.agent-status-toggle"
+            awaitDocument(scenario, "the sub-agent work is listed", "Boolean(document.querySelector(${JSONObject.quote("$view $toggle")}))")
+            if (evaluate(scenario, "document.querySelector(${JSONObject.quote("$view $toggle")})?.getAttribute('aria-expanded')==='true'") != "true")
+                tapView(toggle, "open background work")
+            tapView("$work button.agent-status-open", "open the sub-agent conversation")
+            awaitDocument(scenario, "the sub-agent's own conversation is visible",
+                "Boolean(document.querySelector(${JSONObject.quote("$view div.agent-child")})?.textContent.includes('Found two folders.'))")
+            tapView("div.agent-child header button", "return from the sub-agent")
+            awaitDocument(scenario, "the main agent conversation is restored", "!document.querySelector(${JSONObject.quote("$view div.agent-child")})")
+            sendFromView("hold the build")
+            println("lazysh owned agent session: await held turn and confirmed Stop")
+            awaitDocument(scenario, "the held turn is working", "document.querySelector(${JSONObject.quote("$view header")})?.textContent.includes('Working')===true")
+            val stop = "$view button.agent-composer-stop"
+            val requestStop = "$stop[aria-label='Request stop']"
+            val stopDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+            awaitDocument(scenario, "the stop action is ready", "document.querySelector(${JSONObject.quote(requestStop)})?.disabled===false",
+                deadline = stopDeadline)
+            // The new held turn can move Stop between layout and touch; wait for a settled hit within the existing deadline.
+            tapOwnedControl(scenario, requestStop, withoutEspresso = true, stableUntil = stopDeadline)
+            val confirm = "$stop[aria-label='Tap again to stop the agent']"
+            awaitDocument(scenario, "the stop confirmation is ready", "Boolean(document.querySelector(${JSONObject.quote(confirm)}))",
+                deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3))
+            println("lazysh owned agent session: Stop is armed")
+            tapOwnedControl(scenario, confirm, withoutEspresso = true)
+            awaitDocument(scenario, "the interrupted turn reaches the conversation", visibleText("Interrupted by the user."))
+            awaitDocument(scenario, "the stopped turn is not running", "Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).at(-1)?.getAttribute('data-running')===null")
+            println("lazysh tmux Agent view: pane delivery, mode, question, permission, background, sub-agent and stop")
+        }
         sessionView(scenario, "Sessions")
         val attach = "Attach $server"
         awaitDocument(scenario, "live tmux session discovered for the agent pane", """
@@ -3997,6 +4074,16 @@ class NativeWorkspaceTest {
               return tabs.length===2 && tabs[1].textContent.trim()===${JSONObject.quote(child)} && tabs[1].getAttribute('aria-selected')==='true';})()""")
         sessionView(scenario, "Terminal")
         awaitDocument(scenario, "the reporting agent drew its pane", terminalScreenContains("manual mode on"))
+        if (agent.has("sessionSeed")) {
+            val seed = agent.getString("sessionSeed")
+            require(Regex("seed [a-f0-9]{8}").matches(seed))
+            switchTo("Agent")
+            awaitDocument(scenario, "the Agent view follows the host-seeded conversation",
+                "document.querySelector(${JSONObject.quote(view)})?.textContent.includes(${JSONObject.quote("Answered: $seed")})===true", observe = ::observeAgentView)
+            wholeSession()
+            endOwnedConnection(scenario, child)
+            return
+        }
         // The node and scroll height the Agent view must give back; Android Back and the Terminal control both return to them.
         val height = evaluate(scenario, """(()=>{const shown=$pane,node=shown?.querySelector('.xterm');if(!node)return '';
             node.dataset.agentViewOriginal='';return shown.querySelector('.xterm-scroll-area')?.style.height??'';})()""")
@@ -4013,29 +4100,7 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "the Agent view again follows the still running turn", """
             (()=>{const turns=document.querySelectorAll(${JSONObject.quote(turns)});
               return turns.length===1 && turns[0].getAttribute('data-running')==='true';})()""", observe = ::observeAgentView)
-        // The composer sends to the bound pane; the next prompt also ends the held turn.
-        val composer = "$view textarea[aria-label='Draft for this terminal']"
-        val send = "$view button[aria-label='Send to the agent']"
-        // The active agent animates while Espresso waits for the WebView to idle.
-        pasteOwnedText(scenario, composer, sent, label, withoutEspresso = true)
-        check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
-            androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                .hide(WindowInsetsCompat.Type.ime())
-        } != null) { "Activity did not respond to the composer keyboard hide request" }
-        // The keyboard can keep the pasted last word as an open composition, which the composer answers with Send off until it ends
-        // (observed on Waydroid: compositionstart and compositionupdate, never compositionend). Leaving the field ends it.
-        evaluate(scenario, "(()=>{document.activeElement?.blur();return true;})()")
-        assertEquals("Native paste must preserve the exact prompt", "true", evaluate(scenario, "document.querySelector(${JSONObject.quote(composer)})?.value===${JSONObject.quote(sent)}"))
-        awaitDocument(scenario, "the Agent view composer is bound to the pane", "Boolean(document.querySelector(${JSONObject.quote(send)}) && !document.querySelector(${JSONObject.quote(send)}).disabled)",
-            observe = { remaining -> evaluate(scenario, """(()=>{const row=document.querySelector(${JSONObject.quote("$view .agent-composer")});
-                const button=row?.querySelector('button[type=submit]');
-                return JSON.stringify({button:button?.getAttribute('aria-label')??null,disabled:button?.disabled??null,
-                  draft:(row?.querySelector('textarea')?.value??'').length,
-                  notes:Array.from(row?.querySelectorAll('[role=status],[role=alert]')??[]).map(x=>x.textContent.slice(0,120)),
-                  header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
-                  active:document.activeElement?.tagName+':'+(document.activeElement?.getAttribute('aria-label')??'')});})()""", remaining) })
-        awaitKeyboardSettled(scenario, "Agent composer Send")
-        tapOwnedControl(scenario, send, withoutEspresso = true)
+        sendFromView(sent)
         awaitDocument(scenario, "the sent prompt became a turn and the held turn ended", """
             (()=>{const texts=${turnTexts()},running=document.querySelectorAll(${JSONObject.quote("$turns[data-running=true]")}).length;
               return texts.length===2 && running===0 && texts[0].includes('Finished the held work.') && texts[1].includes(${JSONObject.quote("Answered: $sent")});})()""", observe = ::observeAgentView)
@@ -4754,9 +4819,32 @@ class NativeWorkspaceTest {
         var phaseStarted = started
         var focusMs = -1L
         var clickMs = -1L
+        var beforeTouch = ""
+        var afterTouch = ""
+        fun pasteFocusEvidence(budget: Long): String {
+            val native = NativeActivityFixture.onActivity(scenario, budget) { activity ->
+                val web = webView(activity.window.decorView)
+                JSONObject().put("present", web != null).put("focused", web?.hasFocus())
+                    .put("windowFocused", web?.hasWindowFocus()).put("textEditor", web?.onCheckIsTextEditor())
+                    .put("attached", web?.isAttachedToWindow).put("imeVisible", SoftKeyboard.visible(activity.window)).toString()
+            }
+            val expression = """
+                (()=>{const f=document.querySelector(${JSONObject.quote(selector)}),r=f?.getBoundingClientRect(),a=document.activeElement;
+                  if(!f||!r)return {present:false,active:a?.tagName};
+                  const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                  return {present:true,focused:a===f,active:a?.tagName,disabled:f.disabled,readOnly:f.readOnly,
+                    hidden:Boolean(f.closest('[hidden],[inert]')),hit:Boolean(hit&&f.contains(hit)),bounds:[r.left,r.top,r.right,r.bottom],
+                    viewport:[innerWidth,innerHeight,visualViewport?.height,visualViewport?.offsetTop],draftLength:f.value.length};})()
+            """
+            val dom = observePasteFocusReadback(budget) { receive -> dispatchEvaluation(scenario, expression, budget, receive) }
+            val evidence = "native=${native ?: "unavailable"} dom=${dom.value ?: "unavailable"} dispatchConfirmed=${dom.dispatchConfirmed} callback=${dom.value != null} domMs=${dom.elapsedMillis}"
+            if (dom.value == null) println("lazysh owned paste focus diagnostic unavailable: phase=$phase $evidence")
+            return evidence
+        }
         fun mark(next: String) { phase = next; phaseStarted = System.nanoTime() }
         fun requireTime() {
             val now = System.nanoTime()
+            if (now >= pasteDeadline && withoutEspresso) println("lazysh owned paste focus: before=$beforeTouch after=$afterTouch final=${pasteFocusEvidence(250)}")
             assertTrue("Owned native paste exceeded its input deadline: phase=$phase totalMs=${TimeUnit.NANOSECONDS.toMillis(now - started)} phaseMs=${TimeUnit.NANOSECONDS.toMillis(now - phaseStarted)} focusMs=$focusMs clickMs=$clickMs", now < pasteDeadline)
         }
         fun remaining() = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)
@@ -4774,11 +4862,14 @@ class NativeWorkspaceTest {
         }) { "Native WebView did not respond before paste" }
         requireTime()
         focusMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
+        if (withoutEspresso) beforeTouch = pasteFocusEvidence(remaining().coerceAtMost(250))
+        requireTime()
         mark("dom-click")
-        if (withoutEspresso) tapOwnedControl(scenario, selector, true)
+        if (withoutEspresso) tapOwnedControl(scenario, selector, true, stableUntil = pasteDeadline)
         else onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
         requireTime()
         clickMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
+        if (withoutEspresso) afterTouch = pasteFocusEvidence(remaining().coerceAtMost(250))
         val inputConstraints = typeTextIntoFocusedView("readiness-only").constraints
         while (true) {
             requireTime()
@@ -4919,6 +5010,8 @@ class NativeWorkspaceTest {
     @Test fun ownedMoshUploadsLargeClipboardImageThroughRealUi() = ownedSshUi(false, requireAttachments = true)
     @Test fun ownedTmuxThroughRealUi() = ownedSshUi(false, requireTmux = true)
     @Test fun ownedTmuxAgentViewThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = true)
+
+    @Test fun ownedTmuxAgentSessionThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = true, requireTmuxAgentSession = true)
     @Test fun ownedTmuxApprovalOpenTerminalThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxApprovals = true)
     @Test fun ownedTmuxControlsWithNativeEngine() {
         Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
@@ -5225,16 +5318,34 @@ class NativeWorkspaceTest {
         """))
     }
 
-    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false) {
+    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false, stableUntil: Long? = null) {
         // Centered, so a sticky bar or the navigation cannot cover the target.
         evaluate(scenario, "(()=>{document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'});return true;})()")
-        val css = JSONArray(evaluate(scenario, """
+        val position = """
             (()=>{const matches=document.querySelectorAll(${JSONObject.quote(selector)});
-              if(matches.length!==1)throw Error('Owned tap target must be unique');
+              if(matches.length!==1)return null;
               const element=matches[0],rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-              if(element.disabled||!element.contains(document.elementFromPoint(x,y)))throw Error('Owned tap target must be enabled and hit-testable');
-              return [x,y,innerWidth];})()
-        """))
+              if(element.disabled||element.closest('[inert],[hidden]')||!element.contains(document.elementFromPoint(x,y)))return null;
+              return [x,y,innerWidth,rect.width,rect.height,innerHeight];})()
+        """
+        val samplePoint = if (stableUntil == null) evaluate(scenario, position) else {
+            // Sub-agent Back restores the parent scroll and work strip asynchronously. Wait for the actual native
+            // tap target, not merely an element that is present at one moving coordinate, within the original deadline.
+            var previous: String? = null
+            var stableSince = System.nanoTime()
+            while (true) {
+                check(System.nanoTime() < stableUntil) { "Owned tap target did not settle within the input deadline" }
+                val sample = evaluateIfPresent(scenario, position, TimeUnit.NANOSECONDS.toMillis(stableUntil - System.nanoTime()).coerceIn(1, 250))
+                val now = System.nanoTime()
+                if (sample == null || sample == "null" || sample != previous) stableSince = now
+                previous = sample
+                if (sample != null && sample != "null" && now - stableSince >= TimeUnit.MILLISECONDS.toNanos(300)) break
+                Thread.sleep(25)
+            }
+            checkNotNull(previous)
+        }
+        check(samplePoint != "null") { "Owned tap target must be unique, enabled and hit-testable" }
+        val css = JSONArray(samplePoint)
         if (!withoutEspresso) {
             tapWebViewAt(css)
             return
@@ -6080,7 +6191,7 @@ class NativeWorkspaceTest {
         closeSoftKeyboard()
     }
 
-    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false, requireStockChat: Boolean = false) {
+    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false, requireStockChat: Boolean = false, requireTmuxAgentSession: Boolean = false) {
         require(!requireTmuxApprovals || (requireTmux && !nativeTmux && !requireTmuxAgent)) { "Owned tmux approvals mode requires the packaged tmux fixture" }
         require(!requireStockChat || (requireSharedHerdr && !nativeHerdr)) { "Stock Chat requires the xterm shared Herdr fixture" }
         require(!requireTmuxAgent || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
@@ -6726,6 +6837,7 @@ class NativeWorkspaceTest {
                     })()""")
                     val tmux = fixture.getJSONObject("tmux")
                     require(requireTmuxAgent == tmux.has("agent")) { "Owned tmux agent fixture mode mismatch" }
+                    require(requireTmuxAgentSession == (tmux.optJSONObject("agent")?.has("sessionSeed") == true)) { "Owned tmux agent session fixture mode mismatch" }
                     require(requireTmuxApprovals == tmux.has("approvals")) { "Owned tmux approvals fixture mode mismatch" }
                     if (requireTmuxApprovals) verifyOwnedTmuxApprovalOpenTerminal(scenario, tmux, name) else if (requireTmuxAgent) verifyOwnedTmuxAgentView(scenario, tmux, name, label) else {
                         verifyOwnedTmux(scenario, tmux, name, nonce, label, nativeTmux || nativeRmux)
