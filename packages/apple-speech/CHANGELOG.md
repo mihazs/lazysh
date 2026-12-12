@@ -1,5 +1,9 @@
 # @lazysh/apple-speech
 
+## 2.45.2
+
+No changes in this release.
+
 ## 2.45.1
 
 No changes in this release.

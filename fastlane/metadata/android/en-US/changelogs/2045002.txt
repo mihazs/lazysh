@@ -1,0 +1,2 @@
+- keep typed keys in order when native input is slow
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.45.2

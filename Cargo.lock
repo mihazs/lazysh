@@ -3949,7 +3949,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "age",
  "axum",
@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-access-lease"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4036,7 +4036,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-account-usage"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "ai-usagebar-core",
  "chrono",
@@ -4053,7 +4053,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-agent"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4090,7 +4090,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-common"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "chrono",
@@ -4108,7 +4108,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-companion-release"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "bytes",
@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-et-transport"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "lazysh-common",
  "prost",
@@ -4140,7 +4140,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-host-base"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "lazysh-access-lease",
  "serde",
@@ -4149,7 +4149,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-mosh-transport"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "cc",
  "cmake",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-notification-client"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4182,7 +4182,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-notifications"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4211,7 +4211,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-parakeet-runtime"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "bzip2",
  "cmake",
@@ -4226,7 +4226,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-share"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "clap",
@@ -4271,7 +4271,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-transcription"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "axum",
  "clap",
@@ -7959,7 +7959,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-lazysh-apple-speech"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "lazysh-common",
  "serde",
@@ -7970,7 +7970,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-lazysh-apple-status"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "lazysh-common",
  "serde",
@@ -7982,7 +7982,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-lazysh-auth-tab"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "serde_json",
  "tauri",
@@ -7991,7 +7991,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-lazysh-display-idle"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "core-foundation-sys",
  "gio",
@@ -8005,7 +8005,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-lazysh-push"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "serde",
  "tauri",
@@ -8014,7 +8014,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-lazysh-vault"
-version = "2.45.1"
+version = "2.45.2"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",
