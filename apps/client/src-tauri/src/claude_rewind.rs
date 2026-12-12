@@ -65,7 +65,7 @@ fn option(row: &str) -> Option<(Option<char>, usize, &str)> {
     };
     let (number, label) = rest.split_once(". ")?;
     let number = number.parse::<usize>().ok()?;
-    (number >= 1 && number <= 6 && !label.is_empty()).then_some((marked, number, label))
+    ((1..=6).contains(&number) && !label.is_empty()).then_some((marked, number, label))
 }
 fn selection(row: usize, text: &str, summary: bool) -> Selection {
     Selection {
@@ -268,8 +268,8 @@ pub(super) fn rewind_frame(row: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rewind_fixture_data::capture;
     use super::*;
+    use crate::claude_rewind_fixture_data::capture;
     use ClaudeRewindAction as Key;
     fn rows(capture: &str) -> Vec<String> {
         capture.lines().skip(1).map(str::to_owned).collect()

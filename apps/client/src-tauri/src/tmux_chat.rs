@@ -1,5 +1,7 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
+#[cfg(test)]
+use crate::claude_rewind_fixture_data as rewind_fixture_data;
 use lazysh_common::codex_async_question::{
     async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
     async_other_text_fits, async_queue_seen, async_text_draft_seen, async_text_seen,
@@ -13,9 +15,6 @@ use lazysh_common::codex_blocking_question::{
 use serde::Deserialize;
 #[path = "claude_rewind.rs"]
 mod claude_rewind;
-#[cfg(test)]
-#[path = "claude_rewind_fixture_data.rs"]
-mod rewind_fixture_data;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]

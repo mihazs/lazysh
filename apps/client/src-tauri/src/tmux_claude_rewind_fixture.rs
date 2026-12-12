@@ -1,8 +1,7 @@
 //! Native receipt-bound SSH/tmux confirmation acceptance, using only an owned synthetic editor.
 use super::*;
+use crate::claude_rewind_fixture_data as data;
 use serde_json::json;
-#[path = "claude_rewind_fixture_data.rs"]
-mod data;
 
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, tmux and Python 3"]
