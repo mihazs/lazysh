@@ -109,12 +109,11 @@ fn append_member(
 pub(super) struct Entry {
     pub event: String,
     pub group: Value,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_event: bool,
 }
-fn entry<'a>(entries: &'a [Entry], event: &str) -> Option<&'a Value> {
-    entries
-        .iter()
-        .find(|entry| entry.event == event)
-        .map(|entry| &entry.group)
+fn entry<'a>(entries: &'a [Entry], event: &str) -> Option<&'a Entry> {
+    entries.iter().find(|entry| entry.event == event)
 }
 /// Own one named provider block. Foreign blocks remain raw values and are never claimed.
 pub(super) fn rewrite_named(input: &str, previous: &[Entry], desired: &[Entry]) -> Result<String> {
@@ -195,6 +194,26 @@ fn event_map(root: &RawValue, standalone: bool) -> Result<Option<&RawValue>> {
             .map(|(_, value)| value))
     }
 }
+/// An absent event is ours only if this plan creates it, or the previous receipt proved it.
+pub(super) fn mark_created_events(
+    input: &str,
+    previous: &[Entry],
+    desired: &mut [Entry],
+) -> Result<()> {
+    let events = event_map(document(input)?, false)?
+        .map(|hooks| decode::<Object<'_>>(hooks.get()))
+        .transpose()?;
+    for entry in desired {
+        entry.created_event = previous
+            .iter()
+            .any(|old| old.event == entry.event && old.created_event)
+            || !events
+                .as_ref()
+                .is_some_and(|events| events.0.iter().any(|(key, _)| key == &entry.event));
+    }
+    Ok(())
+}
+
 fn rewrite_map(
     input: &str,
     previous: &[Entry],
@@ -238,9 +257,11 @@ fn rewrite_map(
         .collect();
     let mut changes = Vec::new();
     let mut new_events = Vec::new();
+    let mut empty_events = Vec::new();
     for name in names {
-        let old = entry(previous, name);
-        let new = entry(desired, name);
+        let before = entry(previous, name);
+        let old = before.map(|entry| &entry.group);
+        let new = entry(desired, name).map(|entry| &entry.group);
         let array = events
             .0
             .iter()
@@ -281,13 +302,22 @@ fn rewrite_map(
         let mut removed = new.map_or_else(Vec::new, |new| legacy_twins(&values, new, index));
         if let (Some(index), None) = (index, new) {
             removed.push(index);
+            if !standalone && groups.len() == 1 && before.is_some_and(|entry| entry.created_event) {
+                empty_events.push(name);
+            }
         }
         removed.sort_unstable();
-        changes.extend(
-            removals(input, &groups, &removed)?
-                .into_iter()
-                .map(|range| (range, String::new())),
-        );
+        if !removed.is_empty() {
+            let spans = groups
+                .iter()
+                .map(|value| span(input, value))
+                .collect::<Result<Vec<_>>>()?;
+            changes.extend(
+                removals(&spans, &removed)
+                    .into_iter()
+                    .map(|range| (range, String::new())),
+            );
+        }
         match (index, new) {
             (Some(index), Some(new)) if Some(new) != old => {
                 changes.push((span(input, groups[index])?, encoded(new)?));
@@ -317,12 +347,38 @@ fn rewrite_map(
     for (range, text) in changes {
         output.replace_range(range, &text);
     }
+    if !empty_events.is_empty() {
+        prune_empty_events(&mut output, &empty_events)?;
+    }
     document(&output)?;
     Ok(output)
 }
 
-/// The spans that delete the groups at `removed` (ascending) together with one separator each, so the array stays valid.
-fn removals(input: &str, groups: &[&RawValue], removed: &[usize]) -> Result<Vec<Range<usize>>> {
+fn prune_empty_events(input: &mut String, names: &[&str]) -> Result<()> {
+    let hooks = event_map(document(input)?, false)?.ok_or(Fault::Invalid)?;
+    let mut preceding = span(input, hooks)?.start + 1;
+    let mut spans = Vec::new();
+    let mut removed = Vec::new();
+    for (key, raw) in decode::<Object<'_>>(hooks.get())?.0 {
+        let value = span(input, raw)?;
+        let start = preceding
+            + input[preceding..value.start]
+                .find('"')
+                .ok_or(Fault::Invalid)?;
+        if names.contains(&key.as_str()) && decode::<Vec<&RawValue>>(raw.get())?.is_empty() {
+            removed.push(spans.len());
+        }
+        spans.push(start..value.end);
+        preceding = value.end;
+    }
+    for range in removals(&spans, &removed).into_iter().rev() {
+        input.replace_range(range, "");
+    }
+    Ok(())
+}
+
+/// Delete the selected spans and one separator per item in a JSON array or object.
+fn removals(spans: &[Range<usize>], removed: &[usize]) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut at = 0;
     while at < removed.len() {
@@ -333,15 +389,15 @@ fn removals(input: &str, groups: &[&RawValue], removed: &[usize]) -> Result<Vec<
             last += 1;
         }
         at += 1;
-        ranges.push(if last + 1 < groups.len() {
-            span(input, groups[first])?.start..span(input, groups[last + 1])?.start
+        ranges.push(if last + 1 < spans.len() {
+            spans[first].start..spans[last + 1].start
         } else if first > 0 {
-            span(input, groups[first - 1])?.end..span(input, groups[last])?.end
+            spans[first - 1].end..spans[last].end
         } else {
-            span(input, groups[first])?.start..span(input, groups[last])?.end
+            spans[first].start..spans[last].end
         });
     }
-    Ok(ranges)
+    ranges
 }
 fn command_pointer(group: &Value) -> Option<&'static str> {
     ["/hooks/0/command", "/command"]
