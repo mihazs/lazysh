@@ -290,8 +290,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   /** Chooses one option, or cancels the dialog (no target), only while the screen still shows the dialog the person chose from. Moving the highlight
    * comes first and is read back: Enter is pressed only once the dialog shows the chosen option highlighted. Each key carries the rows of the dialog
    * as just read, and the host reads the pane again right before pressing it: a pane that no longer shows exactly that dialog gets nothing. */
-  async function answer(target?: number, customText?: string) {
+  async function answer(selection?: number | 'previous' | 'next', customText?: string) {
     const {dialog: before, terminal: screen, control: bound} = latest.current;
+    const target = typeof selection === 'number' ? selection : undefined;
+    const page = typeof selection === 'string' ? selection : undefined;
+    if (page && (busy || !before?.modelScroll?.[page])) return;
     if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
     const custom = customText !== undefined;
     if (custom && (!bound.inspectAsyncOther || !bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
@@ -320,11 +323,14 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     tapped = dialogNow();
     if (!current() || latest.current.control !== bound || !tapped) {finish('stale'); return;}
     confirmed = tapped;
-    const rows = target === undefined ? 0 : target - before.highlighted;
+    if (page && JSON.stringify(tapped.rows) !== JSON.stringify(before.rows)) {finish('stale'); return;}
+    // Paging stops at the first unseen row; choosing a model is a separate action.
+    const rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
     if (rows !== 0) {
       if (!await bound.answer({kind: 'pick', rows, enter: false, ...tapped.across ? {across: true} : {}, seen: tapped.rows})) {refused(); return;}
-      if (!await settles(highlightsChosen)) {finish('notMoved'); return;}
+      if (!await settles(page ? () => !onScreen() : highlightsChosen)) {finish('notMoved'); return;}
     }
+    if (page) {finish('idle'); return;}
     if (customText !== undefined) {
       // The expected echo changes the option label and signature; hold the dock and require the exact new row instead.
       otherFlight.current=true;
@@ -386,6 +392,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const blockingSupported=!!blockingScreen&&control?.blockingNotes===true&&(blockingScreen.page?.total===1||control.blockingPages===true);
   const unavailableNotes=!!blockingScreen&&!blockingSupported&&!blockingScreen.notes&&blockingScreen.confirmation===undefined;
   const actions = [
+    ...dialog?.modelScroll?.previous ? [{id: 'model-previous', label: t('agentPickerModelAbove'), disabled: busy, onClick: () => void answer('previous')}] : [],
+    ...dialog?.modelScroll?.next ? [{id: 'model-next', label: t('agentPickerModelBelow'), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
@@ -425,7 +433,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
-    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
+    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more && !dialog.modelScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
