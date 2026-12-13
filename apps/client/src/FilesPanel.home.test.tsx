@@ -28,7 +28,7 @@ beforeEach(() => {
     throw new Error(`Unexpected command ${command}`);
   });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 async function go(path: string) {
   fireEvent.change(screen.getByLabelText(t('filesDirectory')), {target: {value: path}});
@@ -61,6 +61,7 @@ it('says why another user\'s home and a missing directory do not open', async ()
 
 it('opens the file an Agent view card names: its folder is listed and its text shown, and a missing file leaves the folder', async () => {
   const taken = vi.fn();
+  const errors = vi.spyOn(console, 'error');
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     const {path} = args as {path: string};
     if (command === 'list_directory') return path === '/srv/app/src' ? [{name: 'a.ts', isDir: false, size: 9}, {name: 'b.ts', isDir: false, size: 1}] : [];
@@ -69,6 +70,8 @@ it('opens the file an Agent view card names: its folder is listed and its text s
   });
   render(<FilesPanel sessionId="ssh:card-target" target="/srv/app/src/a.ts" onTarget={taken} />);
   await screen.findByText('text of /srv/app/src/a.ts');
+  expect((screen.getByRole('button', {name: t('filesDownload')}) as HTMLButtonElement).disabled).toBe(false);
+  expect(errors.mock.calls.some(([message]) => String(message).includes('Encountered two children with the same key'))).toBe(false);
   expect((screen.getByLabelText(t('filesDirectory')) as HTMLInputElement).value).toBe('/srv/app/src');
   expect(taken).toHaveBeenCalledTimes(1);
   expect(lists()).toEqual(['/srv/app/src']);

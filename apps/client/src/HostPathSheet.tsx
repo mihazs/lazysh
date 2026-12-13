@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 import {t, useUi} from './i18n/core';
 import {captureUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import {useProtectedApi} from './access';
@@ -13,19 +13,29 @@ export default function HostPathSheet({sessionId, path, line, onCopy, onClose}: 
   const api = useProtectedApi(nativeApi);
   const [preview, setPreview] = useState<FileContent | null>(null);
   const [error, setError] = useState<UiErrorCause | null>(null);
-  useEffect(() => { setPreview(null); setError(null); }, [path]);
-  async function view() {
+  const request = useRef(0);
+  useLayoutEffect(() => {
+    setPreview(null);
     setError(null);
-    try { setPreview({path, text: await api.readFile(sessionId, path)}); }
-    catch (failure) { setError(captureUiError(failure)); }
+    return () => { request.current++; };
+  }, [sessionId, path]);
+  async function view() {
+    const current = ++request.current;
+    setError(null);
+    try {
+      const text = await api.readFile(sessionId, path);
+      if (current === request.current) setPreview({path, text});
+    } catch (failure) {
+      if (current === request.current) setError(captureUiError(failure));
+    }
   }
   return <div className="terminal-consent" role="region" aria-label={t('terminalPathRegion')}>
     <p>{path}{line !== undefined && <> · {t('terminalPathLine', {line: String(line)})}</>}</p>
-    <HostFileActions key={path} sessionId={sessionId} path={path}/>
+    <HostFileActions key={`actions:${path}`} sessionId={sessionId} path={path}/>
     {viewsAsText(path) && <button type="button" onClick={() => void view()}>{t('terminalViewFile')}</button>}
     <button type="button" onClick={() => onCopy(path)}>{t('terminalCopyPath')}</button>
     <button type="button" onClick={onClose}>{t('terminalDismissPath')}</button>
     {error !== null && <p className="inline-error" role="alert">{uiErrorText(error)}</p>}
-    {preview && <FilePreview key={preview.path} content={preview}/>}
+    {preview && <FilePreview key={`preview:${preview.path}`} content={preview}/>}
   </div>;
 }
