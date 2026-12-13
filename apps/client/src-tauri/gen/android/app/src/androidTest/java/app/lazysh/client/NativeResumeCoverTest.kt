@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tauri.plugin.Channel
@@ -78,6 +79,14 @@ class NativeResumeCoverTest {
                 assertEquals(View.INVISIBLE, blank.visibility)
                 assertEquals(View.GONE, coverView("logo").visibility)
                 assertEquals("A confirmed lock must retain its unlock action", View.VISIBLE, coverView("unlock").visibility)
+                val status = coverView("status") as TextView
+                val normal = status.text.toString()
+                type.getMethod("failure").invoke(cover)
+                val failure = status.text.toString()
+                assertNotEquals("A cancelled unlock explains why the app is still locked", normal, failure)
+                assertEquals(false, apply.invoke(cover, false, true, 2L, 1L))
+                assertEquals("A stale unlock leaves the failure visible", failure, status.text.toString())
+                assertEquals(View.VISIBLE, coverView("unlock").visibility)
                 assertEquals(true, apply.invoke(cover, false, true, 2L, 0L))
                 assertEquals(View.VISIBLE, blank.visibility)
                 assertHeldAsStartup(coverView("logo"), coverView("unlock"), coverView("title"))
@@ -121,7 +130,15 @@ class NativeResumeCoverTest {
             scenario.onActivity { activity ->
                 val cover = requireNotNull(controller)
                 val blank = requireNotNull(recreated)
-                assertEquals(true, apply.invoke(cover, false, false, 5L, 1L))
+                val status = type.getDeclaredField("status").apply { isAccessible = true }.get(cover) as TextView
+                val normal = status.text.toString()
+                assertEquals(true, apply.invoke(cover, true, true, 5L, 1L))
+                type.getMethod("failure").invoke(cover)
+                assertNotEquals(normal, status.text.toString())
+                assertEquals(true, apply.invoke(cover, false, true, 6L, 1L))
+                assertEquals(true, apply.invoke(cover, true, true, 7L, 1L))
+                assertEquals("A new lock has no error from the previous unlock", normal, status.text.toString())
+                assertEquals(true, apply.invoke(cover, false, false, 8L, 1L))
                 assertTrue("Disabling policy restores normal screenshot behavior",
                     activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0)
                 (blank.parent as? ViewGroup)?.removeView(blank)
