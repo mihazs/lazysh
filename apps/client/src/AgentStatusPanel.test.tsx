@@ -182,14 +182,19 @@ describe('AgentStatusPanel from the companion work list', () => {
     rerender(<AgentStatusPanel messages={session} />);
     expect(screen.getByRole('button', {name: '3 running'})).toBeTruthy();
   });
-  it('offers Open conversation only on a sub-agent whose own conversation the host found', () => {
+  it('leaves the verified sub-agent conversation openable when the last task completes', () => {
     vi.useFakeTimers({now: clock});
     const opened: string[] = [];
-    render(<AgentStatusPanel messages={[]} onOpen={item => opened.push(item.childPath!)}
-      work={[{...work[2], childPath: '/s/subagents/agent-1.jsonl'}, {...work[1], kind: 'agent', id: 'x', title: 'No files yet'}]} />);
+    const linked = {...work[2], childPath: '/s/subagents/agent-1.jsonl'};
+    const unlinked = [1, 2, 3].map(index => ({...work[2], id: `recent-${index}`, startedAt: agoIso(index * 1000)}));
+    const panel = (linkedWork: WorkItem) => <AgentStatusPanel messages={[]} onOpen={item => opened.push(item.childPath!)}
+      work={[linkedWork, ...unlinked]} />;
+    const {rerender} = render(panel({...linked, state: 'running'}));
     fireEvent.click(screen.getByRole('button', {name: '1 running'}));
-    expect(screen.getAllByRole('button', {name: 'Open conversation'})).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', {name: 'Open conversation'}));
+    const button = screen.getByRole('button', {name: 'Open conversation'});
+    rerender(panel(linked));
+    expect(screen.getByRole('button', {name: 'Open conversation'})).toBe(button);
+    fireEvent.click(button);
     expect(opened).toEqual(['/s/subagents/agent-1.jsonl']);
   });
   it('lists a Codex sub-agent with its nickname and role, and a stopped one as stopped, each beside its title', () => {
