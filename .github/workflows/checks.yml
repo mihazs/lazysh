@@ -2146,6 +2146,9 @@ jobs:
             kill "$watchdog_pid" 2>/dev/null || true;
             wait "$watchdog_pid" 2>/dev/null || true;
             if (( result != 0 )); then
+            if [[ "$LAZYSH_ANDROID_RUNTIME_OWNER" == guarded ]]; then
+            capture owned-app-lifecycle bash .github/scripts/android-app-lifecycle.sh;
+            fi;
             capture kernel-load adb shell "date -u; cat /proc/uptime /proc/loadavg /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory";
             capture cpu-load adb shell dumpsys cpuinfo;
             capture lastanr adb shell dumpsys activity lastanr;
