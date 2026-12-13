@@ -3,7 +3,7 @@ import {createPortal} from "react-dom";
 import {Plus, Trash2, X} from "lucide-react";
 import {toolbarIcons} from "./toolbarIcons";
 import {t} from "./i18n/core";
-import {discreteGestureActions, maxToolbarRows, toolbarFromRows, toolbarKeyHeights, toolbarKeyHasAlternate, toolbarKeyLabel, toolbarKeys, toolbarRows, type GestureAction, type Preferences, type ToolbarKey} from "./preferences";
+import {afterPreferenceSave, discreteGestureActions, maxToolbarRows, toolbarFromRows, toolbarKeyHeights, toolbarKeyHasAlternate, toolbarKeyLabel, toolbarKeys, toolbarRows, type GestureAction, type Preferences, type ToolbarKey} from "./preferences";
 import GestureBindingField from "./GestureBindingField";
 import {findToolbarKey, placeToolbarKey, removeToolbarKey, resizeToolbarRows, toolbarCells, toolbarStepSlot, type ToolbarRows, type ToolbarSlot, type ToolbarStep} from "./toolbarLayout";
 import "./ToolbarKeysEditor.css";
@@ -58,7 +58,7 @@ function scroller(element: HTMLElement | null): HTMLElement {
   return document.scrollingElement as HTMLElement ?? document.documentElement;
 }
 
-export default function ToolbarKeysEditor({preferences, update}: {preferences: Preferences; update: (patch: Partial<Preferences>) => boolean}) {
+export default function ToolbarKeysEditor({preferences, update}: {preferences: Preferences; update: (patch: Partial<Preferences>) => boolean | Promise<boolean>}) {
   const rows = toolbarRows(preferences.toolbar);
   const keyHeight = preferences.toolbarKeyHeight ?? toolbarKeyHeights.default;
   const [selected, setSelected] = useState<ToolbarKey>();
@@ -74,9 +74,10 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
 
   function show(next: Drag | undefined) { dragRef.current = next; setDrag(next); }
   function commit(next: ToolbarRows, message: string, focus?: Focus) {
-    if (!update({toolbar: toolbarFromRows(next)})) return;
-    focusAfter.current = focus;
-    setAnnouncement(message);
+    afterPreferenceSave(update({toolbar: toolbarFromRows(next)}), () => {
+      focusAfter.current = focus;
+      setAnnouncement(message);
+    });
   }
   function place(key: ToolbarKey, slot: ToolbarSlot, from: Source, focus?: Focus) {
     const next = placeToolbarKey(rows, key, slot), at = findToolbarKey(next, key)!;

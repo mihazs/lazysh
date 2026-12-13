@@ -339,7 +339,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const toolbarVisible = toolbarOverride ?? (phone && preferences.toolbarHidden !== undefined ? !preferences.toolbarHidden : !(preferences.autoHideToolbar && desktopPointer));
   function setToolbarShown(shown: boolean) {
     if (!phone) {setToolbarOverride(shown); return;}
-    try {savePreferences({...preferences, toolbarHidden: !shown}); setToolbarOverride(null);} catch {setToolbarOverride(shown);}
+    try {void savePreferences(previous=>({...previous, toolbarHidden: !shown}))?.catch(()=>setToolbarOverride(shown)); setToolbarOverride(null);} catch {setToolbarOverride(shown);}
   }
   // Auto: phones with a multiplexer, while the key toolbar is shown and there is something to switch between. Always: whenever attached.
   const tabStripMode = preferences.tabStrip ?? "auto";
@@ -1244,7 +1244,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       if (!preferences.pinchZoom || Math.abs(scale - 1) < pinchResize) return false;
       const fontSize = Math.max(10, Math.min(32, Math.round(start.fontSize * scale)));
       if (fontSize !== preferences.fontSize) {
-        try {savePreferences({...preferences, fontSize});} catch {reportError(new LocalUiError('terminalFontSaveFailed'));}
+        const failed=()=>reportError(new LocalUiError('terminalFontSaveFailed'));
+        try {void savePreferences(previous=>({...previous, fontSize}))?.catch(failed);} catch {failed();}
       }
       return true;
     }

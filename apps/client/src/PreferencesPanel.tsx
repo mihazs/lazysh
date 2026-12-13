@@ -71,9 +71,13 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
     setFontBusy(true); setError("");
     try {await action();} catch (error) {if(current())setError(fontErrorCause(error));} finally {fontOperation.current=false;if(current())setFontBusy(false);}
   }
-  function update(patch: Partial<Preferences>) {
-    try { savePreferences({ ...preferences, ...patch }); setError(""); return true; }
-    catch { setError(new LocalUiError('preferencesSettingsCouldNotBeSavedOnThisDevice')); return false; }
+  function update(patch: Partial<Preferences> | ((previous: Preferences) => Partial<Preferences>), saved = () => {}) {
+    const success = () => {setError(""); saved(); return true;};
+    const failure = () => {setError(new LocalUiError('preferencesSettingsCouldNotBeSavedOnThisDevice')); return false;};
+    try {
+      const write = savePreferences(previous => ({...previous, ...(typeof patch === "function" ? patch(previous) : patch)}));
+      return write ? write.then(success, failure) : success();
+    } catch {return failure();}
   }
   async function languageAction(action:()=>Promise<void>) {
     try {await action();if(current())setLanguageError(undefined);}
@@ -206,7 +210,7 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
       <ul>{preferences.snippets.map((snippet, index) => <li key={index}><span>{snippet.label}</span><button aria-label={t("preferencesRemoveSnippetValue1", {value1: snippet.label})} onClick={() => update({snippets: preferences.snippets.filter((_, i) => i !== index)})}>{t("appRemove")}</button></li>)}</ul>
       <label>{t("preferencesSnippetName")}<input maxLength={32} value={label} onChange={e => setLabel(e.target.value)} /></label>
       <label>{t("preferencesSnippetText")}<textarea maxLength={2048} value={text} onChange={e => setText(e.target.value)} /></label>
-      <button disabled={!label.trim() || !text} onClick={() => { if (update({snippets: [...preferences.snippets, {label: label.trim(), text}]})) { setLabel(""); setText(""); } }}>{t("preferencesAddSnippet")}</button>
+      <button disabled={!label.trim() || !text} onClick={() => update(previous => ({snippets: [...previous.snippets, {label: label.trim(), text}]}), () => {setLabel(value => value === label ? "" : value); setText(value => value === text ? "" : value);})}>{t("preferencesAddSnippet")}</button>
 
 </>},
 {id:"preferencesKeyboardChords",title:t("preferencesKeyboardChords"),parent:"input",value:count(preferences.chords),content:<>
@@ -214,10 +218,7 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
       <p>{t("preferencesSendUpTo8StepsCBST")}</p>
       <ul>{preferences.chords.map((chord, index) => <li key={index}><span>{chord.label}: {chord.keys}</span><button aria-label={t("preferencesRemoveChordValue1", {value1: chord.label})} onClick={() => update({chords: preferences.chords.filter((_, i) => i !== index)})}>{t("appRemove")}</button></li>)}</ul>
       <label>{t("preferencesChordName")}<input maxLength={32} value={chordLabel} onChange={e => setChordLabel(e.target.value)} /></label>
-      <ChordBuilder disabled={!chordLabel.trim()} clearAfterSave onSave={keys => {
-        if (!update({chords: [...preferences.chords, {label: chordLabel.trim(), keys}]})) return false;
-        setChordLabel(''); return true;
-      }} />
+      <ChordBuilder disabled={!chordLabel.trim()} clearAfterSave onSave={keys => update(previous => ({chords: [...previous.chords, {label: chordLabel.trim(), keys}]}), () => setChordLabel(value => value === chordLabel ? "" : value))} />
 
 </>},
 {id:"accountUsage",section:"agents",title:t("preferencesCategoryAccountUsage"),value:t(usageItemLabels[usageItem]),content:<>
