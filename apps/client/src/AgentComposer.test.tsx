@@ -647,6 +647,31 @@ it('pastes an image into the draft as a numbered token and delivers the uploaded
   await waitFor(()=>expect(box().value).toBe('[Image #1] '));
 });
 
+it('retries a refused attachment prompt without replacing the visible token',async()=>{
+  let refused=true;
+  let accept:()=>void=()=>{};
+  const acknowledgment=new Promise<void>(resolve=>{accept=resolve;});
+  stockHerdr(()=>{
+    if(refused)throw {kind:'disconnected',message:'Session closed'};
+    return acknowledgment;
+  });
+  mountStock();const sent=uploads();
+  fireEvent.paste(box(),{clipboardData:{files:[png()]}});
+  const token='[Image #1]';
+  await waitFor(()=>expect(box().value.trim()).toBe(token));
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+  await screen.findByRole('alert');
+  refused=false;
+  await clickNoticeRetry();
+  expect(box().value.trim()).toBe(token);
+  expect(chips()).toHaveLength(1);
+  await waitFor(()=>expect(agentInputs()).toHaveLength(2));
+  expect(agentInputs()[1]).toEqual(agentInputs()[0]);
+  expect(sent).toEqual(['shot.png']);
+  await act(async()=>accept());
+  await waitFor(()=>expect(box().value).toBe(''));
+});
+
 it('adds selected files directly to the prompt and opens no panel above the field',async()=>{
   await bound(own());const sent=uploads();
   fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));

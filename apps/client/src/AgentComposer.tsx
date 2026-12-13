@@ -295,10 +295,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       control!.send(seen?{text,seen}:undefined);return;
     }
   }
-  // One explicit second try: bind again and send the draft once. A draft edited since the failure is put back first.
+  // Compare what reaches the host so an unchanged attachment token can retry without being replaced by its path.
   function retry() {
     if(!control || holdSend || blocked || uncertainDraft || !validTerminalDraft(text,bytes))return;
-    if(receipt && draft!==receipt.text){edit(receipt.text);return;}
+    if(receipt && text!==receipt.text){edit(receipt.text);return;}
     if(retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
       if(control.ready)submit();else control.rebind?.();
       return;
