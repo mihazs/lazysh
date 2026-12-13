@@ -175,6 +175,8 @@ impl History {
         let mut file = self.access.file(&source.path)?;
         source.snapshot.same_file(&file)?;
         file.seek(SeekFrom::Start(offset))?;
+        #[cfg(test)]
+        let file = super::mutation_observer::ObservedRead(&mut file);
         let mut reader = BufReader::new(file.take(source.end - offset));
         let line = super::read_record_line_bounded(&mut reader, MAX_RECORD)?;
         if line.last() != Some(&b'\n') {
@@ -270,10 +272,15 @@ impl History {
         }
         Ok(index.finish())
     }
-    pub fn verify(&self) -> Result<()> {
+    fn verify_directories(&self) -> Result<()> {
         for (path, before) in &self.directories {
             before.same_file(&self.access.directory(path)?)?;
         }
+        Ok(())
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        self.verify_directories()?;
         for source in &self.sources {
             if let Some(bytes) = &source.bytes {
                 conversation::verify_captured_with(
@@ -351,8 +358,12 @@ fn read_with(
     if history.requires_index {
         history.indexed = Some(history.validate_full_stream(images)?);
         history.requires_index = false;
+        // The index pass checked every captured source digest and identity. Page
+        // projection checks the full prefix again after reading the selected records.
+        history.verify_directories()?;
+    } else {
+        history.verify()?;
     }
-    history.verify()?;
     Ok(history)
 }
 
@@ -786,6 +797,53 @@ mod tests {
         assert!(history.read_indexed_record(&key, &hash).is_err());
         fs::write(&path, original).unwrap();
         history.verify().unwrap();
+    }
+
+    #[test]
+    fn indexed_page_rejects_an_earlier_rewrite_and_excludes_a_concurrent_append() {
+        use super::super::{
+            conversation_window_large, mutation_observer, window::Window, TranscriptAgent,
+        };
+        use std::io::BufWriter;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("selected.jsonl");
+        let header = b"{\"type\":\"session_meta\",\"payload\":{\"id\":\"22222222-2222-4222-8222-222222222222\"}}\n";
+        let hidden = serde_json::json!({"type":"response_item","payload":{"type":"hidden","data":"x".repeat(1024 * 1024)}}).to_string();
+        let hidden_offset = (header.len() + hidden.find('x').unwrap()) as u64;
+        let mut file = BufWriter::new(fs::File::create(&path).unwrap());
+        file.write_all(header).unwrap();
+        for _ in 0..17 {
+            writeln!(file, "{hidden}").unwrap();
+        }
+        let message = |text| serde_json::json!({"type":"event_msg","payload":{"type":"agent_message","message":text}});
+        writeln!(file, "{}", message("captured tail")).unwrap();
+        file.flush().unwrap();
+        drop(file);
+        let captured_len = fs::metadata(&path).unwrap().len();
+        assert!(captured_len > MAX_BYTES as u64);
+
+        let appended = path.clone();
+        let next = message("appended tail");
+        mutation_observer::set(move || {
+            let mut file = fs::OpenOptions::new().append(true).open(appended).unwrap();
+            writeln!(file, "{next}").unwrap();
+        });
+        let read = || {
+            conversation_window_large(&path, TranscriptAgent::Codex, 1, false, &Window::Tail, true)
+        };
+        let page = read().unwrap();
+        assert!(fs::metadata(&path).unwrap().len() > captured_len);
+        assert_eq!(page.next_offset, captured_len);
+        assert_eq!(page.messages[0]["blocks"][0]["text"], "captured tail");
+
+        let rewritten = path.clone();
+        mutation_observer::set(move || {
+            let mut file = fs::OpenOptions::new().write(true).open(rewritten).unwrap();
+            file.seek(SeekFrom::Start(hidden_offset)).unwrap();
+            file.write_all(b"y").unwrap();
+        });
+        assert!(matches!(read(), Err(Error::InvalidEvent)));
     }
 
     #[test]
