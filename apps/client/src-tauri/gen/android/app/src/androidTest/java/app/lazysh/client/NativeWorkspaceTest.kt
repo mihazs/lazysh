@@ -4105,10 +4105,13 @@ class NativeWorkspaceTest {
             (()=>{const texts=${turnTexts()},running=document.querySelectorAll(${JSONObject.quote("$turns[data-running=true]")}).length;
               return texts.length===2 && running===0 && texts[0].includes('Finished the held work.') && texts[1].includes(${JSONObject.quote("Answered: $sent")});})()""", observe = ::observeAgentView)
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
-        awaitDocument(scenario, "Android Back from the bound Agent view shows the same terminal and node", terminalOriginal(height))
-        // The pane shows the sent prompt once; the agent's own log counts the deliveries.
-        assertEquals("The prompt sent from the Agent view must show once in the pane", "true", evaluate(scenario,
-            "Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen')).some(x=>x.textContent.split(${JSONObject.quote("> $sent")}).length===2)"))
+        val original = terminalOriginal(height)
+        // The original node can be visible before its queued output is painted. The agent log independently counts deliveries.
+        val matches = """(()=>{const screen=document.querySelector('.xterm[data-agent-view-original] .xterm-screen');
+            return screen ? screen.textContent.split(${JSONObject.quote("> $sent")}).length-1 : null;})()"""
+        awaitDocument(scenario, "Android Back restores the original terminal with one sent prompt echo",
+            "($original) && ($matches)===1",
+            observe = { remaining -> evaluate(scenario, "JSON.stringify({original:($original),matches:($matches)})", remaining) })
         typeInTerminal(typed, "after the Agent view")
         switchTo("Agent")
         // One follow interval is 2 s; the SSH exec round trip and the shared runner's slack stay inside five.
