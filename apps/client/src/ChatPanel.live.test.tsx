@@ -34,6 +34,14 @@ const sizedList=()=>{
   Object.defineProperty(list,'scrollHeight',{configurable:true,get:()=>2000});Object.defineProperty(list,'clientHeight',{configurable:true,value:400});
   return list;
 };
+async function jumpToStart() {
+  const list=sizedList();
+  list.scrollTop=100;
+  fireEvent.scroll(list);
+  fireEvent.click(screen.getByRole('button',{name:'Jump to start'}));
+  await advance(0);
+  return list;
+}
 function render_(sessionId='host',shown=true,onOpenCompanion?:()=>void) {
   const bound={agent:'claude' as const,path:'/host/session.jsonl'};
   const view=render(<ChatPanel sessionId={sessionId} shown={shown} bound={bound} timeline onOpenCompanion={onOpenCompanion}/>);
@@ -70,6 +78,49 @@ it('reports exact receipt identities from newest watch frames and replaces them 
   expect(proof()).toEqual({latest:true,prompts:[{id:'new',sha256:other}],messageIds:['new'],queued:[]});
   view.rerender(<ChatPanel sessionId="host" bound={bound} timeline shown={false} onPrompts={onPrompts}/>);
   await advance(0);expect(proof()).toEqual({latest:false,prompts:[],messageIds:[],queued:[]});
+});
+
+it('keeps the live Codex prompt queue current while the transcript shows an older page', async()=>{
+  const onPrompts=vi.fn<(...args:unknown[])=>void>();
+  const bound={agent:'codex' as const,path:'/host/queue.jsonl'};
+  const earliest=text('earlier','user','Earlier prompt');
+  poll={...polled(...first),agent:'codex',truncated:true};
+  const fallback=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_transcript' && (args as {window?:{fromStart?:boolean}}).window?.fromStart)
+      return {...polled(earliest),agent:'codex',hasNewer:true};
+    return fallback(command,args);
+  });
+  render(<ChatPanel sessionId="host" bound={bound} timeline onPrompts={onPrompts}/>);
+  await advance(0);
+  await send({...hello,agent:'codex'});
+  await send({...snapshot(1,1,first.map(message=>entry(message))),truncated:true});
+  const list=await jumpToStart();
+  const oldArticle=screen.getByText('Earlier prompt').closest('article');
+  list.scrollTop=80;
+
+  const queued={text:'A newly queued prompt',promptSha256:'a'.repeat(64)};
+  const latestPatch=entry(text('newer','assistant','A reply from the newest page'));
+  const noReceipt={latest:false,prompts:[],messageIds:[],queued:[]};
+  const expectQueue=(texts:string[])=>expect(onPrompts).toHaveBeenLastCalledWith(['Earlier prompt'],texts,noReceipt);
+  await send(delta(1,2,[latestPatch],{queued:[queued]}));
+  expect(screen.getByRole('region',{name:'Queued messages'}).textContent).toContain(queued.text);
+  expectQueue([queued.text]);
+  await send(delta(1,3,[]));
+  expectQueue([queued.text]);
+  await send(delta(1,4,[],{queued:[]}));
+  expectQueue([]);
+  expect(screen.queryByRole('region',{name:'Queued messages'})).toBeNull();
+
+  await send(delta(1,5,[],{queued:[queued]}));
+  expectQueue([queued.text]);
+  await send(snapshot(2,6,[latestPatch]));
+  expectQueue([]);
+  expect(screen.queryByRole('region',{name:'Queued messages'})).toBeNull();
+  expect(screen.getByText('Earlier prompt').closest('article')).toBe(oldArticle);
+  expect(screen.queryByText('A reply from the newest page')).toBeNull();
+  expect(list.scrollTop).toBe(80);
+  expect(calls('agent_transcript')).toHaveLength(2);
 });
 
 describe('a conversation bound by the companion reference',()=>{
@@ -124,10 +175,7 @@ describe('a bound conversation with a live watch',()=>{
       poll = {...polled(...first),truncated:true};
       render_();await advance(0);await send(hello);
       await send({...snapshot(1,1,first.map(message=>entry(message))),work:[task],truncated:true});
-      const list = sizedList();
-      list.scrollTop=100;fireEvent.scroll(list);
-      fireEvent.click(screen.getByRole('button',{name:'Jump to start'}));
-      await advance(0);
+      const list=await jumpToStart();
       const article = screen.getByText('Earlier prompt').closest('article');
       fireEvent.click(screen.getByRole('button',{name:'1 shell'}));
       fireEvent.click(screen.getByRole('button',{name:'Stop Wait for CI'}));

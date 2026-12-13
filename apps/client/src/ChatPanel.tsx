@@ -521,6 +521,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const watch = useTranscriptWatch<Message>({enabled:!!watchTarget && following && visible && shown && !!access.current(),sessionId,
     target:watchTarget ?? {kind:'path',agent:'',path:''},lease:access,invoke,parsePage:parseWatchPage,onOp:op=>{
       watchRevision.current++;
+      // The queue belongs to the live pane, regardless of the page being read.
+      if(op.kind==='replace'||op.queued!==undefined)setQueued(op.queued??[]);
       if(onPrompts&&cacheKey&&openedCacheKey.current===cacheKey&&watchTarget&&['claude','codex'].includes(watchTarget.agent)){
         const messages=receiptMessages(op.messages), queued=op.queued&&receiptQueue(op.queued);
         setReceiptWindow(previous=>{
@@ -549,7 +551,6 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       }
       if(op.kind==='patch' && op.truncated === true && !historyRef.current.older)setHistory(previous=>({...previous,older:true}));
       if(op.kind==='replace')setActivity(op.activity);else if(op.activity)setActivity(op.activity.value);
-      if(op.kind==='replace')setQueued(op.queued ?? []);else if(op.queued)setQueued(op.queued);
       setUpdated(Date.now());
     }});
   useEffect(()=>{if(!shown||!visible||watch.state==='stale')setReceiptWindow(undefined);},[shown,visible,watch.state]);
