@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
+import {publishComposerControl,publishTaskGuard} from './agentDialogAnswer';
 import {opencodeDatabase,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {openFolds} from './test/openFolds';
 import {tmuxChatSnapshot} from './test/tmuxChat';
@@ -104,6 +105,49 @@ describe('a bound conversation with a live watch',()=>{
     await advance(20_000);expect(calls('agent_transcript')).toHaveLength(1);
     expect(document.querySelector('section.chat-panel')!.getAttribute('data-watch')).toBe('live');
     expect(screen.queryByText(/Live updates are unavailable/)).toBeNull();
+  });
+  it('retires a completed live task and never reactivates it from the older displayed messages', async () => {
+    const task = {id:'b1',kind:'shell',taskId:'btask',title:'Wait for CI',state:'running',events:[]};
+    const older = [text('old','user','Earlier prompt'),
+      {id:'launch',role:'assistant',blocks:[{type:'tool_use',id:task.id,name:'Bash',text:'{"description":"Wait for CI","run_in_background":true}'}]},
+      {id:'result',role:'tool',blocks:[{type:'tool_result',id:task.id,text:'Command running in background with ID: btask.'}]}];
+    const fallback = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command,args) => {
+      if (command==='agent_transcript' && (args as {window?:{fromStart?:boolean}}).window?.fromStart)
+        return {...polled(...older),hasNewer:true};
+      return fallback(command,args);
+    });
+    const answer = vi.fn(async () => true);
+    publishComposerControl('host',{ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:async()=>undefined});
+    publishTaskGuard('host',async()=>true);
+    try {
+      poll = {...polled(...first),truncated:true};
+      render_();await advance(0);await send(hello);
+      await send({...snapshot(1,1,first.map(message=>entry(message))),work:[task],truncated:true});
+      const list = sizedList();
+      list.scrollTop=100;fireEvent.scroll(list);
+      fireEvent.click(screen.getByRole('button',{name:'Jump to start'}));
+      await advance(0);
+      const article = screen.getByText('Earlier prompt').closest('article');
+      fireEvent.click(screen.getByRole('button',{name:'1 shell'}));
+      fireEvent.click(screen.getByRole('button',{name:'Stop Wait for CI'}));
+      const confirm=()=>screen.queryByRole('button',{name:'Ask the agent to stop it'});
+      list.scrollTop=80;
+      await send(delta(1,2,[entry(text('later','assistant','A newer reply'))]));
+      expect(confirm()).toBeTruthy();
+      await send(delta(1,3,[],{work:[{...task,state:'done'}]}));
+      expect(confirm()).toBeNull();
+      expect(screen.queryByRole('button',{name:'1 running'})).toBeNull();
+      await send(delta(1,4,[],{work:null}));
+      expect(screen.queryByRole('button',{name:'1 running'})).toBeNull();
+      expect(screen.getByText('Earlier prompt').closest('article')).toBe(article);
+      expect(screen.queryByText('A newer reply')).toBeNull();
+      expect(list.scrollTop).toBe(80);
+      expect(answer).not.toHaveBeenCalled();
+    } finally {
+      publishComposerControl('host',undefined);
+      publishTaskGuard('host',undefined);
+    }
   });
   it('renders only the entry that changed, however many frames arrive',async()=>{
     render_();await advance(0);

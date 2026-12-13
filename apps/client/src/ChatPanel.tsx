@@ -287,6 +287,7 @@ export function activitySummary(turn: Turn): string {
 
 // `ended`: the window was read down to the newest message, so the bottom of the view says so.
 const NO_HISTORY = {paging: false, older: false, newer: false, ended: false};
+const NO_WORK: readonly WorkItem[] = [];
 /** The page being read at each end of the window, and the failure that stops reading further there until Retry. */
 type Edges = {loading?: 'older' | 'newer'; older?: UiErrorCause; newer?: UiErrorCause};
 
@@ -530,11 +531,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           return {key:cacheKey,messages:applyWatchOp(previous.messages.slice(drops.length),{...op,messages},100),queued:queued??previous.queued};
         });
       }
-      // The window is away from the newest messages: they are read back by Jump to latest, not patched in.
-      if(historyRef.current.newer){
-        if(op.kind==='replace')setSession(op.session);else if(op.session)setSession(op.session.value);
-        return;
-      }
+      if(op.kind==='replace')setWork(op.work);else if(op.work)setWork(op.work.value);
+      if(op.kind==='replace')setSession(op.session);else if(op.session)setSession(op.session.value);
+      // Updating live work and session details does not move the reader to the newest messages.
+      if(historyRef.current.newer)return;
       holdPosition();setError('');
       if(historyRef.current.paging && op.kind==='replace'){
         const sameStart=messagesRef.current[0]?.id===op.messages[0]?.id;
@@ -549,9 +549,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       }
       if(op.kind==='patch' && op.truncated === true && !historyRef.current.older)setHistory(previous=>({...previous,older:true}));
       if(op.kind==='replace')setActivity(op.activity);else if(op.activity)setActivity(op.activity.value);
-      if(op.kind==='replace')setWork(op.work);else if(op.work)setWork(op.work.value);
       if(op.kind==='replace')setQueued(op.queued ?? []);else if(op.queued)setQueued(op.queued);
-      if(op.kind==='replace')setSession(op.session);else if(op.session)setSession(op.session.value);
       setUpdated(Date.now());
     }});
   useEffect(()=>{if(!shown||!visible||watch.state==='stale')setReceiptWindow(undefined);},[shown,visible,watch.state]);
@@ -972,7 +970,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   </div>;
   // The status block sits under the message field when AgentView offers a slot for it.
   const status = <>
-  {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={nativeInput && agent === 'claude' ? stopper : undefined}
+  {timeline && bound && <AgentStatusPanel messages={messages} work={work ?? (history.newer ? NO_WORK : undefined)} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={nativeInput && agent === 'claude' ? stopper : undefined}
     modelChip={sourceMatches && !isRecordsAgent(bound.agent) && (session || bound.agent === 'grok-acp') && <AgentModelChip session={session ?? {}} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
   {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
