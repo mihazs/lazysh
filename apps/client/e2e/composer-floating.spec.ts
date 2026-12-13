@@ -4,7 +4,7 @@ import {emulateVisualViewportKeyboard,setKeyboard} from './fixtures/softKeyboard
 
 const stored = 'lazysh.composerFloat.v1';
 /** A local terminal whose composer is set to Floating on this device, so a reload keeps both choices. */
-async function openTerminal(page:Page,bracketed=true) {
+async function openTerminal(page:Page,{bracketed=true,visualKeyboard=false}={}) {
   await installLocalTerminal(page);
   await page.addInitScript(()=>{
     if(sessionStorage.getItem('floating-seeded'))return;
@@ -12,9 +12,11 @@ async function openTerminal(page:Page,bracketed=true) {
     localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,composerLayout:'floating'}));
   });
   await page.goto('/');
+  const keyboard=visualKeyboard?await emulateVisualViewportKeyboard(page):undefined;
   await connectLocalTerminal(page);
   await page.evaluate(mode=>window.simpleShortcutOutput(`$ \x1b[?2004${mode?'h':'l'}`),bracketed);
   await expect.poll(()=>page.evaluate(()=>window.simpleShortcutResizes.length)).toBeGreaterThan(0);
+  return keyboard;
 }
 const compose=(page:Page)=>page.getByRole('button',{name:'Compose',exact:true}).click();
 const panel=(page:Page)=>page.locator('.terminal-composer-floating');
@@ -49,7 +51,7 @@ test('opens over the terminal without resizing its grid or locking it, and the t
 
 for(const [bracketed,pasted] of [[true,'\x1b[200~floating text\x1b[201~'],[false,'floating text']] as const)
   test(`Send and Insert write the same bytes as the docked composer (bracketed paste ${bracketed?'on':'off'})`,async({page})=>{
-    await openTerminal(page,bracketed);
+    await openTerminal(page,{bracketed});
     await compose(page);
     await editor(page).fill('floating text');
     await panel(page).getByRole('button',{name:'Insert',exact:true}).click();
@@ -92,6 +94,41 @@ test('stays above a soft keyboard that only shrinks the visual viewport, as on i
   await page.screenshot({path:testInfo.outputPath('floating-keyboard-visual-viewport.png'),animations:'disabled'});
   await keyboard(0);
   await expect.poll(async()=>{const at=await box(page);return at.y+at.height>visible;}).toBe(true);
+});
+
+test('keeps the floating editor and Send usable in a short visual viewport',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='phone','Soft keyboard');
+  const keyboard=(await openTerminal(page,{visualKeyboard:true}))!;
+  await compose(page);
+  const draft='first line\nsecond line\nthird line';
+  await editor(page).fill(draft);
+  const full=page.viewportSize()!.height, normal=await box(page);
+  const send=panel(page).getByRole('button',{name:'Send',exact:true});
+  const bottom=async()=>{const area=(await stage(page).boundingBox())!;return area.y+area.height;};
+
+  await keyboard(full-330);
+  await expect.poll(bottom).toBeLessThanOrEqual(330);
+  await expect.poll(()=>editor(page).evaluate(input=>{
+    const style=getComputedStyle(input);
+    return input.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)-parseFloat(style.lineHeight);
+  })).toBeGreaterThanOrEqual(0);
+
+  await keyboard(full-280);
+  await expect.poll(bottom).toBeLessThanOrEqual(280);
+  await expect.poll(async()=>{
+    const button=(await send.boundingBox())!;
+    const composer=await box(page);
+    return button.y+button.height-(composer.y+composer.height);
+  }).toBeLessThanOrEqual(0.5);
+  const composer=await box(page);
+  expect(composer.y).toBeGreaterThanOrEqual((await stage(page).boundingBox())!.y-0.5);
+  expect(composer.y+composer.height).toBeLessThanOrEqual(await bottom()+0.5);
+  await expect(editor(page)).toHaveValue(draft);
+
+  await keyboard(0);
+  await expect.poll(async()=>(await box(page)).height).toBe(normal.height);
+  await expect(editor(page)).toHaveValue(draft);
+  expect(await page.evaluate(()=>window.simpleShortcutWrites.filter(data=>data!=='\x1b[I'&&data!=='\x1b[O'))).toEqual([]);
 });
 
 test('can be dragged and nudged with the arrow keys, remembers its place on this device, and Home restores it',async({page})=>{
