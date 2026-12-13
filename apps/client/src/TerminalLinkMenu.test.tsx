@@ -5,6 +5,7 @@ import TerminalLinkMenu from './TerminalLinkMenu';
 
 afterEach(cleanup);
 const url = 'https://example.com/a/very/long/path?token=abc&next=%2Fx#frag';
+const popoverBox = {width: 300, height: 200, left: 0, top: 0, right: 300, bottom: 200, x: 0, y: 0, toJSON() {}};
 const mount = (props: Partial<Parameters<typeof TerminalLinkMenu>[0]> = {}) => {
   const actions = {onCopy: vi.fn(), onOpen: vi.fn(), onOpenHost: vi.fn(), onClose: vi.fn()};
   render(<div className="terminal-pane"><TerminalLinkMenu url={url} x={20} y={30} sheet={false} {...actions} {...props} /></div>);
@@ -81,11 +82,39 @@ describe('the link menu', () => {
   });
 
   it('opens the popover at the pointer and keeps every edge on screen', () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({width: 300, height: 200, left: 0, top: 0, right: 300, bottom: 200, x: 0, y: 0, toJSON() {}});
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(popoverBox);
     mount({x: window.innerWidth - 10, y: window.innerHeight - 10});
     const style = screen.getByRole('menu').parentElement!.style;
     expect(parseFloat(style.left)).toBe(window.innerWidth - 308);
     expect(parseFloat(style.top)).toBe(window.innerHeight - 10 - 200);
     vi.restoreAllMocks();
+  });
+
+  it('keeps the open popover and its focused action in view as the desktop viewport shrinks', () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 1000);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(popoverBox);
+    try {
+      const {onClose} = mount({x: 1190, y: 950});
+      const [copy, open] = screen.getAllByRole('menuitem');
+      expect(document.activeElement).toBe(copy);
+      fireEvent.keyDown(copy, {key: 'ArrowDown'});
+      const style = screen.getByRole('menu').parentElement!.style;
+      expect(parseFloat(style.left)).toBe(892);
+      expect(parseFloat(style.top)).toBe(750);
+
+      vi.stubGlobal('innerWidth', 800);
+      vi.stubGlobal('innerHeight', 480);
+      act(() => {window.dispatchEvent(new Event('resize'));});
+
+      expect(parseFloat(style.left)).toBe(492);
+      expect(parseFloat(style.top)).toBe(272);
+      expect(document.activeElement).toBe(open);
+      fireEvent.keyDown(open, {key: 'Escape'});
+      expect(onClose).toHaveBeenCalledWith(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 });
