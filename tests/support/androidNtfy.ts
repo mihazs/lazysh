@@ -5,8 +5,9 @@ import {join,resolve} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Writable} from 'node:stream';
 import {finished} from 'node:stream/promises';
-import {OwnedProcess,nativeReportCases,hostAdbServerIdentity,compareHostAdbServer,emulatorContinuity,compareEmulatorContinuity,gradleFailureClasses} from './androidSsh';
+import {nativeReportCases,hostAdbServerIdentity,compareHostAdbServer,emulatorContinuity,compareEmulatorContinuity,gradleFailureClasses} from './androidSsh';
 import {attestQrCamera} from './androidQrOwnership';
+import {OwnedProcess,OUTPUT_LIMIT} from './ownedProcess';
 
 const toolStages={
   'native acceptance APK resources':'acceptance-resources',
@@ -434,6 +435,26 @@ export function challengeDeliveryObservation(text:string) {
   if(pairs.some(pair=>pair===null) || names.length!==deliveryOutcomes.length || !deliveryOutcomes.every(name=>names.includes(name)))return;
   return {available:true,...Object.fromEntries(pairs.map(pair=>[pair![1],pair![2]]))};
 }
+export function distributorHandoffObservation(log:string) {
+  // OwnedProcess retains only a tail. A full buffer cannot support a negative observation.
+  if(log.length>=OUTPUT_LIMIT)return;
+  return {
+    received:/^D\/NtfyUpDistributor: Sending MESSAGE to app\.lazysh\.client \(token=[^\r\n)]{1,256}\): [0-9]{1,9} bytes$/m.test(log),
+    broadcastAttempted:/^D\/NtfyUpRaiseFg: Sending msg for app\.lazysh\.client$/m.test(log),
+  };
+}
+
+async function observeDistributorHandoff(readAdb:(args:string[])=>Promise<string>) {
+  try {
+    const packages=await readAdb(['shell','pm','list','packages','-U','--user','0','io.heckel.ntfy']);
+    const uid=/^package:io\.heckel\.ntfy uid:(1[0-9]{4})$/.exec(packages.trim())?.[1];
+    if(!uid)return;
+    // These two Android log tags belong to the pinned distributor. Never retain their raw lines.
+    const log=await readAdb(['logcat','-d','-b','main',`--uid=${uid}`,'-v','tag','NtfyUpDistributor:D','NtfyUpRaiseFg:D','*:S']);
+    return distributorHandoffObservation(log);
+  }catch{/* Optional observation must preserve the original failure. */}
+}
+
 export function challengeTrafficObservation(text:string) {
   if(Buffer.byteLength(text)>256*1024 || text.split('Ntfy relay after-failure[').length!==2)return;
   const match=/Ntfy relay after-failure\[subscribeSeen=(true|false) subscribeOk=(true|false) confirmSeen=(true|false) confirmOk=(true|false) pushServiceAccepted=(accepted|notAccepted|unknown)\]/.exec(text);
@@ -657,9 +678,14 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     primary=true;
     const code=error instanceof Error?/; exit=([0-9]{1,3})$/.exec(error.message):null;
     // Snapshot the primary run's observations before finally invokes cleanup through run again.
+    const native=await nativeFailure(directory);
+    const distributorHandoff=native.nativeStage==='challenge_confirmation' && await observeDistributorHandoff(async args=>{
+      await owned.check();
+      return new OwnedProcess(adb,['-s',serial,...args],root).finish('owned distributor observation',2000);
+    });
     failureValue={schemaVersion:1,variant,phase,exit:code?Number(code[1]):null,clockComparison,nativeReceiptValidated,
       ...(lastRunError===error && lastToolFailure?{toolFailure:lastToolFailure}:{}),
-      ...await nativeFailure(directory),runtimePassed:false,notificationDelivery:false};
+      ...native,...(distributorHandoff?{distributorHandoff}:{}),runtimePassed:false,notificationDelivery:false};
     // Framework/private protocol errors may contain values. Keep only the fixed
     // source stage and finite exit; raw logs remain private until owned cleanup.
     originalFailure=new Error(`Native ntfy acceptance failed at ${phase}${code?`; exit=${code[1]}`:''}`);
