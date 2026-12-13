@@ -4,6 +4,7 @@ import {Plus, Trash2, X} from "lucide-react";
 import {toolbarIcons} from "./toolbarIcons";
 import {t} from "./i18n/core";
 import {afterPreferenceSave, discreteGestureActions, maxToolbarRows, toolbarFromRows, toolbarKeyHeights, toolbarKeyHasAlternate, toolbarKeyLabel, toolbarKeys, toolbarRows, type GestureAction, type Preferences, type ToolbarKey} from "./preferences";
+import {useSerializedPreferenceSave} from "./useSerializedPreferenceSave";
 import GestureBindingField from "./GestureBindingField";
 import {findToolbarKey, placeToolbarKey, removeToolbarKey, resizeToolbarRows, toolbarCells, toolbarStepSlot, type ToolbarRows, type ToolbarSlot, type ToolbarStep} from "./toolbarLayout";
 import "./ToolbarKeysEditor.css";
@@ -58,8 +59,9 @@ function scroller(element: HTMLElement | null): HTMLElement {
   return document.scrollingElement as HTMLElement ?? document.documentElement;
 }
 
-export default function ToolbarKeysEditor({preferences, update}: {preferences: Preferences; update: (patch: Partial<Preferences>) => boolean | Promise<boolean>}) {
+export default function ToolbarKeysEditor({preferences, update}: {preferences: Preferences; update: (patch: Partial<Preferences> | ((previous: Preferences) => Partial<Preferences>)) => boolean | Promise<boolean>}) {
   const rows = toolbarRows(preferences.toolbar);
+  const layoutSave = useSerializedPreferenceSave();
   const keyHeight = preferences.toolbarKeyHeight ?? toolbarKeyHeights.default;
   const [selected, setSelected] = useState<ToolbarKey>();
   const [drag, setDrag] = useState<Drag>();
@@ -74,7 +76,11 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
 
   function show(next: Drag | undefined) { dragRef.current = next; setDrag(next); }
   function commit(next: ToolbarRows, message: string, focus?: Focus) {
-    afterPreferenceSave(update({toolbar: toolbarFromRows(next)}), () => {
+    const result = layoutSave.save(() => update(previous => {
+      if (JSON.stringify(previous.toolbar) !== JSON.stringify(preferences.toolbar)) throw new Error("Toolbar layout changed");
+      return {toolbar: toolbarFromRows(next)};
+    }));
+    afterPreferenceSave(result, () => {
       focusAfter.current = focus;
       setAnnouncement(message);
     });
@@ -122,7 +128,7 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
     show({key: current.key, from: current.from, x: current.x, y: current.y, touch: current.touch, target: dropTarget(current.x, current.y, current)});
   }
   function pointerDown(event: ReactPointerEvent<HTMLElement>, key: ToolbarKey, from: Source) {
-    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (layoutSave.saving || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     release();
     const current: Press = {key, from, pointerId: event.pointerId, touch: event.pointerType !== "mouse", x: event.clientX, y: event.clientY, active: false, source: event.currentTarget};
     if (current.touch) current.timer = window.setTimeout(() => activate(current), holdMs);
@@ -238,9 +244,12 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
     focusAfter.current = {kind: "actions"};
   }
   /** Saves or clears one key's long-press action; a chord applies only to a custom action. */
-  function setAlternate(key: ToolbarKey, action: GestureAction, keys?: string) {
-    const {[key]: _previous, ...others} = preferences.toolbarAlternates ?? {};
-    return update({toolbarAlternates: action === "none" ? others : {...others, [key]: action === "custom" ? {action, ...(keys === undefined ? {} : {keys})} : {action}}});
+  function setAlternate(key: ToolbarKey, action: GestureAction, chord?: string) {
+    return update(previous => {
+      const {[key]: existing, ...others} = previous.toolbarAlternates ?? {};
+      const keys = chord ?? existing?.keys;
+      return {toolbarAlternates: action === "none" ? others : {...others, [key]: action === "custom" ? {action, ...(keys === undefined ? {} : {keys})} : {action}}};
+    });
   }
   function closeActions() {
     const key = selected;
@@ -252,10 +261,10 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
   const preview = drag?.target?.kind === "slot" ? placeToolbarKey(rows, drag.key, drag.target.slot) : drag?.target?.kind === "remove" ? removeToolbarKey(rows, drag.key) : rows;
   const slot = drag?.target?.kind === "slot" ? drag.target.slot : undefined;
   const chip = (key: ToolbarKey) => <span key={key} className="toolbar-chip" data-chip-key={key} data-dragging={drag?.key === key || undefined} data-selected={selected === key || undefined}>
-    <button type="button" className="toolbar-chip-key" data-focus-chip={key} aria-describedby={shortcutsId} aria-expanded={selected === key} aria-controls={selected === key ? panelId : undefined}
+    <button type="button" className="toolbar-chip-key" disabled={layoutSave.saving} data-focus-chip={key} aria-describedby={shortcutsId} aria-expanded={selected === key} aria-controls={selected === key ? panelId : undefined}
       onPointerDown={event => pointerDown(event, key, "row")} onContextMenu={event => event.preventDefault()}
       onKeyDown={event => chipKeyDown(event, key)} onClick={() => openActions(key)}>{label(key)}</button>
-    <button type="button" className="toolbar-chip-remove" aria-label={t("preferencesRemoveValue1", {value1: key})} onClick={() => { if (!guarded()) remove(key); }}><X size={14} aria-hidden="true" /></button>
+    <button type="button" className="toolbar-chip-remove" disabled={layoutSave.saving} aria-label={t("preferencesRemoveValue1", {value1: key})} onClick={() => { if (!guarded()) remove(key); }}><X size={14} aria-hidden="true" /></button>
   </span>;
   /** Chips of one row with the drop placeholder at its slot, counted without the dragged key. */
   const rowItems = (row: readonly ToolbarKey[], index: number): ReactNode[] => {
@@ -271,7 +280,7 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
   const label = (key: ToolbarKey) => toolbarKeyLabel(key);
 
   return <div className="toolbar-editor" ref={root} data-dragging={dragging || undefined}>
-    <label>{t("preferencesToolbarRows")}<select value={rows.length} onChange={event => {const count = Number(event.target.value); commit(resizeToolbarRows(rows, count), t("preferencesToolbarRowsChangedValue1", {value1: String(count)}));}}>
+    <label>{t("preferencesToolbarRows")}<select disabled={layoutSave.saving} value={rows.length} onChange={event => {const count = Number(event.target.value); commit(resizeToolbarRows(rows, count), t("preferencesToolbarRowsChangedValue1", {value1: String(count)}));}}>
       {Array.from({length: maxToolbarRows}, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
     </select></label>
     <div className="toolbar-size">
@@ -302,12 +311,12 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
     </div>
     {selected && at && <div id={panelId} data-key-actions="" className="toolbar-key-actions" role="group" aria-label={t("preferencesToolbarKeyActionsValue1", {value1: label(selected)})}>
       <strong aria-hidden="true">{label(selected)}</strong>
-      <button type="button" aria-label={t("preferencesMoveValue1Earlier", {value1: selected})} aria-disabled={!toolbarStepSlot(rows, selected, "earlier")} onClick={() => step(selected, "earlier")}>{t("preferencesToolbarEarlier")}</button>
-      <button type="button" aria-label={t("preferencesMoveValue1Later", {value1: selected})} aria-disabled={!toolbarStepSlot(rows, selected, "later")} onClick={() => step(selected, "later")}>{t("preferencesToolbarLater")}</button>
-      {rows.length > 1 && rows.map((row, index) => index === at.row ? null : <button key={index} type="button" aria-label={t("preferencesToolbarMoveToRow", {key: selected, row: String(index + 1)})} onClick={() => place(selected, {row: index, index: row.length}, "row")}>{t("preferencesToolbarRowValue1", {value1: String(index + 1)})}</button>)}
+      <button type="button" disabled={layoutSave.saving} aria-label={t("preferencesMoveValue1Earlier", {value1: selected})} aria-disabled={!toolbarStepSlot(rows, selected, "earlier")} onClick={() => step(selected, "earlier")}>{t("preferencesToolbarEarlier")}</button>
+      <button type="button" disabled={layoutSave.saving} aria-label={t("preferencesMoveValue1Later", {value1: selected})} aria-disabled={!toolbarStepSlot(rows, selected, "later")} onClick={() => step(selected, "later")}>{t("preferencesToolbarLater")}</button>
+      {rows.length > 1 && rows.map((row, index) => index === at.row ? null : <button key={index} type="button" disabled={layoutSave.saving} aria-label={t("preferencesToolbarMoveToRow", {key: selected, row: String(index + 1)})} onClick={() => place(selected, {row: index, index: row.length}, "row")}>{t("preferencesToolbarRowValue1", {value1: String(index + 1)})}</button>)}
       {toolbarKeyHasAlternate(selected) && <div className="toolbar-key-alternate">
         <GestureBindingField label={t("preferencesToolbarLongPress", {value1: label(selected)})} action={preferences.toolbarAlternates?.[selected]?.action ?? "none"} keys={preferences.toolbarAlternates?.[selected]?.keys}
-          allowed={discreteGestureActions} onAction={action => setAlternate(selected, action, preferences.toolbarAlternates?.[selected]?.keys)} onKeys={keys => setAlternate(selected, "custom", keys)} />
+          allowed={discreteGestureActions} onAction={action => setAlternate(selected, action)} onKeys={keys => setAlternate(selected, "custom", keys)} />
         <p>{t("preferencesToolbarLongPressHint")}</p>
       </div>}
       <button type="button" onClick={closeActions}>{t("preferencesToolbarDone")}</button>
@@ -315,7 +324,7 @@ export default function ToolbarKeysEditor({preferences, update}: {preferences: P
     <section className="toolbar-palette" aria-label={t("preferencesToolbarAvailableKeys")} data-toolbar-drop="remove">
       <h3>{t("preferencesToolbarAvailableKeys")}</h3>
       <div className="toolbar-palette-keys">
-        {available.map(key => <button key={key} type="button" className="toolbar-palette-key" data-focus-palette={key} data-dragging={drag?.key === key || undefined}
+        {available.map(key => <button key={key} type="button" className="toolbar-palette-key" disabled={layoutSave.saving} data-focus-palette={key} data-dragging={drag?.key === key || undefined}
           onPointerDown={event => pointerDown(event, key, "palette")} onContextMenu={event => event.preventDefault()}
           aria-label={`${t("preferencesAdd")} ${label(key)}`}
           onClick={() => { if (!guarded()) add(key); }}><Plus size={14} aria-hidden="true" /><span className="sr-only">{t("preferencesAdd")}</span>{" "}{label(key)}</button>)}

@@ -321,6 +321,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     draftRef.current=next;setDraft(next);setComposing(true);setPaletteOpen(false);
   }
   const [toolbarOverride, setToolbarOverride] = useState<boolean | null>(null);
+  const toolbarChange = useRef(0);
   const [desktopPointer, setDesktopPointer] = useState(false);
   const imeComposing = useRef(false);
   // A toolbar key or a revoked editor ends the composition by clearing the
@@ -338,8 +339,19 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   // A phone remembers the last choice on this device; a desktop window starts from its auto-hide setting every time.
   const toolbarVisible = toolbarOverride ?? (phone && preferences.toolbarHidden !== undefined ? !preferences.toolbarHidden : !(preferences.autoHideToolbar && desktopPointer));
   function setToolbarShown(shown: boolean) {
-    if (!phone) {setToolbarOverride(shown); return;}
-    try {void savePreferences(previous=>({...previous, toolbarHidden: !shown}))?.catch(()=>setToolbarOverride(shown)); setToolbarOverride(null);} catch {setToolbarOverride(shown);}
+    const change = ++toolbarChange.current;
+    setToolbarOverride(shown);
+    if (!phone) return;
+    const committed = () => {
+      if (change === toolbarChange.current) setToolbarOverride(null);
+    };
+    try {
+      const write = savePreferences(previous => ({...previous, toolbarHidden: !shown}));
+      if (write) void write.then(committed, () => {});
+      else committed();
+    } catch {
+      // A storage failure leaves the toolbar usable locally.
+    }
   }
   // Auto: phones with a multiplexer, while the key toolbar is shown and there is something to switch between. Always: whenever attached.
   const tabStripMode = preferences.tabStrip ?? "auto";
