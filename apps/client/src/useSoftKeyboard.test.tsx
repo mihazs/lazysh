@@ -44,6 +44,38 @@ it('is absent on a desktop pointer and never calls the native shell', async () =
   expect(reading.open).toBeNull();
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
+it('reads the visible Android keyboard on mount without touching focus or viewport geometry', async () => {
+  mocks.tauri = true;
+  mocks.invoke.mockResolvedValue(true);
+  const {getByRole} = render(<input />);
+  const field = getByRole('textbox');
+  field.focus();
+  await act(async () => {render(<Probe/>);});
+  expect(reading.open).toBe(true);
+  expect(document.activeElement).toBe(field);
+  expect(mocks.invoke.mock.calls).toEqual([['soft_keyboard', {action: 'status'}, expect.anything()]]);
+});
+
+it('does not restore a stale mount status after an explicit hide', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.tauri = true;
+    let deliverInitial!: (value: boolean) => void;
+    mocks.invoke.mockReturnValueOnce(new Promise<boolean>(resolve => {deliverInitial = resolve;})).mockResolvedValue(false);
+    render(<Probe/>);
+    expect(mocks.invoke).toHaveBeenLastCalledWith('soft_keyboard', {action: 'status'}, expect.anything());
+    await act(async () => {reading.request(false);});
+    expect(mocks.invoke).toHaveBeenLastCalledWith('soft_keyboard', {action: 'hide'}, expect.anything());
+    await act(async () => {deliverInitial(true);});
+    expect(reading.open).toBe(false);
+    await act(async () => {await vi.advanceTimersByTimeAsync(400);});
+    expect(reading.open).toBe(false);
+    expect(mocks.invoke.mock.calls.map(([,args]) => args.action)).toEqual(['status', 'hide', 'status']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('trusts Android over the viewport, including a keyboard closed by the system back gesture', async () => {
   mocks.tauri = true;
   mocks.invoke.mockResolvedValue(true);
