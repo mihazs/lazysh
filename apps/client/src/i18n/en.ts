@@ -2186,6 +2186,7 @@ export const english = {
   approvalsInvalidIdentity: "Invalid approval identity.",
   approvalsNotAccepted: "The host did not accept this decision. Refresh its current request.",
   approvalsExpiresIn: "Expires in {{time}}",
+  agentApprovalExpired: "This approval expired. Refresh approvals to check for a new request.",
   approvalsExpired: "Expired. Answer it in the agent's terminal instead.",
   approvalsPermission: "Permission",
   approvalsAnsweredElsewhere: "This request was already answered, in the terminal or on another device. Nothing was sent from here.",
