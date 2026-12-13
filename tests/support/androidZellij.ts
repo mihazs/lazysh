@@ -32,9 +32,20 @@ export function zellijActiveTabSettled(read:()=>Promise<string>,attempts?:number
 }
 /** The attached clients of one `list-clients` readback: a header row, then one row per client. */
 export function zellijClientCount(text:string) {
-  const rows=text.trim().split('\n');
-  if(text.length>16384 || !/^CLIENT_ID\s+ZELLIJ_PANE_ID/.test(rows[0]))throw new Error(`Owned Zellij client list unreadable (${text.length} bytes)`);
-  return rows.length-1;
+  const unreadable=()=>new Error(`Owned Zellij client list unreadable (${text.length} bytes)`);
+  if(text.length>16384)throw unreadable();
+  const [header,...rows]=text.trim().split('\n');
+  if(!/^CLIENT_ID\s+ZELLIJ_PANE_ID\s+RUNNING_COMMAND\s*$/.test(header))throw unreadable();
+  let clients=0;
+  for(const row of rows){
+    if(!row.trim())continue;
+    const [client,pane]=row.trim().split(/\s+/,2);
+    const paneId=/^(?:terminal|plugin)_(\d+)$/.exec(pane??'')?.[1];
+    // The running command can contain unescaped newlines, so an extra line is not necessarily a client.
+    if(!/^\d+$/.test(client)||!paneId||Number(client)>0xffffffff||Number(paneId)>0xffffffff)throw unreadable();
+    clients++;
+  }
+  return clients;
 }
 export function zellijClientCountSettled(read:()=>Promise<string>) {
   return readSettled(read,zellijClientCount);
