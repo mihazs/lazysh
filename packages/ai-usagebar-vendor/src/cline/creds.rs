@@ -12,6 +12,7 @@ mod bounded_read;
 #[path = "store_schema.rs"]
 mod store_schema;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde_json::Value;
 
@@ -119,17 +120,17 @@ fn read_store(path: &Path) -> Option<String> {
         bounded_read::run(
             &bounded_read::STORE_READERS,
             bounded_read::DEADLINE,
-            move || read_regular_store(&path),
+            move |deadline| read_regular_store(&path, Some(deadline)),
         )
     }
     #[cfg(not(windows))]
-    read_regular_store(path)
+    read_regular_store(path, None)
 }
 
-fn read_regular_store(path: &Path) -> Option<String> {
-    use std::io::Read;
+fn read_regular_store(path: &Path, deadline: Option<Instant>) -> Option<String> {
+    use bounded_read::before_deadline;
     const LIMIT: u64 = 1024 * 1024;
-    let before = std::fs::metadata(path).ok()?;
+    let before = before_deadline(deadline, || std::fs::metadata(path).ok())?;
     if !before.is_file() || before.len() > LIMIT {
         return None;
     }
@@ -141,24 +142,25 @@ fn read_regular_store(path: &Path) -> Option<String> {
         // A regular-file-to-FIFO replacement must not block during open.
         options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
     }
-    let file = options.open(path).ok()?;
+    let file = before_deadline(deadline, || options.open(path).ok())?;
     // A path replaced by a pipe or device after the check above is not a disk file.
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, GetFileType};
-        // SAFETY: `file` owns the handle for the whole call.
-        if unsafe { GetFileType(file.as_raw_handle()) } != FILE_TYPE_DISK {
+        let file_type = before_deadline(deadline, || {
+            // SAFETY: the file owns the handle for the whole call.
+            Some(unsafe { GetFileType(file.as_raw_handle()) })
+        })?;
+        if file_type != FILE_TYPE_DISK {
             return None;
         }
     }
-    let metadata = file.metadata().ok()?;
+    let metadata = before_deadline(deadline, || file.metadata().ok())?;
     if !metadata.is_file() || metadata.len() > LIMIT {
         return None;
     }
-    let mut text = String::new();
-    file.take(LIMIT + 1).read_to_string(&mut text).ok()?;
-    (text.len() as u64 <= LIMIT).then_some(text)
+    bounded_read::read_text(file, LIMIT, deadline)
 }
 
 /// Follow the CLI's selected Cline-family provider, never token-expiry ranking.
