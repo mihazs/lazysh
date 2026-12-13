@@ -1,7 +1,16 @@
 import {readFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import type {ScreenSource} from '../AgentPickerDock';
-/** Screens captured from Claude Code 2.1.318 in a real 100x40 tmux pane, as the rows tmux drew (`src/test/agentDialogs/*.txt`). */
-const capturedRows = (name: string) => readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n');
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+export const sharedGuardDialogCaptures = join(testDirectory, '../../../../packages/herdr-guard/fixtures');
+/** The recorded screens that live with the Herdr guard fixtures and are read by both test suites. */
+export const sharedGuardDialogName = /^codex-0\.174\.0-update(?:-narrow)?$/;
+/** Captured terminal rows shared by the renderer and guard tests. */
+const capturedRows = (name: string) => {
+  const directory = sharedGuardDialogName.test(name) ? sharedGuardDialogCaptures : join(testDirectory, 'agentDialogs');
+  return readFileSync(join(directory, `${name}.txt`), 'utf8').split('\n');
+};
 export function dialogScreen(name: string): string[] {
   const rows = capturedRows(name);
   if (name.startsWith('claude-2.1.326-memory-toggle-')) {

@@ -55,6 +55,9 @@ pub enum ResponseResult {
     GuardBlockingQuestionPagesCapability {
         supported: bool,
     },
+    GuardFreshCodexUpdateSkipCapability {
+        supported: bool,
+    },
     GuardAsyncOtherCapability {
         supported: bool,
     },

@@ -178,6 +178,7 @@ enum WireResult {
     GuardBlockingQuestionCapability { supported: bool },
     GuardBlockingQuestionPagesCapability { supported: bool },
     GuardAsyncOtherCapability { supported: bool },
+    GuardFreshCodexUpdateSkipCapability { supported: bool },
     GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
 }
 #[derive(Deserialize)]
@@ -863,6 +864,7 @@ pub enum Action {
     BlockingQuestionCapability,
     BlockingQuestionPagesCapability,
     AsyncOtherCapability,
+    FreshCodexUpdateSkipCapability,
     ObserveAsyncOther {
         receipt: String,
         source: Source,
@@ -931,6 +933,7 @@ impl Action {
             | Self::BlockingQuestionCapability
             | Self::BlockingQuestionPagesCapability
             | Self::AsyncOtherCapability
+            | Self::FreshCodexUpdateSkipCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -1003,6 +1006,9 @@ pub enum Reply {
         supported: bool,
     },
     BlockingQuestionPagesCapability {
+        supported: bool,
+    },
+    FreshCodexUpdateSkipCapability {
         supported: bool,
     },
     AsyncOtherCapability {
@@ -1146,6 +1152,7 @@ impl Control {
             | Action::BlockingQuestionCapability
             | Action::BlockingQuestionPagesCapability
             | Action::AsyncOtherCapability
+            | Action::FreshCodexUpdateSkipCapability
             | Action::ObserveAsyncOther { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
@@ -1249,7 +1256,8 @@ impl Control {
             Action::Capabilities
             | Action::BlockingQuestionCapability
             | Action::BlockingQuestionPagesCapability
-            | Action::AsyncOtherCapability => {
+            | Action::AsyncOtherCapability
+            | Action::FreshCodexUpdateSkipCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
                         "lazysh.guard.blocking_question_capability"
@@ -1258,6 +1266,9 @@ impl Control {
                         "lazysh.guard.blocking_question_pages_capability"
                     }
                     Action::AsyncOtherCapability => "lazysh.guard.async_other_capability",
+                    Action::FreshCodexUpdateSkipCapability => {
+                        "lazysh.guard.fresh_codex_update_skip_capability"
+                    }
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1276,6 +1287,14 @@ impl Control {
                     reply,
                 )
                 .await;
+                if matches!(action, Action::FreshCodexUpdateSkipCapability) {
+                    return Ok(Reply::FreshCodexUpdateSkipCapability {
+                        supported: matches!(
+                            result,
+                            Ok(WireResult::GuardFreshCodexUpdateSkipCapability { supported: true })
+                        ),
+                    });
+                }
                 if matches!(action, Action::AsyncOtherCapability) {
                     self.async_other = self.capabilities.advanced_async_questions
                         && matches!(
