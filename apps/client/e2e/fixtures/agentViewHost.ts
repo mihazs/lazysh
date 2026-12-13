@@ -35,14 +35,14 @@ const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
 export async function openAgentView(page:Page,options:AgentViewOptions):Promise<Locator> {
-  await installNativeBridge(page);
+  await installNativeBridge(page,undefined,{codexPages:true});
   await page.addInitScript(({snapshot,bound,reference,options,opencodeDiscovery,opencodePage,opencodeSession})=>{
     const agent=options.agent??'claude',opencode=agent==='opencode';
     const rule='─'.repeat(30);
     const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
     const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
-    let connections=0;
+    let connections=0,pageReads=0;
     // Keep the top bar so the same header shows on a phone and on the desktop project.
     localStorage.setItem('lazysh.show-top-bar.v1','true');
     if(options.theme)localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,appTheme:options.theme}));
@@ -99,6 +99,16 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
         case 'agent_watch_start':{
           // The companion's live stream: it opens, then carries the whole recorded conversation.
           const events=args.events as {onmessage:(event:unknown)=>void},emit=(frame:unknown)=>events.onmessage({type:'frame',frame});
+          if(args.page){
+            const id=`page-${++pageReads}`;
+            setTimeout(async()=>{
+              const target=args.target as {reference:string;agent:string;inlineImages?:boolean};
+              emit({type:'hello',mode:'page',protocol:1,agent,limit:100,companion:'fixture'});
+              const page=await window.nativeFixtureInvoke('agent_reported_conversation',{sessionId:args.sessionId,...target,window:args.page});
+              emit({type:'page',page});
+            });
+            return id;
+          }
           window.agentViewDesign.emit=emit;
           setTimeout(()=>{emit({type:'hello',protocol:1,agent});emit({type:'snapshot',gen:1,seq:1,entries:options.messages.map(message=>({id:(message as {id:string}).id,rev:1,message})),...(options.work?{work:options.work}:{}),...(options.activity?{activity:options.activity}:{}),session:options.session});});
           return 'watch-1';

@@ -132,7 +132,12 @@ describe('reading a 12k message session from the Agent view', () => {
         expect(options.allowLargeHistory).toBe(true);
         return {...host(options.window), agent: 'codex'};
       }
-      if (command === 'agent_watch_start') throw new Error('no channel');
+      if (command === 'agent_watch_start') {
+        const stream=args as {page?:unknown;events:{onmessage:(event:unknown)=>void}};
+        if(stream.page){stream.events.onmessage({type:'unavailable',reason:'companion_required'});return 'old-page-watch';}
+        throw new Error('no channel');
+      }
+      if (command === 'agent_watch_stop') return;
       throw new Error(`Unexpected ${command}`);
     });
     render(<ChatPanel sessionId="host" bound={{agent: 'codex', path: '/host/session.jsonl'}} />);

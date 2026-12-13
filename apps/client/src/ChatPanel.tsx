@@ -32,6 +32,7 @@ import {ChatRich} from './ChatRich';
 import AgentQueued,{parseQueued,type Queued} from './AgentQueued';
 import {latestPromptDigests,noPromptDigests,promptSha256,receiptMessages,receiptQueue,type PromptDigests,type ReceiptWindow} from './agentPromptDigests';
 import {placePage,windowArguments,WINDOW_CAP,type WindowRequest} from './historyWindow';
+import {readCodexPage} from './readCodexPage';
 import ChatHistoryEdge,{useSelectionIn} from './ChatHistoryEdge';
 import AgentStatusPanel from './AgentStatusPanel';
 import AgentWorkflowExplorer from './AgentWorkflowExplorer';
@@ -360,6 +361,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // A receipt tracks the newest verified page/stream, never the older messages added by display paging or the cached view.
   const [receiptWindow,setReceiptWindow]=useState<ReceiptWindow>();
   const [stagedCache, setStagedCache] = useState<string>();
+  const pageRead=useRef<{controller:AbortController;cancelled:boolean;edge?:'older'|'newer';wasFollowing:boolean}|undefined>(undefined);
+  const [pageProgress,setPageProgress]=useState<number>();
+  const [pageRetry,setPageRetry]=useState<{reset:boolean;slice?:WindowRequest;resume:boolean}>();
+  const invalidateRead=()=>{request.current++;pageRead.current?.controller.abort();};
   // `paging` is false against a companion that predates whole-session reading: the view keeps the latest window only.
   const [history, setHistory] = useState(NO_HISTORY);
   const messagesRef = useRef(messages); messagesRef.current = messages;
@@ -469,31 +474,33 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const selectedPath=reportedMatches || path===bound?.path?path:path.trim();
   const sourceMatches = !!opened && agent===opened.agent && view===(opened.view??'records') && selectedPath===opened.path && (!['hermes','opencode'].includes(agent) || transcriptSessionId===opened.transcriptSessionId) && (canIncludeImages&&inlineImages)===!!opened.inlineImages;
   const canFollow = followable && sourceMatches;
+  const pageScope=bound?.agent==='codex'?JSON.stringify([cacheKey,bound.report?.sessionId,bound.report?.paneId,bound.report?.paneServer]):undefined;
+  useLayoutEffect(()=>{if(pageRead.current)invalidateRead();if(pageRetry)setPageRetry(undefined);},[pageScope]);
   useLayoutEffect(() => {
-    if (!shown) request.current++;
+    if (!shown) invalidateRead();
     if (bound && (path !== bound.path || agent !== bound.agent || transcriptSessionId !== (bound.transcriptSessionId ?? ''))) {
-      request.current++; setFollowing(false); followRef.current = false;
+      invalidateRead(); setPageRetry(undefined); setFollowing(false); followRef.current = false;
       setPath(bound.path); setAgent(bound.agent); setTranscriptSessionId(bound.transcriptSessionId ?? ''); setOpened(undefined); setReceiptWindow(undefined); setMessages([]); setHistory(NO_HISTORY); setActivity(undefined); setQueued([]); setWork(undefined);
       setOffset(0); setCheckpoint(undefined); setMore(false); setError('');
     }
   }, [shown, bound, path, agent, transcriptSessionId]);
-  useEffect(() => {mounted.current = true; return () => {mounted.current = false; request.current++;};}, []);
+  useEffect(() => {mounted.current = true; return () => {mounted.current = false; invalidateRead();};}, []);
   useEffect(() => {
     if(initialReported && initialReported.sessionId!==sessionId && path===initialReported.path)setPath('');
     setAttachmentOpen(false);setDraftHelpOpen(false);draftRevision.current++;setDraft(''); setDraftStatus(''); composing.current = false;setCompositionActive(false);
     setOpened(undefined); setReceiptWindow(undefined); setMessages([]); setHistory(NO_HISTORY); setActivity(undefined); setQueued([]); setWork(undefined); setOffset(0); setCheckpoint(undefined); setMore(false);
-    setFollowing(false); request.current++;
-    return () => {request.current++;};
+    setFollowing(false); invalidateRead();setPageRetry(undefined);
+    return invalidateRead;
   }, [sessionId]);
   // Same rule as the preview reset above: no no-op setState per keystroke of the path field.
-  useEffect(() => {if(following)setFollowing(false); followRef.current = false; request.current++;}, [agent,path,view,transcriptSessionId,inlineImages]);
+  useEffect(() => {if(following)setFollowing(false); followRef.current = false; invalidateRead();if(pageRetry)setPageRetry(undefined);}, [agent,path,view,transcriptSessionId,inlineImages]);
   useEffect(() => {
-    if (!access.current()) {setReceiptWindow(undefined);setAttachmentOpen(false);setFollowing(false); followRef.current = false; request.current++;}
+    if (!access.current()) {setReceiptWindow(undefined);setAttachmentOpen(false);setFollowing(false); followRef.current = false; invalidateRead();setPageRetry(undefined);}
   }, [accessState.epoch,access]);
   useEffect(() => {
     const visibility = () => {
       const current = document.visibilityState !== 'hidden' && !pageHidden.current;
-      if (!current && automaticRequest.current) request.current++;
+      if (!current && automaticRequest.current) invalidateRead();
       setVisible(current);
     };
     const hide = () => {pageHidden.current = true; visibility();};
@@ -555,6 +562,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       setUpdated(Date.now());
     }});
   useEffect(()=>{if(!shown||!visible||watch.state==='stale')setReceiptWindow(undefined);},[shown,visible,watch.state]);
+  useEffect(()=>{if(watch.live&&automaticRequest.current&&pageRead.current)invalidateRead();},[watch.live]);
   /** Puts a page into the window of the session that is held, and keeps the turn at the top of the view where it is. */
   function place(request: WindowRequest, page: Message[], more = {older: false, newer: false}, fresh = false) {
     const next = placePage({messages: messagesRef.current, older: historyRef.current.older, newer: historyRef.current.newer}, request, {messages: page, ...more}, fresh);
@@ -677,10 +685,11 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     const current = ++request.current;
     const watched = watchRevision.current;
     // Even a stream that has gone down again may have delivered a newer page during report validation.
-    const currentPage = () => currentRequest(current) && (reset || slice || (!watchLive.current && watchRevision.current === watched))
+    const currentPage = () => currentRequest(current) && !pageRead.current?.controller.signal.aborted
+      && (reset || slice || (!watchLive.current && watchRevision.current === watched))
       && (!automatic || !historyRef.current.newer);
     // The end this read serves: its spinner shows there, and a failure stops reading further there until Retry.
-    const end = slice?.kind === 'before' ? 'older' : slice?.kind === 'after' ? 'newer' : undefined;
+    const end:'older'|'newer'|undefined = slice?.kind === 'before' ? 'older' : slice?.kind === 'after' ? 'newer' : undefined;
     setBusy(true);
     setError("");
     if (end) setEdges(previous => ({...previous, loading: end, [end]: undefined}));
@@ -694,8 +703,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         await validateReport();
         if (!currentRequest(current)) return;
       }
-      const page = parseTranscript(
-        await (bound?.herdr ? invoke("agent_herdr_conversation", {sessionId,target:{agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{}),...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {})}}) : bound?.reference ? invoke("agent_reported_conversation", {
+      const legacyPage=()=>bound?.herdr ? invoke("agent_herdr_conversation", {sessionId,target:{agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{}),...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {})}}) : bound?.reference ? invoke("agent_reported_conversation", {
           sessionId, agent:bound.agent, reference:bound.path,
           ...(source.inlineImages ? {inlineImages:true} : {}),
           ...(source.agent==='codex' && source.view==='conversation'?{allowLargeHistory:true}:{}),
@@ -707,8 +715,25 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           offset: cursor,
           ...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {}),
           ...(!replace && (source.agent === "antigravity-jsonl" || source.checkpointed) ? { checkpoint } : {}),
-        })),
-      );
+        });
+      let wirePage:unknown;
+      if(source.agent==='codex'&&source.view==='conversation'){
+        const target:WatchTarget=bound?.herdr
+          ?{kind:'herdr',agent:'codex',agentSessionId:bound.path,...bound.herdr,allowLargeHistory:true}
+          :{...(bound?.reference?{kind:'reference',reference:bound.path}:{kind:'path',path:source.path}),agent:'codex',allowLargeHistory:true,...(source.inlineImages?{inlineImages:true}:{})};
+        const scan={controller:new AbortController(),cancelled:false,edge:end,wasFollowing:followRef.current};
+        pageRead.current=scan;
+        setPageRetry(undefined);
+        setPageProgress(0);
+        const pending=readCodexPage({sessionId,target,window:slice??{kind:'tail'},lease:access,signal:scan.controller.signal,
+          onProgress:bytes=>{if(currentRequest(current))setPageProgress(Math.floor(bytes/1048576));}});
+        const result=pending instanceof Promise?await pending:pending;
+        if(mounted.current)setPageProgress(undefined);
+        if(scan.cancelled)throw new LocalUiError('chatTranscriptReadCancelled');
+        if(result.kind==='cancelled'||!currentPage())return;
+        wirePage=result.kind==='unsupported'?await legacyPage():result.page;
+      }else wirePage=await legacyPage();
+      const page=parseTranscript(wirePage);
       if (!currentPage()) return;
       if (bound?.report) {
         await validateReport();
@@ -772,18 +797,26 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           : tooLarge ? new LocalUiError(timeline?'agentHistoryTooLarge':'chatTooLarge') : captureUiError(e);
         if (end) {setEdges(previous => ({...previous, [end]: cause})); return;}
         setError(cause);
+        if(pageRead.current)setPageRetry({reset,slice,resume:pageRead.current.cancelled&&pageRead.current.wasFollowing});
         if (slice) return;
         // A bound conversation keeps trying through a dropped connection, since the stream or the next poll recovers it
         // and clears the error. A conversation that is no longer this pane's, a host that cannot read it and one that is too large to open stop.
-        const permanent = tooLarge || (e instanceof LocalUiError ? ['chatChanged','herdrConversationCompanion','chatUpdateCompanion'].includes(e.key) : (e as {kind?: string} | null)?.kind === 'herdr_target_missing');
+        const permanent = tooLarge || (e instanceof LocalUiError ? ['chatChanged','herdrConversationCompanion','chatUpdateCompanion','agentHistoryTooLarge'].includes(e.key) : (e as {kind?: string} | null)?.kind === 'herdr_target_missing');
         if (!(bound && automatic) || permanent) {setFollowing(false); followRef.current = false;}
       }
     } finally {
+      if(pageRead.current){pageRead.current=undefined;if(mounted.current)setPageProgress(undefined);}
       flight.current = false;
       automaticRequest.current = false;
       if (mounted.current && access.current()) {if(reset)setInputOpen(value=>({...value,pending:false}));setBusy(false); setCompleted(value => value + 1);if(end)setEdges(({loading,...rest})=>rest);}
     }
   }
+  const cancelPage=()=>{
+    if(!pageRead.current)return;
+    pageRead.current.cancelled=true;
+    if(!pageRead.current.edge){followRef.current=false;setFollowing(false);}
+    pageRead.current.controller.abort();
+  };
   const readSlice = (slice: WindowRequest) => void read(false, false, false, slice);
   // Next to Jump to latest, so it is within reach from any depth without covering the messages.
   const jumpToStart = opened?.view === 'conversation' && history.older && <button type="button" disabled={busy} onClick={() => readSlice({kind: 'start'})}>{t('chatHistoryJumpStart')}</button>;
@@ -794,7 +827,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const filledFrom = useRef<string | undefined>(undefined);
   useEffect(() => {
     const list = messageList.current, first = messages[0]?.id;
-    if (!list || !first || busy || edges.older || !history.older || history.newer || opened?.view !== 'conversation' || filledFrom.current === first) return;
+    if (!list || !first || busy || (opened?.agent==='codex' && edges.older) || !history.older || history.newer || opened?.view !== 'conversation' || filledFrom.current === first) return;
     if (!list.clientHeight || list.scrollHeight > list.clientHeight) return;
     filledFrom.current = first;
     if (atLatestRef.current) scrollTo.current = 'bottom';
@@ -1118,7 +1151,15 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         </p>
       )}
       {error instanceof LocalUiError && error.key === "herdrConversationCompanion" && onOpenCompanion && <button type="button" className="subtle-button" onClick={onOpenCompanion}>{t("companionInstallTitle")}</button>}
-      {bound && busy && !opened && !error && <p role="status">{t("chatReading")}</p>}
+      {pageProgress!==undefined && <div className="chat-watch-note"><span role="status">{pageProgress
+        ?t('chatTranscriptScanning',{size:formatNumber(pageProgress)}):t('chatReading')}</span>{' '}
+        <button type="button" className="subtle-button" onClick={cancelPage}>{t('appCancel')}</button></div>}
+      {pageRetry && !busy && error && access.current() && <button type="button" className="subtle-button"
+        onClick={()=>{
+          void read(pageRetry.reset,false,false,pageRetry.slice);
+          if(pageRetry.resume){followRef.current=true;setFollowing(true);}
+        }}>{t('chatHistoryRetry')}</button>}
+      {bound && busy && !opened && !error && pageProgress===undefined && <p role="status">{t("chatReading")}</p>}
       {rewindPicker && nativeInput && <RewindChooser sessionId={sessionId} picker={rewindPicker}
         available={!!pickerProof} busy={rewind.busy}
         note={rewind.note && t(rewindNotes[rewind.note])} prompts={rewindChoices} onCancel={async()=>{if(!rewind.note||await recoverRewind())rewindPicker.close();}}
@@ -1142,7 +1183,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {followable && !bound && <div className="chat-follow-controls">
         <label><input type="checkbox" disabled={!canFollow || !access.current() || (recorded && busy && !automaticRequest.current)} checked={following} onChange={event => {
           followRef.current = event.target.checked; setFollowing(event.target.checked);
-          if (!event.target.checked && automaticRequest.current) request.current++;
+          if (!event.target.checked && automaticRequest.current) invalidateRead();
           if (event.target.checked) setError('');
         }} />{t(recorded ? "chatRecordedFollow" : opened?.agent === 'opencode' ? 'chatOpencodeFollow' : opened?.agent==='codex' ? 'chatCodexFollow' : "chatFollow")}</label>
         <p>{t(recorded ? "chatRecordedExplanation" : "chatFollowExplanation")}</p>
