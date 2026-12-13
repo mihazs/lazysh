@@ -305,6 +305,33 @@ The 4x CPU case stays above 100 ms: it is the mount and first render of 100 mess
 The same bench with the phone viewport (still desktop Chromium) gave medians of 66 ms and 266 ms. Remaining for the under-100 ms budget:
 rendering cost at phone CPU speed, and a measurement on a real phone, which stays with the owner.
 
+### Warm cache: paint the newest turn first
+
+On current main (`c1dd81a5`), a new phone-viewport, production Chromium benchmark with the modelled 80 ms mobile SSH RTT and
+4x CPU throttle measured a 218.4 ms median Herdr revisit (five runs: 225.8, 232.4, 218.4, 215.2, 209.0). A separate
+unminified CDP profile of the warm-up and revisit sampling window found that repeated `Intl.DateTimeFormat` construction
+in `renderMessage` accounted for 559.7 ms of sampled self time. The same profile with a shared formatter per timeline render
+sampled only 57 ms in the formatter constructor. The count-based recorded-page test fails on the parent: 69 constructors over five
+React commits; now at most one for each render.
+
+The warm cache first draws its newest complete turn, beginning the same host read and live pane verification as before.
+The remaining cached turns mount after the initial paint; expanding them keeps the same visible message anchor or the bottom
+of the timeline. An active search shows the whole cache immediately, and changing or verifying the conversation cancels the
+staged render. No content is persisted, and the stale/read-only behavior is unchanged.
+
+| Variant (Herdr mobile, 4x CPU, phone viewport) | Median first content | First-paint DOM nodes | Median longest load task |
+| --- | ---: | ---: | ---: |
+| Current baseline | 218.4 ms | 1,593 | 153 ms |
+| One timestamp formatter per render | 204.2 ms | 1,593 | 140 ms |
+| Newest two cached turns first (intermediate) | 167.9 ms | 1,071 | 113 ms |
+| Newest single complete cached turn first (first run) | 154.2 ms | 1,038 | 116 ms |
+| Final guarded version with structural paint/position assertions | 157.2 ms | 1,038 | 120 ms |
+
+The final guarded run samples were 180.9, 166.1, 154.4, 154.4, 157.2 ms. Each line is five samples on the Ryzen 9 5900X desktop, 390 x 844 browser viewport with modelled SSH, not a phone. All variants
+settled with 23 visible message bubbles, 1,639 DOM nodes and the same recorded history; their whole-load host conversation read
+counts stayed within the same observed 3–4 range. The absolute under-100 ms revisit target and 50 ms longest-task target remain
+unmet on this model. The latest-message identity and bottom-position guards do not use wall-clock thresholds.
+
 ### Guardrails that do not depend on the clock
 
 Wall-clock thresholds are flaky on shared machines, so the regression guards count work instead:

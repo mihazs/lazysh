@@ -35,6 +35,20 @@ describe('a recorded 100 message conversation',()=>{
     expect(reads()).toBe(1);expect(projections()).toBeLessThanOrEqual(3);expect(commits).toBeLessThanOrEqual(5);
   });
 
+  it('constructs a timestamp formatter once per render, not once for every visible message', async () => {
+    const Original = Intl.DateTimeFormat;
+    const formatter = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      open(); await settle();
+      const stamps = [...document.querySelectorAll<HTMLTimeElement>('.agent-stamp')];
+      expect(stamps.length).toBeGreaterThan(10);
+      const dates = new Original('en', {dateStyle: 'medium', timeStyle: 'short'});
+      for (const stamp of stamps) expect(stamp.textContent).toContain(dates.format(Date.parse(stamp.dateTime)));
+      const stampFormatters = formatter.mock.calls.filter(([, options]) => options?.dateStyle === 'medium' && options.timeStyle === 'short');
+      expect(stampFormatters.length).toBeLessThanOrEqual(commits);
+    } finally { formatter.mockRestore(); }
+  });
+
   it('takes one more message with one more read, one projection and a bounded number of commits',async()=>{
     open();await settle();
     const [opened,projected,read]=[commits,projections(),reads()];

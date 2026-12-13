@@ -11,7 +11,7 @@ import ChatTerminalInput,{parseTerminalSnapshot,validTerminalSource,type Termina
 import ChatHerdrPaneInput from './ChatHerdrPaneInput';
 import {parseSnapshot,type ReportedHistorySource} from './AgentPanel';
 import {conversationSource,isRecordsAgent,type ConversationAgent,type RecordsAgent} from './agentConversationSource';
-import {formatDate, formatNumber, t, useUi} from './i18n/core';
+import {dateFormatter, formatNumber, t, useUi} from './i18n/core';
 import {formatCountdown,formatRelativeTime,useNow} from './relativeTime';
 import { transcriptAgents as agents, isDiscoveredTranscript } from "./transcriptSources";
 import { bindProtectedInvoke, captureAccess, useAccessSnapshot } from './access';
@@ -358,6 +358,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const [messages, setMessages] = useState<Message[]>([]);
   // A receipt tracks the newest verified page/stream, never the older messages added by display paging or the cached view.
   const [receiptWindow,setReceiptWindow]=useState<ReceiptWindow>();
+  const [stagedCache, setStagedCache] = useState<string>();
   // `paging` is false against a companion that predates whole-session reading: the view keeps the latest window only.
   const [history, setHistory] = useState(NO_HISTORY);
   const messagesRef = useRef(messages); messagesRef.current = messages;
@@ -585,7 +586,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(held && list && element)list.scrollTop+=element.getBoundingClientRect().top-list.getBoundingClientRect().top-held.top;
     if(scrollTo.current==='top' && list){scrollTo.current=undefined;atLatestRef.current=false;setAtLatest(false);list.scrollTop=0;}
     else if(scrollTo.current==='bottom' && list && !historyRef.current.newer){scrollTo.current=undefined;scrollToLatest();}
-  },[messages]);
+  },[messages,stagedCache]);
   const [updated,setUpdated] = useState(Date.now);
   const readSubmission = useRef(submission);
   useEffect(() => {
@@ -802,8 +803,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(!cached || opened || !access.current() || messagesRef.current.length)return;
     messagesRef.current=[...cached.messages];scrollTo.current='bottom';
     setMessages(messagesRef.current);setHistory({paging:true,older:cached.older,newer:false,ended:false});setSession(cached.session);setStale(true);
+    if(timeline && cached.messages.length>4)setStagedCache(cacheKey);
   },[cacheKey,opened,access]);
-  useEffect(()=>{if(opened)setStale(false);},[opened]);
+  useEffect(()=>{if(opened){setStale(false);setStagedCache(undefined);}},[opened]);
   useEffect(()=>{
     if(cacheKey && openedCacheKey.current===cacheKey && opened && sourceMatches && messages.length && !history.newer)rememberConversation(cacheKey,{messages,older:history.older,queued,session});
   },[cacheKey,opened,sourceMatches,messages,history.older,history.newer,queued,session]);
@@ -812,6 +814,21 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // A conversation view shows what the harness wrote as compact events, not as the person's bubbles.
   const flow = useMemo(() => opened?.view === 'conversation' || timeline ? projectMessages(messages) : messages, [opened?.view, timeline, messages]);
   const turns = useMemo(() => timeline ? groupTurns(flow) : [], [timeline, flow]);
+  // On a warm open, paint the newest complete turn before mounting older cached Markdown.
+  const staged = stale && !opened && stagedCache!==undefined && stagedCache===cacheKey && !reading?.search && turns.length>1;
+  useEffect(() => {
+    if(!staged){if(stagedCache!==undefined)setStagedCache(undefined);return;}
+    const cached=messagesRef.current;
+    let next=0;
+    const first=requestAnimationFrame(()=>{next=requestAnimationFrame(()=>{
+      if(!mounted.current || !access.current() || messagesRef.current!==cached)return;
+      if(atLatestRef.current)scrollTo.current='bottom';
+      else holdPosition();
+      setStagedCache(undefined);
+    });});
+    return()=>{cancelAnimationFrame(first);cancelAnimationFrame(next);};
+  },[staged,stagedCache,messages]);
+  const renderedTurns = staged ? turns.slice(-1) : turns;
   // Only a call of the turn in progress can still be running; an older one with no result recorded just has none.
   const liveCalls = useMemo(() => new Set(activity === 'working' || activity === 'waiting' ? turns.at(-1)?.activity.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id).map(block => block.id!) : []), [activity, turns]);
   // What the person typed, for the composer's receipts: harness events and tool results are not prompts.
@@ -889,6 +906,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const paired = (block: Block) => timeline && !!block.id && block.type === 'tool_result' && toolCalls.has(block.id);
   // A tap shows or hides what a message offers: when it was sent and Copy message. It toggles an attribute on the element, so the timeline does not render again; a selection in progress is left alone.
   const stamp = (event: MouseEvent<HTMLElement>) => { if (window.getSelection()?.isCollapsed !== false && !(event.target as Element).closest('a, button, summary, input, textarea, pre')) event.currentTarget.toggleAttribute('data-stamped'); };
+  // Reuse the expensive locale/date formatter for every timestamp in this render, not across language or time-zone changes.
+  let stampDates: Intl.DateTimeFormat | undefined;
+  const stampTime = (value: number) => (stampDates ??= dateFormatter({dateStyle: 'medium', timeStyle: 'short'})).format(value);
   const renderMessage = (message: Message) => message.event ? (
     <article key={message.id} data-anchor={message.id} data-message-id={message.id} className="chat-message agent-event">
       {message.event.detail
@@ -934,7 +954,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       })}
       {timeline && messageMarkdown(message) && <CopyButton text={messageMarkdown(message)} label={t('agentCopyMessage')} />}
       {timeline && nativeInput && bound?.agent === 'codex' && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
-      {timeline && Number.isFinite(Date.parse(message.timestamp ?? '')) && <time className="agent-stamp" dateTime={message.timestamp}>{t('chatMessageTime',{time:formatDate(Date.parse(message.timestamp!),{dateStyle:'medium',timeStyle:'short'})})}</time>}
+      {timeline && Number.isFinite(Date.parse(message.timestamp ?? '')) && <time className="agent-stamp" dateTime={message.timestamp}>{t('chatMessageTime',{time:stampTime(Date.parse(message.timestamp!))})}</time>}
       {message.usage && !timeline && (
         <small>
           {Object.entries(message.usage)
@@ -1121,7 +1141,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if (element) {const latest = element.scrollHeight - element.clientHeight - element.scrollTop <= 24; atLatestRef.current = latest; setAtLatest(latest);}
       }}>
         {opened?.view === 'conversation' && <ChatHistoryEdge edge="top" root={messageList} more={history.older} first={messages.length > 0} busy={busy} loading={edges.loading === 'older'} paused={selecting} error={edges.older} revision={completed} onMore={loadOlder} />}
-        {timeline ? turns.map((turn, index) => <section key={turn.key} data-anchor={turn.key} data-running={turnRunning && index === turns.length - 1 || undefined} className="agent-turn" aria-label={t('agentViewTurn')}>
+        {timeline ? renderedTurns.map((turn, index) => <section key={turn.key} data-anchor={turn.key} data-running={turnRunning && index === renderedTurns.length - 1 || undefined} className="agent-turn" aria-label={t('agentViewTurn')}>
           {turn.event && renderMessage(turn.event)}
           {turn.prompt && renderMessage(turn.prompt)}
           <AgentThinking turn={turn} />

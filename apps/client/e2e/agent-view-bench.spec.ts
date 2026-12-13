@@ -80,7 +80,12 @@ async function run(page: Page, scenario: Scenario) {
   const profile = process.env.LAZYSH_BENCH_PROFILE;
   if (profile) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', {interval: 200}); await cdp.send('Profiler.start'); }
   const opened = await page.evaluate(model => window.agentBench.open(model), {execMs: links[scenario.link], page: scenario.page, stream: scenario.stream, mode: scenario.mode ?? 'tmux', revisit: scenario.revisit === true, legacy: process.env.LAZYSH_BENCH_LEGACY === '1', ...(scenario.hostMs === undefined ? {} : {hostMs: scenario.hostMs})});
-  if (scenario.revisit) expect(opened.cachedAtFirst, 'Revisit must first show cached messages').toBe(true);
+  if (scenario.revisit) {
+    expect(opened.cachedAtFirst, 'Revisit must first show cached messages').toBe(true);
+    expect(opened.firstMessageIds.at(-1), 'First cache paint includes the newest message').toBe(opened.settledMessageIds.at(-1));
+    expect(opened.firstMessageIds.length, 'Older cached turns mount after the first cache render').toBeLessThan(opened.settledMessageIds.length);
+    expect(opened.firstAtLatest && opened.settledAtLatest, 'Prepending cached history keeps the latest messages in view').toBe(true);
+  }
   const after = await metrics(cdp);
   if (profile) {
     const {profile: cpu} = await cdp.send('Profiler.stop');

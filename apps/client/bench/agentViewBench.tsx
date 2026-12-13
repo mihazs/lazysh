@@ -151,17 +151,28 @@ async function openOnce(next: Partial<Model> = {}) {
   dispose = () => { root.unmount(); host.remove(); dispose = () => {}; };
   root.render(<Profiler id="agent-view" onRender={onRender}><AgentView sessionId="bench" shown tmux={model.mode === 'tmux'} herdrSession={model.mode === 'herdr' ? 'owned' : undefined} onShowTerminal={() => {}} /></Profiler>);
   // First content: the first message bubble in the DOM, then the frame that paints it.
-  const first = await new Promise<number>((resolve, reject) => {
-    const look = () => host.querySelector('.agent-bubble') ? resolve(performance.now()) : performance.now() - started > 15_000 ? reject(new Error(`No message after 15 s; commands: ${calls.map(call => call.command).join(',')}`)) : requestAnimationFrame(look);
+  const messageIds = () => Array.from(host.querySelectorAll<HTMLElement>('.agent-bubble[data-message-id]'), node => node.dataset.messageId!);
+  const atLatest = () => {
+    const list = host.querySelector<HTMLElement>('.chat-messages');
+    return !!list && list.scrollHeight - list.clientHeight - list.scrollTop <= 24;
+  };
+  const first = await new Promise<{at:number; ids:string[]}>((resolve, reject) => {
+    const look = () => {
+      const ids = messageIds();
+      if(ids.length)resolve({at:performance.now(),ids});
+      else if(performance.now() - started > 15_000)reject(new Error(`No message after 15 s; commands: ${calls.map(call => call.command).join(',')}`));
+      else requestAnimationFrame(look);
+    };
     look();
   });
   const cachedAtFirst = !!host.querySelector('.chat-panel[data-stale]');
   const firstPainted = await painted();
-  const firstContentMs = firstPainted - started, domAtFirst = host.querySelectorAll('*').length;
+  const firstContentMs = firstPainted - started, domAtFirst = host.querySelectorAll('*').length, firstAtLatest=atLatest();
   // Settled: the page is complete and the stream (when there is one) has replaced it.
   await sleep(model.stream ? 1500 : 800);
   const {tasks, intervals} = loading.stop();
-  return {model, firstContentMs, cachedAtFirst, firstDomMs: first - started, domAtFirst, domNodes: host.querySelectorAll('*').length, bubbles: host.querySelectorAll('.agent-bubble').length, calls: calls.map(call => ({...call})),
+  return {model, firstContentMs, cachedAtFirst, firstDomMs: first.at - started, firstMessageIds:first.ids, firstAtLatest,
+    settledMessageIds:messageIds(), settledAtLatest:atLatest(), domAtFirst, domNodes: host.querySelectorAll('*').length, bubbles: host.querySelectorAll('.agent-bubble').length, calls: calls.map(call => ({...call})),
     commits: commits.map(commit => ({...commit, start: commit.start - started, commit: commit.commit - started})), longTasks: tasks, frameIntervals: intervals};
 }
 

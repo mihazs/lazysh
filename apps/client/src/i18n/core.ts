@@ -51,8 +51,11 @@ export function useUi() { useTranslation('translation', {i18n:uiI18n}); }
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(uiI18n.language, options).format(value);
 }
+export function dateFormatter(options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(uiI18n.language, options);
+}
 export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(uiI18n.language, options).format(value);
+  return dateFormatter(options).format(value);
 }
 
 /** Human-readable timestamps retain date and time; machine attributes stay at the call site. */
