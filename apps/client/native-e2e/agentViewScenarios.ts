@@ -8,22 +8,31 @@ const turns='section.agent-view:not([hidden]) section.agent-turn';
 /** Opens the Agent view of the pane and waits until it follows the agent's own conversation. */
 export async function showAgent(agent:ReportingAgent,expected:string) {
   const {browser}=agent;
-  await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
-  const view=await browser.$('section.agent-view:not([hidden])');await view.waitForDisplayed({timeout:20_000});
-  let lastText:string|undefined;
-  try {await browser.waitUntil(async()=>{lastText=await view.getText();return lastText.includes(expected);},{timeout:30_000});}
-  catch(error) {
-    // The driver may already be gone: never let a diagnostic read replace the original wait failure.
-    agent.gui.stage='owned Agent view follow';
-    const rows=await agent.log().then(rows=>rows.length?rows:undefined).catch(()=>undefined);
-    const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
-      expectedSubmitted:rows?.includes(`SUBMIT ${expected}`)??null,
-      steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|CLAUDE_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
-    const report=agent instanceof TmuxReportingAgent?await agent.reportBindingEvidence().catch(()=>({store:'unavailable'})):undefined;
-    const reason=error instanceof Error?error.message:String(error);
-    throw new Error(`The Agent view did not follow the reporting pane (${expected}); original wait: ${JSON.stringify(reason.slice(0,512))}; owned observation: ${JSON.stringify({...observation,report})}`,{cause:error});
+  const tmux=agent instanceof TmuxReportingAgent?agent:undefined;
+  let watching=await tmux?.watchBinding();
+  try {
+    await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
+    const view=await browser.$('section.agent-view:not([hidden])');
+    await view.waitForDisplayed({timeout:20_000});
+    let lastText:string|undefined;
+    try {await browser.waitUntil(async()=>{lastText=await view.getText();return lastText.includes(expected);},{timeout:30_000});}
+    catch(error) {
+      // The driver may already be gone: never let a diagnostic read replace the original wait failure.
+      agent.gui.stage='owned Agent view follow';
+      const rows=await agent.log().then(rows=>rows.length?rows:undefined).catch(()=>undefined);
+      const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
+        expectedSubmitted:rows?.includes(`SUBMIT ${expected}`)??null,
+        steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|CLAUDE_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
+      const binding=watching?await tmux?.finishBinding():undefined;
+      watching=false;
+      const report=await tmux?.reportBindingEvidence().catch(()=>({store:'unavailable'}));
+      const reason=error instanceof Error?error.message:String(error);
+      throw new Error(`The Agent view did not follow the reporting pane (${expected}); original wait: ${JSON.stringify(reason.slice(0,512))}; owned observation: ${JSON.stringify({...observation,report,binding})}`,{cause:error});
+    }
+    return view;
+  } finally {
+    if(watching)await tmux?.finishBinding();
   }
-  return view;
 }
 /** A reporting agent in a real tmux pane whose first prompt, typed in the terminal, seeds the conversation the Agent view then follows; all later input is from Agent view controls. */
 export async function startSeeded(fixture:ReturnType<typeof ownedSshGui>) {
