@@ -128,12 +128,12 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
     show(page, rowsNow(screen));
     return false;
   };
-  /** After a key: whether the terminal reached `target`. A screen that shows no page is not a refusal, since nothing was read from it. */
+  /** A transition is complete only when the expected page is visible on the live screen. */
   const reached = async (target: QuestionPage, from: QuestionPage) => {
     if (!screen) {if (target === 'review') await pause(600); return true;}
     let page: QuestionPage | undefined = from;
     for (let attempt = 0; attempt < 20 && page !== target; attempt++) {await pause(150); page = questionPage(keys, await readScreen(screen), questions);}
-    return page === target || page === undefined;
+    return page === target;
   };
   const last = index === questions.length - 1;
   const pages = questions.length + (hasReview ? 1 : 0);

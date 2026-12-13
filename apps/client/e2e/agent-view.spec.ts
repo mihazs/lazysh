@@ -551,8 +551,14 @@ async function askCard(page:Page,messages:object[],state='needs_attention') {
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   return agentView(page).getByRole('region',{name:'Question',exact:true});
 }
+async function openTwoQuestionDialog(page:Page) {
+  const questions=[colorQuestion,sizeQuestion];
+  const card=await askCard(page,askMessages(questions));
+  await showQuestionDialog(page,questions.map(question=>question.question),questions.map(question=>question.options.map(option=>option.label)));
+  return card;
+}
 test('walks a two-question dialog one page at a time and keeps the page already sent as one line',async({page})=>{
-  const card=await askCard(page,askMessages([colorQuestion,sizeQuestion]));
+  const card=await openTwoQuestionDialog(page);
   await expect(card).toContainText('1 of 3',{timeout:8000});
   await expect(card.getByRole('button',{name:'Small',exact:true})).toHaveCount(0);
   await expect(card.getByRole('button',{name:'Red',exact:true})).toBeEnabled();
@@ -739,7 +745,7 @@ test('a dialog that opens over the full-screen editor takes its place too',async
   await expect(page.locator('.agent-composer[data-expanded]')).toBeHidden();
 });
 test('a multi-page dialog keeps the message box away through every page, including the review page',async({page})=>{
-  const card=await askCard(page,askMessages([colorQuestion,sizeQuestion]));
+  const card=await openTwoQuestionDialog(page);
   const draft=draftOf(page);
   await expect(card).toContainText('1 of 3',{timeout:8000});
   await expect(draft).toBeHidden();
