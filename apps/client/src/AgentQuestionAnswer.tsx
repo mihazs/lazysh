@@ -120,11 +120,12 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
   },[screen,acceptedOn,closedOn,ordinaryEditor,onClosed]);
   /** Before a key: false (and the card moves to the page the terminal shows) when the terminal is not on `expected`. */
   const onPage = async (expected: QuestionPage) => {
-    if (!screen) return true;
+    if (!screen) return expected !== 'review';
     const rows=await readScreen(screen);
     if(keys==='codex'&&codexNotesVisible(rows))return false;
     const page = questionPage(keys, rows, questions);
-    if (page === undefined || page === expected) return true;
+    if (page === undefined) return expected !== 'review';
+    if (page === expected) return true;
     show(page, rowsNow(screen));
     return false;
   };

@@ -971,7 +971,8 @@ timeline, and the card is where it is answered:
   review page shows **Submit answers**. Before each answer the screen is read again: a terminal that is no longer on the
   card's page gets nothing, and the card moves to the page it shows. After a page's keys the card waits for the next page to
   appear. If the live screen stays on the same page or cannot be read, the card keeps the last confirmed page, shows a
-  message, and sends no further input. It follows the live screen again when a recognizable page appears.
+  message, and sends no further input. It follows the live screen again when a recognizable page appears. Tapping
+  **Submit answers** on the review card requires a fresh read that still shows the review page.
 - **Back, Next and Cancel.** Once the screen shows Claude Code's tabbed dialog, the card draws **Back** (from the second page and
   from the review page), **Next** (over a page already answered) and **Cancel the question**. The single-question layout, too, offers Cancel
   once its exact checkbox header, question and Escape footer are read. They send the TUI's own keys: the

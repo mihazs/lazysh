@@ -107,6 +107,19 @@ it('lets the person submit when the terminal is on the review page', async () =>
   await waitFor(() => expect(sent).toEqual([{kind: 'select', option: 1, of: 2}]));
 });
 
+it('does not submit a visible review card when the fresh live screen no longer proves review', async () => {
+  const {terminal, sent} = card(() => undefined);
+  terminal.set(pages.review);
+  const submit = await screen.findByRole('button', {name: 'Submit answers'});
+  terminal.set(['Waiting for the next screen'], false);
+  await act(async () => {fireEvent.click(submit);});
+  expect(sent).toEqual([]);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  terminal.set(pages.review, false);
+  fireEvent.click(submit);
+  await waitFor(() => expect(sent).toEqual([{kind: 'select', option: 1, of: 2}]));
+});
+
 it('stops with a message, sending nothing more, when a key leaves the terminal on the same page', async () => {
   const {sent} = card(() => undefined);
   await ready('Red');
