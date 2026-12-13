@@ -458,6 +458,15 @@ enum Command {
         /// Frame vocabulary version; only 1 exists.
         #[arg(long, default_value_t=1, value_parser=clap::value_parser!(u8).range(1..=1))]
         protocol: u8,
+        /// Stream progress and return one verified Codex conversation page.
+        #[arg(
+            long,
+            requires = "allow_large_history",
+            conflicts_with = "database_session"
+        )]
+        once_page: bool,
+        #[command(flatten)]
+        window: WindowArgs,
         /// Carry the bounded PNG/JPEG previews of the images a user attached; only with `--path` or `--reference`.
         #[arg(long, conflicts_with = "session_id")]
         inline_images: bool,
@@ -1182,12 +1191,19 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             protocol: _,
             inline_images,
             allow_large_history,
+            once_page,
+            window,
         } => {
+            let window = window.window();
+            if !once_page && window != lazysh_agent::transcript::window::Window::Tail {
+                return Err(Error::InvalidArgument);
+            }
+            let reported = reference.is_some();
             let path = match reference {
                 Some(reference) => Some(reported_reference_path(&reference, agent)?),
                 None => path,
             };
-            lazysh_agent::transcript::watch::run_stdio(lazysh_agent::transcript::watch::Options {
+            let options = lazysh_agent::transcript::watch::Options {
                 agent,
                 path,
                 session_id,
@@ -1196,7 +1212,12 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 interval: std::time::Duration::from_millis(interval_ms),
                 inline_images,
                 allow_large_history,
-            })?;
+            };
+            if once_page {
+                lazysh_agent::transcript::page_stream::run_stdio(options, &window, reported)?;
+            } else {
+                lazysh_agent::transcript::watch::run_stdio(options)?;
+            }
             None
         }
         Command::Ingest {

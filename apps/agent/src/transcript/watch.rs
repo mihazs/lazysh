@@ -5,7 +5,10 @@
 //! `transcript` and `herdr-conversation` commands use, then sends only what differs from the last
 //! window. Claude sessions with work also check bounded child and workflow metadata. Frames are one JSON
 //! object per line; the contract is in `docs/companion.md`.
-use super::{herdr_session, Error, Result, TranscriptAgent, TranscriptPage};
+use super::{
+    codex_lineage::ReadMode, herdr_session, page_stream::Scan, Error, Result, TranscriptAgent,
+    TranscriptPage,
+};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -213,25 +216,28 @@ impl Watcher {
         result
     }
 
+    #[cfg(test)]
     fn project(&self) -> Result<TranscriptPage> {
+        self.project_mode(ReadMode::Large)
+    }
+
+    fn project_mode(&self, mode: ReadMode<'_>) -> Result<TranscriptPage> {
         if self.allow_large_history {
             return match &self.source {
-                Source::Path(path) => super::conversation_window_large(
+                Source::Path(path) => super::codex_conversation::conversation_with_mode(
                     path,
-                    self.agent,
                     self.limit,
                     self.inline_images,
                     &super::window::Window::Tail,
-                    true,
+                    mode,
                 ),
-                Source::Session(id) => herdr_session::read_herdr_conversation_window_large(
+                Source::Session(id) => herdr_session::read_herdr_conversation_with_mode(
                     self.agent,
                     id,
                     self.limit,
                     &super::window::Window::Tail,
-                    true,
+                    mode,
                 ),
-                // `with_large_history` admits Codex only, and an OpenCode watch reads a database.
                 Source::Database { .. } => Err(Error::InvalidArgument),
             };
         }
@@ -256,6 +262,10 @@ impl Watcher {
 
     /// Frames for what changed since the last call; empty when nothing did.
     pub fn poll(&mut self) -> Result<Vec<Value>> {
+        self.poll_mode(ReadMode::Large)
+    }
+
+    fn poll_mode(&mut self, mode: ReadMode<'_>) -> Result<Vec<Value>> {
         let started = Instant::now();
         let seen = self.fingerprint();
         self.cost = self.cost.max(started.elapsed());
@@ -263,7 +273,7 @@ impl Watcher {
         if self.seen == Some(seen) {
             return Ok(Vec::new());
         }
-        let page = self.project();
+        let page = self.project_mode(mode);
         self.cost = started.elapsed();
         let page = page?;
         // A replaced or shrunk file is a rewrite, never an append.
@@ -374,7 +384,7 @@ impl Watcher {
     }
 }
 
-fn write_frame(out: &mut impl Write, frame: &Value) -> Result<()> {
+pub(super) fn write_frame(out: &mut impl Write, frame: &Value) -> Result<()> {
     let mut line = serde_json::to_vec(frame).map_err(|_| Error::InvalidEvent)?;
     if line.len() > MAX_FRAME {
         return Err(Error::InvalidEvent);
@@ -400,7 +410,22 @@ pub fn run(
     )?;
     let (mut failures, mut quiet) = (0, Instant::now());
     loop {
-        match watcher.poll() {
+        let projection = if watcher.allow_large_history {
+            let scan = Scan::new(out, closed, quiet, HEARTBEAT);
+            if scan.check_open().is_err() {
+                return Ok(());
+            }
+            let observe = |bytes| scan.read(bytes, true);
+            let result = watcher.poll_mode(ReadMode::Streaming(&observe));
+            if scan.check_open().is_err() {
+                return Ok(());
+            }
+            quiet = scan.last_frame();
+            result
+        } else {
+            watcher.poll()
+        };
+        match projection {
             Ok(frames) => {
                 failures = 0;
                 for frame in &frames {
