@@ -4,6 +4,8 @@ import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
 import AgentComposerNotice from './AgentComposerNotice';
+import type {ScreenSource} from './AgentPickerDock';
+import {readScreenBox} from './agentInputLift';
 
 export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';inlineImages:boolean} & (
   {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
@@ -32,7 +34,7 @@ type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
 /** The agent pane of a Zellij session: the host writes to this pane only while it still runs this agent. */
 export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'}>;
-type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline';
+type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline';
 class InputFailure extends Error {constructor(readonly key:FailureKey,readonly raw?:string){super(key);}}
 /** The host read the pane again before a `pick` and it no longer shows the dialog the pick was read from: nothing was written, and the binding stands. */
 class ScreenChanged extends Error {}
@@ -182,7 +184,7 @@ export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';ra
  * returns true (evidence the caller already holds, such as the pane a hook report names). A destination it rejects is
  * never confirmed, and Send and Stop move to the caller through `onControl`. Without `proves` the explicit Choose and
  * Confirm steps stay. */
-export default function ChatTerminalInput({sessionId,source,labels,access,invoke,draft,draftRevision,composing,endComposition,onSent,notes=true,long=false,proves,onControl,onFailed,stock,zellij,onStockPane}:{
+export default function ChatTerminalInput({sessionId,source,labels,access,invoke,draft,draftRevision,composing,endComposition,onSent,notes=true,long=false,proves,onControl,onFailed,stock,zellij,onStockPane,screen}:{
   sessionId:string;source:TerminalSource;labels:TerminalInputLabels;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;
   draft:string;draftRevision:number;composing:RefObject<boolean>;endComposition?:()=>boolean;onSent:(text:string,revision:number)=>void;notes?:boolean;
   /** Let a tmux terminal take a prompt of up to 64 KiB, sent as one bounded paste past the 4 KiB `send` takes. */
@@ -190,6 +192,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   proves?:(destination:TerminalDestination)=>boolean;onControl?:(control:TerminalControl|undefined)=>void;
   /** A send ended without delivery: `refused` when nothing was written, `unknown` once writing began. */
   onFailed?:(kind:'refused'|'unknown')=>void;
+  /** Latest rendered editor of the followed conversation, when available. */
+  screen?:ScreenSource;
   /** Without a guarded display, input goes through the host's own Herdr commands to this agent's pane instead. */
   stock?:StockTarget;
   /** Zellij has no guard and no destination to confirm: input goes to this pane through the host's own Zellij commands. */
@@ -367,6 +371,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       if(labels.backend==='herdr'&&!permission.managedFeatures?.blockingPages&&(body.kind==='navigate_blocking_question'||body.seen[0]!=='  Question 1/1 (1 unanswered)'))return false;
     }
     if(body.kind==='type_blocking_notes'&&!validTerminalDraft(body.text,1000))return false;
+    // Check as the send reaches the bound input, including Retry after its asynchronous rebind.
+    if(body.kind==='send'&&source.agent==='claude'&&source.view==='conversation'&&screen&&readScreenBox(screen,'Claude Code').collapsedPaste){
+      setError({key:'agentNoticeClaudeCollapsedPaste'});setUncertain('');onFailed?.('refused');
+      return false;
+    }
     if(body.kind==='type'&&source.view==='dialog')return false;
     if(body.kind==='type_async_question' && !validTerminalDraft(body.text,1000))return false;
     // The input box is written through tmux's guarded keys and paste buffer, Zellij's pane-checked write and paste, or Herdr's own agent input for its pane target; nothing else has a way in.

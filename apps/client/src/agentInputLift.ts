@@ -64,7 +64,7 @@ function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
 }
 
 /** What the box holds, and the next prompt the agent suggests when the box is empty and it draws one in faint text (a suggestion is not typed text: the box is `empty`). */
-export type BoxReading = Readonly<{box: InputBox; suggestion?: string}>;
+export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true}>;
 export const liftInputBox = (agent: string, screen: readonly string[], cursor?: Cursor): InputBox => readInputBox(agent, screen, undefined, cursor).box;
 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
@@ -79,10 +79,10 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   const {first, rows, width, below, history} = found;
   // The editor hint on the status row under a multi-line box is not a dialog footer (a dialog has no rule under its rows).
   if (profile.dialog(screen.map((line, index) => index >= below ? line.replace(editorHint, '') : line)).kind !== 'none') return {box: unknown};
-  // A paste or an image the box shows as a token (`[Pasted text #1 +20 lines]`) hides its text: it is not the text a person typed.
-  if (rows.some(row => hidden.test(row))) return {box: unknown};
   // An empty box is the bare mark: its trailing space is not on the screen.
   if (!rows.length || !(rows[0].startsWith(profile.mark) || rows[0] === profile.mark.trimEnd()) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return {box: unknown};
+  // A paste or image token inside the editor hides its contents.
+  if (rows.some(row => hidden.test(row))) return {box: unknown, collapsedPaste: true};
   const parts = rows.map(row => row.slice(2));
   // Claude Code draws its suggested next prompt in the box in faint text, as the text of a draft would look but for that.
   const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[first + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: {kind: 'text', text, ...caret !== undefined && {caret}, ...history && {history: true as const}}};

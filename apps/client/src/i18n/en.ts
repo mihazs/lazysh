@@ -3034,6 +3034,7 @@ export const english = {
   agentNoticeOfflineTitle: "Not connected",
   agentNoticeDetails: "Details",
   agentNoticeGuard: "Guarded input is unavailable for this session. Your draft stays here.",
+  agentNoticeClaudeCollapsedPaste: "Claude already has a collapsed paste in its editor. Your Agent view draft is still here.",
   agentNoticeBlocked: "The agent is waiting for an answer or approval. Complete the native question or approval before sending.",
   agentNoticeChanged: "The pane no longer shows this agent, or more than one pane claims it. Nothing was sent.",
   agentNoticeBusy: "Another message is still being delivered. Nothing was sent twice. Try again in a moment.",
