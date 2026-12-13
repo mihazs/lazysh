@@ -521,7 +521,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const watch = useTranscriptWatch<Message>({enabled:!!watchTarget && following && visible && shown && !!access.current(),sessionId,
     target:watchTarget ?? {kind:'path',agent:'',path:''},lease:access,invoke,parsePage:parseWatchPage,onOp:op=>{
       watchRevision.current++;
-      // The queue belongs to the live pane, regardless of the page being read.
+      // Activity and the prompt queue belong to the live pane, regardless of the page being read.
+      if(op.kind==='replace')setActivity(op.activity);else if(op.activity)setActivity(op.activity.value);
       if(op.kind==='replace'||op.queued!==undefined)setQueued(op.queued??[]);
       if(onPrompts&&cacheKey&&openedCacheKey.current===cacheKey&&watchTarget&&['claude','codex'].includes(watchTarget.agent)){
         const messages=receiptMessages(op.messages), queued=op.queued&&receiptQueue(op.queued);
@@ -550,7 +551,6 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if(dropped && !historyRef.current.older)setHistory(previous=>({...previous,older:true}));
       }
       if(op.kind==='patch' && op.truncated === true && !historyRef.current.older)setHistory(previous=>({...previous,older:true}));
-      if(op.kind==='replace')setActivity(op.activity);else if(op.activity)setActivity(op.activity.value);
       setUpdated(Date.now());
     }});
   useEffect(()=>{if(!shown||!visible||watch.state==='stale')setReceiptWindow(undefined);},[shown,visible,watch.state]);
@@ -829,7 +829,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   },[staged,stagedCache,messages]);
   const renderedTurns = staged ? turns.slice(-1) : turns;
   // Only a call of the turn in progress can still be running; an older one with no result recorded just has none.
-  const liveCalls = useMemo(() => new Set(activity === 'working' || activity === 'waiting' ? turns.at(-1)?.activity.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id).map(block => block.id!) : []), [activity, turns]);
+  const liveCalls = useMemo(() => new Set(!history.newer && (activity === 'working' || activity === 'waiting') ? turns.at(-1)?.activity.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id).map(block => block.id!) : []), [history.newer, activity, turns]);
   // What the person typed, for the composer's receipts: harness events and tool results are not prompts.
   const promptTexts = useMemo(() => flow.filter(message => message.role === 'user' && !message.event).map(plainPrompt).filter(Boolean), [flow]);
   const digestReady=!!receiptWindow&&receiptWindow.key===cacheKey&&openedCacheKey.current===cacheKey&&sourceMatches&&shown&&visible&&access.current()&&!error&&!history.newer;

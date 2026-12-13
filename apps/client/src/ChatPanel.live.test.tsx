@@ -42,6 +42,13 @@ async function jumpToStart() {
   await advance(0);
   return list;
 }
+function serveFirstPage(page: ReturnType<typeof polled> & {hasNewer: boolean}) {
+  const fallback=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_transcript' && (args as {window?:{fromStart?:boolean}}).window?.fromStart)return page;
+    return fallback(command,args);
+  });
+}
 function render_(sessionId='host',shown=true,onOpenCompanion?:()=>void) {
   const bound={agent:'claude' as const,path:'/host/session.jsonl'};
   const view=render(<ChatPanel sessionId={sessionId} shown={shown} bound={bound} timeline onOpenCompanion={onOpenCompanion}/>);
@@ -85,12 +92,7 @@ it('keeps the live Codex prompt queue current while the transcript shows an olde
   const bound={agent:'codex' as const,path:'/host/queue.jsonl'};
   const earliest=text('earlier','user','Earlier prompt');
   poll={...polled(...first),agent:'codex',truncated:true};
-  const fallback=vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async(command,args)=>{
-    if(command==='agent_transcript' && (args as {window?:{fromStart?:boolean}}).window?.fromStart)
-      return {...polled(earliest),agent:'codex',hasNewer:true};
-    return fallback(command,args);
-  });
+  serveFirstPage({...polled(earliest),agent:'codex',hasNewer:true});
   render(<ChatPanel sessionId="host" bound={bound} timeline onPrompts={onPrompts}/>);
   await advance(0);
   await send({...hello,agent:'codex'});
@@ -162,12 +164,7 @@ describe('a bound conversation with a live watch',()=>{
     const older = [text('old','user','Earlier prompt'),
       {id:'launch',role:'assistant',blocks:[{type:'tool_use',id:task.id,name:'Bash',text:'{"description":"Wait for CI","run_in_background":true}'}]},
       {id:'result',role:'tool',blocks:[{type:'tool_result',id:task.id,text:'Command running in background with ID: btask.'}]}];
-    const fallback = vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation(async (command,args) => {
-      if (command==='agent_transcript' && (args as {window?:{fromStart?:boolean}}).window?.fromStart)
-        return {...polled(...older),hasNewer:true};
-      return fallback(command,args);
-    });
+    serveFirstPage({...polled(...older),hasNewer:true});
     const answer = vi.fn(async () => true);
     publishComposerControl('host',{ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:async()=>undefined});
     publishTaskGuard('host',async()=>true);
@@ -257,6 +254,38 @@ describe('a bound conversation with a live watch',()=>{
     expect(screen.queryByText('Start of the session')).toBeNull();
     expect(screen.getByRole('button',{name:'Load earlier messages'})).toBeTruthy();
   });
+  it('updates live turn status without marking an older tool call as running',async()=>{
+    const oldPrompt=text('earlier','user','Earlier tool prompt');
+    const oldTool={id:'tool',role:'assistant',blocks:[{type:'tool_use',id:'old-run',name:'Bash',text:'{"command":"printf historical"}'}]};
+    serveFirstPage({...polled(oldPrompt,oldTool),hasNewer:true});
+    const onTurnWorking=vi.fn();
+    poll={...polled(...first),truncated:true};
+    render(<ChatPanel sessionId="host" timeline bound={{agent:'claude',path:'/host/session.jsonl'}} onTurnWorking={onTurnWorking}/>);
+    await advance(0);
+    await send(hello);
+    await send({...snapshot(1,1,first.map(message=>entry(message))),truncated:true});
+    const list=await jumpToStart();
+    await openFolds();
+    const oldArticle=screen.getByText('Earlier tool prompt').closest('article');
+    const tool=oldArticle?.parentElement?.querySelector('.agent-tool');
+    expect(tool?.getAttribute('data-status')).toBe('unknown');
+    const liveRow=()=>document.querySelector('.agent-working-row');
+    list.scrollTop=80;
+
+    await send(delta(1,2,[entry(text('newer','user','Newest turn'))],{activity:'working'}));
+    expect(liveRow()?.getAttribute('data-state')).toBe('working');
+    expect(onTurnWorking).toHaveBeenLastCalledWith(true);
+    expect(tool?.getAttribute('data-status')).toBe('unknown');
+    await send(delta(1,3,[],{activity:'waiting'}));
+    expect(liveRow()?.getAttribute('data-state')).toBe('waiting');
+    expect(onTurnWorking).toHaveBeenLastCalledWith(false);
+    await send(delta(1,4,[],{activity:null}));
+    expect(liveRow()).toBeNull();
+    expect(screen.getByText('Earlier tool prompt').closest('article')).toBe(oldArticle);
+    expect(screen.queryByText('Newest turn')).toBeNull();
+    expect(list.scrollTop).toBe(80);
+  });
+
   it('shows the recorded turn state as a working row that follows the stream',async()=>{
     render_();await advance(0);await send(hello);
     await send(snapshot(1,1,first.map(message=>entry(message)),'working'));
