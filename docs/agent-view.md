@@ -785,7 +785,7 @@ directory, so nothing is typed or chosen again:
 
 | Multiplexer | What runs after the review is confirmed |
 | --- | --- |
-| tmux | `tmux new-window -c <folder> -- claude --resume <id>` (or `-- codex resume <id>`), which becomes the session's current window |
+| tmux | `tmux new-window` starts the command in a background window and returns its pane identity. The window stays after the command ends. **View output** verifies that original pane before and after reading it. |
 | Zellij | `zellij run --cwd <folder> -- claude --resume <id>` (or `-- codex resume <id>`) |
 | Herdr (host companion with the launcher) | a new workspace in the folder plus `herdr agent start … -- --resume <id>` (or `-- resume <id>`) |
 
@@ -800,11 +800,15 @@ The **Terminal** button beside the paperclip opens a panel above the field with 
 **Folder** it starts in (the agent's folder; the editable path is behind a collapsed disclosure so only the
 field and one full-width **Run in new tab** button show while the keyboard is open) and the button. The
 button shows a spinner and is disabled while the host works, so a second tap cannot start the command twice.
-Success closes the panel and shows **Started in tab _name_** with **Show terminal**, which selects that tab
-and switches to the terminal. A failure stays in the panel and says whether the tab was not created, or was
-created and the command did not start (the tab is kept: nothing is removed). The tab is named after the
-command's first word (at most 40 characters), else the folder. Escape closes the panel. The message draft
-and its caret are never touched, and nothing else in the Agent view moves.
+Success closes the panel and shows **Started in tab _name_**. On tmux, choose **View output** to read recent
+text from the new pane in Agent view and **Refresh** to read it again. The view shows up to about 200 lines
+and 16 KiB of recent plain text. Reading leaves the focused pane and message draft in place. The latest completed
+launch in the connection owns the output receipt. On Herdr and Zellij, **Show terminal** selects the tab and
+opens the terminal.
+
+A launch failure stays in the panel. It says whether the tab was not created or whether the tab was created
+and the command did not start. The tab is named after the command's first word (at most 40 characters), or
+the folder if there is no first word. Escape closes the panel. The message draft and caret stay in place.
 
 The host creates the tab in the multiplexer session the terminal is attached to, in the folder, in the
 background, and never types into the agent's pane. The command is the only user-typed shell text and
@@ -824,7 +828,7 @@ The button is not offered without a multiplexer (a plain shell), for a conversat
 pane has none either. The host refuses before anything runs: an empty command, one with a line break or any
 other control character (NUL included), one over 4,096 bytes, one starting with `-`, a folder that is not an
 absolute path without `.` or `..`, and a name with a backslash. Not covered: plain shell sessions, command
-history, multi-line scripts, streaming the output into the Agent view, and a real Zellij and Herdr
+history, multi-line scripts, live output streaming, and a real Zellij and Herdr
 acceptance run on a device (the host steps are unit-tested against a scripted host; tmux and Herdr were also
 run by hand against real servers).
 

@@ -10,7 +10,8 @@ import AgentComposerChips from './AgentComposerChips';
 import AgentComposerInsert,{type PromptHistoryChips} from './AgentComposerInsert';
 import AgentComposerNotice from './AgentComposerNotice';
 import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTerminal';
-import type {QuickTerminalTarget} from './quickTerminal';
+import QuickTerminalOutput from './QuickTerminalOutput';
+import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
 import {clearDraft,draftKey,readDraft,saveDraft,useDraftStorageFailure} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
@@ -90,8 +91,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const [compositionActive,setCompositionActive]=useState(false);
   const [attachmentOpen,setAttachmentOpen]=useState(false);
   const [terminalOpen,setTerminalOpen]=useState(false);
-  const [started,setStarted]=useState<{scope:string;name:string;tab?:string}>();
-  const terminalScope=JSON.stringify([key,quickTerminal?.multiplexer.kind,quickTerminal?.multiplexer.name,quickTerminal?.workspace]);
+  const quickScope=quickTerminal?JSON.stringify([key,quickTerminal]):undefined;
+  const [started,setStarted]=useState<{scope:string;access:AccessLease;launch:QuickTerminalLaunch}>();
+  const currentLaunch=shown&&access.current()&&started?.access===access&&started.scope===quickScope?started.launch:undefined;
+  useLayoutEffect(()=>{if(started&&!currentLaunch)setStarted(undefined);},[started,currentLaunch]);
   const terminalButton=useRef<HTMLButtonElement>(null),clipButton=useRef<HTMLButtonElement>(null),fileInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
   const [attachmentOptions,setAttachmentOptions]=useState(false);
   const [clipboardError,setClipboardError]=useState<UiErrorCause>('');
@@ -338,8 +341,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
         setAttachmentOptions(false);insert((draft?'\n':'')+prompt,draft.length);
       }}/>
     </div>}
-    {terminalOpen && quickTerminal && access.current() && <AgentComposerTerminal sessionId={sessionId} invoke={invoke} access={access} cwd={cwd} target={quickTerminal}
-      onStarted={result=>{setStarted({...result,scope:terminalScope});setTerminalOpen(false);}} onClose={()=>{setTerminalOpen(false);terminalButton.current?.focus({preventScroll:true});}}/>}
+    {shown && terminalOpen && quickTerminal && quickScope && access.current() && <AgentComposerTerminal key={quickScope} sessionId={sessionId} invoke={invoke} access={access} cwd={cwd} target={quickTerminal}
+      onStarted={launch=>{setStarted({scope:quickScope,access,launch});setTerminalOpen(false);}} onClose={()=>{setTerminalOpen(false);terminalButton.current?.focus({preventScroll:true});}}/>}
     {popup && <AgentComposerPalette id={paletteId} className={historyOpen?'agent-composer-history':undefined} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
     {mode && <span className="agent-composer-mode" data-mode={mode}>{t(mode==='bash'?'agentModeBash':'agentModeMemory')}</span>}
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
@@ -398,7 +401,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
         onSubmitted?.();
       }}
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
-    {shown && access.current() && started?.scope===terminalScope && quickTerminal && <QuickTerminalStarted key={terminalScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
+    {!docked && currentLaunch && quickTerminal && (quickTerminal.multiplexer.kind==='tmux'
+      ? <QuickTerminalOutput key={currentLaunch.outputReceipt} sessionId={sessionId} invoke={invoke} access={access} started={currentLaunch}/>
+      : <QuickTerminalStarted key={quickScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={currentLaunch} onOpenTerminal={onOpenTerminal}/>)}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!blocked&&!uncertainDraft?retry:undefined} onReconnect={reconnect}
       onDismiss={()=>setDismissed(problem)}/>}
