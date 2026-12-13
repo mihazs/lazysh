@@ -10,8 +10,9 @@ export const navigationShortcutSlots = {agents: 'navigationAgents', workspaces: 
 export type NavigationShortcutSlot = typeof navigationShortcutSlots[NavigationShortcut];
 export type NavigationShortcutChoices = Partial<Record<NavigationShortcutSlot, string>>;
 export const navigationShortcutOff = 'off';
-/** Ctrl/Cmd+Shift chords the app already claims: Find in the terminal (F), the command palette (P) and the Terminal/Agent view toggle (Y). */
-export const reservedNavigationKeys: readonly string[] = ['F', 'P', 'Y'];
+export const agentSwitchKey = 'L';
+/** Fixed Ctrl/Cmd+Shift chords for Find, the agent switcher, the command palette and the Terminal/Agent view toggle. */
+export const reservedNavigationKeys: readonly string[] = ['F', agentSwitchKey, 'P', 'Y'];
 
 /** The key each chord uses, or undefined while it is off. */
 export type NavigationShortcutKeys = Readonly<Record<NavigationShortcut, string | undefined>>;

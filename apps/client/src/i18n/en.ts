@@ -153,7 +153,7 @@ export const english = {
   preferencesNavigationShortcut: "Keyboard shortcut for {{view}}",
   preferencesNavigationShortcutDefault: "Default ({{chord}})",
   preferencesNavigationShortcutOff: "Off",
-  preferencesNavigationShortcutHelp: "Opens Agents or Workspaces from a focused terminal with Ctrl/Cmd+Shift and a letter. F (find), P (command palette) and Y (Agent view) are taken, and the two shortcuts need different letters. Off leaves the chord to the terminal.",
+  preferencesNavigationShortcutHelp: "Opens Agents or Workspaces from a focused terminal with Ctrl/Cmd+Shift and a letter. F (find), L (switch agent), P (command palette) and Y (Agent view) are taken, and the two shortcuts need different letters. Off leaves the chord to the terminal.",
   herdrNavigationSpaces: "Spaces",
   herdrNavigationSearch: "Search spaces, tabs and panes",
   herdrNavigationCollapse: "Expand or collapse {{name}}",

@@ -2775,6 +2775,21 @@ test('shows one working line with a running clock below the composer and removes
   await expect(row).toHaveCount(0,{timeout:8000});
 });
 
+test('a saved navigation chord cannot take the Agent view switch shortcut',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='desktop','Hardware keyboard chord');
+  await page.addInitScript(()=>{
+    localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,gestureChords:{navigationWorkspaces:'L',navigationAgents:'off'}}));
+  });
+  await openHerdr(page,true,false,{focus:'w2:p1',titled:true});
+  const agent=agentView(page);
+  const switchAgent=agent.getByRole('button',{name:/^Switch agent/});
+  await switchAgent.focus();
+  await expect(switchAgent).toBeFocused();
+  await page.keyboard.press('Control+Shift+L');
+  await expect(agent.getByRole('group',{name:'Switch agent',exact:true})).toBeVisible();
+  await expect(page.locator('.workspace-destination-heading h2')).toHaveCount(0);
+});
+
 test('the Agent view header and switcher name each live Herdr session by its reported title, and a rename shows at once',async({page})=>{
   await openHerdr(page,true,false,{focus:'w2:p1',titled:true});
   const agent=agentView(page);
