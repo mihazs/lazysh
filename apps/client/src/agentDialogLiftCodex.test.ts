@@ -196,7 +196,7 @@ describe('liftCodexDialog on the scrolling /model list of Codex 0.172.0', () => 
   });
 });
 
-describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.174.0)', () => {
+describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.174.0 and 0.175.0)', () => {
   it('lifts the sign-in list, drawn with `>`, a blank row between the options and Enter as the only key, so it offers no Cancel', () => {
     const found = dialog('codex-0.174.0-signin');
     expect(found.title).toBe('Choose how you want to use Codex.');
@@ -208,6 +208,32 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
     expect(runsOn(onTmux(dialogScreen('codex-0.174.0-signin')), found.rows)).toBe(1);
     expect(lift('on tmux', onTmux(dialogScreen('codex-0.174.0-signin'))).kind).toBe('dialog');
   });
+  it('reads the recorded 40-column sign-in choices while preserving the guarded rows', () => {
+    const file = 'codex-0.175.0-signin-narrow';
+    const screen = dialogScreen(file);
+    const narrow = dialog(file);
+    const wide = dialog('codex-0.174.0-signin');
+    expect(narrow).toMatchObject({title: wide.title, body: [], options: wide.options, highlighted: 0, noCancel: true});
+    expect(narrow.signature).toBe(wide.signature);
+    expect(narrow.rows).toEqual(screen.slice(1, -1));
+    expect(runsOn(onTmux(screen), narrow.rows)).toBe(1);
+  });
+
+  it('refuses foreign and clipped rows in a wrapped sign-in page', () => {
+    const screen = dialogScreen('codex-0.175.0-signin-narrow');
+    for (const [original, replacement] of [
+      ['Business, and Enterprise plans', 'Continue using your secret token'],
+      ['command-line coding agent', 'an unrelated program'],
+      ['one-time code', ''],
+      ['one-time code', '\none-time code'],
+      ['  Press enter to continue', '  Press enter to submit'],
+      ['  Press enter to continue', '  Press enter to continue\n  Press esc to cancel'],
+      ['  3. Sign in another way', '> 3. Sign in another way'],
+    ]) {
+      expect(lift(original, screen.flatMap(row => row === original ? replacement.split('\n') : [row])).kind).toBe('unliftable');
+    }
+  });
+
   it('lifts the second sign-in page, where Esc goes back, and the folder trust list', () => {
     const other = dialog('codex-0.174.0-signin-other');
     expect([other.options.length, other.noCancel]).toEqual([4, undefined]);

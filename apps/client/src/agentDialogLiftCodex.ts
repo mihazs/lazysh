@@ -17,6 +17,13 @@ const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s sess
 /** Codex 0.174.0's sign-in pages (`codex-0.174.0-signin*.txt`): `Welcome to Codex ...`, a question, options drawn as `> 1. Sign in with ChatGPT` (a `›` in some builds) with their description a row
  * below and a blank row between them, and `Press ...` footers. Only a page whose footer says Enter continues with the highlighted row is a list; the link and key pages take text or a browser. */
 const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) to \S.*$/, welcomeOption = /^([>›] | {2})(\d)\. (\S.*)$/;
+const signInGreeting = "Welcome to Codex, OpenAI's command-line coding agent";
+const signInQuestion = 'Choose how you want to use Codex.';
+const signInChoices = [
+  ['Sign in with ChatGPT', 'Usage included with Plus, Pro, Business, and Enterprise plans'],
+  ['Sign in with Device Code', 'Sign in from another device with a one-time code'],
+  ['Sign in another way', 'Use an API key or another provider'],
+] as const;
 /** The update prompt of Codex 0.174.0 (`codex-0.174.0-update.txt`) is a numbered list under `Update available · 0.174.0 → 0.175.0` with its own footer (`enter continue · esc skip`); the first option names the command it runs.
  * Codex 0.174.0's `/theme` picker (`codex-0.174.0-theme.txt`) is an unnumbered list: a title, a hint, a `Type to filter themes...` row, a window of theme names (`›` before the highlighted one, ` (current)` after the saved one)
  * between `↑` and `↓` rows when more exist, and a syntax preview drawn in a column to the right of every row, which is not read. A filter typed into the box is not drawn like the placeholder, so that page stays in the terminal. */
@@ -50,15 +57,30 @@ function liftWelcome(lines: readonly string[], text: readonly number[]): Lift {
   if (!hint.includes('Press enter to continue')) return unliftable;
   const rows = text.filter(index => index < text[first]);
   const items: {number: number; marked: boolean; row: number; detail: string[]}[] = [];
+  let wrappedDescription = false;
   for (const index of rows) {
-    const found = welcomeOption.exec(lines[index]);
+    const row = lines[index];
+    const found = welcomeOption.exec(row);
+    const item = items.at(-1);
     if (found) items.push({number: Number(found[2]), marked: found[1] !== '  ', row: index, detail: [found[3]]});
-    else if (items.length && /^ {5}\S/.test(lines[index])) items[items.length - 1].detail.push(lines[index].trim());
-    else if (items.length) return unliftable;
+    else if (item && /^ {5}\S/.test(row)) item.detail.push(row.trim());
+    else if (item && item.detail.length > 1 && /^\S/.test(row) && lines[index - 1]) {
+      // Codex wraps the recorded sign-in descriptions to column zero on a phone.
+      item.detail.push(row);
+      wrappedDescription = true;
+    } else if (item) return unliftable;
   }
   const head = rows.filter(index => index < (items[0]?.row ?? 0)).map(index => lines[index].trim());
   if (items.length < 2 || items.length > limits.options || items.some((item, index) => item.number !== index + 1) || items.filter(item => item.marked).length !== 1 || head.length < 2 || head.length > limits.body + 2) return unliftable;
   const [, ...about] = head, title = about.pop()!;
+  const greeting = [head[0], ...about].join(' ');
+  const wrappedGreeting = about.length > 0 && greeting === signInGreeting;
+  if (wrappedDescription || wrappedGreeting) {
+    if (greeting !== signInGreeting || title !== signInQuestion || hint.length !== 1 ||
+      items.length !== signInChoices.length || items.some(({detail: [label, ...detail]}, index) =>
+        label !== signInChoices[index][0] || detail.join(' ') !== signInChoices[index][1])) return unliftable;
+    about.length = 0;
+  }
   const options = items.map(({detail: [label, ...detail]}) => ({label: clip(label), ...(detail.length ? {detail: clip(detail.join(' '))} : {})}));
   return {kind: 'dialog', dialog: Object.freeze({title: clip(title), body: about.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
     ...(hint.some(row => /\besc\b/.test(row)) ? {} : {noCancel: true as const}), signature: JSON.stringify([title, about, options, hint]), rows: Object.freeze(lines.slice(text[0], text[last] + 1))})};
