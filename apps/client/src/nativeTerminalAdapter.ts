@@ -459,6 +459,10 @@ export class NativeTerminalAdapter implements TerminalAdapter {
 
   selectedText() { return this.selected ? this.coreText ?? '' : ''; }
 
+  copyScreenText() {
+    if (this.bridge.query && !this.disposed) return this.ask({kind: 'copyScreen'});
+  }
+
   private windowText(range: TerminalRange) {
     const {columns} = this.mirror.state, lines: string[] = [];
     for (let y = range.start.y; y <= range.end.y; y++) {

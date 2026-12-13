@@ -211,6 +211,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   }, [unappliedEdit]);
   const [clipboard, setClipboard] = useState<string | null>(null);
   const pendingClipboard = useRef(false);
+  const screenCopy = useRef(0);
+  useLayoutEffect(() => () => { screenCopy.current += 1; }, [active, session.id, session.adapter, session.connected]);
   const pasteRead = useRef<AbortController | null>(null);
   const clipboardPlatform = useClipboardPlatform();
   const [pasteBusy, setPasteBusy] = useState(false);
@@ -1064,9 +1066,36 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   }
   async function copy(text: string) {
     if (!mounted.current || !access.current()) return;
+    screenCopy.current += 1;
     // An OS clipboard write already dispatched cannot be undone on lock.
     try { await navigator.clipboard.writeText(text); }
     catch { if (mounted.current && access.current()) reportError(new LocalUiError('terminalCopyUnavailable')); }
+  }
+  async function copySelection(text: string | Promise<string>) {
+    if (typeof text === 'string') return copy(text);
+    const request = ++screenCopy.current;
+    const current = () => mounted.current && access.current() && activeRef.current && screenCopy.current === request;
+    let abandoned = false;
+    try {
+      if (current() && typeof ClipboardItem === 'function' && navigator.clipboard?.write) {
+        // WebKit requires the write to start during the click. Supply the ordered core read as clipboard data.
+        const data = text.then(value => {
+          if (!value || !current()) {
+            abandoned = true;
+            throw new DOMException('Screen copy cancelled', 'AbortError');
+          }
+          return new Blob([value], {type: 'text/plain'});
+        });
+        // The platform can reject its write before it consumes the data promise.
+        void data.catch(() => {});
+        await navigator.clipboard.write([new ClipboardItem({'text/plain': data})]);
+      } else {
+        const value = await text;
+        if (value && current()) await copy(value);
+      }
+    } catch {
+      if (!abandoned && current()) reportError(new LocalUiError('terminalCopyUnavailable'));
+    }
   }
   /** Opens `url` on this device (the guest), through the sign-in checks: a sign-in link waits for its tunnel. */
   async function openLink(url: string) {
@@ -1406,7 +1435,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       <section aria-label={t('terminalPaletteFiles')}><h3>{t('terminalPaletteFiles')}</h3><button type="button" disabled={!session.connected || !onOpenAttachments} onClick={()=>{if(!activeRef.current || !session.connected || !access.current())return;setPaletteOpen(false);onOpenAttachments?.('composer');}}>{t('terminalAttach')}</button></section>
     </section>}
     {active && selectionTools && createPortal(<TerminalSelectionTools adapter={session.adapter} handles={selectionTools.handles}
-      onCopy={text => void copy(text)} onDone={() => setSelectionTools(null)} />, document.body)}
+      onCopy={text => void copySelection(text)} onDone={() => setSelectionTools(null)} />, document.body)}
     {composing && <TerminalComposer value={draft} onChange={setDraft} textareaRef={composerInput} attachments={liveAttachments}
       disabled={!session.connected} sendEnter={preferences.composerSendEnter} floating={floatingComposer} onCollapse={() => focusTerminal()} cursorBand={cursorBand} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, toggle: toggleKeyboard}}
       onSubmit={enter => void submitDraft(enter)}

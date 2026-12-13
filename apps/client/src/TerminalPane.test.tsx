@@ -227,12 +227,13 @@ describe('selection on a native session',()=>{
     mocks.invoke.mockResolvedValue({});
     const adapter=await openNativeTerminalAdapter(createHeadlessCore({rows:4,columns:20,feed:true}));
     await adapter.write!(new TextEncoder().encode(output));
-    const view=render(<TerminalPane session={{id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession} active reportError={vi.fn()} />);
+    const props = {session: {id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession, active: true, reportError: vi.fn()};
+    const view=render(<TerminalPane {...props} />);
     const canvas=view.container.querySelector<HTMLElement>('.terminal-canvas')!;
     // 20 columns of 10px and 4 rows of 10px.
     canvas.getBoundingClientRect=()=>({left:0,top:0,width:200,height:40,right:200,bottom:40,x:0,y:0,toJSON(){}});
     await act(async()=>{});
-    return {adapter,canvas,view};
+    return {adapter,canvas,view,props};
   }
   const touch=(canvas:HTMLElement,type:string,x:number,y:number)=>canvas.dispatchEvent(Object.assign(new Event(type,{bubbles:true,cancelable:true}),{touches:type==='touchend'?[]:[{clientX:x,clientY:y}],changedTouches:[{clientX:x,clientY:y}]}));
 
@@ -297,6 +298,54 @@ describe('selection on a native session',()=>{
     fireEvent.click(actions.getByRole('button',{name:'Copy screen'}));
     await waitFor(()=>expect(navigator.clipboard.writeText).toHaveBeenCalledWith(['line 4','line 5','line 6','line 7'].join('\n')));
     vi.useRealTimers();
+  });
+
+  it.each(['active', 'unmounted', 'locked then unlocked', 'reconnected'] as const)('starts native screen Copy on the click and checks ownership when %s', async state => {
+    vi.useFakeTimers({shouldAdvanceTime:true});
+    const {adapter,canvas,view,props} = await nativePane('hello world');
+    try {
+      await selectWorld(canvas,adapter);
+      let answer!: (value: string) => void;
+      vi.spyOn(adapter,'copyScreenText').mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      class DeferredClipboardItem {
+        constructor(readonly data: Record<string, Promise<Blob>>) {}
+      }
+      vi.stubGlobal('ClipboardItem',DeferredClipboardItem);
+      const received = vi.fn();
+      const write = vi.fn(async ([item]: DeferredClipboardItem[]) => {
+        const blob = await item.data['text/plain'];
+        await new Promise<void>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => { received(reader.result); resolve(); };
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(blob);
+        });
+      });
+      Object.defineProperty(navigator.clipboard,'write',{value:write});
+      const toolbar = screen.getByRole('toolbar',{name:'Selection actions'});
+      fireEvent.click(within(toolbar).getByRole('button',{name:'Copy screen'}));
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(received).not.toHaveBeenCalled();
+      if (state === 'unmounted') view.unmount();
+      if (state === 'locked then unlocked') act(() => { access(true); access(); });
+      if (state === 'reconnected') {
+        view.rerender(<TerminalPane {...props} session={{...props.session, connected:false}} />);
+        view.rerender(<TerminalPane {...props} />);
+      }
+      await act(async () => {
+        answer('exact viewport\nsecond line');
+        const completion = write.mock.results[0].value;
+        if (state === 'active') await completion;
+        else await expect(completion).rejects.toMatchObject({name: 'AbortError'});
+      });
+      if (state === 'active') expect(received).toHaveBeenCalledExactlyOnceWith('exact viewport\nsecond line');
+      else expect(received).not.toHaveBeenCalled();
+      expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      await adapter.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it('extends the selection through the core when a handle is dragged', async()=>{
