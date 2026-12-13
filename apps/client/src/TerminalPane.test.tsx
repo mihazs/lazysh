@@ -15,7 +15,7 @@ import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {createHeadlessCore} from "./xterm/nativeCoreHeadless";
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
 import {setGestureInsets,unknownInsets} from './gestureInsets';
-const mocks = vi.hoisted(() => ({write: vi.fn(), writeSequence:vi.fn(), resize: vi.fn(), fit:vi.fn(), propose:vi.fn(), zellijNavigate: vi.fn(), invoke: vi.fn(), openWebUrl: vi.fn(), clipboardIsAndroid:vi.fn(),clipboardRead:vi.fn(),clipboardCancel:vi.fn(), link: undefined as undefined | ((event: MouseEvent, uri: string) => void), menu: undefined as undefined | ((uri: string, at: {x: number; y: number; pointer: 'mouse' | 'touch'}) => void)}));
+const mocks = vi.hoisted(() => ({write: vi.fn(), writeSequence:vi.fn(), resize: vi.fn(), fit:vi.fn(), propose:vi.fn(), zellijNavigate: vi.fn(), invoke: vi.fn(), openWebUrl: vi.fn(), inspectAuthUrl: vi.fn(), openAuthUrl: vi.fn(), clipboardIsAndroid:vi.fn(),clipboardRead:vi.fn(),clipboardCancel:vi.fn(), link: undefined as undefined | ((event: MouseEvent, uri: string) => void), menu: undefined as undefined | ((uri: string, at: {x: number; y: number; pointer: 'mouse' | 'touch'}) => void)}));
 const reader = vi.hoisted(() => ({ios: false, listen: vi.fn()}));
 vi.mock('./isIosApp', () => ({isIosApp: () => reader.ios}));
 vi.mock('@tauri-apps/api/event', async importOriginal => ({...await importOriginal<typeof import('@tauri-apps/api/event')>(), listen: reader.listen}));
@@ -1892,6 +1892,15 @@ function LocaleTerminal() {
   const [error,setError]=useState<UiErrorCause>("");
   return <><TerminalPane session={session} active reportError={setError}/>{error && <p role="alert">{uiErrorText(error)}</p>}</>;
 }
+it('shows the sign-in tunnel guidance and leaves the browser closed when a callback has no tunnel',async()=>{
+  mocks.inspectAuthUrl.mockResolvedValueOnce({callbackPorts:[8085]});
+  render(<LocaleTerminal/>);
+  act(()=>{mocks.link!(new MouseEvent('click'),'https://example.com/sign-in');});
+  const alert=await screen.findByRole('alert');
+  expect(alert.textContent).toContain('localhost:8085 on the host. Allow the sign-in tunnel in the banner first');
+  expect(mocks.openAuthUrl).not.toHaveBeenCalled();
+  expect(mocks.openWebUrl).not.toHaveBeenCalled();
+});
 it.each([
   ["pt-BR","Compor","Compor texto","Enviar"],
   ["es","Redactar","Redactar texto","Enviar"],
