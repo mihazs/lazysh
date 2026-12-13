@@ -15,11 +15,13 @@ import org.json.JSONObject
 internal object Evidence {
     const val DIRECTORY = "/data/local/tmp/lazysh-evidence"
 
-    /** Runs `command` as the shell user (its line is split on spaces, never by a shell), feeds it `stdin` and waits for it to end. */
-    private fun shell(command: String, stdin: ByteArray) {
+    /** Runs `command` as the shell user (its line is split on spaces, never by a shell), with optional bounded stdout. */
+    fun shell(command: String, stdin: ByteArray, outputLimit: Int? = null): ByteArray {
         val (output, input) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw(command)
-        ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(stdin) }
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        return ParcelFileDescriptor.AutoCloseInputStream(output).use { stdout ->
+            ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(stdin) }
+            if (outputLimit == null) stdout.readBytes() else stdout.readNBytes(outputLimit)
+        }
     }
 
     private fun check(name: String) = require(Regex("[a-z0-9-]{1,40}").matches(name)) { "An evidence name is lowercase words" }
