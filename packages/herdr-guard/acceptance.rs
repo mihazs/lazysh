@@ -1384,7 +1384,30 @@ fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live
     let slash = b"\x1b[200~/status\x1b[201~\r";
     wait_bytes(&fixture, "status", slash);
 
-    let seen: Vec<_> = status.lines().collect();
+    let seen: Vec<_> = status.lines().map(str::trim_end).collect();
+    // The pipe receipt proves input delivery. PTY output can still be waiting to render.
+    let panel_visible = crate::support::wait_until(BOUND, Duration::from_millis(10), || {
+        let read = fixture.api(
+            "status",
+            "pane.read",
+            json!({
+                "pane_id": binding["target"]["pane"], "source": "visible",
+                "lines": 1000, "format": "text", "strip_ansi": true
+            }),
+        );
+        let Some(text) = read["result"]["read"]["text"].as_str() else {
+            return false;
+        };
+        let mut rows: Vec<_> = text.lines().map(str::trim_end).collect();
+        while rows.last() == Some(&"") {
+            rows.pop();
+        }
+        rows.ends_with(&seen) && rows.windows(seen.len()).filter(|run| *run == seen).count() == 1
+    });
+    assert!(
+        panel_visible,
+        "owned status panel did not reach the visible pane tail"
+    );
     let pick = json!({"kind":"pick","rows":2,"across":true,"enter":false,"seen":seen});
     let moved = display.send_guarded(&fixture, "status", answer(&binding, 2, pick.clone()));
     assert!(
