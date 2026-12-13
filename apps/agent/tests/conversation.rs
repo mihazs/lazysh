@@ -727,6 +727,57 @@ fn a_claude_file_over_the_size_bound_with_too_many_records_is_reported_as_too_la
 }
 
 #[test]
+fn codex_pages_across_more_than_a_hundred_thousand_rollout_records() {
+    use lazysh_agent::transcript::{conversation_window_large, window::Window};
+    use std::io::{BufWriter, Write};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rollout.jsonl");
+    let thread = "11111111-1111-4111-8111-111111111111";
+    let mut header = codex_record(
+        "session_meta",
+        json!({"id":thread,"history_mode":"paginated"}),
+    );
+    header["ordinal"] = json!(0);
+    let item = |ordinal, id, text| {
+        let mut record = codex_item("turn", "UserMessage", id, text);
+        record["payload"]["thread_id"] = json!(thread);
+        record["ordinal"] = json!(ordinal);
+        record
+    };
+    let mut file = BufWriter::new(fs::File::create(&path).unwrap());
+    writeln!(file, "{header}").unwrap();
+    writeln!(file, "{}", item(1, "first", "first question")).unwrap();
+    let tool_context = "x".repeat(180);
+    for ordinal in 2..=100_001 {
+        writeln!(
+            file,
+            r#"{{"ordinal":{ordinal},"type":"response_item","payload":{{"type":"hidden","data":"{tool_context}"}}}}"#
+        )
+        .unwrap();
+    }
+    writeln!(file, "{}", item(100_002, "latest", "latest question")).unwrap();
+    file.flush().unwrap();
+
+    let read = |window| {
+        conversation_window_large(&path, TranscriptAgent::Codex, 1, false, &window, true).unwrap()
+    };
+    let tail = read(Window::Tail);
+    assert_eq!(codex_text(&tail), "latest question");
+    assert!(tail.truncated && !tail.has_newer);
+    let latest = ids(&tail)[0].to_owned();
+    let older = read(Window::Before(latest.clone()));
+    assert_eq!(codex_text(&older), "first question");
+    assert!(!older.truncated && older.has_newer);
+
+    writeln!(file, "{}", item(100_003, "append", "appended question")).unwrap();
+    file.flush().unwrap();
+    let newer = read(Window::After(latest));
+    assert_eq!(codex_text(&newer), "appended question");
+    assert!(newer.truncated && !newer.has_newer);
+}
+
+#[test]
 fn codex_large_opt_in_opens_a_bounded_tail_and_preserves_fork_validation() {
     use lazysh_agent::transcript::{conversation_window_large, window::Window};
     let dir = tempfile::tempdir().unwrap();

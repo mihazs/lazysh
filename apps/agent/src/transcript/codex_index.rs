@@ -8,7 +8,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
-const MAX_RECORDS: usize = 100_000;
 const MAX_METADATA: usize = 32 * 1024 * 1024;
 const MAX_DERIVED_METADATA: usize = 16 * 1024 * 1024;
 type GoalDigest = (Option<[u8; 32]>, Option<[u8; 32]>);
@@ -71,7 +70,6 @@ pub(crate) struct Index {
     first: HashMap<String, usize>,
     current: Option<Turn>,
     bytes: usize,
-    records: usize,
     goal: Option<GoalDigest>,
     activity: Option<&'static str>,
     asked: HashSet<String>,
@@ -225,10 +223,6 @@ impl Index {
         images: bool,
         record_hash: [u8; 32],
     ) -> Result<()> {
-        self.records += 1;
-        if self.records > MAX_RECORDS {
-            return Err(Error::TooLarge);
-        }
         self.session.codex(value);
         if value["type"] == "response_item" {
             let payload = &value["payload"];
