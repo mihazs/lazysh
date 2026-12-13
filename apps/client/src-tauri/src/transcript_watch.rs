@@ -5,14 +5,18 @@
 //! falls back to polling. A companion that predates the subcommand is reported, never retried.
 use crate::{
     app_lock::{AccessLease, Guarded, GuardedError},
-    ssh::{self, quote, AppState, Result, Session, SshError},
+    host::Host,
+    local::LocalState,
+    ssh::{self, quote, AppState, Result, Session, SshError, TranscriptWindow},
 };
 use russh::ChannelMsg;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 use tauri::{ipc::Channel, State};
 use tokio::sync::{watch, Mutex};
+
+mod page;
 
 type Protected<T> = std::result::Result<Guarded<T>, GuardedError<SshError>>;
 /// Printed by the `required_command` wrapper when the host has no `transcript-watch`.
@@ -259,6 +263,29 @@ struct HerdrCheck {
     session: String,
 }
 
+impl HerdrCheck {
+    fn from_target(target: &WatchTarget) -> Option<Self> {
+        let WatchTarget::Herdr {
+            herdr_session,
+            pane_id,
+            terminal_id,
+            agent,
+            agent_session_id,
+            ..
+        } = target
+        else {
+            return None;
+        };
+        Some(Self {
+            server: herdr_session.clone(),
+            pane: pane_id.clone(),
+            terminal: terminal_id.clone(),
+            agent: agent.clone(),
+            session: agent_session_id.clone(),
+        })
+    }
+}
+
 /// A line is a frame of a type this client knows, or nothing: later protocol versions only add types.
 fn frame(line: &[u8]) -> Result<Option<Value>> {
     let value: Value = serde_json::from_slice(line)
@@ -413,102 +440,146 @@ fn retire(entries: &mut HashMap<String, Watch>, session_id: &str, slot: &str) {
     });
 }
 
+async fn start_task<Fut>(
+    watches: &TranscriptWatches,
+    access: AccessLease,
+    session_id: String,
+    slot: String,
+    events: Channel<WatchEvent>,
+    task: impl FnOnce(watch::Receiver<bool>) -> Fut,
+) -> Result<String>
+where
+    Fut: Future<Output = Result<WatchEvent>> + Send + 'static,
+{
+    let mut entries = watches.0.lock().await;
+    let once = slot == page::SLOT;
+    if once {
+        // A canceled page keeps its slot until its owned stream has closed.
+        entries.retain(|_, watch| !*watch.done.borrow());
+        if entries
+            .values()
+            .any(|watch| watch.session_id == session_id && watch.slot == slot)
+        {
+            return Err(SshError::new(
+                "busy",
+                "A conversation page is already loading",
+            ));
+        }
+    } else {
+        retire(&mut entries, &session_id, &slot);
+    }
+    if crowded(&entries, &slot) {
+        return Err(SshError::new(
+            "busy",
+            "Too many live conversations are open",
+        ));
+    }
+    let (token, cancel, request, done, completion) = crate::companion_watch::watch_lifecycle();
+    access.with_current(|| {
+        entries.insert(
+            token.clone(),
+            Watch {
+                session_id,
+                slot,
+                cancel,
+                done: completion,
+            },
+        );
+    })?;
+    let work = task(request.clone());
+    tauri::async_runtime::spawn(async move {
+        let end = work.await.unwrap_or_else(|error| closed(error.kind()));
+        // The next page may be requested immediately after this result is delivered.
+        if once {
+            done.send_replace(true);
+        }
+        let _ = access.with_current(|| {
+            if !once || !*request.borrow() {
+                let _ = events.send(end);
+            }
+        });
+        if !once {
+            done.send_replace(true);
+        }
+    });
+    Ok(token)
+}
+
 #[tauri::command]
 pub async fn agent_watch_start(
     access: AccessLease,
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     watches: State<'_, TranscriptWatches>,
     session_id: String,
     target: WatchTarget,
+    page: Option<TranscriptWindow>,
     events: Channel<WatchEvent>,
 ) -> Protected<String> {
     access
         .run(async {
             let command = target_command(&target)?;
+            let herdr = HerdrCheck::from_target(&target);
+            let task_access = access.clone();
+            let task_events = events.clone();
+            if let Some(window) = page {
+                let command = page::command(&target, command, window)?;
+                let host = Host::resolve(&state, &local, &session_id, &access).await?;
+                let request = page::Request {
+                    command,
+                    host,
+                    herdr,
+                    state: state.inner().clone(),
+                    session_id: session_id.clone(),
+                };
+                return start_task(
+                    &watches,
+                    access.clone(),
+                    session_id,
+                    page::SLOT.into(),
+                    events,
+                    move |cancel| request.run(task_access, task_events, cancel),
+                )
+                .await;
+            }
             let session = state.session(&session_id).await?;
-            let herdr = match &target {
-                WatchTarget::Herdr {
-                    herdr_session,
-                    pane_id,
-                    terminal_id,
-                    agent,
-                    agent_session_id,
-                    ..
-                } => {
-                    let pane = HerdrCheck {
-                        server: herdr_session.clone(),
-                        pane: pane_id.clone(),
-                        terminal: terminal_id.clone(),
-                        agent: agent.clone(),
-                        session: agent_session_id.clone(),
-                    };
-                    crate::herdr::check_selected(
-                        &session,
-                        &pane.server,
-                        &pane.pane,
-                        &pane.terminal,
-                        &pane.agent,
-                        &pane.session,
-                        &access,
-                    )
-                    .await?;
-                    Some(pane)
-                }
-                WatchTarget::Path { .. }
-                | WatchTarget::Reference { .. }
-                | WatchTarget::HerdrEvents { .. } => None,
-            };
+            if let Some(pane) = &herdr {
+                crate::herdr::check_selected(
+                    &session,
+                    &pane.server,
+                    &pane.pane,
+                    &pane.terminal,
+                    &pane.agent,
+                    &pane.session,
+                    &access,
+                )
+                .await?;
+            }
             let herdr_path = match target {
                 WatchTarget::HerdrEvents { .. } => {
                     Some(crate::herdr_path::admit(&session, &access).await?)
                 }
                 _ => None,
             };
-            let slot = target.slot();
-            let mut entries = watches.0.lock().await;
-            retire(&mut entries, &session_id, &slot);
-            if crowded(&entries, &slot) {
-                return Err(SshError::new(
-                    "busy",
-                    "Too many live conversations are open",
-                ));
-            }
-            let (token, cancel, request, done, completion) =
-                crate::companion_watch::watch_lifecycle();
-            access.check()?;
-            access.with_current(|| {
-                entries.insert(
-                    token.clone(),
-                    Watch {
-                        session_id,
-                        slot,
+            start_task(
+                &watches,
+                access.clone(),
+                session_id,
+                target.slot(),
+                events,
+                move |cancel| {
+                    run(
+                        task_access,
+                        session,
+                        command,
+                        herdr,
+                        herdr_path,
+                        task_events,
                         cancel,
-                        done: completion,
-                    },
-                );
-            })?;
-            let source_access = access.clone();
-            tauri::async_runtime::spawn(async move {
-                let end = match run(
-                    source_access.clone(),
-                    session,
-                    command,
-                    herdr,
-                    herdr_path,
-                    events.clone(),
-                    request,
-                )
-                .await
-                {
-                    Ok(event) => event,
-                    Err(error) => closed(error.kind()),
-                };
-                if source_access.check().is_ok() {
-                    let _ = events.send(end);
-                }
-                done.send_replace(true);
-            });
-            Ok(token)
+                    )
+                },
+            )
+            .await
         })
         .await
 }
@@ -530,9 +601,11 @@ pub async fn agent_watch_stop(
         ));
     }
     let (cancel, mut done) = (watch.cancel.clone(), watch.done.clone());
-    entries.remove(&watch_id);
-    drop(entries);
+    if watch.slot != page::SLOT {
+        entries.remove(&watch_id);
+    }
     cancel.send_replace(true);
+    drop(entries);
     if !*done.borrow() {
         let _ = tokio::time::timeout(Duration::from_secs(5), done.changed()).await;
     }
@@ -701,6 +774,57 @@ mod tests {
             .unwrap(),
             Verdict::Unavailable("events_unsupported")
         ));
+    }
+
+    #[tokio::test]
+    async fn a_page_read_keeps_its_slot_through_cancellation_without_replacing_the_tail() {
+        let watches = TranscriptWatches::default();
+        let access = crate::app_lock::AccessState::disabled()
+            .lease(None)
+            .unwrap();
+        let (tail, tail_cancel) = watching("same", "transcript");
+        watches.0.lock().await.insert("tail".into(), tail);
+        let (released, finish) = tokio::sync::oneshot::channel();
+        let events = Channel::new(|_| Ok(()));
+        let id = start_task(
+            &watches,
+            access.clone(),
+            "same".into(),
+            page::SLOT.into(),
+            events.clone(),
+            |mut cancel| async move {
+                cancel.changed().await.unwrap();
+                finish.await.unwrap();
+                Ok(closed("stopped"))
+            },
+        )
+        .await
+        .unwrap();
+        let mut done = {
+            let entries = watches.0.lock().await;
+            let page = &entries[&id];
+            page.cancel.send_replace(true);
+            page.done.clone()
+        };
+        let start_again = || {
+            start_task(
+                &watches,
+                access.clone(),
+                "same".into(),
+                page::SLOT.into(),
+                events.clone(),
+                |_| async { Ok(closed("ended")) },
+            )
+        };
+        assert_eq!(start_again().await.unwrap_err().kind(), "busy");
+        assert!(!*tail_cancel.borrow());
+        released.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), done.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(start_again().await.is_ok());
+        assert!(!*tail_cancel.borrow());
     }
 
     /// A running watch of `slot` for `session`, and the receiver that sees it cancelled.
