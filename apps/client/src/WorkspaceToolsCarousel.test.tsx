@@ -34,6 +34,30 @@ it('opens on the remembered page and falls back to the first page when it is una
   expect(shown()).toBe('session, 1 of 2');
 });
 
+it('fits an immediate reduced-motion page turn before a delayed scroll event', () => {
+  vi.stubGlobal('matchMedia',()=>({matches:true}));
+  try {
+    const pages=['session','application'].map(page);
+    const {container,rerender}=render(<WorkspaceToolsCarousel pages={pages}/>);
+    const track=container.querySelector<HTMLElement>('.workspace-tools-track')!;
+    Object.defineProperties(track,{
+      clientWidth:{value:300},
+      scrollTo:{value:({left}:ScrollToOptions)=>{track.scrollLeft=left??0;}},
+    });
+    Object.defineProperty(track.children[0],'offsetHeight',{value:144});
+    Object.defineProperty(track.children[1],'offsetHeight',{value:240});
+    rerender(<WorkspaceToolsCarousel pages={pages}/>);
+    expect(track.style.height).toBe('144px');
+
+    fireEvent.click(screen.getByRole('tab',{name:'application'}));
+    expect(track.scrollLeft).toBe(300);
+    expect(track.style.height).toBe('240px');
+    expect(shown()).toBe('application, 2 of 2');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('finishes a control turn through a late scrollend from the previous turn until the user takes over', async () => {
   // jsdom has no layout: give each track a 300px page width and a scroll position that
   // only an instant scroll moves, so a smooth turn stays in flight until the test lands it.
