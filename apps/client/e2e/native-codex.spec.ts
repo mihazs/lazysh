@@ -7,7 +7,7 @@ test.use({userAgent:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/1
 
 test('Agent view reviews the local native Codex launch and keeps the conversation inside the app',async({page},testInfo)=>{
   test.skip(testInfo.project.name!=='desktop','The owned stdio launch starts on Linux desktop.');
-  await installLocalTerminal(page);
+  await installLocalTerminal(page,true);
   await page.goto('/');
   await page.evaluate(()=>{
     window.nativeCodexCalls=[];

@@ -1482,8 +1482,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     return native&&session.id.startsWith('local:')&&(session.target??'default')==='default'
       && /Linux/i.test(navigator.userAgent)&&!/Android/i.test(navigator.userAgent);
   }
-  /** A local session offers its reported agents or the separate native Codex launch. */
-  function agentViewOffered(session:LiveSession) {return session.connected && (!session.local || localView(localCapability,'agents',session.target) || canStartNativeCodex(session));}
+  /** A local session shows Agent view once its target runs the companion. Its launch options are scoped separately. */
+  function agentViewOffered(session:LiveSession) {return session.connected && (!session.local || localView(localCapability,'agents',session.target));}
   function sessionViewOf(session:LiveSession):SessionView {
     if(!agentViewOffered(session))return 'terminal';
     const chosen=viewChoices[sessionViewKey(session)] ?? defaultSessionView;

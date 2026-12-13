@@ -69,7 +69,8 @@ This is the governing rule. Every slice must keep it and prove it in tests.
 
 ## Starting a read-only Codex Plan conversation
 
-On Linux, open Agent view and choose **Native Codex in Plan mode** from its options.
+On Linux, open a local terminal with the companion, then choose
+**Native Codex in Plan mode** from the Agent view options.
 Review the working folder, then start the conversation. This option explicitly opens
 a separate conversation with Codex 0.175.0 using a read-only sandbox. The existing
 session switch continues to show the conversation in its own terminal pane.
