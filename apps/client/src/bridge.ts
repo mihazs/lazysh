@@ -155,7 +155,7 @@ function writeTerminal(sessionId:string,data:string,steps?:string[]) {
   }
   if(current&&(current.overflowed||current.pending>=terminalAdmissionLimit)){
     current.overflowed=true;
-    return Promise.reject({kind:'backpressure',message:'Terminal input queue is full'});
+    return Promise.reject({kind:'backpressure',source:'renderer-admission',message:'Terminal input queue is full'});
   }
   const command=sessionId.startsWith('local:')?'local_write':'write_stdin';
   const args={sessionId,data,...(steps===undefined?{}:{steps:[...steps]})};
