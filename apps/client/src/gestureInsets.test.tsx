@@ -38,17 +38,29 @@ describe('the insets the shell reports', () => {
     act(() => {window.dispatchEvent(new CustomEvent(gestureInsetsEvent, {detail: {...oneUi, left: 56}}));});
     expect(screen.getByRole('status').textContent).toBe('gesture:56:24');
   });
-  it('reads the current zones from the shell once, when running inside it', async () => {
+  it.each([
+    {name:'reads the initial zones when no live report arrives', initial:oneUi, event:undefined, expected:oneUi, bands:'handles:40:28'},
+    {name:'keeps the live zones when an older initial read arrives late', initial:threeButton, event:oneUi, expected:oneUi, bands:'handles:40:28'},
+    {name:'accepts the initial zones after a malformed live report', initial:threeButton, event:{...oneUi,left:-3}, expected:threeButton, bands:'edges:0:0'},
+  ])('$name', async ({initial,event,expected,bands}) => {
     vi.resetModules();
     const core = await import('@tauri-apps/api/core');
     vi.mocked(core.isTauri).mockReturnValue(true);
-    vi.mocked(core.invoke).mockImplementation(async command => command === 'edge_gesture_insets' ? oneUi : undefined);
+    let finishRead!: (value: GestureInsets) => void;
+    const pending = new Promise<GestureInsets>(resolve => {finishRead = resolve;});
+    const invoke = vi.mocked(core.invoke).mockClear().mockReturnValueOnce(pending);
     const fresh = await import('./gestureInsets');
-    function Zones() {return <output>{fresh.useGestureInsets().left}</output>;}
+    function Zones() {
+      const insets = fresh.useGestureInsets(), mode = fresh.useGestureMode();
+      const bottom = fresh.edgeBand('bottom', insets, 40, mode === 'handles');
+      return <output>{`${mode}:${insets.left}:${bottom.from}`}</output>;
+    }
     render(<Zones />);
-    await vi.waitFor(() => expect(screen.getByRole('status').textContent).toBe('40'));
-    expect(vi.mocked(core.invoke).mock.calls.filter(([command]) => command === 'edge_gesture_insets')).toHaveLength(1);
-    expect(fresh.getGestureInsets()).toEqual(oneUi);
+    if (event) act(() => {window.dispatchEvent(new CustomEvent(gestureInsetsEvent, {detail:event}));});
+    await act(async () => {finishRead(initial);});
+    expect(screen.getByRole('status').textContent).toBe(bands);
+    expect(invoke.mock.calls.filter(([command]) => command === 'edge_gesture_insets')).toHaveLength(1);
+    expect(fresh.getGestureInsets()).toEqual(expected);
   });
 });
 
