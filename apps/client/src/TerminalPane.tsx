@@ -1347,7 +1347,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       setDraft(""); setDraftAttachments([]); setComposing(false); focusTerminal();
     } finally {submittingDraft.current = false;}
   }
-  const attachFromComposer = composing && !session.local && session.connected && !!onOpenAttachments;
+  const attachFromComposer = composing && session.connected && !!onOpenAttachments;
   const keyRows = visibleToolbarRows(toolbarRows(preferences.toolbar), key => key !== "attach" || !attachFromComposer);
   // The header carries the keyboard button only where the toolbar's own key is out of reach, so a phone's header keeps its room for the session name.
   const keyboardKeyReachable = toolbarVisible && (!composing || floatingComposer) && keyRows.some(row => row.includes("keyboard"));
