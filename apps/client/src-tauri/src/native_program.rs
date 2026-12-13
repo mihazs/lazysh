@@ -13,13 +13,105 @@ const STARTABLE: [&str; 2] = ["com", "exe"];
 /// The first `PATH` match for `program` (a bare name), keeping the `PATHEXT` order. A missing or
 /// empty `PATHEXT`, or one with no startable entry, means `.exe` alone.
 pub(crate) fn resolve(path: &OsStr, pathext: Option<&OsStr>, program: &str) -> Option<PathBuf> {
+    resolve_with(path, pathext, program, &STARTABLE)
+}
+
+/// Resolve a supported agent for the native launcher. Only that launcher can admit a CMD shim.
+#[cfg(any(windows, test))]
+pub(crate) fn resolve_agent(
+    path: &OsStr,
+    pathext: Option<&OsStr>,
+    program: &str,
+) -> Option<PathBuf> {
+    resolve_with(path, pathext, program, &["com", "exe", "cmd"])
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn agent_shim_value(absolute: &str) -> Option<String> {
+    crate::herdr_create::windows_launch_path(absolute).ok()?;
+    if !absolute.rsplit_once('.')?.1.eq_ignore_ascii_case("cmd")
+        || absolute.contains(['%', '!', '&', '^', '(', ')'])
+    {
+        return None;
+    }
+    // cmd expands the only word after /C from the environment. These literal quotes
+    // keep a shim path with spaces together.
+    Some(format!("\"{absolute}\""))
+}
+
+#[cfg(windows)]
+pub(crate) struct WindowsAgentProgram {
+    pub(crate) path: PathBuf,
+    pub(crate) shim: Option<String>,
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_agent_program(
+    path: &OsStr,
+    pathext: Option<&OsStr>,
+    executable: &str,
+) -> Result<WindowsAgentProgram, String> {
+    let resolved = resolve_agent(path, pathext, executable)
+        .ok_or_else(|| format!("{executable} was not found on Windows PATH"))?;
+    let canonical = resolved.canonicalize().map_err(|error| error.to_string())?;
+    let dos = dunce::simplified(&canonical);
+    let path = dos
+        .to_str()
+        .ok_or("The native agent path cannot be represented as text")?;
+    crate::herdr_create::windows_launch_path(path).map_err(|error| error.message().to_owned())?;
+    let shim = match dos.extension().and_then(OsStr::to_str) {
+        Some(ext) if ext.eq_ignore_ascii_case("cmd") => Some(
+            agent_shim_value(path).ok_or("This Windows command shim has an unsupported path")?,
+        ),
+        Some(ext)
+            if STARTABLE
+                .iter()
+                .any(|allowed| ext.eq_ignore_ascii_case(allowed)) =>
+        {
+            None
+        }
+        _ => return Err("The native agent must resolve to an executable or a CMD shim".into()),
+    };
+    Ok(WindowsAgentProgram {
+        path: dos.to_owned(),
+        shim,
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn system_command_interpreter() -> Result<PathBuf, String> {
+    use std::os::windows::ffi::OsStringExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+    let mut directory = [0u16; 260];
+    // The writable buffer contains the declared number of code units.
+    let length = unsafe { GetSystemDirectoryW(directory.as_mut_ptr(), directory.len() as u32) };
+    if length == 0 || length as usize >= directory.len() {
+        return Err("The Windows system command interpreter is unavailable".into());
+    }
+    let path = PathBuf::from(OsString::from_wide(&directory[..length as usize])).join("cmd.exe");
+    if !path.is_absolute() || !path.is_file() {
+        return Err("The Windows system command interpreter is unavailable".into());
+    }
+    Ok(path)
+}
+
+fn resolve_with(
+    path: &OsStr,
+    pathext: Option<&OsStr>,
+    program: &str,
+    extensions: &[&str],
+) -> Option<PathBuf> {
     let mut extensions: Vec<String> = pathext
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default()
         .split(';')
         .filter_map(|entry| entry.trim().strip_prefix('.'))
         .map(str::to_ascii_lowercase)
-        .filter(|entry| STARTABLE.contains(&entry.as_str()))
+        .filter(|entry| extensions.contains(&entry.as_str()))
         .collect();
     if extensions.is_empty() {
         extensions.push("exe".into());
@@ -66,6 +158,24 @@ pub(crate) fn start(
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn agent_shim_accepts_spaces_but_refuses_ambiguous_command_paths() {
+        assert_eq!(
+            agent_shim_value(r"C:\User Tools\Codex.CMD").as_deref(),
+            Some(r#""C:\User Tools\Codex.CMD""#)
+        );
+        for invalid in [
+            r"C:\%TEMP%\codex.cmd",
+            r"C:\!path!\codex.cmd",
+            r"C:\name & other\codex.cmd",
+            r"C:\name^(1)\codex.cmd",
+            r"\\host\share\codex.cmd",
+            r"C:\bin\codex.bat",
+        ] {
+            assert!(agent_shim_value(invalid).is_none(), "{invalid:?}");
+        }
+    }
 
     fn directory_with(files: &[&str]) -> tempfile::TempDir {
         let directory = tempfile::tempdir().unwrap();
@@ -128,6 +238,37 @@ mod tests {
         let path = path_of(&[&directory]);
         assert_eq!(found(&path, Some(".COM;.EXE;.BAT;.CMD"), "zellij"), None);
         assert_eq!(found(&path, None, "herdr"), None);
+    }
+
+    #[test]
+    fn only_agent_launch_resolution_admits_cmd_and_respects_search_order() {
+        let shim = directory_with(&["codex.cmd", "codex.bat"]);
+        let executable = directory_with(&["codex.exe"]);
+        let path = path_of(&[&shim, &executable]);
+        let extensions = Some(OsStr::new(".BAT;.EXE;.CMD"));
+        assert_eq!(
+            resolve_agent(&path, extensions, "codex"),
+            Some(shim.path().join("codex.cmd"))
+        );
+        assert_eq!(
+            resolve(&path, extensions, "codex"),
+            Some(executable.path().join("codex.exe"))
+        );
+        assert_eq!(
+            resolve_agent(&path, Some(OsStr::new(".BAT;.EXE")), "codex"),
+            Some(executable.path().join("codex.exe"))
+        );
+    }
+
+    #[test]
+    fn agent_launch_resolution_does_not_fall_back_to_batch_scripts() {
+        let directory = directory_with(&["claude.cmd", "claude.bat"]);
+        let path = path_of(&[&directory]);
+        assert_eq!(resolve_agent(&path, None, "claude"), None);
+        assert_eq!(
+            resolve_agent(&path, Some(OsStr::new(".BAT")), "claude"),
+            None
+        );
     }
 
     #[test]
