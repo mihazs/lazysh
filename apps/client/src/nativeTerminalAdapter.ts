@@ -66,6 +66,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   private reflow: {range: TerminalRange; columns: number; anchors: Promise<EndAnchor[] | undefined>} | undefined;
   /** Held while a selection is being anchored, so the resize that re-wraps its lines is not sent first. */
   private sizing: Promise<unknown> | undefined;
+  private sizeIntent: {rejected: boolean} | undefined;
   private asking = false;
   private askAgain = false;
   private anchor: HTMLElement | undefined;
@@ -281,8 +282,12 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     this.mirror = {...this.mirror, state: {...state, columns, rows, viewport: {...state.viewport, rows}}};
     this.emit({type: 'geometry', size: {columns, rows}, authority: 'local'});
     const {resize} = this.bridge;
+    const intent = {rejected: false};
+    this.sizeIntent = intent;
+    // A proven refusal makes a later fit eligible without discarding the synchronous mirror.
+    const onRejected = resize ? undefined : () => { if (this.sizeIntent === intent) intent.rejected = true; };
     const intend = () => {
-      this.emit({type: 'resizeIntent', size: {columns, rows}});
+      this.emit({type: 'resizeIntent', size: {columns, rows}, ...(onRejected && {onRejected})});
       if (resize) this.command(() => resize.call(this.bridge, {columns, rows})).then(snapshot => this.apply(snapshot)).catch(noop);
     };
     const anchoring = this.anchorSelection(state, columns);
@@ -536,7 +541,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   fit() {
     this.measure();
     const size = this.proposeSize(), {columns, rows} = this.mirror.state;
-    if (size && (size.columns !== columns || size.rows !== rows)) this.requestSize(size);
+    if (size && (size.columns !== columns || size.rows !== rows || this.sizeIntent?.rejected)) this.requestSize(size);
   }
 
   syncViewport() {}

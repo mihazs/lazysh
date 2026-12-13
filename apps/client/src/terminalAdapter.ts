@@ -94,7 +94,7 @@ export type TerminalFailure = 'invalid-frame' | 'partial-frame';
 
 export type TerminalEvent =
   /** The user asked for a size (a layout change); the transport decides what it becomes. */
-  | {type: 'resizeIntent'; size: TerminalSize}
+  | {type: 'resizeIntent'; size: TerminalSize; onRejected?: () => void}
   /** The terminal's own size changed. `transport` authority is Mosh's canonical framebuffer. */
   | {type: 'geometry'; size: TerminalSize; authority: 'local' | 'transport'}
   /** The visible rows or their place on screen changed: scrolling, new output that moves the view, a redraw or a font change. */
