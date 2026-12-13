@@ -3937,6 +3937,58 @@ class NativeWorkspaceTest {
     // Agent view follows it, Terminal, Agent and Terminal keep the same xterm node, a prompt sent from the Agent view composer and
     // another typed one each become a turn, and Android Back from the Agent view returns to that terminal. The host then reads the
     // agent's own logs for one delivery of each prompt and no other key.
+    private fun sendFromOpenAgentComposition(scenario: ActivityScenario<MainActivity>, view: String, prompt: String) {
+        require(Regex("send [a-f0-9]{8}").matches(prompt))
+        val nonce = prompt.removePrefix("send ") + UUID.randomUUID().toString().replace("-", "").take(24)
+        val composer = "$view textarea[aria-label='Draft for this terminal']"
+        val send = "$view button[aria-label='Send to the agent']"
+        val field = "document.querySelector(${JSONObject.quote(composer)})"
+        val target = "document.querySelector(${JSONObject.quote(send)})"
+        val observation = JSONObject.quote("__lazyshAgentComposition_$nonce")
+        val ime = OwnedImeControl(nonce)
+        try {
+            ime.arm()
+            ime.select()
+            awaitDocument(scenario, "native Agent composer is empty", "$field?.value==='' && !$field.disabled")
+            assertEquals("Observe the original native Agent composer", "true", evaluate(scenario, """
+                (()=>{const field=$field;if(!field)return false;
+                  const state={open:false,pressedWhileOpen:false,clicked:false,stop(){
+                    field.removeEventListener('compositionstart',start);
+                    field.removeEventListener('compositionend',end);
+                    document.removeEventListener('pointerdown',press,true);
+                    document.removeEventListener('click',click,true);
+                    delete window[$observation];}};
+                  function start(event){if(event.isTrusted)state.open=true;}
+                  function end(){state.open=false;}
+                  function press(event){if(event.isTrusted && ($target)?.contains(event.target))
+                    state.pressedWhileOpen=state.open && document.activeElement===field;}
+                  function click(event){if(event.isTrusted && ($target)?.contains(event.target))state.clicked=true;}
+                  field.addEventListener('compositionstart',start);
+                  field.addEventListener('compositionend',end);
+                  document.addEventListener('pointerdown',press,true);
+                  document.addEventListener('click',click,true);
+                  window[$observation]=state;return true;})()
+            """))
+            tapOwnedControl(scenario, composer, withoutEspresso = true)
+            awaitDocument(scenario, "native Agent composer has focus", "document.activeElement===$field")
+            ime.awaitIme("Native Agent composer has a remote text InputConnection") {
+                it.getBoolean("connected") && it.getBoolean("remoteProxy") && it.getBoolean("normalText")
+            }
+            assertTrue("Owned keyboard accepted the composing prompt", ime.call("composeAgentPrompt").getBoolean("accepted"))
+            awaitDocument(scenario, "Send is enabled for the exact open composition",
+                "window[$observation]?.open===true && $field?.value===${JSONObject.quote(prompt)} && $target?.disabled===false")
+            tapOwnedControl(scenario, send, withoutEspresso = true)
+            awaitDocument(scenario, "the native Send tap began during the open composition",
+                "window[$observation]?.pressedWhileOpen===true && window[$observation]?.clicked===true")
+        } finally {
+            try {
+                evaluate(scenario, "(window[$observation]?.stop(), true)")
+            } finally {
+                ime.restore()
+            }
+        }
+    }
+
     private fun verifyOwnedTmuxAgentView(scenario: ActivityScenario<MainActivity>, tmux: JSONObject, parent: String, label: String) {
         val server = tmux.getString("name")
         require(server == "owned-tmux") { "Owned tmux fixture required" }
@@ -4100,7 +4152,7 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "the Agent view again follows the still running turn", """
             (()=>{const turns=document.querySelectorAll(${JSONObject.quote(turns)});
               return turns.length===1 && turns[0].getAttribute('data-running')==='true';})()""", observe = ::observeAgentView)
-        sendFromView(sent)
+        sendFromOpenAgentComposition(scenario, view, sent)
         awaitDocument(scenario, "the sent prompt became a turn and the held turn ended", """
             (()=>{const texts=${turnTexts()},running=document.querySelectorAll(${JSONObject.quote("$turns[data-running=true]")}).length;
               return texts.length===2 && running===0 && texts[0].includes('Finished the held work.') && texts[1].includes(${JSONObject.quote("Answered: $sent")});})()""", observe = ::observeAgentView)
