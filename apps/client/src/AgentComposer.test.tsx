@@ -334,6 +334,26 @@ it.each([
   }
 });
 
+it('preserves a prompt edited before retrying a definite refusal',async()=>{
+  let refused=true;
+  stockHerdr(()=>{if(refused)throw {kind:'disconnected',message:'Session closed'};return null;});
+  mountStock();
+  await sendTyped('original draft');
+  const notice=await screen.findByRole('alert');
+  expect(within(notice).getByRole('button',{name:t('agentReceiptRetry')})).toBeTruthy();
+
+  type('revised before Retry');
+  expect(within(notice).queryByRole('button',{name:t('agentReceiptRetry')})).toBeNull();
+  expect(box().value).toBe('revised before Retry');
+  expect(agentInputs()).toHaveLength(1);
+
+  refused=false;
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(agentInputs()).toHaveLength(2));
+  expect(agentInputs()[1]).toMatchObject({input:{kind:'send',text:'revised before Retry'}});
+});
+
 it('retries a refused stock send once on request, then clears the notice and the draft',async()=>{
   let fail=true;stockHerdr(()=>{if(fail)throw {kind:'disconnected',message:'Session closed'};return null;});
   mountStock();await sendTyped('second chance');
@@ -508,6 +528,25 @@ it('shows Not sent with Retry when nothing was written, and Retry sends once; an
   expect(screen.getByText(t('agentReceiptUncertain'))).toBeTruthy();expect(box().value).toBe('Maybe');
 // Two full send cycles in one case: a loaded CI machine needs more than the default five seconds.
 },20000);
+
+it('reconnects a refused guarded input without sending the edited draft',async()=>{
+  await bound();
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='input'?Promise.reject({kind:'tmux_chat_stale',message:'stale'}):tmuxChatReply(command,args));
+  await sendTyped('original prompt');
+  const notice=await screen.findByRole('alert');
+  type('edited guarded draft');
+  expect(within(notice).queryByRole('button',{name:t('agentReceiptRetry')})).toBeNull();
+
+  vi.mocked(invoke).mockImplementation(tmuxChatReply);
+  fireEvent.click(within(notice).getByRole('button',{name:t('agentReceiptInputReconnect')}));
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  expect(inputs()).toHaveLength(1);
+  expect(box().value).toBe('edited guarded draft');
+
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(inputs()).toHaveLength(2));
+  expect(inputs()[1].input).toMatchObject({kind:'send',text:'edited guarded draft'});
+});
 
 it('recalls earlier prompts with Up and Down only from an empty or untouched recalled draft',async()=>{
   await bound();

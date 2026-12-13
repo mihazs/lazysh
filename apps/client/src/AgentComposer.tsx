@@ -117,7 +117,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const wantCaret=useRef<number|undefined>(undefined);
   // Where the terminal's caret was in the text the mirror took: put once the draft shows that text (the draft changes a render later).
   const mirroredCaret=useRef<{text:string;at:number}|undefined>(undefined);
-  const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number;mirrored?:boolean}>();
+  const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number;mirrored?:boolean;revision:number}>();
   const [stopArmed,setStopArmed]=useState(false);
   // A recalled prompt is shown, not kept: the stored draft stays until the person edits.
   const edit=useCallback((next:string,keep=true)=>{
@@ -185,6 +185,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
   const blocked=problem?.key==='chatHerdrBlocked';
+  const retryDraftChanged=()=>!!receipt && (receipt.revision!==revision.current || receipt.text!==text);
+  const canRetryCurrentDraft=()=>!blocked && !uncertainDraft && !retryDraftChanged();
+  const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
   const sendable=ready && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
@@ -281,6 +284,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     if(pending && (!shown || pending!==submissionTarget || !access.current())){submitAfterComposition.current=undefined;return;}
     if(pending && !composing.current){submitAfterComposition.current=undefined;submit();}
   });
+  function startReceipt(mirrored?:boolean) {
+    setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text),mirrored,revision:revision.current});
+  }
   function submit() {
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
@@ -290,24 +296,25 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
         ? claudeMirroredPromptSeen(screen,text) : undefined;
       if((mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
       setMirrorBlocked(false);
-      setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text),mirrored:!!seen});
+      startReceipt(!!seen);
       control!.send(seen?{text,seen}:undefined);return;
     }
   }
-  // Compare what reaches the host so an unchanged attachment token can retry without being replaced by its path.
+  // Compare what reaches the host so an unchanged attachment token can retry without being replaced by its path. One explicit second try authorizes only the revision that failed.
   function retry() {
-    if(!control || holdSend || blocked || uncertainDraft || !validTerminalDraft(text,bytes))return;
+    if(!control || holdSend || !canRetryCurrentDraft() || !validTerminalDraft(text,bytes))return;
     if(receipt && text!==receipt.text){edit(receipt.text);return;}
     if(retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
       if(control.ready)submit();else control.rebind?.();
       return;
     }
-    if(validTerminalDraft(text,bytes))setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text)});
+    startReceipt();
     control.retry();
   }
   const notice=!!problem && dismissed!==problem;
   // Rebinding is a read-only recovery. Do not mirror the retained draft into the freshly bound pane.
   const reconnect=control?.rebind?()=>{setReconnectDraft({key,draft});control.rebind!();}:undefined;
+  const receiptAction=reconnectEditedDraft?reconnect:control && canRetryCurrentDraft()?retry:undefined;
   const coarse=()=>!!window.matchMedia?.('(pointer: coarse)').matches;
   // Preserve the draft even when the current transport has no verified write path.
   // A history conversation has no live composer.
@@ -400,10 +407,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
     {shown && access.current() && started?.scope===terminalScope && quickTerminal && <QuickTerminalStarted key={terminalScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
-    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!blocked&&!uncertainDraft?retry:undefined} onReconnect={reconnect}
+    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
       onDismiss={()=>setDismissed(problem)}/>}
     {state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
-      {canRetry(state) && control && !blocked && <> <button type="button" className="subtle-button" disabled={control.busy} onClick={retry}>{t('agentReceiptRetry')}</button></>}</p>}
+      {canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
     {modeSwitch.note}
     {attach.cancelled && <p role="status" className="agent-composer-note">{t('uploadCancelledWarning')}</p>}
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
