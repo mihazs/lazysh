@@ -442,7 +442,13 @@ impl Fixture {
         // The terminal can emit output before the nonce frame; use the same bounded,
         // exact-marker and PID/TTY validation as the product attachment.
         let started = std::time::Instant::now();
-        let Some(frame) = crate::tmux_jump::handshake(&mut channel, &mut bytes, &marker).await
+        let Some(frame) = crate::tmux_jump::handshake(
+            &mut channel,
+            &mut bytes,
+            &marker,
+            crate::tmux_jump::HandshakeOutput::Terminal,
+        )
+        .await
         else {
             // The handshake ends on its deadline, on a closed channel or on 64 KiB without the frame; show which.
             panic!(
@@ -1107,9 +1113,14 @@ async fn product_actor_probe() {
     let (mut channel, mut initial) = open_terminal(f.handle(), 80, 24, Some(command))
         .await
         .unwrap();
-    let identity = crate::tmux_jump::handshake(&mut channel, &mut initial, &marker)
-        .await
-        .unwrap();
+    let identity = crate::tmux_jump::handshake(
+        &mut channel,
+        &mut initial,
+        &marker,
+        crate::tmux_jump::HandshakeOutput::Terminal,
+    )
+    .await
+    .unwrap();
     assert!(String::from_utf8_lossy(&initial).contains("owned startup banner"));
     assert!(!String::from_utf8_lossy(&initial).contains(&marker));
     let (access, lease) = unlocked_authority();
