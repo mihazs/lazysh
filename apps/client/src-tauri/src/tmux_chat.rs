@@ -2,9 +2,9 @@
 use super::*;
 use lazysh_common::claude_mirrored_prompt::VirtualCaret;
 use lazysh_common::codex_async_question::{
-    async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
-    async_other_text_fits, async_queue_seen, async_text_draft_seen, async_text_seen,
-    AsyncOtherCaret,
+    async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
+    async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
+    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
 };
 use lazysh_common::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -543,7 +543,7 @@ fn edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
     if !seen_valid(seen) {
         return None;
     }
-    async_edited_other(seen)
+    async_editable_editor(seen)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -748,7 +748,10 @@ impl Input {
             {
                 return Err(invalid())
             }
-            Self::EditAsyncOther { seen, .. } if edited_other(seen).is_none() => {
+            Self::EditAsyncOther { key, seen }
+                if !seen_valid(seen)
+                    || !async_editor_accepts_edit(seen, *key == OtherEditKey::Submit) =>
+            {
                 return Err(invalid())
             }
             Self::PickBlockingQuestion { rows, enter, seen }
@@ -1650,7 +1653,9 @@ impl Control {
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
                 let mut editor_cursor = None;
                 let other_text = match &input {
-                    Input::TypeAsyncQuestion { seen, text } if async_other_seen(seen) => {
+                    Input::TypeAsyncQuestion { seen, text }
+                        if async_editor_text_requires_proof(seen, text) =>
+                    {
                         Some((seen, text))
                     }
                     _ => None,
@@ -1671,7 +1676,7 @@ impl Control {
                         .observe_async_other(&bound.destination.pane_id, seen, budget)
                         .await?;
                     let Some((cursor, _)) = observed.filter(|(cursor, editor)| {
-                        editor.value.is_empty() && async_other_text_fits(seen, text, cursor.width)
+                        editor.value.is_empty() && async_editor_text_fits(seen, text, cursor.width)
                     }) else {
                         self.chat = Some(bound);
                         return Err(screen());

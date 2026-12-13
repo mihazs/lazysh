@@ -4,7 +4,7 @@ import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {codexNotesVisible,readCodexBlockingNotes} from './agentDialogLiftCodexBlocking';
 import CodexBlockingNotesDock from './CodexBlockingNotesDock';
-import {codexAsyncNavigation, codexEditedOtherValue, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
+import {codexAsyncNavigation, codexAsyncTextPlaceholder, codexEditedOtherValue, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
@@ -245,25 +245,44 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       if (current()) setPhase('stale');
       return;
     }
-    const sent = await bound.answer(form.kind === 'queue' ? {kind: 'open_async_question', seen: form.rows} :
-      {kind: 'type_async_question', text: text!, seen: form.rows});
-    if (!sent) {if (current()) setPhase('failed'); return;}
-    // Allow Codex's paste-burst handling to settle before trying to submit a typed answer.
-    if (form.kind === 'text') await pause(1000);
+    const literal = form.kind === 'text' && text === codexAsyncTextPlaceholder;
+    // The blank placeholder and this literal have identical plain rows. Its
+    // first write and Enter both require the guarded editor's independent proof.
+    const inspect = form.kind === 'text' ? bound.inspectAsyncOther : undefined;
+    const existing = inspect ? await inspect(form.rows) : undefined;
+    if (!current() || !unchanged()) {if (current()) setPhase('stale'); return;}
+    if ((literal && (!existing || !existing.atEnd)) || (existing?.value && existing.value !== text)) {
+      setPhase('failed'); return;
+    }
+    const alreadyTyped = literal && existing?.value === text;
+    if (!alreadyTyped) {
+      const sent = await bound.answer(form.kind === 'queue' ? {kind: 'open_async_question', seen: form.rows} :
+        {kind: 'type_async_question', text: text!, seen: form.rows});
+      if (!sent) {if (current()) setPhase('failed'); return;}
+      // Allow Codex's paste-burst handling to settle before trying to submit a typed answer.
+      if (form.kind === 'text') await pause(1000);
+    }
     for (let attempt = 0; attempt < 20; attempt++) {
       await pause(150); await screen.readAgain?.();
       if (!current()) return;
       const now = read();
       if (form.kind === 'queue') {
         if (!unchanged()) return; // The next screen belongs to the next user action.
-      } else if (now?.kind === 'text' && now.signature === form.signature && now.value === text) {
+      } else if (now?.kind === 'text' && now.signature === form.signature && (literal || now.value === text)) {
         // Codex can treat a burst of text plus Enter as a paste. Submit only after the exact answer is visible.
         if (!await verifyAsyncPane()) {if (current()) setPhase('failed'); return;}
         if (!current()) return;
         const confirmed = read();
-        if (confirmed?.kind !== 'text' || confirmed.signature !== now.signature || confirmed.value !== text ||
+        if (confirmed?.kind !== 'text' || confirmed.signature !== now.signature ||
             JSON.stringify(confirmed.rows) !== JSON.stringify(now.rows)) {setPhase('stale'); return;}
-        if (!await bound.answer({kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) {if(current())setPhase('failed');return;}
+        if (literal) {
+          const proof = await inspect?.(confirmed.rows);
+          if (!current()) return;
+          if (!proof?.atEnd || proof.value !== text) continue;
+          if (!unchanged()) {setPhase('stale'); return;}
+        } else if (confirmed.value !== text) {setPhase('stale'); return;}
+        const submission:DialogAnswer = literal ? {kind:'edit_async_other',key:'submit',seen:confirmed.rows} : {kind:'pick',rows:0,enter:true,seen:confirmed.rows};
+        if (!await bound.answer(submission)) {if(current())setPhase('failed');return;}
         // A delivery acknowledgement is not a screen transition. Never resend Enter automatically.
         for (let after=0;after<20;after++) {
           await pause(150);await screen.readAgain?.();

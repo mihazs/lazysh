@@ -1,6 +1,7 @@
 import {clip, limits, type LiftedDialog} from './agentDialogLift';
 
 const header = '• Queued follow-up inputs';
+export const codexAsyncTextPlaceholder = 'Type your answer';
 const openHint = /^(?:shift\+←|⇧←) to answer$/;
 const countRow = /^\? ([1-9]\d?) (question|questions)$/;
 const footer = /^enter submit (?:\^\]|ctrl\+\]|⌃\]) skip (?:shift\+→|⇧→) (?:main prompt|prev question)(?: (?:shift\+←|⇧←) (?:next question|queued messages))?$/;
@@ -55,7 +56,7 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
     if (!question.length) return unknown;
     const prompt = question.join(' '), details = progress ? [progress] : [];
     const value = body[field].slice(2);
-    return {kind: 'text', questionId: JSON.stringify([prompt, progress]), title: clip(prompt), body: details, ...(value === 'Type your answer' ? {} : {value}), rows,
+    return {kind: 'text', questionId: JSON.stringify([prompt, progress]), title: clip(prompt), body: details, ...(value === codexAsyncTextPlaceholder ? {} : {value}), rows,
       signature: JSON.stringify([question, details, rows.slice(foot)])};
   }
   const prompt = body.slice(0, firstChoice).map(row => row.trim()).filter(Boolean);
