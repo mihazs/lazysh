@@ -1562,6 +1562,7 @@ export const english = {
   chatActivityUnknown: "Agent state unknown",
   chatCachedStale: "Showing last known messages; they may be out of date.",
   chatWatchDelayed: "Live updates are unavailable, so this view refreshes every 2 seconds and can lag.",
+  chatWatchHistoryReconnecting: "Live updates are unavailable while you read earlier messages. Reconnecting…",
   chatWatchStale: "Connection lost. Showing the last update from {{time}}; reconnecting.",
   chatWatchCompanion: "Live updates need a newer host companion. Update it to see changes as they happen.",
   herdrWatchLive: "Live: Herdr's changes appear as they happen.",

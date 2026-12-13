@@ -879,7 +879,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   useEffect(() => onUsage?.(latestUsage), [onUsage, latestUsage]);
   const lastTurn = turns.at(-1);
   const progress = useMemo(() => turnProgress([...(lastTurn?.activity ?? []), ...(lastTurn?.answer ? [lastTurn.answer] : [])]), [lastTurn]);
-  const workState = liveState?.state ?? activity;
+  const olderWatchUnavailable = history.newer && !watch.live;
+  const workState = liveState?.state ?? (olderWatchUnavailable ? undefined : activity);
   // The same state the status row shows, minus work that outlived its turn: only a running turn can be interrupted.
   const turnWorking = workState === 'working' && !liveState?.background;
   useEffect(() => {onTurnWorking?.(turnWorking); return () => onTurnWorking?.(false);}, [onTurnWorking, turnWorking]);
@@ -971,7 +972,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   </div>;
   // The status block sits under the message field when AgentView offers a slot for it.
   const status = <>
-  {timeline && bound && <AgentStatusPanel messages={messages} work={work ?? (history.newer ? NO_WORK : undefined)} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={nativeInput && agent === 'claude' ? stopper : undefined}
+  {timeline && bound && <AgentStatusPanel messages={messages} work={work ?? (history.newer ? NO_WORK : undefined)} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={nativeInput && !olderWatchUnavailable && agent === 'claude' ? stopper : undefined}
     modelChip={sourceMatches && !isRecordsAgent(bound.agent) && (session || bound.agent === 'grok-acp') && <AgentModelChip session={session ?? {}} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
   {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
@@ -1160,7 +1161,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         {jumpToStart}
         <button type="button" className="agent-jump-latest" aria-label={t("chatJumpLatest")} title={t("chatJumpLatest")} onClick={jumpToLatest}><ArrowDown size={20} aria-hidden="true"/></button>
       </div></div>}
-      {lagging && <p className="chat-watch-note" role="status" data-watch={watch.state}>{now - updated > 6000 ? t('chatWatchStale',{time:formatRelativeTime(updated,now)}) : t('chatWatchDelayed')}</p>}
+      {lagging && <p className="chat-watch-note" role="status" data-watch={watch.state}>{history.newer ? t('chatWatchHistoryReconnecting') : now - updated > 6000 ? t('chatWatchStale',{time:formatRelativeTime(updated,now)}) : t('chatWatchDelayed')}</p>}
       {watchTarget && following && watch.state === 'unsupported' && <p className="chat-watch-note" role="status" data-watch="unsupported">{t('chatWatchCompanion')} {onOpenCompanion && <button type="button" className="subtle-button" onClick={onOpenCompanion}>{t('companionInstallTitle')}</button>}</p>}
       {preview && preview.source===previewSource && access.current() && previewRetained && <RecordedImagePreview key={preview.attempt} image={preview.image} access={access} onBusy={updatePreviewBusy} onClose={()=>setPreview(undefined)} />}
       {statusSlot ? createPortal(status, statusSlot) : status}
