@@ -120,6 +120,24 @@ async function runningJobs(outputs: Outputs, event = 'push') {
 }
 
 test.each([
+  ['false', 'unselected=1\n'],
+  ['true', ''],
+  ['False', ''],
+  ['invalid', ''],
+  ['', ''],
+])('performance routing emits a skip proof only for exact false: %s', async (selected, output) => {
+  const step = checks.jobs.changes.steps.find((entry: any) => entry.id === 'perf-routing');
+  const { root, env } = await roots.create();
+  const resultFile = join(root, 'github-output');
+  await writeFile(resultFile, '');
+  const result = await run(project, ['sh', '-c', step.run], {
+    ...env, PERF_SELECTED: selected, GITHUB_OUTPUT: resultFile,
+  });
+  expect(result).toEqual({ code: 0, stdout: '', stderr: '' });
+  expect(await readFile(resultFile, 'utf8')).toBe(output);
+});
+
+test.each([
   ['success', 'false', 'skipped', 0],
   ['success', 'true', 'success', 0],
   ['success', 'true', 'failure', 1],
@@ -130,7 +148,9 @@ test.each([
 ] as const)('terminal performance verdict: changes %s, selected %s, benchmark %s', async (changes, selected, benchmark, code) => {
   const job = checks.jobs['terminal-perf-verdict'];
   expect(job.needs).toEqual(['changes', 'terminal-perf']);
-  expect(job.if).toBe("${{ !cancelled() && github.event_name == 'pull_request' }}");
+  expect(job.if).toBe("${{ !cancelled() && github.event_name == 'pull_request' "
+    + "&& !(needs.changes.result == 'success' && needs.changes.outputs.terminal_perf_unselected == '1' "
+    + "&& needs.terminal-perf.result == 'skipped') }}");
   const verdict = job.steps[0];
   expect(verdict.env).toEqual({
     CHANGES_RESULT: '${{ needs.changes.result }}',
@@ -434,7 +454,8 @@ test('renaming a source file into documentation still selects the source jobs', 
 test('every native job waits only for the gate and same-run Herdr bytes, and every selector is a classifier output', async () => {
   const declared = checks.jobs.changes.outputs;
   for (const name of Object.keys(everything)) expect(declared[name]).toBe(`\${{ steps.paths.outputs.${name} }}`);
-  expect(Object.keys(declared).sort()).toEqual(Object.keys(everything).sort());
+  expect(declared.terminal_perf_unselected).toBe('${{ steps.perf-routing.outputs.unselected }}');
+  expect(Object.keys(declared).sort()).toEqual([...Object.keys(everything), 'terminal_perf_unselected'].sort());
   for (const [id, job] of Object.entries<any>(checks.jobs)) {
     if (['changes', 'client', 'agent'].includes(id)) { expect(job.needs, id).toBeUndefined(); continue; }
     if (id === 'terminal-perf-verdict') continue;
@@ -452,7 +473,8 @@ test('every native job waits only for the gate and same-run Herdr bytes, and eve
   expect(paths).toBe(3);
   for (const step of steps.slice(1, paths)) expect(step.if).toBe("github.event_name == 'pull_request'");
   expect(steps.length).toBeGreaterThan(paths + 1);
-  for (const step of steps.slice(paths + 1)) expect(step.if).toBe("github.event_name == 'pull_request' && steps.paths.outputs.native == 'true'");
+  expect(steps[paths + 1].id).toBe('perf-routing');
+  for (const step of steps.slice(paths + 2)) expect(step.if).toBe("github.event_name == 'pull_request' && steps.paths.outputs.native == 'true'");
 });
 
 test('pull request matrices fail fast while main and release staging keep every verdict', async () => {
