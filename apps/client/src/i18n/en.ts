@@ -2365,6 +2365,7 @@ export const english = {
   hostBrowserReasonNotFound: "No Chrome or Chromium was found on this host. Install one or put it on the PATH.",
   hostBrowserReasonVersion: "This host's browser version ({{version}}) is not supported. Chrome or Chromium 111 or newer is needed.",
   hostBrowserReasonPageClosed: "The page was closed on the host.",
+  hostBrowserReasonCaptureStartRefused: "The browser on the host refused to start sharing the page.",
   hostBrowserReasonBrowserExited: "The browser on the host exited.",
   hostBrowserReasonBrowserStalled: "The browser on the host stopped responding and was ended.",
   hostBrowserReasonPageCrashed: "The page crashed on the host.",
