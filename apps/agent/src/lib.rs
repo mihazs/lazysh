@@ -58,6 +58,7 @@ pub mod setup;
 pub mod skills;
 #[cfg(feature = "storage-observation")]
 mod storage_observation;
+pub mod zellij_clients;
 #[cfg(feature = "storage-observation")]
 #[doc(hidden)]
 pub use storage_observation::take_bootstrap_observation;

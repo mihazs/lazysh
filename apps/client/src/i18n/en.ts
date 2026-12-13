@@ -820,7 +820,7 @@ export const english = {
   muxLimited: "Limited",
   muxVersionUnknown: "Some multiplexer actions are unavailable until the version is checked. Open Sessions to retry.",
   muxLimitedTmux: "Jump To and Chat input need tmux 3.4 or newer.",
-  muxLimitedZellij: "The workspace tree, rename, close, resize and agent launch need Zellij 0.45.1.",
+  muxLimitedZellij: "Zellij 0.45.1 has full support. Jump To is also available on 0.46.1.",
   muxLimitedHerdr: "Only navigation is available. Full support needs Herdr 0.9.3 to 0.9.5.",
   muxLimitedRmux: "rmux sessions open as a terminal with window and pane actions. Jump To and Chat input are not available for rmux yet.",
   muxUnsupported: "Unsupported",

@@ -169,6 +169,11 @@ enum Command {
         #[arg(long)]
         pane: String,
     },
+    /// Count the attached displays in one structured Zellij session snapshot.
+    ZellijClients {
+        #[arg(long)]
+        session: String,
+    },
     /// Type into one named stock Herdr pane through a retained, pinned server epoch; JSON lines on stdin and stdout.
     HerdrPaneInput {
         #[arg(long)]
@@ -639,6 +644,10 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         Command::HerdrFocusPane { session, pane } => {
             Some(lazysh_agent::herdr::focus_pane(&session, &pane)?)
         }
+        Command::ZellijClients { session } => Some(
+            serde_json::to_value(lazysh_agent::zellij_clients::count(&session)?)
+                .map_err(|_| Error::InvalidEvent)?,
+        ),
         Command::HerdrPaneInput { session } => {
             lazysh_agent::herdr_pane_input::run_stdio(&session)?;
             None
