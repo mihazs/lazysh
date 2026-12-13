@@ -111,6 +111,23 @@ for(const [kind,keyboard] of [
   await expectReachable(page);
 });
 
+for(const tabStrip of ['on','off'] as const)test(`the Herdr switch stays reachable with the gesture side menu and tabs ${tabStrip}`,async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='phone','The phone gesture layout.');
+  await page.addInitScript(tabStrip=>{
+    localStorage.setItem('lazysh.show-top-bar.v1','false');
+    localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,tabStrip}));
+  },tabStrip);
+  await open(page);
+  await expect(page.locator('.workspace')).toHaveClass(/workspace-side-menu/);
+  await draw(page,20);
+  await expect(page.locator('.mux-strip')).toHaveCount(tabStrip==='on'?1:0);
+  await expectReachable(page);
+  await shrinkVisualViewport(page,320);
+  await expectReachable(page);
+  await handle(page).tap();
+  await expect(page.getByRole('region',{name:'Herdr navigation',exact:true}).getByRole('heading',{name:'Spaces'})).toBeVisible();
+});
+
 test('tapping the Herdr switch opens Spaces without raising the soft keyboard, and back returns to the terminal',async({page},testInfo)=>{
   test.skip(testInfo.project.name!=='phone','The phone header and soft keyboard.');
   await open(page);
