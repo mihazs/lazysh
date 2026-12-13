@@ -124,6 +124,19 @@ test('a local session lists its tmux sessions, attaches one and jumps windows on
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('lazysh.workspace.v1')!))).toEqual([{local:true},{local:true,attached:{kind:'tmux',name:'work'}}]);
 });
 
+test('the toolbar opens attachments on a supported local tmux terminal',async({page})=>{
+  await installFixture(page,{...tools,attachments:true},{workspace:[{local:true,attached:{kind:'tmux',name:'work'}}]});
+  await page.goto('/');
+  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await expect.poll(()=>sent(page,'local_connect')).toEqual([{command:'local_connect',args:{attach:{kind:'tmux',name:'work',createIfMissing:false}}}]);
+  const attach=page.locator('.terminal-keys:visible').getByRole('button',{name:'Attach',exact:true});
+  await expect(attach).toBeEnabled();
+  await attach.click();
+  const attachments=page.getByRole('region',{name:'Host attachments'});
+  await expect(attachments).toContainText('Saved on this device.');
+  await expect(attachments.getByLabel('Choose attachment')).toBeAttached();
+});
+
 test('a local session whose target reports no multiplexer hides Sessions and says why',async({page})=>{
   await installFixture(page,{...tools,tmux:false});
   await page.goto('/');await openLocalFromConnections(page,test.info());
