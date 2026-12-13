@@ -5,7 +5,7 @@ import {OwnedProcess} from '../../../../tests/support/ownedProcess';
 import {SshFixture, listening} from '../../../../tests/support/sshFixture';
 import {adbFor} from './device';
 import {createFakeAdb} from './fakeAdb';
-import {defaultHostKinds, failedHerdrHistory, hostKinds, hostName, HERDR_HISTORY_READY_ENV, prepareHerdrHistory, requireHerdrHistoryBaseline, readEndpoint, startHosts, type Fixture} from './hosts';
+import {defaultHostKinds, ENDPOINTS_ENV, failedHerdrHistory, hostKinds, hostName, HERDR_HISTORY_READY_ENV, OWNED_FORWARDS_READY_ENV, prepareHerdrHistory, requireHerdrHistoryBaseline, requireOwnedForwards, readEndpoint, startHosts, type Fixture} from './hosts';
 
 const SERIAL = 'fake:5555';
 const LIVE: Record<string, string> = {HERDR_SOCKET_PATH: '/live/herdr.sock', HERDR_ENV: '1', HERDR_PANE_ID: 'p-live', HERDR_TAB_ID: 't-live', HERDR_WORKSPACE_ID: 'w-live', TMUX: '/live/tmux,1,0'};
@@ -19,6 +19,44 @@ afterEach(async () => { for (const name of Object.keys(LIVE)) delete process.env
 const stub = (port: number, events: string[], name: string, failure?: string): Fixture => ({
   ssh: {port, username: 'tester', fingerprint: 'SHA256:x', privateKey: 'KEY', prompt: 'P>', directory: '/tmp/fixture'},
   stop: async () => { events.push(`${name}:stop reverses=${(await reverses()).length}`); if (failure) throw new Error(failure); },
+});
+
+const startReversePair = () => startHosts({adb: adbFor(SERIAL, fake.binary), kinds: ['ssh', 'sftp'], fixtures: {
+  ssh: async () => stub(4211, [], 'ssh'),
+  sftp: async () => stub(4212, [], 'sftp'),
+}});
+
+test('worker startup restores only missing owned forwards after an ADB disconnect', async () => {
+  const hosts = await startReversePair();
+  try {
+    const state = await fake.read();
+    await fake.write({...state, reverses: ['tcp:4211', 'tcp:4300']});
+    await hosts.ensureForwards();
+    expect(await reverses()).toEqual(['tcp:4211', 'tcp:4300', 'tcp:4212']);
+    expect((await fake.read()).calls.slice(state.calls.length)).toEqual([
+      `-s ${SERIAL} reverse --list`, `-s ${SERIAL} reverse --no-rebind tcp:4212 tcp:4212`,
+    ]);
+  } finally { await hosts.stop(); }
+  expect(await reverses()).toEqual(['tcp:4300']);
+});
+
+test('a worker requires its own forward check when the launcher provided owned hosts', () => {
+  const env = {WDIO_WORKER_ID: '0-1', [ENDPOINTS_ENV]: '/owned/endpoints.json'};
+  expect(() => requireOwnedForwards({})).not.toThrow();
+  expect(() => requireOwnedForwards(env)).toThrow('Owned SSH reverse preflight unavailable');
+  expect(() => requireOwnedForwards({...env, [OWNED_FORWARDS_READY_ENV]: '0-0'})).toThrow('preflight unavailable');
+  expect(() => requireOwnedForwards({...env, [OWNED_FORWARDS_READY_ENV]: '0-1'})).not.toThrow();
+});
+
+test('a conflicting reverse is left alone and an already-missing reverse does not block cleanup', async () => {
+  const hosts = await startReversePair();
+  try {
+    const state = await fake.read();
+    await fake.write({...state, reverses: ['tcp:4212'], reverseTargets: {'tcp:4212': 'tcp:4300'}});
+    await expect(hosts.ensureForwards()).rejects.toThrow('Owned SSH reverse has a different destination');
+    expect(await reverses()).toEqual(['tcp:4212']);
+  } finally { await hosts.stop(); }
+  expect((await fake.read()).reverseTargets).toEqual({'tcp:4212': 'tcp:4300'});
 });
 
 test('the endpoint file is private, the real sshd is forwarded through adb and everything is gone after stop', async () => {

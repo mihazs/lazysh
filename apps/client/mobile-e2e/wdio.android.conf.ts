@@ -2,7 +2,7 @@ import {join} from 'node:path';
 import {appendFile} from 'node:fs/promises';
 import {SevereServiceError} from 'webdriverio';
 import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, restoreFromJournal, type DeviceSession} from './support/device';
-import {ENDPOINTS_ENV, HERDR_HISTORY_READY_ENV, failedHerdrHistory, hostKinds, prepareHerdrHistory, requireHerdrHistoryBaseline, startHosts, type OwnedHosts} from './support/hosts';
+import {ENDPOINTS_ENV, HERDR_HISTORY_READY_ENV, OWNED_FORWARDS_READY_ENV, failedHerdrHistory, hostKinds, prepareHerdrHistory, requireHerdrHistoryBaseline, requireOwnedForwards, startHosts, type OwnedHosts} from './support/hosts';
 import {config as shared, here, reports} from './wdio.conf';
 import {failClosedBeforeSession, prepareSyncDevice} from './support/owned-sync-emulator';
 
@@ -85,6 +85,7 @@ export const config: WebdriverIO.Config = {
   },
   // Before the session starts the app, so it never sees the tablet-shaped window a Waydroid guest has or a gestural overlay left behind.
   beforeSession: async (_config, _capabilities, specs) => failClosedBeforeSession(async () => {
+    requireOwnedForwards();
     requireHerdrHistoryBaseline(specs ?? []);
     const admitted = await prepareSyncDevice(process.env, specs ?? [], [], async () => undefined);
     workerEmulator = admitted.emulator;
@@ -100,6 +101,12 @@ export const config: WebdriverIO.Config = {
   onWorkerStart: async (cid, caps, specs, args, execArgv) => {
     // WDIO logs onWorkerStart failures but still spawns the worker; bind positive preflight to this exact worker ID.
     delete process.env[HERDR_HISTORY_READY_ENV];
+    delete process.env[OWNED_FORWARDS_READY_ENV];
+    if (hosts) {
+      await emulator?.check();
+      await hosts.ensureForwards();
+      process.env[OWNED_FORWARDS_READY_ENV] = cid;
+    }
     if (typeof shared.onWorkerStart === 'function') await shared.onWorkerStart(cid, caps, specs, args, execArgv);
     const evidence = await prepareHerdrHistory(hosts, specs);
     if (evidence) {

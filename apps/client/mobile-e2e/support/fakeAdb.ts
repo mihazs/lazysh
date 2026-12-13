@@ -14,6 +14,7 @@ export interface FakeDevice {
   settings: Record<string, string>;
   permissions: Record<string, boolean>;
   reverses: string[];
+  reverseTargets?: Record<string, string>;
   failOn: string[];
   calls: string[];
 }
@@ -38,9 +39,19 @@ state.calls.push(args.join(' '));
 const done = (out = '', code = 0) => { fs.writeFileSync(file, JSON.stringify(state)); fs.rmdirSync(file + '.lock'); process.stdout.write(out); process.exit(code); };
 if (args[0] !== '-s' || !args[1] || !['shell', 'reverse'].includes(args[2])) { process.stderr.write('error: device not pinned'); done('', 1); }
 if (args[2] === 'reverse') {
-  const [flag, port] = args.slice(3);
-  if (flag === '--no-rebind' && state.reverses.includes(args[4])) { process.stderr.write('error: already forwarded'); done('', 1); }
-  if (flag === '--no-rebind') state.reverses.push(args[4]); else state.reverses = state.reverses.filter(entry => entry !== port);
+  const [flag, port, target] = args.slice(3);
+  const targets = state.reverseTargets ??= {};
+  if (state.failOn.includes('reverse ' + flag)) { process.stderr.write('error: injected reverse failure'); done('', 1); }
+  if (flag === '--list') done(state.reverses.map(entry => '(reverse) ' + entry + ' ' + (targets[entry] ?? entry) + '\\n').join(''));
+  if (flag === '--no-rebind') {
+    if (state.reverses.includes(port)) { process.stderr.write('error: already forwarded'); done('', 1); }
+    state.reverses.push(port);
+    targets[port] = target;
+  } else if (flag === '--remove') {
+    if (!state.reverses.includes(port)) { process.stderr.write('error: listener not found'); done('', 1); }
+    state.reverses = state.reverses.filter(entry => entry !== port);
+    delete targets[port];
+  }
   done();
 }
 const [command, ...rest] = args.slice(3);

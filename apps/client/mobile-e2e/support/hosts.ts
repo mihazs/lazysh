@@ -56,8 +56,15 @@ export interface OwnedHosts {
   endpointFile: string;
   nonce: string;
   fixtures: Partial<Record<HostKind, Fixture>>;
+  ensureForwards(): Promise<void>;
   /** Removes owned forwards unless device ownership was lost; always stops fixtures and restores the local environment. */
   stop(options?: {removeForwards?: boolean}): Promise<void>;
+}
+
+export const OWNED_FORWARDS_READY_ENV = 'LAZYSH_E2E_OWNED_FORWARDS_READY';
+export function requireOwnedForwards(env: NodeJS.ProcessEnv = process.env) {
+  if (env[ENDPOINTS_ENV] && (!env.WDIO_WORKER_ID || env[OWNED_FORWARDS_READY_ENV] !== env.WDIO_WORKER_ID))
+    throw new Error('Owned SSH reverse preflight unavailable');
 }
 
 const historyKinds = ['herdr-guarded', 'herdr-agents'] as const;
@@ -109,11 +116,36 @@ export async function startHosts({adb, serial, kinds, fixtures = defaultFixtures
   for (const name of LIVE_VARIABLES) delete process.env[name];
   const directory = await mkdtemp(join(tmpdir(), 'lazysh-mobile-e2e-run-'));
   const nonce = randomBytes(4).toString('hex');
-  const started: [HostKind, Fixture][] = [], reversed: number[] = [];
+  const started: [HostKind, Fixture][] = [], reversed: string[] = [];
+  const reverseTargets = async () => {
+    const rows = (await adb('reverse', '--list')).trim().split(/\r?\n/);
+    const targets = new Map<string, string>();
+    for (const row of rows) {
+      const [, source, target] = row.trim().split(/\s+/);
+      if (source && target) targets.set(source, target);
+    }
+    return targets;
+  };
+  const forward = (endpoint: string) => adb('reverse', '--no-rebind', endpoint, endpoint);
+  const ensureForwards = async () => {
+    if (!reversed.length) return;
+    const targets = await reverseTargets();
+    // ADB discards all reverse mappings when it reconnects the guest transport.
+    if (reversed.some(endpoint => targets.has(endpoint) && targets.get(endpoint) !== endpoint))
+      throw new Error('Owned SSH reverse has a different destination');
+    for (const endpoint of reversed) {
+      if (!targets.has(endpoint)) await forward(endpoint);
+    }
+  };
   const stop = async ({removeForwards = true}: {removeForwards?: boolean} = {}) => {
     const failures: unknown[] = [];
     const attempt = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { failures.push(error); } };
-    if (removeForwards) for (const port of reversed.splice(0)) await attempt(() => adb('reverse', '--remove', `tcp:${port}`));
+    if (removeForwards && reversed.length) await attempt(async () => {
+      const targets = await reverseTargets();
+      for (const endpoint of reversed.splice(0)) {
+        if (targets.get(endpoint) === endpoint) await attempt(() => adb('reverse', '--remove', endpoint));
+      }
+    });
     for (const [, fixture] of started.splice(0).reverse()) await attempt(() => fixture.stop());
     await attempt(() => rm(directory, {recursive: true, force: true}));
     for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
@@ -132,14 +164,15 @@ export async function startHosts({adb, serial, kinds, fixtures = defaultFixtures
       const {ssh} = fixture;
       if (kind !== 'mosh') {
         // --no-rebind: never replace a forward somebody else owns.
-        await adb('reverse', '--no-rebind', `tcp:${ssh.port}`, `tcp:${ssh.port}`);
-        reversed.push(ssh.port);
+        const endpoint = `tcp:${ssh.port}`;
+        await forward(endpoint);
+        reversed.push(endpoint);
       }
       endpoints[kind] = {kind, host: kind === 'mosh' ? '10.0.2.2' : '127.0.0.1', port: ssh.port, username: ssh.username, fingerprint: ssh.fingerprint, privateKey: ssh.privateKey, prompt: ssh.prompt, directory: ssh.directory};
     }
     const endpointFile = join(directory, 'endpoints.json');
     await writeFile(endpointFile, JSON.stringify({nonce, endpoints}), {mode: 0o600});
-    return {directory, endpointFile, nonce, fixtures: Object.fromEntries(started) as OwnedHosts['fixtures'], stop};
+    return {directory, endpointFile, nonce, fixtures: Object.fromEntries(started) as OwnedHosts['fixtures'], ensureForwards, stop};
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;
