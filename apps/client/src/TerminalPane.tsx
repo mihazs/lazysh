@@ -805,6 +805,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     }, ["cwd", "clipboard"]);
     const resolve = (link: PathLink) => resolveTerminalPath(api, session.id, link.path, cwd);
     const verified = new Map<string, {at: number; file: Promise<boolean>}>();
+    let latestPath = 0;
     const links = adapter.registerLinks({
       openUrl: uri => {
         const url = terminalWebUrl(uri);
@@ -823,7 +824,12 @@ export default function TerminalPane({ session, active, swiping = false, typingA
           verified.set(key, {at: Date.now(), file});
           return file;
         },
-        open: link => void resolve(link).then(path => { if (mounted.current && access.current()) setHostPath({path, line: link.line}); }, () => {}),
+        open: link => {
+          const opening = ++latestPath;
+          void resolve(link).then(path => {
+            if (opening === latestPath && mounted.current && access.current() && activeRef.current) setHostPath({path, line: link.line});
+          }, () => {});
+        },
       },
     });
     const keys = adapter.interceptKeys(event => {
@@ -927,6 +933,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     focusActivatedTerminal();
     return () => {
       owner.disposed = true;
+      latestPath++;
       if (inputOwner.current === owner) inputOwner.current = null;
       lanes.forEach(name => element.removeEventListener(name, keyboardLane, true));
       element.removeEventListener("paste", literalLane, true);
