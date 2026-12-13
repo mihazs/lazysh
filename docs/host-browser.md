@@ -848,7 +848,7 @@ Design from those facts:
 - **Quality ladder** (`apps/agent/src/host_browser/ladder.rs`). Four rungs, each a JPEG quality, a frame size
   and a frame divisor:
 
-  | Rung | JPEG quality | Size | Every nth frame (60 fps page) |
+  | Rung | JPEG quality | Size | Delivery cadence (60 fps page) |
   | --- | --- | --- | --- |
   | High | 60 | 100 percent | 1 (60) |
   | Balanced | 50 | 100 percent | 2 (30) |
@@ -868,12 +868,14 @@ Design from those facts:
   rung and whether it is pinned with `quality {rung, pinned}`. A **Data saver** option sends `quality {rung:
   "minimal"}`, which pins the lowest rung: the ladder neither judges nor boosts, until `quality {rung: "auto"}`
   starts again from High.
-  A screencast sends a frame when the page changes (measured with Chromium 156), so after a step on a page that
-  does not change the picture keeps the previous rung's size until the page next changes.
+  Chromium sends a frame for the initial image and whenever the page repaints. The relay forwards the first frame
+  immediately and retains the newest repaint until the next delivery slot. This keeps static pages visible and
+  ensures the last repaint arrives even when the page stops changing.
 - **Acknowledge after decode.** The device's decode time is part of back-pressure, so a slow phone gets fewer
   frames instead of a growing queue.
-- **Pacing on the host.** The relay acknowledges the browser at once and holds only the newest frame for the
-  device, so the link's round trip never throttles the browser. On Firefox it pipelines polls and drops repeats.
+- **Pacing on the host.** The relay acknowledges Chromium at once and holds only the newest pending frame at each
+  delivery step, so the link's round trip never throttles the browser. Chromium may encode intermediate repaints
+  that the relay coalesces before sending. On Firefox the relay pipelines polls and drops repeats.
 - **Interaction boost.** Every frame (divisor 1) for two seconds after input the relay forwarded, at the rung's
   own quality and size, then back to the rung. The boosted rate is not judged, because the link cannot be
   expected to carry it, and a pinned rung is never boosted.
