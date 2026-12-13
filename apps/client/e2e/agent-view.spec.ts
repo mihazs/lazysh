@@ -964,8 +964,9 @@ async function freshPane(page:Page,command:string,rows:string[]) {
   await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
 }
 
-test('answers the wrapped Codex sign-in choices through the first-run Agent card',async({page})=>{
-  const narrow=dialogScreen('codex-0.175.0-signin-narrow');
+for(const capture of ['codex-0.175.0-signin-narrow','codex-0.175.0-signin-32-cols'])
+test(`answers the wrapped Codex sign-in choices through the first-run Agent card (${capture})`,async({page})=>{
+  const narrow=dialogScreen(capture);
   const selected=narrow.map(row=>row.replace(/^> 1\./,'  1.').replace(/^ {2}3\./,'> 3.'));
   await freshPane(page,'codex',narrow);
   await page.evaluate(rows=>{window.agentView.onKeys=input=>{
@@ -973,6 +974,7 @@ test('answers the wrapped Codex sign-in choices through the first-run Agent card
   };},selected);
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(card.getByRole('heading',{name:'Choose how you want to use Codex.',exact:true})).toBeVisible();
   await expect(card).toContainText('Usage included with Plus, Pro, Business, and Enterprise plans');
   const another=card.getByRole('button',{name:/^Sign in another way/});
   await expect(another).toBeEnabled();

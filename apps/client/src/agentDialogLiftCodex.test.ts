@@ -208,8 +208,7 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
     expect(runsOn(onTmux(dialogScreen('codex-0.174.0-signin')), found.rows)).toBe(1);
     expect(lift('on tmux', onTmux(dialogScreen('codex-0.174.0-signin'))).kind).toBe('dialog');
   });
-  it('reads the recorded 40-column sign-in choices while preserving the guarded rows', () => {
-    const file = 'codex-0.175.0-signin-narrow';
+  it.each(['codex-0.175.0-signin-narrow', 'codex-0.175.0-signin-32-cols'])('reads the recorded %s choices while preserving the guarded rows', file => {
     const screen = dialogScreen(file);
     const narrow = dialog(file);
     const wide = dialog('codex-0.174.0-signin');
@@ -232,6 +231,11 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
     ]) {
       expect(lift(original, screen.flatMap(row => row === original ? replacement.split('\n') : [row])).kind).toBe('unliftable');
     }
+  });
+
+  it('refuses a changed wrapped sign-in heading with unchanged choices', () => {
+    const rows = dialogScreen('codex-0.175.0-signin-32-cols');
+    expect(lift('changed title', rows.map(row => row === 'Codex.' ? 'Another agent.' : row)).kind).toBe('unliftable');
   });
 
   it('lifts the second sign-in page, where Esc goes back, and the folder trust list', () => {

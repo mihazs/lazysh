@@ -72,13 +72,14 @@ function liftWelcome(lines: readonly string[], text: readonly number[]): Lift {
   }
   const head = rows.filter(index => index < (items[0]?.row ?? 0)).map(index => lines[index].trim());
   if (items.length < 2 || items.length > limits.options || items.some((item, index) => item.number !== index + 1) || items.filter(item => item.marked).length !== 1 || head.length < 2 || head.length > limits.body + 2) return unliftable;
-  const [, ...about] = head, title = about.pop()!;
-  const greeting = [head[0], ...about].join(' ');
-  const wrappedGreeting = about.length > 0 && greeting === signInGreeting;
-  if (wrappedDescription || wrappedGreeting) {
-    if (greeting !== signInGreeting || title !== signInQuestion || hint.length !== 1 ||
+  const [, ...about] = head;
+  let title = about.pop()!;
+  const completeSignInHeading = head.join(' ') === `${signInGreeting} ${signInQuestion}`;
+  if (wrappedDescription || (about.length > 0 && completeSignInHeading)) {
+    if (!completeSignInHeading || hint.length !== 1 ||
       items.length !== signInChoices.length || items.some(({detail: [label, ...detail]}, index) =>
         label !== signInChoices[index][0] || detail.join(' ') !== signInChoices[index][1])) return unliftable;
+    title = signInQuestion;
     about.length = 0;
   }
   const options = items.map(({detail: [label, ...detail]}) => ({label: clip(label), ...(detail.length ? {detail: clip(detail.join(' '))} : {})}));
