@@ -91,9 +91,9 @@ test.skipIf(process.platform!=='linux')('the stand-in queues a prompt typed duri
         os.write(master,b'hold the build and queue\\r')
         wait(lambda x:'HOLD' in x)
         os.write(master,b'then run the tests\\r')
-        wait(lambda x:'QUEUED then run the tests' in x)
         def ops():
             with open(os.path.join(root,'session.jsonl')) as f: return [json.loads(l) for l in f if '"queue-operation"' in l]
+        wait(lambda x:'QUEUED then run the tests' in x and ops())
         queued=[(o['operation'],o['content']) for o in ops()]
         submitted=[s for s in rows() if s.startswith('SUBMIT ')]
         open(log+'.release','w').close()
