@@ -1,6 +1,7 @@
 import {expect,test} from 'bun:test';
 import {OwnedProcess} from './support/ownedProcess';
 import {readdir,readlink,stat} from 'node:fs/promises';
+import {join} from 'node:path';
 import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijFailureClientReceipt,zellijTabHistoryVerified} from './support/androidZellij';
 import {listening} from './support/androidSsh';
 import {zellijClients} from '../apps/client/native-e2e/zellijPane';
@@ -103,6 +104,8 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
   const {directory,port}=owned.ssh;
   let client:Awaited<ReturnType<typeof owned.ssh.client>>|undefined;
   try {
+    const environment=await owned.ssh.client(true,'printenv TMPDIR');
+    expect((await environment.finish('owned Zellij runtime directory',5000)).trim()).toBe(join(directory,'tmp'));
     expect(owned.metadata().tabs.map(({position,name})=>[position,name])).toEqual([[0,'alpha'],[1,'beta']]);
     await expect(owned.verifyDetachedAndReattached()).rejects.toThrow('Owned Zellij attach, numbered tabs and detach were not observed');
     const wait=async(predicate:()=>boolean|Promise<boolean>)=>{
@@ -149,6 +152,7 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
     // The final detach leaves the remembered session, both tabs and the single start of each pane.
     await owned.verifyDetachedAndReattached();
     expect(owned.diagnostic()).toEqual({schemaVersion:1,history:[null,0,1,null,1,0,1,null],tabs:2});
+    expect(await owned.failureDiagnostic()).toMatchObject({schemaVersion:2,log:{state:'available',truncated:false,serverStarts:1,clientStarts:2}});
   } finally {
     await client?.stop();
     await owned.stop();

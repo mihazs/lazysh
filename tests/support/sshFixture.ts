@@ -285,7 +285,7 @@ export class SshFixture {
       }
       // A pinned Zellij keeps its sockets and cache in the owned directory; a plain layout avoids loading its bar plugins.
       if(options.zellijBinary) {
-        environment=await privateEnvironment(directory,await installOwnedBinary(directory,'zellij',options.zellijBinary)+':/usr/bin:/bin',toolDirectories.filter(([key])=>key!=='TMUX_TMPDIR'));
+        environment=await privateEnvironment(directory,await installOwnedBinary(directory,'zellij',options.zellijBinary)+':/usr/bin:/bin',[...toolDirectories.filter(([key])=>key!=='TMUX_TMPDIR'),['TMPDIR','tmp']]);
         const zellij=join(directory,'config','zellij');await mkdir(join(zellij,'layouts'),{recursive:true,mode:0o700});
         // Without this Zellij 0.45.1 looks for ~/.config/zellij, finds none and opens its first-run wizard over the shell, which swallows typed input.
         environment.ZELLIJ_CONFIG_DIR=zellij;
