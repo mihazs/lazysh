@@ -5,6 +5,7 @@ import {chatFollowAccess as access} from './test/chatFollowAccess';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import {conversationKey,rememberConversation} from './agentConversationCache';
+import {useQuestionCard} from './agentDialogAnswer';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn(),Channel:class{onmessage:((event:unknown)=>void)|undefined;}}));
 vi.mock('react-markdown',()=>({default:({children}:{children:string})=>children}));
 
@@ -84,6 +85,42 @@ it('does not add an older duplicate prompt receipt to the latest verified fronti
   await waitFor(()=>expect(proof()).toMatchObject(latest));
   expect(proof().messageIds).not.toContain('m0');
   expect(onPrompts.mock.calls.filter(call=>(call[2] as {latest:boolean}).latest).every(call=>!(call[2] as {messageIds:string[]}).messageIds.includes('m0'))).toBe(true);
+});
+
+it('keeps an older unanswered-on-this-page question out of the live composer', async () => {
+  TOTAL = 75;
+  const question = (id: string, prompt: string, label: string) => ({
+    type: 'tool_use', id, name: 'request_user_input', text: '{}',
+    card: {kind: 'question', questions: [{question: prompt, multiple: false, options: [{label}, {label: 'Other choice'}]}]},
+  });
+  const old = question('old-call', 'Historical choice', 'Historical answer');
+  const current = question('new-call', 'Current choice', 'Current answer');
+  const result = {type: 'tool_result', id: old.id, text: 'Answered earlier'};
+  const pages = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const page = await pages(command, args) as ReturnType<typeof host>;
+    const known = new Map([['m1', old], ['m65', result], ['m73', current]]);
+    return {...page, agent: 'codex', messages: page.messages.map(message => {
+      const block = known.get(message.id);
+      return block ? {...message, role: block.type === 'tool_result' ? 'tool' : 'assistant', blocks: [block]} : message;
+    })};
+  });
+  function ComposerOwner() {
+    return <output aria-label="Live question ownership">{useQuestionCard('host') ? 'claimed' : 'available'}</output>;
+  }
+  const owner = () => screen.getByLabelText('Live question ownership').textContent;
+  render(<><ChatPanel sessionId="host" timeline bound={{agent: 'codex', path: '/host/session.jsonl'}} /><ComposerOwner /></>);
+  await screen.findByRole('button', {name: 'Current answer'});
+  expect(owner()).toBe('claimed');
+  scrollAway();
+  fireEvent.click(screen.getByRole('button', {name: 'Jump to start'}));
+  await screen.findByText('Historical choice');
+  expect(owner()).toBe('available');
+  expect(screen.getByText('Historical answer')).toBeTruthy();
+  expect(screen.queryByRole('button', {name: 'Historical answer'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Jump to latest'}));
+  await screen.findByRole('button', {name: 'Current answer'});
+  expect(owner()).toBe('claimed');
 });
 
 describe('reading a 12k message session from the Agent view', () => {
