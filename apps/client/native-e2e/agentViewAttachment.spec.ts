@@ -40,9 +40,12 @@ it.each(['tmux','guarded Herdr'] as const)('uploads an image and sends its host 
   await browser.waitUntil(()=>send.isEnabled(),{timeout:20_000});await send.click();
   await browser.waitUntil(async()=>(await agent.submitted()).length===2,{timeout:30_000,timeoutMsg:'The image prompt did not reach the agent'});
   const submitted=await agent.submitted();
-  const match=/^Describe '([^']+)'\s*$/.exec(submitted[1]);
-  expect(match?.[1]).toMatch(/^\/tmp\/lazysh-[a-f0-9]+-theme-qr\.png$/);
-  expect(await readFile(join(agent.ssh.directory,'namespace-root',match![1]))).toEqual(await readFile(image));
+  const match=/^Describe '(\/tmp\/lazysh-[a-f0-9]+-theme-qr\.png)'\s*$/.exec(submitted[1]);
+  if(!match){
+    const recentKeys=(await agent.keys()).slice(-64).filter(key=>/^\d{1,3}$/.test(key));
+    throw new Error(`Owned ${kind} attachment prompt mismatch. The receiver submitted ${JSON.stringify(submitted[1]?.slice(0,256))}. Recent pane key codes: ${recentKeys.join(' ')}`);
+  }
+  expect(await readFile(join(agent.ssh.directory,'namespace-root',match[1]))).toEqual(await readFile(image));
   await browser.waitUntil(async()=>await draft.getValue()==='' && (await view.getText()).includes('Answered: Describe') && !await (await view.$('.agent-composer-receipt')).isDisplayed(),{timeout:30_000,timeoutMsg:'The delivered image prompt did not settle from the agent transcript'});
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Terminal"]`)).click();
   await agent.terminal.waitForDisplayed({timeout:20_000});
