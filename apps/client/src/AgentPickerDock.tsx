@@ -47,11 +47,11 @@ const withDanger = (agent: DialogAgent, screen: readonly string[], styled: reado
 const same = (a: Lift, b: Lift) => a.kind === b.kind && (a.kind !== 'dialog' || b.kind !== 'dialog' || JSON.stringify(a.dialog) === JSON.stringify(b.dialog));
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
-type ScreenLift = {lift: Lift; rows: readonly string[]; source?: ScreenSource; agent?: string; readFailed?: true};
+type ScreenLift = {lift: Lift; rows: readonly string[]; source?: ScreenSource; agent?: string; sessionId?: string; readFailed?: true};
 const emptyScreenLift: ScreenLift = {lift: none, rows: []};
 
 /** The dialog the agent has open on the terminal screen, re-read about 150 ms after output while the view is shown. */
-function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agent: string): ScreenLift {
+function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agent: string, sessionId: string): ScreenLift {
   const [state, setState] = useState(emptyScreenLift);
   useEffect(() => {
     if (!terminal || !active) {setState(emptyScreenLift); return;}
@@ -59,9 +59,9 @@ function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agen
     const read = () => {
       timer = undefined;
       if (terminal.readFailed?.()) {
-        // The cached form only retains the local answer field. Action guards still read the empty live source.
-        setState(previous => previous.source === terminal && previous.agent === agent && agent === 'Codex' &&
-          readCodexAsyncScreen(previous.rows)?.kind === 'text'
+        // Preserve the draft in an expanded form from this source; actions still require a fresh read.
+        setState(previous => previous.source === terminal && previous.agent === agent && previous.sessionId === sessionId && agent === 'Codex' &&
+          ((previous.lift.kind === 'dialog' && previous.lift.dialog.asyncQuestion) || readCodexAsyncScreen(previous.rows)?.kind === 'text')
           ? previous.readFailed ? previous : {...previous, readFailed: true}
           : emptyScreenLift);
         return;
@@ -69,15 +69,15 @@ function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agen
       const lift = readLift(terminal, agent);
       const {length, rows} = terminal.viewport();
       const screen = lift.kind === 'unliftable' || (agent==='Codex'&&lift.kind==='dialog'&&lift.dialog.body[0]?.startsWith('Question ')) ? terminal.readRows?.(length - rows, rows) ?? [] : [];
-      setState(previous => previous.source === terminal && previous.agent === agent && !previous.readFailed &&
+      setState(previous => previous.source === terminal && previous.agent === agent && previous.sessionId === sessionId && !previous.readFailed &&
         same(previous.lift, lift) && JSON.stringify(previous.rows) === JSON.stringify(screen)
-        ? previous : {lift, rows: screen, source: terminal, agent});
+        ? previous : {lift, rows: screen, source: terminal, agent, sessionId});
     };
     read();
     const subscription = terminal.subscribe(() => {timer ??= setTimeout(read, 150);}, ['output']);
     return () => {subscription.dispose(); clearTimeout(timer);};
-  }, [terminal, active, agent]);
-  return active && state.source === terminal && state.agent === agent ? state : emptyScreenLift;
+  }, [terminal, active, agent, sessionId]);
+  return active && state.source === terminal && state.agent === agent && state.sessionId === sessionId ? state : emptyScreenLift;
 }
 
 /** Display only a recognized question's current screen, without inferring how to answer it. */
@@ -117,7 +117,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
   /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean;
 }) {
-  const {lift: screenLift, rows: screenRows, readFailed} = useScreenLift(terminal, shown, agent);
+  const {lift: screenLift, rows: screenRows, readFailed} = useScreenLift(terminal, shown, agent, sessionId);
   const answerable=canAnswer && !readFailed && (!trustOnly || (screenLift.kind==='dialog' && screenLift.dialog.id==='folder-trust'));
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
   const blockingScreen=shown&&agent==='Codex'?readCodexBlockingNotes(screenRows):undefined;
@@ -185,7 +185,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const {dialog:shownDialog,terminal:source,control:bound}=latest.current;
     if(!shownDialog||!source||!bound?.inspectAsyncOther||!confirmedOther?.value||busy||otherFlight.current)return;
     otherFlight.current=true;setPhase('sending');
-    const scope=()=>latest.current.shown&&latest.current.terminal===source&&latest.current.sessionId===sessionId&&latest.current.guard===guard&&latest.current.dialog?.signature===shownDialog.signature;
+    const scope=()=>!source.readFailed?.()&&latest.current.shown&&latest.current.terminal===source&&latest.current.sessionId===sessionId&&latest.current.guard===guard&&latest.current.dialog?.signature===shownDialog.signature;
     const read=async()=>{
       await source.readAgain?.();
       const {length,rows}=source.viewport();
@@ -412,7 +412,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (customText !== undefined) {
       // The expected echo changes the option label and signature; hold the dock and require the exact new row instead.
       otherFlight.current=true;
-      const scope=()=>latest.current.shown && latest.current.terminal===screen && latest.current.guard===guard &&
+      const scope=()=>!screen.readFailed?.() && latest.current.shown && latest.current.terminal===screen && latest.current.guard===guard &&
         latest.current.sessionId===sessionId && latest.current.control?.ready && latest.current.control.asyncQuestions && latest.current.control.advancedAsyncQuestions;
       const raw=()=>{const {length,rows}=screen.viewport();return screen.readRows?.(length-rows,rows)??[];};
       const complete=async():Promise<Phase>=>{
@@ -498,7 +498,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   if(dialog&&editedOther)return <DialogDock sessionId={sessionId} dialog={{
     id:'codex-async-edited:'+dialog.signature,title:dialog.title,label:t('agentAsyncQuestions'),body:dialog.body,
     options:dialog.options.map((option,index)=>({...option,current:index===dialog.highlighted,disabled:true})),
-    note:confirmedOther?t('agentAsyncQuestionExistingText'):undefined,status:confirmedOther&&control?.inspectAsyncOther?asyncStatus:t('agentAsyncQuestionCustomUnavailable'),
+    note:confirmedOther?t('agentAsyncQuestionExistingText'):undefined,status:(readFailed||confirmedOther&&control?.inspectAsyncOther)?asyncStatus:t('agentAsyncQuestionCustomUnavailable'),
     alert:phase!=='idle'&&phase!=='sending'?phaseNote(phase):undefined,
     actions:[
       ...(confirmedOther?[{id:'submit-existing',label:t('agentAsyncQuestionSubmit'),disabled:busy||!control?.inspectAsyncOther,onClick:()=>void editOther('submit')},
