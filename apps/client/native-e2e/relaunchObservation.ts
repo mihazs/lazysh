@@ -20,3 +20,24 @@ export async function observeRelaunch<T>(phase: 'retirement' | 'stale-session' |
     catch { /* A diagnostic cannot replace the test result. */ }
   }
 }
+
+type SessionOpenSample = {
+  tauriDriver: boolean;
+  webKitDriver: boolean;
+  application: boolean;
+  singleton: 'present' | 'absent' | 'unavailable';
+};
+
+/** A failed POST can leave the driver alive while the application never registers on its private bus. */
+export async function observeSessionOpen<T>(open: () => Promise<T>, sample: () => Promise<SessionOpenSample>): Promise<T> {
+  try { return await open(); }
+  catch (error) {
+    let receipt = 'process or bus observation unavailable';
+    try {
+      const {tauriDriver,webKitDriver,application,singleton} = await sample();
+      receipt = `tauriDriver=${tauriDriver}; webKitDriver=${webKitDriver}; application=${application}; singleton=${singleton}`;
+    } catch { /* Preserve the WebDriver error if ownership cannot be sampled. */ }
+    try { console.info(`Owned GUI session open failed: ${receipt}`); } catch { /* Keep the original failure. */ }
+    throw error;
+  }
+}

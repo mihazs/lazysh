@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {observeRelaunch,staleSessionOutcome} from '../../native-e2e/relaunchObservation';
+import {observeRelaunch,observeSessionOpen,staleSessionOutcome} from '../../native-e2e/relaunchObservation';
 
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();});
 
@@ -32,4 +32,20 @@ it('does not replace the driver failure when logging fails',async()=>{
   vi.spyOn(console,'info').mockImplementation(()=>{throw Error('log failed');});
   const error=Error('driver failed');
   await expect(observeRelaunch('new-session-and-owner',async()=>{throw error;})).rejects.toBe(error);
+});
+
+it('samples owned WebDriver startup only after a refused session and preserves the startup error',async()=>{
+  const log=vi.spyOn(console,'info').mockImplementation(()=>{});
+  const sample=vi.fn(async()=>({tauriDriver:true,webKitDriver:true,application:false,singleton:'absent' as const}));
+  expect(await observeSessionOpen(async()=>42,sample)).toBe(42);
+  expect(sample).not.toHaveBeenCalled();
+
+  const error=Error('private driver output');
+  const open=async()=>{throw error;};
+  await expect(observeSessionOpen(open,sample)).rejects.toBe(error);
+  expect(sample).toHaveBeenCalledOnce();
+  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: tauriDriver=true; webKitDriver=true; application=false; singleton=absent');
+  sample.mockRejectedValueOnce(Error('private process snapshot'));
+  await expect(observeSessionOpen(open,sample)).rejects.toBe(error);
+  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: process or bus observation unavailable');
 });
