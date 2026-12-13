@@ -756,6 +756,8 @@ mod local_exchange {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
+    const READY_PROBE: &str = "--lazysh-fixture-ready";
+
     /// A `herdr` on the PATH of the exchange that runs `script` and records where `$LOG` points.
     struct FakeHerdr {
         directory: tempfile::TempDir,
@@ -765,7 +767,11 @@ mod local_exchange {
             let directory = tempfile::tempdir().unwrap();
             std::fs::create_dir(directory.path().join("bin")).unwrap();
             let herdr = directory.path().join("bin/herdr");
-            std::fs::write(&herdr, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::write(
+                &herdr,
+                format!("#!/bin/sh\n[ \"$1\" = {READY_PROBE} ] && exit 0\n{script}\n"),
+            )
+            .unwrap();
             std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o755)).unwrap();
             Self { directory }
         }
@@ -773,6 +779,27 @@ mod local_exchange {
             self.directory.path().join(name)
         }
         fn local(&self) -> Local {
+            // A concurrent fork can retain the script's write descriptor until exec.
+            let executable = self.at("bin/herdr");
+            let deadline = std::time::Instant::now() + Duration::from_secs(1);
+            loop {
+                match std::process::Command::new(&executable)
+                    .arg(READY_PROBE)
+                    .status()
+                {
+                    Ok(status) => {
+                        assert!(status.success(), "fake Herdr readiness probe failed");
+                        break;
+                    }
+                    Err(error)
+                        if error.kind() == io::ErrorKind::ExecutableFileBusy
+                            && std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("fake Herdr readiness probe: {error}"),
+                }
+            }
             Local {
                 env: vec![
                     (
@@ -848,6 +875,27 @@ mod local_exchange {
         // The request is drained first: a child that exits before reading it breaks the pipe under load.
         let herdr = FakeHerdr::new("cat > /dev/null; head -c 40000 /dev/zero | tr '\\0' x");
         assert_eq!(herdr.call("n").await.err(), Some(Fault::Protocol));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_busy_stand_in_still_allows_the_oversized_reply_test() {
+        let _ = crate::host::login_path().await;
+        let herdr = FakeHerdr::new("cat > /dev/null; head -c 40000 /dev/zero");
+        let program = herdr.at("bin/herdr");
+        let writer = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&program)
+            .unwrap();
+        let before = std::process::Command::new(&program).status().unwrap_err();
+        assert_eq!(before.kind(), io::ErrorKind::ExecutableFileBusy);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            drop(writer);
+        });
+        let result = herdr.call("n").await;
+        release.join().unwrap();
+        assert_eq!(result.err(), Some(Fault::Protocol));
     }
 
     #[tokio::test]
