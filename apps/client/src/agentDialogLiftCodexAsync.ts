@@ -9,7 +9,7 @@ const choice = /^ {2}([› ]) (\d{1,2})\. (\S.*)$/;
 type Rows = Readonly<{rows: readonly string[]; signature: string}>;
 export type CodexAsyncScreen = Readonly<
   | ({kind: 'queue'; count: number} & Rows)
-  | ({kind: 'text'; title: string; body: readonly string[]; value?: string} & Rows)
+  | ({kind: 'text'; questionId: string; title: string; body: readonly string[]; value?: string} & Rows)
   | {kind: 'choice'; dialog: LiftedDialog}
   | {kind: 'unknown'; rows: readonly string[]}
 >;
@@ -53,9 +53,9 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
     const question = body.slice(0, field).map(row => row.trim()).filter(Boolean);
     const progress = /^\d+ of \d+$/.test(question[0] ?? '') ? question.shift() : undefined;
     if (!question.length) return unknown;
-    const title = clip(question.join(' ')), details = progress ? [progress] : [];
+    const prompt = question.join(' '), details = progress ? [progress] : [];
     const value = body[field].slice(2);
-    return {kind: 'text', title, body: details, ...(value === 'Type your answer' ? {} : {value}), rows,
+    return {kind: 'text', questionId: JSON.stringify([prompt, progress]), title: clip(prompt), body: details, ...(value === 'Type your answer' ? {} : {value}), rows,
       signature: JSON.stringify([question, details, rows.slice(foot)])};
   }
   const prompt = body.slice(0, firstChoice).map(row => row.trim()).filter(Boolean);
