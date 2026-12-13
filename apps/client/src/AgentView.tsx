@@ -429,7 +429,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // The screen of the pane the composer and the question card read: the followed agent's own pane, or the session's terminal.
   const paneScreen = herdrAgent ? herdrReadable ? herdrView : undefined : zellijAgent ? zellijReadable ? zellijView : undefined : !selected ? terminal : undefined;
   // A working Codex can show a blocking or async question. Only the question card reads these rows; never mirror the composer through this extra path.
-  const answerScreen=childOpen?undefined:herdrAsyncReadable?herdrView:paneScreen;
+  // A recorded Claude question can follow Zellij's live page before zellijAsks allows any input.
+  const zellijQuestionScreen = shown && fresh && zellijAgent?.agent === 'claude' ? zellijView : undefined;
+  const answerScreen=childOpen?undefined:herdrAsyncReadable?herdrView:zellijQuestionScreen ?? paneScreen;
   useEffect(() => {publishAnswerScreen(sessionId, answerScreen); return () => publishAnswerScreen(sessionId, undefined);}, [sessionId, answerScreen]);
   const back = ()=>{request.current++;setPicked(undefined);setChoosing(!herdrSession);setUnavailable(false);setMenu(false);};
   const onChoose = (live:Parameters<NonNullable<Parameters<typeof HerdrAgentsPanel>[0]['onChooseSession']>>[0],server:string)=>{
