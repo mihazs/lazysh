@@ -201,7 +201,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   long?:boolean;
   proves?:(destination:TerminalDestination)=>boolean;onControl?:(control:TerminalControl|undefined)=>void;
   /** A send ended without delivery: `refused` when nothing was written, `unknown` once writing began. */
-  onFailed?:(kind:'refused'|'unknown')=>void;onCommitStarted?:(digest:string,destination?:TerminalDestination)=>boolean|void|Promise<boolean|void>;
+  onFailed?:(kind:'refused'|'unknown')=>void;onCommitStarted?:(digest:string,destination:TerminalDestination|undefined,ownsDraft:()=>boolean)=>Promise<false|(()=>void)>;
   /** Latest rendered editor of the followed conversation, when available. */
   screen?:ScreenSource;
   /** Without a guarded display, input goes through the host's own Herdr commands to this agent's pane instead. */
@@ -480,7 +480,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
           }
           if(!ownsDraft())return await cancel();
           if(!stagedDigest)throw invalid();
-          if(await onCommitStarted?.(stagedDigest,permission.destination)===false || !ownsDraft())return await cancel();
+          const retireUndispatched=await onCommitStarted?.(stagedDigest,permission.destination,ownsDraft);
+          if(retireUndispatched===false || !ownsDraft()){
+            if(retireUndispatched)retireUndispatched();
+            return await cancel();
+          }
           setStreaming(false);committing=true;
           reply=await inputCall({kind:'commit_prompt',seen:body.seen});
           stepBinding=owned.current??stepBinding;
