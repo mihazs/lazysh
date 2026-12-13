@@ -17,8 +17,19 @@ const scenes: Scene[] = [
   { kind: 'clip', file: 'blue.mp4', start: 0.2, duration: 1.6, caption: 'A blue clip' },
 ];
 let dir: string, output: string;
-const pixel = (at: number, x: number, y: number) =>
-  [...spawnSync('ffmpeg', ['-v', 'error', '-ss', String(at), '-i', output, '-frames:v', '1', '-vf', `crop=1:1:${x}:${y},format=rgb24`, '-f', 'rawvideo', '-']).stdout];
+function frameAt(at: number) {
+  const frame = spawnSync('ffmpeg', [
+    '-v', 'error', '-ss', String(at), '-i', output, '-frames:v', '1',
+    '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', '-',
+  ]);
+  if (frame.error) throw frame.error;
+  expect(frame.status, `ffmpeg frame at ${at}s: ${frame.stderr.toString().trim()}`).toBe(0);
+  expect(frame.stdout.length, `RGB frame bytes at ${at}s`).toBe(small.width * (small.picture + small.band) * 3);
+  return (x: number, y: number) => {
+    const offset = (y * small.width + x) * 3;
+    return frame.stdout.subarray(offset, offset + 3);
+  };
+}
 
 describe('the tour as a timeline', () => {
   test('scenes overlap by one transition at every join', () => {
@@ -51,6 +62,7 @@ describe('the tour as a timeline', () => {
 });
 
 describe.skipIf(!tools)('the rendered tour', () => {
+  let rendered: ReturnType<typeof renderWalkthrough>;
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'readme-walkthrough-test-'));
     output = join(dir, 'tour.mp4');
@@ -59,11 +71,12 @@ describe.skipIf(!tools)('the rendered tour', () => {
       spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=90x200:r=30:d=3', '-pix_fmt', 'yuv420p', join(dir, 'blue.mp4')]),
     ];
     expect(made.map(done => done.status)).toEqual([0, 0]);
+    rendered = renderWalkthrough(scenes, dir, output, { layout: small });
   });
   afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   test('is H.264 at the asked size and 30 frames per second, as long as the timeline says, with the web player first', () => {
-    const { bytes, seconds } = renderWalkthrough(scenes, dir, output, { layout: small });
+    const { bytes, seconds } = rendered;
     expect(bytes).toBe(statSync(output).size);
     const out = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,r_frame_rate:format=duration', '-of', 'csv=p=0', output]).stdout.toString().trim().split('\n');
     expect(out[0]).toBe('h264,180,460,30/1');
@@ -71,7 +84,10 @@ describe.skipIf(!tools)('the rendered tour', () => {
     expect(spawnSync('head', ['-c', '4096', output]).stdout.includes('moov')).toBe(true);
   });
   test('shows the card, then the still, then the clip, and a blend while one replaces the other', () => {
-    const dark = pixel(0.3, 10, 10), red = pixel(1.6, 90, 200), blue = pixel(3.0, 90, 200), mid = pixel(1.2, 90, 200);
+    const dark = frameAt(0.3)(10, 10);
+    const red = frameAt(1.6)(90, 200);
+    const blue = frameAt(3.0)(90, 200);
+    const mid = frameAt(1.2)(90, 200);
     expect(dark.every(channel => channel < 40)).toBe(true);
     expect(red[0]).toBeGreaterThan(200); expect(red[2]).toBeLessThan(60);
     expect(blue[2]).toBeGreaterThan(200); expect(blue[0]).toBeLessThan(60);
@@ -79,7 +95,10 @@ describe.skipIf(!tools)('the rendered tour', () => {
     expect(mid[0]).toBeGreaterThan(30); expect(mid[0]).toBeLessThan(230);
   });
   test('puts the caption in the band under the picture and nothing there before it fades in', () => {
-    const band = (at: number) => Math.max(...[...Array(18).keys()].flatMap(i => pixel(at, 20 + i * 8, 430)));
+    const band = (at: number) => {
+      const pixel = frameAt(at);
+      return Math.max(...Array.from({length: 18}, (_, i) => Math.max(...pixel(20 + i * 8, 430))));
+    };
     expect(band(1.9)).toBeGreaterThan(120);   // the red still's caption, fully in
     expect(band(0.9)).toBeLessThan(120);       // the join where the card's caption is gone and the next one has not come
   });
