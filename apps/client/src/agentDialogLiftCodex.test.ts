@@ -208,11 +208,17 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
     expect(runsOn(onTmux(dialogScreen('codex-0.174.0-signin')), found.rows)).toBe(1);
     expect(lift('on tmux', onTmux(dialogScreen('codex-0.174.0-signin'))).kind).toBe('dialog');
   });
-  it.each(['codex-0.175.0-signin-narrow', 'codex-0.175.0-signin-32-cols'])('reads the recorded %s choices while preserving the guarded rows', file => {
+  it.each([
+    ['codex-0.175.0-signin-narrow', 'codex-0.174.0-signin', true],
+    ['codex-0.175.0-signin-32-cols', 'codex-0.174.0-signin', true],
+    ['codex-0.175.0-signin-other-32-cols', 'codex-0.174.0-signin-other', undefined],
+    ['codex-0.175.0-signin-other-40-cols', 'codex-0.174.0-signin-other', undefined],
+  ] as const)('lifts the recorded %s choices while preserving the guarded rows', (file, reference, noCancel) => {
     const screen = dialogScreen(file);
     const narrow = dialog(file);
-    const wide = dialog('codex-0.174.0-signin');
-    expect(narrow).toMatchObject({title: wide.title, body: [], options: wide.options, highlighted: 0, noCancel: true});
+    const wide = dialog(reference);
+    expect(narrow).toMatchObject({title: wide.title, body: [], options: wide.options, highlighted: 0});
+    expect(narrow.noCancel).toBe(noCancel);
     expect(narrow.signature).toBe(wide.signature);
     expect(narrow.rows).toEqual(screen.slice(1, -1));
     expect(runsOn(onTmux(screen), narrow.rows)).toBe(1);
@@ -236,6 +242,17 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
   it('refuses a changed wrapped sign-in heading with unchanged choices', () => {
     const rows = dialogScreen('codex-0.175.0-signin-32-cols');
     expect(lift('changed title', rows.map(row => row === 'Codex.' ? 'Another agent.' : row)).kind).toBe('unliftable');
+  });
+
+  it('refuses a changed alternate sign-in label, description, or Back footer', () => {
+    const screen = dialogScreen('codex-0.175.0-signin-other-32-cols');
+    for (const [original, replacement] of [
+      ['gateway', 'unknown sign-in method'],
+      ['Cloud credentials', 'Cloud secrets'],
+      ['  Press esc to go back', '  Press esc to skip'],
+    ]) {
+      expect(lift(original, screen.map(row => row === original ? replacement : row)).kind).toBe('unliftable');
+    }
   });
 
   it('lifts the second sign-in page, where Esc goes back, and the folder trust list', () => {

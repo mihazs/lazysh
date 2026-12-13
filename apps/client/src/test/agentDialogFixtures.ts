@@ -72,6 +72,8 @@ export const fixtures: readonly Fixture[] = [
   choice('codex-0.174.0-signin', 'Codex', '0.174.0', 'sign-in', 'none', 3, 0),
   choice('codex-0.175.0-signin-narrow', 'Codex', '0.175.0', 'sign-in', 'none', 3, 0),
   choice('codex-0.175.0-signin-32-cols', 'Codex', '0.175.0', 'sign-in', 'none', 3, 0),
+  choice('codex-0.175.0-signin-other-32-cols', 'Codex', '0.175.0', 'sign-in', 'none', 4, 0),
+  choice('codex-0.175.0-signin-other-40-cols', 'Codex', '0.175.0', 'sign-in', 'none', 4, 0),
   none('codex-0.174.0-subagents-viewing', 'Codex', '0.174.0', 'the prompt of a sub-agent view, no dialog'),
   choice('codex-0.174.0-subagents', 'Codex', '0.174.0', 'list', 'none', 3, 0),
   choice('codex-0.174.0-skills', 'Codex', '0.174.0', 'skills', 'none', 2, 0),

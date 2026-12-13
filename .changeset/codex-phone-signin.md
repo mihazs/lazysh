@@ -4,4 +4,4 @@
 
 fix(agents): show Codex sign-in choices at phone terminal widths
 
-Agent view reads the wrapped first sign-in page, including full choice descriptions, and preserves the terminal rows that guard each key.
+Agent view reads both sign-in choice pages at narrow widths, including wrapped headings, labels and descriptions. It preserves the terminal rows that guard each key.

@@ -964,14 +964,19 @@ async function freshPane(page:Page,command:string,rows:string[]) {
   await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
 }
 
-for(const capture of ['codex-0.175.0-signin-narrow','codex-0.175.0-signin-32-cols'])
-test(`answers the wrapped Codex sign-in choices through the first-run Agent card (${capture})`,async({page})=>{
-  const narrow=dialogScreen(capture);
+for(const cols of [32,40])
+test(`answers the wrapped Codex sign-in choices through the first-run Agent card (${cols} columns)`,async({page})=>{
+  const narrow=dialogScreen(cols===32?'codex-0.175.0-signin-32-cols':'codex-0.175.0-signin-narrow');
+  const alternate=dialogScreen(`codex-0.175.0-signin-other-${cols}-cols`);
   const selected=narrow.map(row=>row.replace(/^> 1\./,'  1.').replace(/^ {2}3\./,'> 3.'));
   await freshPane(page,'codex',narrow);
-  await page.evaluate(rows=>{window.agentView.onKeys=input=>{
-    if(input.kind==='pick'&&!input.enter)window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]});
-  };},selected);
+  await page.evaluate(({narrow,selected,alternate})=>{
+    const draw=(rows:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]});
+    window.agentView.onKeys=input=>{
+      if(input.kind==='pick')draw(input.enter?alternate:selected);
+      if(input.kind==='dismiss')draw(narrow);
+    };
+  },{narrow,selected,alternate});
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
   await expect(card.getByRole('heading',{name:'Choose how you want to use Codex.',exact:true})).toBeVisible();
@@ -980,9 +985,17 @@ test(`answers the wrapped Codex sign-in choices through the first-run Agent card
   await expect(another).toBeEnabled();
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
   await another.click();
+  await expect(card.getByRole('heading',{name:'Sign in another way',exact:true})).toBeVisible();
+  await expect(card.getByRole('button',{name:/^Use a custom provider or gateway/})).toBeVisible();
+  await expect(card).toContainText('Choose a saved configuration or create a new one');
+  const back=card.getByRole('button',{name:'Cancel the dialog',exact:true});
+  await expect(back).toBeEnabled();
+  await back.click();
+  await expect(card.getByRole('heading',{name:'Choose how you want to use Codex.',exact:true})).toBeVisible();
   await expect.poll(async()=> (await fixture(page)).inputs.filter(action=>action.kind==='input').map(action=>action.input)).toEqual([
     {kind:'pick',rows:2,enter:false,seen:narrow.slice(1,-1)},
     {kind:'pick',rows:0,enter:true,seen:selected.slice(1,-1)},
+    {kind:'dismiss',seen:alternate.slice(1,-1)},
   ]);
 });
 

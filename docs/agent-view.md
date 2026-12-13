@@ -1200,7 +1200,7 @@ conversation binds and the view used to say only "No agent conversation for this
   `noCancel` and shows no **Cancel the dialog**, as a question of Codex does. A page that says how to go back (`Press esc to go back`) does.
 - **First-run shapes.** Claude Code's theme page has no rule and no footer: its title (which a narrow terminal wraps), the rows under it and a list of unnumbered rows
   (`❯` before the highlighted one, `✔` before the saved one) are data in `agentDialogLift.ts`. Codex's sign-in pages (`Welcome to Codex ...`, options drawn as `> 1. Sign in with ChatGPT` with a
-  description row and a blank row between them, footer `Press enter to continue`) are data in `agentDialogLiftCodex.ts`. At 40 columns, the recorded first sign-in page joins the wrapped descriptions for display and sends the original rows to the input guard.
+  description row and a blank row between them, footer `Press enter to continue`) are data in `agentDialogLiftCodex.ts`. At 32 and 40 columns, the recorded sign-in and alternate-provider pages join wrapped headings, labels and descriptions for display. The input guard receives the original rows.
   Both agents’ folder trust prompts have their own bounded profiles in `agentDialogLiftTrust.ts`: the exact title, complete safety context, two visible choices and known footer must fit in the pane.
   All warning rows (including Claude Code's pre-approved project permissions and Codex's enclosing Git repository root at 40 columns) stay visible and are carried to the host unchanged.
   Trust always requires a separate confirmation that names its effect; a clipped warning, changed layout or ambiguous highlight stays native read-only. The dedicated limits do not change generic dialog parsing.

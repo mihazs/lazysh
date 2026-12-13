@@ -18,11 +18,18 @@ const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s sess
  * below and a blank row between them, and `Press ...` footers. Only a page whose footer says Enter continues with the highlighted row is a list; the link and key pages take text or a browser. */
 const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) to \S.*$/, welcomeOption = /^([>›] | {2})(\d)\. (\S.*)$/;
 const signInGreeting = "Welcome to Codex, OpenAI's command-line coding agent";
-const signInQuestion = 'Choose how you want to use Codex.';
-const signInChoices = [
-  ['Sign in with ChatGPT', 'Usage included with Plus, Pro, Business, and Enterprise plans'],
-  ['Sign in with Device Code', 'Sign in from another device with a one-time code'],
-  ['Sign in another way', 'Use an API key or another provider'],
+const signInPages = [
+  {title: 'Choose how you want to use Codex.', back: false, choices: [
+    ['Sign in with ChatGPT', 'Usage included with Plus, Pro, Business, and Enterprise plans'],
+    ['Sign in with Device Code', 'Sign in from another device with a one-time code'],
+    ['Sign in another way', 'Use an API key or another provider'],
+  ]},
+  {title: 'Sign in another way', back: true, choices: [
+    ['Use an OpenAI API key', 'Pay for what you use'],
+    ['Use Amazon Bedrock', 'Connect using your AWS credentials'],
+    ['Use Google Cloud Vertex AI', 'Connect using your Google Cloud credentials'],
+    ['Use a custom provider or gateway', 'Choose a saved configuration or create a new one'],
+  ]},
 ] as const;
 /** The update prompt of Codex 0.174.0 (`codex-0.174.0-update.txt`) is a numbered list under `Update available · 0.174.0 → 0.175.0` with its own footer (`enter continue · esc skip`); the first option names the command it runs.
  * Codex 0.174.0's `/theme` picker (`codex-0.174.0-theme.txt`) is an unnumbered list: a title, a hint, a `Type to filter themes...` row, a window of theme names (`›` before the highlighted one, ` (current)` after the saved one)
@@ -57,29 +64,31 @@ function liftWelcome(lines: readonly string[], text: readonly number[]): Lift {
   if (!hint.includes('Press enter to continue')) return unliftable;
   const rows = text.filter(index => index < text[first]);
   const items: {number: number; marked: boolean; row: number; detail: string[]}[] = [];
-  let wrappedDescription = false;
+  let wrappedOption = false;
   for (const index of rows) {
     const row = lines[index];
     const found = welcomeOption.exec(row);
     const item = items.at(-1);
     if (found) items.push({number: Number(found[2]), marked: found[1] !== '  ', row: index, detail: [found[3]]});
     else if (item && /^ {5}\S/.test(row)) item.detail.push(row.trim());
-    else if (item && item.detail.length > 1 && /^\S/.test(row) && lines[index - 1]) {
-      // Codex wraps the recorded sign-in descriptions to column zero on a phone.
-      item.detail.push(row);
-      wrappedDescription = true;
+    else if (item && /^\S/.test(row) && lines[index - 1]) {
+      // On narrow screens a choice label or description can continue at column zero.
+      if (item.detail.length === 1) item.detail[0] += ' ' + row;
+      else item.detail.push(row);
+      wrappedOption = true;
     } else if (item) return unliftable;
   }
   const head = rows.filter(index => index < (items[0]?.row ?? 0)).map(index => lines[index].trim());
   if (items.length < 2 || items.length > limits.options || items.some((item, index) => item.number !== index + 1) || items.filter(item => item.marked).length !== 1 || head.length < 2 || head.length > limits.body + 2) return unliftable;
   const [, ...about] = head;
   let title = about.pop()!;
-  const completeSignInHeading = head.join(' ') === `${signInGreeting} ${signInQuestion}`;
-  if (wrappedDescription || (about.length > 0 && completeSignInHeading)) {
-    if (!completeSignInHeading || hint.length !== 1 ||
-      items.length !== signInChoices.length || items.some(({detail: [label, ...detail]}, index) =>
-        label !== signInChoices[index][0] || detail.join(' ') !== signInChoices[index][1])) return unliftable;
-    title = signInQuestion;
+  const heading = head.join(' ');
+  const page = signInPages.find(({title}) => heading === `${signInGreeting} ${title}`);
+  if (wrappedOption || (about.length > 0 && page)) {
+    if (!page || hint.length !== (page.back ? 2 : 1) || (page.back && hint[1] !== 'Press esc to go back') ||
+      items.length !== page.choices.length || items.some(({detail: [label, ...detail]}, index) =>
+        label !== page.choices[index][0] || detail.join(' ') !== page.choices[index][1])) return unliftable;
+    title = page.title;
     about.length = 0;
   }
   const options = items.map(({detail: [label, ...detail]}) => ({label: clip(label), ...(detail.length ? {detail: clip(detail.join(' '))} : {})}));
