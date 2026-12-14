@@ -30,7 +30,7 @@ export type AgentViewOptions={
   /** The pane redraws this many ms after a key (a slow link), not at once. */
   slow?:number;
 };
-declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
+declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -41,7 +41,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
     const rule='─'.repeat(30);
     const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
-    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
+    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
     let connections=0;
     // Keep the top bar so the same header shows on a phone and on the desktop project.
     localStorage.setItem('lazysh.show-top-bar.v1','true');
@@ -72,6 +72,11 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
             if(action.input?.kind==='clear_input')redraw(options.suggestion??'');
             // Text typed into the box replaces the suggestion it shows.
             if(action.input?.kind==='insert')redraw((design.box===options.suggestion?'':design.box)+action.input.text);
+            if(action.input?.kind==='submit_mirrored_prompt'){
+              if(action.input.text!==design.box)throw {kind:'tmux_chat_screen',message:'Owned fixture changed'};
+              design.submitted.push(design.box);redraw('');
+            }
+            if(action.input?.kind==='send'||action.input?.kind==='send_long'){design.submitted.push((design.box===options.suggestion?'':design.box)+action.input.text);redraw('');}
           }
           if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'}};
           if(action.kind==='bind')return bound;

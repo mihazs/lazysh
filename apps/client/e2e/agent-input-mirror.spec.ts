@@ -61,6 +61,33 @@ test('writes what is typed in the composer into the agent\'s input box, without 
   expect(await writes(page)).not.toContain('send');
 });
 
+test('submits a settled mirrored draft only once',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  await field.fill('owned mirror');
+  await expect.poll(()=>box(page)).toBe('owned mirror');
+  const send=agent.getByRole('button',{name:'Send to the agent'});
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual(['owned mirror']);
+  await expect(field).toHaveValue('');
+  expect(await writes(page)).toEqual(['insert','submit_mirrored_prompt']);
+});
+
+test('keeps the draft and never retypes it when the guarded mirrored send is refused',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:'owned mirror'});
+  const field=composer(agent);
+  await expect(field).toHaveValue('owned mirror');
+  await page.evaluate(()=>{window.agentViewDesign.onAction=action=>{
+    if((action.input as {kind?:string})?.kind==='submit_mirrored_prompt')window.agentViewDesign.typeInTerminal('changed');
+  };});
+  await agent.getByRole('button',{name:'Send to the agent'}).click();
+  await expect.poll(()=>writes(page)).toContain('submit_mirrored_prompt');
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  expect(await writes(page)).not.toContain('send');
+  await expect(field).toHaveValue('owned mirror');
+});
+
 test('writes an edited OpenCode draft into the tmux box without Enter',async({page})=>{
   const agent=await openAgentView(page,{agent:'opencode',messages:[],box:'hello wor'});
   const field=composer(agent);
