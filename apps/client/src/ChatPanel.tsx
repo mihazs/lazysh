@@ -727,6 +727,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         (page.hasMore && page.nextOffset === cursor)
       )
         throw new LocalUiError('chatChanged');
+      if (end && page.messages.length) {
+        const loaded = new Set(messagesRef.current.map(message => message.id));
+        if (page.messages.every(message => loaded.has(message.id))) throw new LocalUiError('chatInvalidResponse');
+      }
       if (!currentRequest(current)) return;
       if (reset) openedCacheKey.current=cacheKey;
       setOpened(source);
@@ -747,7 +751,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if (!page.hasMore && !page.session?.goal) delete next.goal;
         return next;
       });
-      // A page that adds nothing ends that direction: a host that keeps claiming more would be asked for it again and again.
+      // An empty page ends that direction even when the host still reports more.
       const exhausted = !!end && page.messages.length === 0;
       if (source.view === 'conversation') place(slice ?? {kind: 'tail'}, page.messages, {older: !exhausted && page.truncated === true, newer: !exhausted && page.hasNewer === true}, reset && !slice);
       else setMessages((previous) => {
@@ -790,12 +794,12 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const filledFrom = useRef<string | undefined>(undefined);
   useEffect(() => {
     const list = messageList.current, first = messages[0]?.id;
-    if (!list || !first || busy || !history.older || history.newer || opened?.view !== 'conversation' || filledFrom.current === first) return;
+    if (!list || !first || busy || edges.older || !history.older || history.newer || opened?.view !== 'conversation' || filledFrom.current === first) return;
     if (!list.clientHeight || list.scrollHeight > list.clientHeight) return;
     filledFrom.current = first;
     if (atLatestRef.current) scrollTo.current = 'bottom';
     loadOlder();
-  }, [messages,busy,history.older,history.newer,opened,shown,visible]);
+  }, [messages,busy,edges.older,history.older,history.newer,opened,shown,visible]);
   // Coming back to a conversation read before shows what was last known at once; the host's answer replaces it.
   const [stale,setStale]=useState(false);
   useEffect(()=>{

@@ -294,6 +294,31 @@ describe('reading on by scrolling, without a tap', () => {
     expect(transcriptCalls()).toHaveLength(2);
   });
 
+  it('holds a repeated page for explicit Retry without advancing or rearming the edge', async () => {
+    await open();
+    const serve = vi.mocked(invoke).getMockImplementation()!;
+    let repeated = false;
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === 'agent_transcript' && (args as {window?: unknown}).window) {
+        if (!repeated) {repeated = true; return host();}
+        reading.top = false;
+      }
+      return serve(command, args);
+    });
+    scrollAway();
+    reading.top = true;
+    fireEvent.click(within(earlier()).getByRole('button', {name: 'Load earlier messages'}));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Invalid transcript response.');
+    expect(transcriptCalls()).toEqual([undefined, {before: 'm950'}]);
+    expect(articles()).toHaveLength(PAGE);
+
+    fireEvent.click(within(alert).getByRole('button', {name: 'Retry'}));
+    await screen.findByText('message 900');
+    expect(transcriptCalls()).toEqual([undefined, {before: 'm950'}, {before: 'm950'}]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('waits while text in the list is selected and resumes when the selection is gone', async () => {
     await open();
     const selection = vi.spyOn(document, 'getSelection');
