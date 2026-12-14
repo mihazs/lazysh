@@ -5,6 +5,9 @@ mod codex_async_question;
 mod codex_blocking_question;
 pub(crate) mod deadline;
 pub(crate) mod protocol;
+pub(crate) mod session_generation;
+#[cfg(test)]
+mod session_generation_tests;
 pub(crate) mod startup;
 pub(crate) mod state;
 #[path = "../common/src/terminal_ink.rs"]
