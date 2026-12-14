@@ -1482,6 +1482,7 @@ mod tests {
     use super::*;
     use interprocess::local_socket::traits::Listener as _;
     use std::path::PathBuf;
+    use std::sync::atomic::AtomicU64;
 
     struct TestSocketPath(PathBuf);
 
@@ -1491,30 +1492,37 @@ mod tests {
         }
     }
 
-    fn unique_test_path(name: &str) -> std::path::PathBuf {
+    fn bind_test_listener(name: &str, nanos: u128) -> (crate::ipc::LocalListener, TestSocketPath) {
+        static NEXT_SOCKET: AtomicU64 = AtomicU64::new(0);
+        let sequence = NEXT_SOCKET.fetch_add(1, Ordering::Relaxed);
+        let filename = format!("h{}-{nanos}-{sequence}.sock", std::process::id());
+        #[cfg(unix)]
+        let path = {
+            let _ = name;
+            PathBuf::from("/tmp").join(filename)
+        };
+        #[cfg(windows)]
+        let path = std::env::temp_dir().join(format!("herdr-{name}-{filename}"));
+        let listener = crate::ipc::bind_local_listener(&path).unwrap();
+        (listener, TestSocketPath(path))
+    }
+
+    fn local_stream_pair(name: &str) -> (LocalStream, LocalStream, TestSocketPath) {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let filename = format!("h{}-{nanos}.sock", std::process::id());
-        #[cfg(unix)]
-        {
-            let _ = name;
-            PathBuf::from("/tmp").join(filename)
-        }
-        #[cfg(windows)]
-        {
-            std::env::temp_dir().join(format!("herdr-{name}-{filename}"))
-        }
+        let (listener, path) = bind_test_listener(name, nanos);
+        let client = crate::ipc::connect_local_stream(&path.0).unwrap();
+        let server = listener.accept().unwrap();
+        (client, server, path)
     }
 
-    fn local_stream_pair(name: &str) -> (LocalStream, LocalStream, TestSocketPath) {
-        let path = unique_test_path(name);
-        let _ = std::fs::remove_file(&path);
-        let listener = crate::ipc::bind_local_listener(&path).unwrap();
-        let client = crate::ipc::connect_local_stream(&path).unwrap();
-        let server = listener.accept().unwrap();
-        (client, server, TestSocketPath(path))
+    #[test]
+    fn socket_fixtures_can_both_bind_with_the_same_clock_reading() {
+        let (_first_listener, first) = bind_test_listener("same-clock", 0);
+        let (_second_listener, second) = bind_test_listener("same-clock", 0);
+        assert_ne!(first.0, second.0);
     }
 
     type ClientLoop =
