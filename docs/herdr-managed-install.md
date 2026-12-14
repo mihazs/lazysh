@@ -1,13 +1,10 @@
 # Managed Herdr install and removal
 
-Slice of [#1522](https://github.com/mihazs/lazysh/issues/1522), tracked in
-[#1760](https://github.com/mihazs/lazysh/issues/1760). It adds the explicit action that puts the optional
-managed Herdr on one host over the SSH session you are already connected to, and removes it again. **No release or
-platform support is claimed**: the verified release set does not list a managed Herdr yet (publishing it is
-[#1758](https://github.com/mihazs/lazysh/issues/1758)), so today the action stops with "The current release has no
-verified managed Herdr for this host yet" before anything reaches the host. The captured system-or-managed backend that
-makes the app use the installed binary is [#1759](https://github.com/mihazs/lazysh/issues/1759), and the acceptance on the
-exact release artifact beside a stock Herdr is [#1761](https://github.com/mihazs/lazysh/issues/1761).
+Managed Herdr is an optional build installed over your existing SSH connection. The
+[v2.45.2 release](https://github.com/mihazs/lazysh/releases/tag/v2.45.2) publishes the Linux x64 executable
+and its attribution bundle. The managed host needs glibc 2.35 or newer. The app uses the
+[verified release manifest](release-artifacts.md#managed-herdr-assets) to choose the host artifact.
+If the manifest has no target for the host, the install dialog reports that the verified build is unavailable.
 
 ## Where it is
 
@@ -22,12 +19,10 @@ applies to the next SSH or Mosh connection and to restoring that workspace.
 
 ## What install does
 
-1. **Host.** The host must be a positively identified Linux or macOS SSH shell (the same probe the companion uses).
-   Anything else stops with "not supported".
-2. **Closed artifact choice.** The choice is the host's own platform: `linux-herdr-x64`, `linux-herdr-arm64`,
-   `macos-herdr-x64` or `macos-herdr-arm64`. No path, URL, version or command comes from the screen; the native side builds
-   the host command from this repository's reviewed script
-   ([`managed_herdr.sh`](../apps/client/src-tauri/src/companion/install/managed_herdr.sh)).
+1. **Host.** The installer uses the same SSH host probe as the companion to identify the operating system and CPU.
+2. **Artifact.** The app chooses the exact host target from the verified release. Public releases currently
+   carry `linux-herdr-x64`. The native installer constructs the host command from the reviewed
+   [`managed_herdr.sh`](../apps/client/src-tauri/src/companion/install/managed_herdr.sh) script.
 3. **Verified release.** This device resolves the artifact through the same verified release chain the companion uses
    (tag, manifest commit, per-target receipt, GitHub's asset digest and size) and downloads it, bounded to 64 MiB. A target
    the release set does not list is refused.
@@ -90,14 +85,28 @@ binary keeps running after the file is removed (the host keeps the open file unt
   symlink and removal with private live stock and managed servers. It checks their process and socket identities, saved
   sessions and configuration. Over SSH with both servers running, the real host script also refuses a wrong digest,
   a stale plan and the stock binary destination, preserves the installed file after a failed publication, and cleans up
-  after cancellation during its self-test. A local run used verified stock-debug and managed-release artifacts from the same build;
-  hosted acceptance and release remain tracked in [#1939](https://github.com/mihazs/lazysh/issues/1939).
+  after cancellation during its self-test. A local run used verified stock-debug and managed-release artifacts from the same build.
+  [The installer refusal checklist](https://github.com/mihazs/lazysh/issues/1939) records the hosted and release evidence.
   When a subordinate UID mapping is available, the fixture also checks refusal of a foreign-owned managed binary while both
   servers run. The CI step reports explicitly when that ownership check cannot run.
 - The macOS branch of the script (BSD `stat -f`, Mach-O headers) was simulated on Linux with shimmed `stat` and `uname`
   for `inspect` only.
 
-### Published v2.15.0 Linux x64 Herdr
+### Published v2.45.2 Linux x64 Herdr
+
+The downloaded executable, attribution files and receipt matched `release.json` and `SHA256SUMS`.
+The receipt matched the tagged lazysh checkout, pinned upstream source and source-manifest digest.
+The exact release executable passed the guarded acceptance and stock coexistence tests.
+
+The released Linux app installed and removed the verified executable over an owned SSH connection.
+The released Linux and Android apps passed guarded Send and Spaces/Agents navigation over managed
+SSH and Mosh. The released Linux app also passed Stage on a host without managed Herdr. Android ran
+on an API 36 emulator with the published FOSS arm64 APK. [Release acceptance](https://github.com/mihazs/lazysh/issues/1940) ·
+[Install and removal](https://github.com/mihazs/lazysh/issues/3210)
+
+### Earlier release verification
+
+#### v2.15.0 Linux x64 Herdr
 
 The v2.15.0 managed binary, notices and receipt matched the published `SHA256SUMS`. The receipt (release profile,
 `lazysh-managed`, binary SHA-256 `3708cbc867c51d6b36c9af7fbdcf073078252cebb0249ee4b5199ef3e99985e2`) names the tag commit
@@ -114,7 +123,7 @@ is open. The Mosh and reporting-agent cases failed earlier, entering the private
 provisioned. No Android run was made on v2.15.0: the published APKs are arm64 only. The v1.116.0 results below stand for
 what they cover.
 
-### Published Linux x64 Herdr
+#### v1.116.0 Linux x64 Herdr
 
 The v1.116.0 binary, attribution files and release receipt matched the published `SHA256SUMS`. The receipt matched the
 release tag, pinned Herdr source commit and source manifest. The downloaded executable passed eight tagged acceptance tests
@@ -130,6 +139,6 @@ name and the same private HOME and XDG roots while keeping distinct configuratio
 | Local Android x86-64 APK, owned Linux host | API 36 WebView runs selected the managed backend over SSH and Mosh and confirmed the exact input at the original receiver. The Mosh run also passed at a 320 CSS-pixel viewport. [SSH run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7308239865) [320px Mosh run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7308343670) |
 | Published v1.116.0 Linux app, plain SSH host | With no eligible Herdr input route, Stage in terminal preserved the original terminal and placed the exact draft in its composer without sending it. [Stage run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7307825676) |
 
-The managed application runs used local integration builds with the released Herdr executable. Backend selection and
-installer-path compatibility are tracked in [#3210](https://github.com/mihazs/lazysh/issues/3210). Real macOS and Windows
-hosts and physical Android devices remain outside this evidence.
+The v1.116.0 managed application runs above used local integration builds with the released Herdr executable.
+The [remaining installer follow-up](https://github.com/mihazs/lazysh/issues/3210) tracks the connection message
+after removing a managed executable.
