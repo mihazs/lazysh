@@ -1,0 +1,4 @@
+- keep the file from the most recent path tap
+- stop automatic history retries when the host repeats an already loaded page
+- remove only Claude hook events created by lazysh
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.1

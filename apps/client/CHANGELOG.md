@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 2.46.1
+
+### Patch Changes
+
+- fix(terminal): keep the file from the most recent path tap ([#4846](https://github.com/mihazs/lazysh/pull/4846))
+
+  <details><summary>Details</summary>
+
+  A slower host check from an earlier tap can no longer replace the file selected by a newer tap in the native or xterm terminal.
+
+  </details>
+- fix(agents): stop automatic history retries when the host repeats an already loaded page ([#4850](https://github.com/mihazs/lazysh/pull/4850))
+
 ## 2.46.0
 
 ### Minor Changes
