@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.46.1
+
+### Patch Changes
+
+- fix(hooks): remove only Claude hook events created by lazysh ([#4645](https://github.com/mihazs/lazysh/pull/4645))
+
+  <details><summary>Details</summary>
+
+  Removal now restores absent event arrays while keeping pre-existing empty arrays and foreign groups. Older receipts remain readable but cannot prove that an event array was created by lazysh.
+
+  </details>
+
 ## 2.46.0
 
 ### Patch Changes
