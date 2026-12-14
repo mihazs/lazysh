@@ -848,6 +848,10 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     if(tmuxPromptReceipt)console.error('Owned tmux failure prompt receipt '+JSON.stringify(tmuxPromptReceipt));
     const zellijHistory=zellij?.diagnostic();
     if(zellijHistory)console.error('Owned Zellij failure history '+JSON.stringify(zellijHistory));
+    if(zellij) {
+      const routes=await zellij.failureClientRoutes().catch(()=>({scope:'post-instrumentation-failure',state:'unavailable'}));
+      console.error('Owned Zellij failure client routes '+JSON.stringify(routes));
+    }
     // Preserve the existing witness's closed stage before removing its owned host.
     // The instrumentation error remains primary, including if observation fails.
     let moshBackgroundObservation:ReturnType<ReturnType<typeof observeAndroidMoshBackground>['diagnostic']>|{state:'unavailable'}|undefined;

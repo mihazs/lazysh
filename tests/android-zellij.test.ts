@@ -1,6 +1,7 @@
 import {expect,test} from 'bun:test';
+import {OwnedProcess} from './support/ownedProcess';
 import {readdir,readlink,stat} from 'node:fs/promises';
-import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijTabHistoryVerified} from './support/androidZellij';
+import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijFailureClientReceipt,zellijTabHistoryVerified} from './support/androidZellij';
 import {listening} from './support/androidSsh';
 import {zellijClients} from '../apps/client/native-e2e/zellijPane';
 
@@ -53,8 +54,9 @@ test('Zellij client count is the rows under the header and refuses anything else
   const header='CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n';
   expect(zellijClientCount(header)).toBe(0);
   expect(zellijClientCount(`${header}1 terminal_1 sleep 3600\n`)).toBe(1);
-  expect(()=>zellijClientCount('')).toThrow('unreadable');
-  expect(()=>zellijClientCount('No such session\n')).toThrow('unreadable');
+  for(const malformed of ['', 'No such session\n', 'CLIENT_ID ZELLIJ_PANE_ID UNKNOWN\n',
+    `${header}4294967296 terminal_1 sleep\n`, `${header}1 terminal_4294967296 sleep\n`])
+    expect(()=>zellijClientCount(malformed)).toThrow('unreadable');
 });
 
 for(const [owner,observe] of [
@@ -73,6 +75,26 @@ for(const [owner,observe] of [
   reads=0;
   await expect(observe(async()=>{reads++;return '';})).rejects.toThrow('Owned Zellij client list unreadable (0 bytes)');
   expect(reads).toBe(10);
+});
+
+test('Zellij failure evidence separates a visible zero-client server from no-session and unreadable routes',async()=>{
+  const read=(script:string)=>zellijFailureClientReceipt(()=>new OwnedProcess('/bin/sh',['-c',script]));
+  expect(await read("printf 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n'")).toEqual({state:'count',clients:0});
+  expect(await read("printf 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1 terminal_1 owned-private-command\n'")).toEqual({state:'count',clients:1});
+  expect(await read("printf 'There is no active session!\n' >&2; exit 1")).toEqual({state:'no-session'});
+  expect(await read("printf 'owned private session text'")).toEqual({state:'unreadable'});
+  expect(await read("printf 'owned private failure' >&2; exit 255")).toEqual({state:'unavailable'});
+});
+
+test('Zellij failure evidence refuses a multiline pane command as a client count',async()=>{
+  const header='CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n';
+  const terminal='1         terminal_1     /bin/sh -c while :; do read -r ignored; done';
+  const multiline=terminal+'\n# owned simulated continuation';
+  const read=(rows:string)=>zellijFailureClientReceipt(()=>new OwnedProcess('/bin/sh',['-c','printf %s "$1"','owned',header+rows]));
+  expect(await read(terminal)).toEqual({state:'count',clients:1});
+  expect(await read(terminal+'\n2         plugin_3       owned plugin')).toEqual({state:'count',clients:2});
+  expect(await read(multiline)).toEqual({state:'unreadable'});
+  expect(await read(multiline+'\n2         terminal_2     /bin/sh')).toEqual({state:'unreadable'});
 });
 
 // Real pinned tools are explicit; ordinary host checks never download or guess a binary.
@@ -99,8 +121,15 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
     const goTo=(number:number)=>owned.ssh.zellij(['--session',owned.name,'action','go-to-tab',String(number)]);
     await active(null);
     expect(await owned.observeRestore()).toEqual({clients:0});
+    const bothRoutes=(clients:number)=>({
+      schemaVersion:1,scope:'post-instrumentation-failure',fixture:{state:'count',clients},ssh:{state:'count',clients},
+    });
+    expect(await owned.failureClientRoutes()).toEqual(bothRoutes(0));
+    const otherSocket=()=>owned.ssh.client(true,`ZELLIJ_SOCKET_DIR='${directory}/unused-socket' zellij --session '${owned.name}' action list-clients`);
+    expect(await zellijFailureClientReceipt(otherSocket)).toEqual({state:'no-session'});
     client=await attach(alpha.marker);await active(0);
     expect(await owned.observeRestore()).toEqual({clients:1});
+    expect(await owned.failureClientRoutes()).toEqual(bothRoutes(1));
     expect(await owned.initialRestoreDiagnostic()).toEqual({active:0,alphaPresent:true});
     expect(client.stdout.includes(beta.marker)).toBe(false);
     await goTo(2);await active(1);
