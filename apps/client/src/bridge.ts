@@ -143,7 +143,7 @@ function isPrintableKey(data: string) {
 }
 
 // The native FIFO starts at admission, so separate async invokes can reorder before reaching it.
-function writeTerminal(sessionId:string,data:string,steps?:string[]) {
+function writeTerminal(sessionId:string,data:string,steps?:string[],repeatCurrent?:()=>boolean) {
   const lease=captureAccess(),previous=terminalAdmissions.get(sessionId);
   const current=previous?.lease.current()?previous:undefined;
   const typing=steps===undefined && isPrintableKey(data);
@@ -167,7 +167,8 @@ function writeTerminal(sessionId:string,data:string,steps?:string[]) {
   queue.pending++;
   queue.queuedText=current && typing ? args : undefined;
   // Failure stops the already queued suffix; never retry a key or send Enter past a refused key.
-  const admitted=current?current.tail.then(dispatch):dispatch();
+  const admit=()=>repeatCurrent?.()===false?Promise.resolve():dispatch();
+  const admitted=current?current.tail.then(admit):admit();
   queue.tail=admitted.finally(()=>{
     if(--queue.pending===0&&terminalAdmissions.get(sessionId)===queue)terminalAdmissions.delete(sessionId);
   });
@@ -261,7 +262,7 @@ export const api = {
   restoreHostTools: (sessionId:string, credentials:Credentials, options:{useSavedCredentials?:boolean}={}) =>
     remoteInvoke<{schemaVersion:1;status:'restored'}>('restore_host_tools',{sessionId,...credentials,...options}),
   adoptSession: (sessionId:string) => invoke<void>('adopt_session',{sessionId}),
-  write: (sessionId: string, data: string) => writeTerminal(sessionId,data),
+  write: (sessionId: string, data: string, repeatCurrent?:()=>boolean) => writeTerminal(sessionId,data,undefined,repeatCurrent),
   writeSequence: (sessionId: string, steps: string[]) => writeTerminal(sessionId,'',steps),
   zellijNavigate: (sessionId: string, name: string, type: 'nextTab' | 'previousTab' | 'nextPane' | 'previousPane' | 'zoomPane') =>
     invoke<void>('zellij_action', {sessionId, name, action:{type}}),
