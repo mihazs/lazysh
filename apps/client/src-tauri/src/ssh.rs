@@ -2,6 +2,9 @@
 mod client_environment;
 #[path = "ssh/file_control.rs"]
 pub(crate) mod file_control;
+#[cfg(any(test, all(debug_assertions, target_os = "android")))]
+#[path = "ssh/resize_receipt.rs"]
+mod resize_receipt;
 #[path = "ssh/upload_path.rs"]
 mod upload_path;
 use crate::app_lock::{AccessLease, AccessState, Guarded, GuardedError};
@@ -2619,7 +2622,9 @@ pub async fn resize(
     cols: u32,
     rows: u32,
 ) -> AccessResult<()> {
-    lease
+    #[cfg(all(debug_assertions, target_os = "android"))]
+    let receipt = resize_receipt::begin(&session_id, cols, rows);
+    let result = lease
         .run(async {
             check_size(cols, rows)?;
             let session = state.session(&session_id).await?;
@@ -2629,13 +2634,18 @@ pub async fn resize(
                 .send(Input::Resize(cols, rows, lease.clone()))
                 .await
                 .map_err(|_| SshError::new("disconnected", "Session is disconnected"))?;
+            #[cfg(all(debug_assertions, target_os = "android"))]
+            resize_receipt::update(receipt, true, None);
             session
                 .core
                 .resize(cols, rows)
                 .map_err(|message| SshError::new("native_terminal", message))?;
             Ok(())
         })
-        .await
+        .await;
+    #[cfg(all(debug_assertions, target_os = "android"))]
+    resize_receipt::update(receipt, false, Some(result.is_ok()));
+    result
 }
 #[tauri::command]
 pub async fn disconnect(state: State<'_, AppState>, session_id: String) -> Result<()> {
