@@ -1287,9 +1287,11 @@ jobs:
         shell: bash
         run: |
           test "$(tmux -V)" = 'tmux 3.4'
-          case_name=ssh::tmux_jump_fixture::real_tmux_chat_original_display_namespace_bytes_and_retirement
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
+          for case in real_tmux_chat_original_display_namespace_bytes_and_retirement real_tmux_rewind_cancel_requires_the_live_codex_footer; do
+            case_name=ssh::tmux_jump_fixture::$case
+            cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+            cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
+          done
       - name: Switch the pane of an owned tmux display and reuse a pane id on a new server
         shell: bash
         run: |

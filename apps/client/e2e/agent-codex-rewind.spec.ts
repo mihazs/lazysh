@@ -8,18 +8,19 @@ const transcript=['/ TRANSCRIPT /',...words.map(word=>`› Say ${word}`),'Browsi
 const messages=words.flatMap(word=>[{id:`u-${word}`,role:'user',blocks:[{type:'text',text:`Say ${word}`}]},{id:`a-${word}`,role:'assistant',blocks:[{type:'text',text:word}]}]);
 const open=(page:Page,state:'done'|'working'='done')=>openAgentView(page,{agent:'codex',state,activity:'idle',messages,terminal:`\x1b[2J\x1b[H${idle('? for shortcuts').join('\r\n')}`});
 /** A stand-in Codex that reacts to the rewind keys the app presses: Esc shows the hint, Esc again the transcript, Left moves back, Enter puts the prompt in its box. */
-const standIn=(page:Page,draft='')=>page.evaluate(({idle,transcript,words,draft})=>{
+const standIn=(page:Page,draft='',recovery?:'accepted'|'lost')=>page.evaluate(({idle,transcript,words,draft,recovery})=>{
   let shown='idle',selected=words.length-1;
   const draw=(rows:string[])=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
   const box=(footer:string)=>idle.map(row=>row.replace('Ask Codex to do anything',draft||'Ask Codex to do anything').replace('? for shortcuts',footer));
   window.agentViewDesign.onAction=action=>{
     const key=(action.input as {kind?:string;key?:string}|undefined);
     if(key?.kind!=='rewind')return;
-    if(key.key==='open'){shown=shown==='idle'?'hint':'transcript';draw(shown==='hint'?box('esc again to edit previous message'):transcript);}
-    else if(key.key==='back')selected--;
+    if(key.key==='open'){shown=shown==='idle'?'hint':'transcript';draw(shown==='hint'?box('esc again to edit previous message'):recovery?transcript.map(row=>row.startsWith('Browsing transcript')?row+' · esc back':row):transcript);}
+    else if(key.key==='back'){if(recovery)throw {kind:'tmux_chat_screen'};selected--;}
+    else if(key.key==='cancel'){if(recovery==='lost')throw {kind:'tmux_chat_screen'};shown='idle';draw(box('? for shortcuts'));}
     else draw(box('? for shortcuts').map(row=>row.replace('Ask Codex to do anything',`Say ${words[selected]}`)));
   };
-},{idle:idle('? for shortcuts'),transcript,words,draft});
+},{idle:idle('? for shortcuts'),transcript,words,draft,recovery});
 const keys=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {input?:{kind:string;key?:string;seen?:string[]}}).input?.kind==='rewind'?[(action as {input:{key:string}}).input.key]:[]));
 /** A tap or the pointer over a message shows what it offers. */
 const editOf=async(agent:Locator,word:string)=>{
@@ -28,6 +29,11 @@ const editOf=async(agent:Locator,word:string)=>{
   return bubble.getByRole('button',{name:'Edit and resend from here'});
 };
 
+const openChooser=async(agent:Locator)=>{
+  await agent.getByRole('button',{name:'Agent view options'}).click();
+  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
+  return agent.getByRole('region',{name:'Rewind to an earlier message'});
+};
 test('puts an earlier message in the composer through Esc, Esc, one Left per later message and Enter',async({page})=>{
   const agent=await open(page);
   await standIn(page);
@@ -44,19 +50,14 @@ test('puts an earlier message in the composer through Esc, Esc, one Left per lat
 test('chooses and confirms a prompt through the native options chooser',async({page})=>{
   const agent=await open(page);
   await standIn(page);
-  const openChooser=async()=>{
-    await agent.getByRole('button',{name:'Agent view options'}).click();
-    await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
-    return agent.getByRole('region',{name:'Rewind to an earlier message'});
-  };
-  const chooser=await openChooser();
+  const chooser=await openChooser(agent);
   await expect(chooser).toBeVisible();
   await expect(chooser.getByRole('button',{name:'Say bravo'})).toBeEnabled();
   expect(await keys(page)).toEqual([]);
   await chooser.getByRole('button',{name:'Cancel'}).click();
   await expect(chooser).toHaveCount(0);
   expect(await keys(page)).toEqual([]);
-  await openChooser();
+  await openChooser(agent);
   await chooser.getByRole('button',{name:'Say bravo'}).click();
   expect(await keys(page)).toEqual([]);
   await chooser.getByRole('button',{name:'Edit and resend from here'}).click();
@@ -64,6 +65,42 @@ test('chooses and confirms a prompt through the native options chooser',async({p
   await expect(chooser).toHaveCount(0);
   await expect(agent).toBeVisible();
   expect(await keys(page)).toEqual(['open','open','back','confirm']);
+});
+
+for(const recovery of ['accepted','lost'] as const)test(`holds partial rewind until verified native dismissal (${recovery})`,async({page})=>{
+  const agent=await open(page);await standIn(page,'',recovery);
+  const chooser=await openChooser(agent);
+  await chooser.getByRole('button',{name:'Say bravo'}).click();
+  await chooser.getByRole('button',{name:'Edit and resend from here'}).click();
+  await expect(chooser.getByRole('alert')).toContainText('Rewind is held');
+  await expect(chooser.getByRole('button',{name:'Request stop'})).toHaveCount(0);
+  expect(await keys(page)).toEqual(['open','open','back']);
+  await chooser.getByRole('button',{name:'Cancel'}).click();
+  await expect.poll(()=>keys(page)).toEqual(['open','open','back','cancel']);
+  if(recovery==='accepted'){
+    await expect(chooser).toHaveCount(0);
+    await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('');
+  }else{
+    await expect(chooser.getByRole('alert')).toBeVisible();
+    await chooser.getByRole('button',{name:'Cancel'}).click();
+    await expect(chooser.getByRole('alert')).toContainText('cannot be dismissed safely');
+    expect(await keys(page)).toEqual(['open','open','back','cancel']);
+    await expect(chooser).toBeVisible();
+  }
+  await expect(agent).toBeVisible();
+});
+
+test('a partial per-message rewind also holds the composer and exposes only native recovery',async({page})=>{
+  const agent=await open(page);await standIn(page,'','accepted');
+  const edit=await editOf(agent,'bravo');await edit.click();
+  const recovery=agent.getByRole('region',{name:'Rewind to an earlier message'});
+  await expect(recovery.getByRole('alert')).toContainText('Rewind is held');
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveCount(0);
+  await expect(recovery.getByRole('button',{name:'Request stop'})).toHaveCount(0);
+  await recovery.getByRole('button',{name:'Recover the rewind'}).click();
+  await expect(recovery).toHaveCount(0);
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('');
+  expect(await keys(page)).toEqual(['open','open','back','cancel']);
 });
 
 test('says why nothing was pressed when the agent input box holds a draft',async({page})=>{
