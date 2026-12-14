@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.46.0
+
+### Patch Changes
+
+- fix(agents): keep paging long Codex histories in Agent view ([#4802](https://github.com/mihazs/lazysh/pull/4802))
+
+  <details><summary>Details</summary>
+
+  Open the newest page and scroll to older turns even when a Codex rollout contains more than 100,000 records. The companion still returns bounded pages and verifies the active conversation.
+
+  </details>
+
 ## 2.45.2
 
 No changes in this release.
