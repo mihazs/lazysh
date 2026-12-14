@@ -24,6 +24,7 @@ export function attachLinkTaps(adapter: NativeTerminalAdapter, anchor: HTMLEleme
   let press: {id: number; x: number; y: number; at: number} | undefined;
   let touchCell: TerminalCell | undefined;
   let live = true;
+  let latestTap = 0;
   const down = (event: PointerEvent) => {
     touchCell = undefined;
     // The primary button or a finger, once and without a modifier (a double click selects a word, shift extends a selection), and never
@@ -47,13 +48,15 @@ export function attachLinkTaps(adapter: NativeTerminalAdapter, anchor: HTMLEleme
     if (cell && event.detail > 0) void open(cell);
   };
   const open = async (cell: TerminalCell) => {
+    const tap = ++latestTap;
+    const current = () => live && tap === latestTap;
     const link = await adapter.linkAt(cell).catch(() => undefined);
-    if (!live || !link) return;
+    if (!current() || !link) return;
     if (link.kind === 'url') handlers.openUrl(link.uri);
     else if (handlers.hostPaths) {
       // Only a path the host confirms is a link, so prose that looks like one stays text.
       const found = pathLink(link);
-      if (await handlers.hostPaths.exists(found).catch(() => false) && live) handlers.hostPaths.open(found);
+      if (await handlers.hostPaths.exists(found).catch(() => false) && current()) handlers.hostPaths.open(found);
     }
   };
   // A right click over a URL asks for the menu. The surface is a canvas, so the platform's menu has nothing to offer there; a touch hold is the pane's.

@@ -78,18 +78,20 @@ function showMenuOnRightClick(terminal: Terminal, menu: LinkMenuHandler) {
  */
 function openPathsTappedByFinger(terminal: Terminal, hostPaths: HostPaths) {
   let touched = false;
+  let latestTap = 0;
   const pressed = (event: Event) => { touched = inside(terminal, event) && (event as PointerEvent).pointerType === 'touch'; };
   const clicked = (event: MouseEvent) => {
     if (!touched || !inside(terminal, event)) return;
     touched = false;
+    const tap = ++latestTap;
     const cell = terminalCellAt(terminal, event.clientX, event.clientY);
     if (!cell) return;
     const [x, y] = [cell.x + 1, cell.y + 1];
     const link = findPaths(terminal.buffer.active, terminal.cols, y).slice(0, 8).find(({range: {start, end}}) =>
       (y > start.y || (y === start.y && x >= start.x)) && (y < end.y || (y === end.y && x <= end.x)));
-    if (link) void hostPaths.exists(link).then(found => { if (found) hostPaths.open(link); }, () => {});
+    if (link) void hostPaths.exists(link).then(found => { if (found && tap === latestTap) hostPaths.open(link); }, () => {});
   };
   document.addEventListener('pointerdown', pressed, true);
   document.addEventListener('click', clicked, true);
-  return () => { document.removeEventListener('pointerdown', pressed, true); document.removeEventListener('click', clicked, true); };
+  return () => { latestTap++; document.removeEventListener('pointerdown', pressed, true); document.removeEventListener('click', clicked, true); };
 }

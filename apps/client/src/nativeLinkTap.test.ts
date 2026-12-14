@@ -94,6 +94,26 @@ describe('links tapped on the native adapter anchor', () => {
     expect(handlers.openUrl).not.toHaveBeenCalled();
   });
 
+  it('ignores an earlier file confirmation after a newer tap opens a different file', async () => {
+    const next = {...file, text: 'src/next.rs', path: 'src/next.rs'};
+    const {adapter, handlers, target, tap} = await mounted({'2,3': file, '4,2': next});
+    let confirmFirst!: (exists: boolean) => void;
+    const first = new Promise<boolean>(resolve => { confirmFirst = resolve; });
+    handlers.hostPaths.exists.mockReturnValueOnce(first);
+    adapter.registerLinks(handlers);
+    await adapter.attach(target);
+    tap(2, 3);
+    await vi.waitFor(() => expect(handlers.hostPaths.exists).toHaveBeenCalledTimes(1));
+    tap(4, 2);
+    await vi.waitFor(() => expect(handlers.hostPaths.open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({path: next.path})));
+    confirmFirst(true);
+    await first;
+    await Promise.resolve();
+    const opened = handlers.hostPaths.open.mock.calls;
+    await adapter.dispose();
+    expect(opened).toHaveLength(1);
+  });
+
   it('leaves a hold, a drag, a double click, a shift-click, another button and a program that tracks the mouse alone', async () => {
     const {adapter, handlers, asked, target, tap, fire} = await mounted({'1,0': docs}, '\x1b[?1000l');
     adapter.registerLinks(handlers);

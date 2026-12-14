@@ -84,6 +84,26 @@ describe('with a real xterm buffer',()=>{
       expect(opened).toEqual(['~/notes/todo.txt']);
       terminal.dispose();
     });
+    it.each(['newer tap','disposal'])('ignores an older path check after %s',async(replacement)=>{
+      const {installTerminalLinks}=await import('./links');
+      const terminal=await openedTerminal(output+'see /other/new.txt now\r\n');
+      const opened:string[]=[];
+      let confirmFirst!:(exists:boolean)=>void;
+      const first=new Promise<boolean>(resolve=>{confirmFirst=resolve;});
+      const links=installTerminalLinks(terminal,()=>{},{
+        exists:link=>link.path==='~/notes/todo.txt'?first:Promise.resolve(true),
+        open:link=>opened.push(link.path),
+      });
+      press(terminal,'touch',10,0);
+      if(replacement==='newer tap')press(terminal,'touch',10,1);
+      else links.dispose();
+      await settled();
+      confirmFirst(true);
+      await first;
+      if(replacement==='newer tap')links.dispose();
+      terminal.dispose();
+      expect(opened).toEqual(replacement==='newer tap'?['/other/new.txt']:[]);
+    });
     describe('the link menu',()=>{
       const target='https://ex.invalid/o?x=1&y=(2)';
       // Row 0 is "visit <url>, ok": the URL covers columns 6 to 34, the comma and prose after it are not part of it.
