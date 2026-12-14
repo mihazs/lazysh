@@ -1,0 +1,2 @@
+- recheck Codex approvals and questions before confirming a choice
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.2
