@@ -27,6 +27,65 @@ fn pair() -> (LocalStream, LocalStream, OwnedDirectory) {
     let server = listener.accept().unwrap();
     (client, server, directory)
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn unix_peer_lineage_contains_the_kernel_authenticated_process_generation() {
+    use crate::guarded_input::session_generation::ProcessGeneration;
+
+    let (_client, server, _directory) = pair();
+    let pid = std::process::id();
+    let start = crate::platform::process_start_token(pid).unwrap();
+    let lineage = crate::platform::local_stream_peer_lineage(&server).unwrap();
+    assert!(lineage.contains(ProcessGeneration { pid, start }));
+    assert!(!lineage.contains(ProcessGeneration {
+        pid,
+        start: start + 1,
+    }));
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn codex_session_request_carries_server_observed_lineage() {
+    use crate::guarded_input::session_generation::ProcessGeneration;
+
+    let (mut client, server, _directory) = pair();
+    let (sender, mut receive) = tokio::sync::mpsc::unbounded_channel();
+    let worker = std::thread::spawn(move || {
+        super::super::handle_connection(
+            server,
+            &sender,
+            &crate::api::EventHub::default(),
+            &Arc::new(AtomicBool::new(true)),
+            None,
+        )
+    });
+    let request = serde_json::json!({
+        "id": "owned-session",
+        "method": "pane.report_agent_session",
+        "params": {
+            "pane_id": "owned-pane",
+            "source": "herdr:codex",
+            "agent": "codex",
+            "agent_session_id": "owned-session",
+            "lineage": [{"pid": 1, "start": 1}]
+        }
+    });
+    write_text_line(&mut client, &request.to_string()).unwrap();
+    let admitted = next(&mut receive);
+    admitted.respond_to.send("{}".into()).unwrap();
+    worker.join().unwrap().unwrap();
+    assert!(crate::api::request_changes_ui(&admitted.request));
+    let Method::VerifiedCodexSession { params, lineage } = admitted.request.method else {
+        panic!("the local socket must supply the report origin");
+    };
+    let pid = std::process::id();
+    let start = crate::platform::process_start_token(pid).unwrap();
+    assert!(lineage.contains(ProcessGeneration { pid, start }));
+    assert!(!lineage.contains(ProcessGeneration { pid: 1, start: 1 }));
+    assert_eq!(params.agent_session_id.as_deref(), Some("owned-session"));
+}
+
 fn next(
     receiver: &mut tokio::sync::mpsc::UnboundedReceiver<ApiRequestMessage>,
 ) -> ApiRequestMessage {

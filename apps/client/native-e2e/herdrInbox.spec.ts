@@ -1,9 +1,9 @@
 import {constants} from 'node:fs';
-import {mkdir,open,readFile,readlink,symlink,stat} from 'node:fs/promises';
+import {open,readFile,readlink,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it} from 'vitest';
-import {HerdrFixture,herdrTools,waitForHerdrAgent} from '../../../tests/support/androidHerdr';
-import {descendants,identity,sameIdentity,type OwnedPid} from '../../../tests/support/ownedProcess';
+import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
+import {descendants,sameIdentity,type OwnedPid} from '../../../tests/support/ownedProcess';
 import {NativeGui} from './fixture';
 import {challengeOwnedSsh,openOwnedSsh,ownedSshGui,workspaceAction} from './sshUi';
 
@@ -27,14 +27,9 @@ it('delivers a real Herdr event to the inbox without opening a Herdr view and de
   const {agent}=herdr.metadata();
   const created=JSON.parse(await herdr.run(['tab','create','--workspace',agent.workspaceId,'--cwd',herdr.ssh.directory,'--no-focus'])).result;
   const pane=created.root_pane.pane_id as string,tab=created.tab.tab_id as string;
-  const codex=join(herdr.ssh.directory,'bin/codex');await symlink(join(herdr.ssh.directory,'bin/owned-terminal-receiver'),codex);
-  const receiverDir=join(herdr.ssh.directory,'inbox-receiver');await mkdir(receiverDir,{mode:0o700});
-  await herdr.run(['pane','run',pane,`exec '${codex}' '${receiverDir}'`]);
-  await waitForHerdrAgent(herdr,pane,'codex');
   const session='11111111-1111-4111-8111-111111111111';
-  await herdr.run(['pane','report-agent-session',pane,'--source','herdr:codex','--agent','codex','--agent-session-id',session]);
-  const pid=Number((await readFile(join(receiverDir,'receiver-pid'),'utf8')).trim());
-  const receiver=await identity(pid);if(!receiver)throw new Error('Owned agent receiver identity unavailable');
+  const receiver=await herdr.startCodexReceiver(pane,join(herdr.ssh.directory,'inbox-receiver'),session);
+  const {pid}=receiver;
   const image=await stat(`/proc/${pid}/exe`), expected=await stat(join(herdr.ssh.directory,'bin/owned-terminal-receiver'));
   if(image.dev!==expected.dev||image.ino!==expected.ino||!await sameIdentity(receiver))throw new Error('Owned agent receiver image changed');
   const gui=fixture.gui=await NativeGui.start();const server=await gui.notificationServer();

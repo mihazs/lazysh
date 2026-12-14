@@ -16,25 +16,172 @@ fn replace(source: &mut String, anchor: &str, value: &str) {
 
 fn module(source: &Path, child: &str, generated: Option<&str>, text: &mut String) {
     let anchor = format!("mod {child};");
-    let public = text.contains(&format!("pub {anchor}"));
-    let visibility = if public { "pub " } else { "" };
+    let visibility = ["pub(crate) ", "pub(super) ", "pub ", ""]
+        .into_iter()
+        .find(|visibility| {
+            text.lines()
+                .any(|line| line == format!("{visibility}{anchor}"))
+        })
+        .expect("pinned module declaration");
     let replacement = match generated {
         Some(file) => {
             format!(
                 "{visibility}mod {child} {{ include!(concat!(env!(\"OUT_DIR\"), \"/{file}\")); }}"
             )
         }
-        None => format!(
-            "#[path = {:?}]\n{visibility}mod {child};",
-            source.join(format!("{child}.rs"))
-        ),
+        None => {
+            let file = source.join(format!("{child}.rs"));
+            let path = if source.join(child).join("mod.rs").is_file() {
+                source.join(child).join("mod.rs")
+            } else {
+                file
+            };
+            format!("#[path = {:?}]\n{visibility}mod {child};", path)
+        }
     };
-    // Public modules retain the visibility on their original declaration.
-    if public {
-        replace(text, &format!("pub {anchor}"), &replacement);
-    } else {
-        replace(text, &anchor, &replacement);
-    }
+    replace(text, &format!("{visibility}{anchor}"), &replacement);
+}
+
+fn adapt(out: &Path, output: &str, patch: impl FnOnce(&mut String)) {
+    let path = out.join(output);
+    let mut text = fs::read_to_string(&path).expect("read generated Herdr module");
+    patch(&mut text);
+    fs::write(path, text).expect("write generated Herdr module");
+}
+
+fn generate_agent_exit(root: &Path, out: &Path) {
+    adapt(out, "caret_pane.rs", |text| {
+        replace(text, "    process_exited: bool,\n}\n\nasync fn apply_agent_detection_publish_update", "    process_exited: bool,\n    exited_process: Option<crate::guarded_input::session_generation::ProcessGeneration>,\n}\n\nasync fn apply_agent_detection_publish_update");
+        for indent in [28, 36] {
+            let field = format!(
+                "{}process_exited: publish_process_exited,\n{}}},",
+                " ".repeat(indent),
+                " ".repeat(indent - 4)
+            );
+            replace(
+                text,
+                &field,
+                &format!(
+                    "{}exited_process: agent_job.generation(),\n{field}",
+                    " ".repeat(indent)
+                ),
+            );
+        }
+        replace(text, "        *foreground_shell_exit_reported = true;\n    }\n    publish_state_changed_event(", "        *foreground_shell_exit_reported = true;\n        if let (Some(agent), Some(process)) = (agent, update.exited_process) {\n            let _ = state_events.send(AppEvent::TrackedAgentExit { pane_id, agent, process, observed_at }).await;\n            return;\n        }\n    }\n    publish_state_changed_event(");
+    });
+    generate_module(
+        root,
+        out,
+        "src/app/mod.rs",
+        "managed_app.rs",
+        &[
+            ("actions", Some("managed_actions.rs")),
+            ("agent_resume", None),
+            ("agent_suspend_tests", None),
+            ("agent_view", None),
+            ("agents", None),
+            ("api", Some("managed_app_api.rs")),
+            ("api_helpers", None),
+            ("creation", None),
+            ("custom_commands", None),
+            ("git_refresh", None),
+            ("ids", None),
+            ("popup", None),
+            ("runtime", None),
+            ("session", None),
+            ("state", None),
+            ("tab_bar_status", None),
+            ("terminal_targets", None),
+            ("terminal_titles", None),
+            ("theme_sync", None),
+            ("window_title", None),
+            ("worktrees", None),
+        ],
+        None,
+    );
+    adapt(out, "managed_app.rs", |text| {
+        // Inner docs cannot follow the include! token in the crate's module.
+        replace(text, "//! Application orchestration.\n//!\n//! - `state.rs` — AppState, Mode, and pure data structs\n//! - `actions.rs` — state mutations (testable without PTYs/async)", "// Application orchestration.");
+    });
+    generate_module(
+        root,
+        out,
+        "src/app/api.rs",
+        "managed_app_api.rs",
+        &[
+            ("agent_view", None),
+            ("agents", None),
+            ("env", None),
+            ("integrations", None),
+            ("layouts", None),
+            ("panes", Some("managed_app_panes.rs")),
+            ("plugins", None),
+            ("responses", None),
+            ("session", None),
+            ("tabs", None),
+            ("workspaces", None),
+            ("worktrees", Some("managed_app_worktrees.rs")),
+        ],
+        None,
+    );
+    generate_module(
+        root,
+        out,
+        "src/app/api/worktrees.rs",
+        "managed_app_worktrees.rs",
+        &[("deferred", None), ("reads", None)],
+        None,
+    );
+    generate_module(
+        root,
+        out,
+        "src/app/actions.rs",
+        "managed_actions.rs",
+        &[],
+        None,
+    );
+    adapt(out, "managed_actions.rs", |text| {
+        replace(text, "//! Pure state mutations on AppState.\n//! These don't need channels, async, or PTY runtime.", "// Pure state mutations on AppState.");
+        replace(text, "            AppEvent::StateChanged {\n                pane_id,", "            AppEvent::TrackedAgentExit { pane_id, agent, process, observed_at } => self\n                .update_terminal_state(pane_id, |terminal| terminal.apply_tracked_exit(agent, process, observed_at))\n                .into_iter().collect(),\n            AppEvent::StateChanged {\n                pane_id,");
+    });
+    generate_module(
+        root,
+        out,
+        "src/terminal/state.rs",
+        "managed_terminal_state.rs",
+        &[],
+        Some("session_state.rs"),
+    );
+    adapt(out, "managed_terminal_state.rs", |text| {
+        replace(
+            text,
+            "#[path = \"metadata.rs\"]",
+            &format!("#[path = {:?}]", root.join("src/terminal/metadata.rs")),
+        );
+        replace(text, "    recent_agent_process_exit: Option<RecentAgentProcessExit>,", "    recent_agent_process_exit: Option<RecentAgentProcessExit>,\n    session_process: Option<ReportedSessionProcess>,");
+        replace(
+            text,
+            "            recent_agent_process_exit: None,",
+            "            recent_agent_process_exit: None,\n            session_process: None,",
+        );
+    });
+    generate_session_report(root, out);
+}
+
+fn generate_session_report(root: &Path, out: &Path) {
+    generate_module(
+        root,
+        out,
+        "src/app/api/panes.rs",
+        "managed_app_panes.rs",
+        &[],
+        Some("session_report.rs"),
+    );
+    adapt(out, "managed_app_panes.rs", |text| {
+        replace(text, "        params: PaneReportAgentSessionParams,\n    ) -> String", "        params: PaneReportAgentSessionParams,\n        lineage: Option<crate::guarded_input::session_generation::PeerLineage>,\n    ) -> String");
+        replace(text, "        self.handle_internal_event(crate::events::AppEvent::AgentSessionReported {", "        let process = match self.codex_report_process(ws_idx, pane_id, &params.source, &agent_label, lineage) {\n            Ok(process) => process,\n            Err(message) => return encode_error(id, \"agent_process_unverified\", message),\n        };\n        self.handle_internal_event(crate::events::AppEvent::AgentSessionReported {");
+        replace(text, "            ),\n        });\n        let applied =\n            report_is_newer && self.session_report_applied(ws_idx, pane_id, session_ref.as_ref());", "            ),\n        });\n        let applied =\n            report_is_newer && self.session_report_applied(ws_idx, pane_id, session_ref.as_ref());\n        if applied {\n            if let (Some(process), Some(session)) = (process, session_ref) {\n                self.record_codex_session_process(ws_idx, pane_id, session, process);\n            }\n        }");
+    });
 }
 
 fn generate_module(
@@ -103,7 +250,7 @@ pub fn generate() {
             ("id", None),
             ("runtime", Some("caret_runtime.rs")),
             ("runtime_registry", None),
-            ("state", None),
+            ("state", Some("managed_terminal_state.rs")),
             ("title", None),
         ],
         None,
@@ -116,6 +263,7 @@ pub fn generate() {
         &[],
         Some("runtime.rs"),
     );
+    generate_agent_exit(&root, &out);
 }
 
 #[cfg(test)]

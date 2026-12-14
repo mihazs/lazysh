@@ -1,3 +1,4 @@
+// Modified by lazysh: retain the process generation used by exit events.
 //! Keeps an agent's identity while job control moves it out of the foreground.
 //!
 //! Suspending an agent with ctrl-z, or running a command in front of it, hands
@@ -6,6 +7,7 @@
 //! nothing would restore them when it returns.
 
 use crate::detect::Agent;
+use crate::guarded_input::session_generation::ProcessGeneration;
 
 /// Where the process that identified as the current agent is now, when the
 /// foreground probe no longer finds that agent.
@@ -21,21 +23,17 @@ pub(super) enum AgentJobStatus {
     ReplacedInFront,
 }
 
-/// The identified agent process. The start token tells it apart from a later
-/// process that reuses its pid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct AgentProcess {
-    pid: u32,
-    start_token: u64,
-}
-
 #[derive(Debug, Default)]
 pub(super) struct AgentJobTracker {
-    process: Option<AgentProcess>,
+    process: Option<ProcessGeneration>,
     in_background: bool,
 }
 
 impl AgentJobTracker {
+    pub(super) fn generation(&self) -> Option<ProcessGeneration> {
+        self.process
+    }
+
     /// A held agent must be rechecked even when lifecycle-hook authority would
     /// otherwise skip probing, so a job killed in the background is noticed.
     pub(super) fn in_background(&self) -> bool {
@@ -60,7 +58,7 @@ impl AgentJobTracker {
         let Some(process) = self.process else {
             return AgentJobStatus::Unknown;
         };
-        match live_group(shell_pid, process.pid, process.start_token) {
+        match live_group(shell_pid, process.pid, process.start) {
             // An agent in the shell's own group was never a separate job, and
             // one still in the foreground group is a plain miss.
             Some(group) if group != shell_pid && Some(group) != foreground_group => {
@@ -82,8 +80,7 @@ impl AgentJobTracker {
         let Some(held) = self.process.filter(|_| self.in_background) else {
             return false;
         };
-        identified_pid
-            .is_none_or(|pid| pid != held.pid || start_token(pid) != Some(held.start_token))
+        identified_pid.is_none_or(|pid| pid != held.pid || start_token(pid) != Some(held.start))
     }
 
     pub(super) fn observe(
@@ -101,9 +98,8 @@ impl AgentJobTracker {
         } else if identified_agent == current_agent {
             self.in_background = false;
             // Reread every time: a new process may have reused the pid.
-            self.process = identified_pid.and_then(|pid| {
-                start_token(pid).map(|start_token| AgentProcess { pid, start_token })
-            });
+            self.process = identified_pid
+                .and_then(|pid| start_token(pid).map(|start| ProcessGeneration { pid, start }));
         } else if status == AgentJobStatus::Background {
             self.in_background = true;
         }

@@ -1,3 +1,4 @@
+// Modified by lazysh: derive stable ancestry from a local socket peer PID.
 use std::path::{Path, PathBuf};
 
 pub(crate) fn classify_child_exit(status: &portable_pty::ExitStatus) -> super::ChildExitReason {
@@ -316,12 +317,16 @@ pub(crate) fn spawn_server_signal_monitor(
     }
 }
 
-/// Describes the process on the other end of a local socket, for logs.
-pub(crate) fn local_stream_peer_description(stream: &crate::ipc::LocalStream) -> Option<String> {
+fn local_stream_peer_pid(stream: &crate::ipc::LocalStream) -> Option<u32> {
     use std::os::fd::{AsFd as _, AsRawFd as _};
 
     let crate::ipc::LocalStream::UdSocket(socket) = stream;
-    let pid = super::socket_peer_pid(socket.as_fd().as_raw_fd())?;
+    super::socket_peer_pid(socket.as_fd().as_raw_fd())
+}
+
+/// Describes the process on the other end of a local socket, for logs.
+pub(crate) fn local_stream_peer_description(stream: &crate::ipc::LocalStream) -> Option<String> {
+    let pid = local_stream_peer_pid(stream)?;
     let Some((name, parent)) = super::process_name_and_parent(pid) else {
         return Some(format!("pid {pid}"));
     };
@@ -333,6 +338,19 @@ pub(crate) fn local_stream_peer_description(stream: &crate::ipc::LocalStream) ->
         }
     }
     Some(description)
+}
+
+pub(crate) fn local_stream_peer_lineage(
+    stream: &crate::ipc::LocalStream,
+) -> Option<crate::guarded_input::session_generation::PeerLineage> {
+    crate::guarded_input::session_generation::PeerLineage::read(
+        local_stream_peer_pid(stream)?,
+        |pid| {
+            let start = super::process_start_token(pid)?;
+            let (_, parent) = super::process_name_and_parent(pid)?;
+            (super::process_start_token(pid) == Some(start)).then_some((start, parent))
+        },
+    )
 }
 
 pub(crate) fn begin_cli_output() {
@@ -434,26 +452,11 @@ pub(crate) fn remote_bridge_endpoint_path(readable_name: &str, short_name: &str)
 }
 
 pub(crate) fn remote_reattach_program(program: &str) -> String {
-    shell_quote(if program.is_empty() { "herdr" } else { program })
+    remote_reattach_argument(if program.is_empty() { "herdr" } else { program })
 }
 
 pub(crate) fn remote_reattach_argument(value: &str) -> String {
-    shell_quote(value)
-}
-
-fn shell_quote(value: &str) -> String {
-    if !value.is_empty()
-        && value.chars().all(|ch| {
-            ch.is_ascii_alphanumeric()
-                || matches!(
-                    ch,
-                    '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-'
-                )
-        })
-    {
-        return value.to_string();
-    }
-    format!("'{}'", value.replace('\'', "'\\''"))
+    crate::remote::shell_quote(value)
 }
 
 fn fits_unix_socket_path(path: &Path) -> bool {
