@@ -1,5 +1,9 @@
 # @lazysh/apple-status
 
+## 2.46.2
+
+No changes in this release.
+
 ## 2.46.1
 
 No changes in this release.

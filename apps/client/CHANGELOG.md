@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.46.2
+
+### Patch Changes
+
+- fix(agents): recheck Codex approvals and questions before confirming a choice ([#4758](https://github.com/mihazs/lazysh/pull/4758))
+
+  <details><summary>Details</summary>
+
+  Agent view confirms only if the approval still shows the same command and choices or the follow-up still shows the same page and options.
+
+  </details>
+
 ## 2.46.1
 
 ### Patch Changes
