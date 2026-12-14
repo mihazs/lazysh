@@ -49,6 +49,7 @@ fn owned(command: &str) -> Entry {
     Entry {
         event: "Stop".into(),
         group: json!({"hooks":[{"type":"command","command":command,"timeout":3}]}),
+        created_event: false,
     }
 }
 #[cfg(unix)]
@@ -816,6 +817,86 @@ fn actual_filesystem_installs_reuses_and_removes_owned_entries_without_changing_
             fixture.apply(Action::Install, &plan).is_err(),
             "intervening operations must retire old plans"
         );
+    }
+}
+
+#[test]
+fn claude_install_update_remove_restores_absent_events_and_preserves_foreign_ones() {
+    use files::Action;
+    use std::fs;
+
+    let mut fixture = ProfileFixture::new(record::Agent::Claude);
+    let foreign = r#"{ "model" : "original", "hooks" : { "Stop" : [ ], "\u004fther" : [{"foreign":1e+02}]} }"#;
+    fs::write(fixture.provider(), foreign).unwrap();
+    assert_eq!(fixture.apply_current(Action::Install).status, "configured");
+    assert_eq!(fixture.apply_current(Action::Install).status, "reused");
+    let updated = fixture._root.path().join("updated companion");
+    copy_fixture_companion(&updated);
+    fixture.companion = updated;
+    assert_eq!(fixture.apply_current(Action::Install).status, "configured");
+    interrupt(|point| {
+        if point == commit::Boundary::AfterRecord {
+            Err(Error::Installation("HooksInterrupted"))
+        } else {
+            Ok(())
+        }
+    });
+    assert_eq!(fixture.apply_current(Action::Remove).status, "uncertain");
+    clear_interrupt();
+    assert_eq!(
+        fixture.inspect().observation,
+        Some(state::Observation::Prepared)
+    );
+    assert_eq!(fixture.apply_current(Action::Remove).status, "removed");
+    assert_eq!(fs::read_to_string(fixture.provider()).unwrap(), foreign);
+}
+
+#[test]
+fn claude_removal_preserves_foreign_groups_and_treats_legacy_arrays_as_unowned() {
+    use files::Action;
+    use std::fs;
+
+    for legacy in [false, true] {
+        let fixture = ProfileFixture::new(record::Agent::Claude);
+        fs::write(
+            fixture.provider(),
+            r#"{"model":"original","hooks":{"Stop":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(fixture.apply_current(Action::Install).status, "configured");
+        if legacy {
+            let mut receipt =
+                record::Record::decode(&fs::read(fixture.manifest()).unwrap()).unwrap();
+            for entry in &mut receipt.next.as_mut().unwrap().entries {
+                entry.created_event = false;
+            }
+            let encoded = receipt.encode().unwrap();
+            assert!(!std::str::from_utf8(&encoded)
+                .unwrap()
+                .contains("createdEvent"));
+            fs::write(fixture.manifest(), encoded).unwrap();
+            assert_eq!(fixture.apply_current(Action::Install).status, "reused");
+        }
+        let mut installed: Value =
+            serde_json::from_slice(&fs::read(fixture.provider()).unwrap()).unwrap();
+        let foreign = json!({"hooks":[{"command":"keep this"}]});
+        installed["hooks"]["Notification"]
+            .as_array_mut()
+            .unwrap()
+            .push(foreign.clone());
+        installed["hooks"]["ZZOther"] = json!([]);
+        fs::write(fixture.provider(), installed.to_string()).unwrap();
+        assert_eq!(fixture.apply_current(Action::Remove).status, "removed");
+        let clean: Value = serde_json::from_slice(&fs::read(fixture.provider()).unwrap()).unwrap();
+        assert_eq!(clean["model"], "original");
+        assert_eq!(clean["hooks"]["ZZOther"], json!([]));
+        assert_eq!(clean["hooks"]["Stop"], json!([]));
+        assert_eq!(clean["hooks"]["Notification"], json!([foreign]));
+        if legacy {
+            assert_eq!(clean["hooks"]["PreToolUse"], json!([]));
+        } else {
+            assert_eq!(clean["hooks"].as_object().unwrap().len(), 3);
+        }
     }
 }
 

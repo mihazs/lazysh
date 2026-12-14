@@ -185,13 +185,15 @@ impl Record {
                     let mut events = std::collections::BTreeSet::new();
                     for entry in &owned.entries {
                         if !events.insert(&entry.event)
-                            || entry
-                                != &super::render::template_entry(
+                            || (entry.created_event && self.agent != Agent::Claude)
+                            || entry.group
+                                != super::render::template_entry(
                                     self.agent,
                                     &owned.binary.path,
                                     &entry.event,
                                     owned.template_version,
                                 )?
+                                .group
                         {
                             return Err("HooksInvalidRecord");
                         }

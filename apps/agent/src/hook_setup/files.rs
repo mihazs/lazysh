@@ -407,8 +407,19 @@ impl Inspection {
             _ => None,
         })
     }
-    pub(super) fn desired(&self) -> Result<Owned> {
-        let entries = render::entries(self.target.agent, &self.binary.path).map_err(rejected)?;
+    fn desired(&self, previous: Option<&Owned>) -> Result<Owned> {
+        let mut entries =
+            render::entries(self.target.agent, &self.binary.path).map_err(rejected)?;
+        if self.target.agent == Agent::Claude {
+            json::mark_created_events(
+                self.provider.contents.as_deref().unwrap_or("{}\n"),
+                previous
+                    .map(|owned| owned.entries.as_slice())
+                    .unwrap_or_default(),
+                &mut entries,
+            )
+            .map_err(|_| rejected("HooksConflict"))?;
+        }
         let plugin_sha256 = if self.target.agent.is_whole_file() {
             Some(record::hash(
                 render::owned_file(self.target.agent, &self.binary.path)
@@ -454,7 +465,7 @@ impl Inspection {
                 {
                     return Err(rejected("HooksAmpShadow"));
                 }
-                Some(self.desired()?)
+                Some(self.desired(previous.as_ref())?)
             }
             Action::Remove => None,
         };

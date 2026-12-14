@@ -207,8 +207,8 @@ fn parse_response(text: &str) -> Result<serde_json::Value> {
 }
 
 /// What a user does in the companion panel, through the real command: give a Claude profile a
-/// foreign setting, inspect the plan, install exactly that plan, and return the profile's
-/// `settings.json` after checking the setup kept the foreign setting.
+/// foreign settings, inspect the plan, install exactly that plan, and return the profile's
+/// `settings.json` after checking the setup kept the foreign theme.
 #[cfg(all(test, unix))]
 pub(crate) async fn install_keeping_foreign_settings(
     app: &tauri::App<tauri::test::MockRuntime>,
@@ -218,7 +218,11 @@ pub(crate) async fn install_keeping_foreign_settings(
 ) -> serde_json::Value {
     use tauri::Manager;
     std::fs::create_dir_all(profile).unwrap();
-    std::fs::write(profile.join("settings.json"), "{\"theme\": \"dark\"}").unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        r#"{"theme": "dark", "hooks": {"PreToolUse": []}}"#,
+    )
+    .unwrap();
     let run = |action: &str, plan: Option<&str>| {
         let request = serde_json::from_value(serde_json::json!({
             "agent": "claude", "action": action, "profileRoot": profile, "expectedPlan": plan

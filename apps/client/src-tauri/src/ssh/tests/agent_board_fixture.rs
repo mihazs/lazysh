@@ -522,13 +522,8 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     let settings: Value =
         serde_json::from_slice(&fs::read(profile.join("settings.json")).unwrap()).unwrap();
     assert_eq!(
-        settings["theme"], "dark",
-        "managed removal keeps other settings"
-    );
-    let events = settings["hooks"].as_object().unwrap();
-    assert!(events.contains_key("UserPromptSubmit"));
-    assert!(
-        events.values().all(|groups| groups == &json!([])),
-        "managed removal leaves no companion hook: {settings}"
+        settings,
+        json!({"theme": "dark", "hooks": {"PreToolUse": []}}),
+        "removal restores the original settings, including the pre-existing empty event"
     );
 }
