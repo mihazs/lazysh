@@ -1,5 +1,115 @@
 # @lazysh/client
 
+## 2.46.0
+
+### Minor Changes
+
+- feat(agents): show Claude Code's focused Auto-memory toggle in Agent View ([#4445](https://github.com/mihazs/lazysh/pull/4445))
+
+  <details><summary>Details</summary>
+
+  When the /memory footer explicitly selects the toggle, show its current value and offer a guarded Space action to change it. The card retains unverified layouts in read-only mode.
+
+  </details>
+- feat(agents): navigate both Claude Code memory groups in Agent view ([#4445](https://github.com/mihazs/lazysh/pull/4445))
+
+  <details><summary>Details</summary>
+
+  The native /memory card shows the Auto-memory value and file list together. Switch focus with verified single-row navigation, then separately choose the active file or toggle. The focused switch works on recognized narrow layouts. Clipped file details and unverified backends stay read-only.
+
+  </details>
+
+### Patch Changes
+
+- fix(chat): keep the first terminal destination request active ([#4738](https://github.com/mihazs/lazysh/pull/4738))
+
+  <details><summary>Details</summary>
+
+  Chat keeps the first explicit destination request pending until its reply arrives, then shows the destination for confirmation.
+
+  </details>
+- fix(agents): keep Codex follow-up drafts when a host screen read fails ([#4760](https://github.com/mihazs/lazysh/pull/4760))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps an open text question visible and preserves the answer draft until a fresh host screen arrives. Input stays disabled while the screen is unavailable.
+
+  </details>
+- fix(workspaces): recover a workspace tools page when scrolling stops early ([#4712](https://github.com/mihazs/lazysh/pull/4712))
+
+  <details><summary>Details</summary>
+
+  Workspace tools rechecks the final scroll position when an interrupted page turn reaches its existing deadline, so a partial scroll does not leave two pages visible.
+
+  </details>
+- fix(agents): confirm Claude Code's selected MCP servers in Agent view ([#4751](https://github.com/mihazs/lazysh/pull/4751))
+
+  <details><summary>Details</summary>
+
+  Review the checked servers before enabling them. Agent view requires fresh confirmation if the selection changes before submission.
+
+  </details>
+- fix(agents): return focus to the native composer after a typed question closes ([#4734](https://github.com/mihazs/lazysh/pull/4734))
+- fix(agents): keep typing in Agent view while a tmux conversation is rechecked ([#4754](https://github.com/mihazs/lazysh/pull/4754))
+
+  <details><summary>Details</summary>
+
+  The editor keeps its draft, focus and caret during a temporary report failure. Sending resumes once the same conversation is verified again.
+
+  </details>
+- fix(workspace): keep Preferences clickable when Workspace tools switches pages with reduced motion ([#4778](https://github.com/mihazs/lazysh/pull/4778))
+- fix(agents): keep Claude questions on the live page in Zellij ([#4828](https://github.com/mihazs/lazysh/pull/4828))
+
+  <details><summary>Details</summary>
+
+  Agent View follows the page of a recorded question while Zellij still reports Working. Answer submission still waits for the pane to report that it needs input.
+
+  </details>
+- perf(agents): paint cached Agent view conversations from the latest turn first ([#4444](https://github.com/mihazs/lazysh/pull/4444))
+
+  <details><summary>Details</summary>
+
+  Reuse one locale-aware timestamp formatter per timeline render. Show the newest complete cached turn immediately on a warm reopen, then mount the older cached turns without moving the reader; explicit search still reveals the whole cache.
+
+  </details>
+- fix(agents): browse hidden Codex syntax themes inside Agent view ([#4762](https://github.com/mihazs/lazysh/pull/4762))
+
+  <details><summary>Details</summary>
+
+  Use the native picker to reveal themes above and below the visible list. Choosing a theme is a separate action, and the compact diff preview no longer appears as a list of theme choices.
+
+  </details>
+- fix(agents): start each Codex text follow-up with its own answer field ([#4756](https://github.com/mihazs/lazysh/pull/4756))
+
+  <details><summary>Details</summary>
+
+  Agent view clears the previous answer when Codex advances to another text question and keeps the draft when the same question's footer reflows.
+
+  </details>
+- fix(agents): keep both OpenCode Stop keys on the same conversation ([#4738](https://github.com/mihazs/lazysh/pull/4738))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps Stop busy until both Escapes have been sent to the confirmed
+  OpenCode pane. If the conversation changes in between, the second Escape is
+  discarded.
+
+  </details>
+- fix(agents): keep the Herdr composer open while rechecking its pane ([#4808](https://github.com/mihazs/lazysh/pull/4808))
+
+  <details><summary>Details</summary>
+
+  A temporary Herdr tree read failure no longer interrupts typing or moves the caret. Send waits for the same conversation to be verified again.
+
+  </details>
+- fix(herdr): ignore late display reads after closing navigation ([#4812](https://github.com/mihazs/lazysh/pull/4812))
+
+  <details><summary>Details</summary>
+
+  Reopening Herdr navigation keeps the last confirmed focus when the display guard is busy. If there is no confirmed focus, it uses the shared tree.
+
+  </details>
+
 ## 2.45.2
 
 ### Patch Changes

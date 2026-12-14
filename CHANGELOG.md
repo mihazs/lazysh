@@ -10,6 +10,34 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.46.0] - 2026-12-14
+
+### New
+
+- **agents:** show Claude Code's focused Auto-memory toggle in Agent View ([#4445](https://github.com/mihazs/lazysh/pull/4445))
+- **agents:** navigate both Claude Code memory groups in Agent view ([#4445](https://github.com/mihazs/lazysh/pull/4445))
+
+### Improved
+
+- **agents:** paint cached Agent view conversations from the latest turn first ([#4444](https://github.com/mihazs/lazysh/pull/4444))
+
+### Fixed
+
+- **chat:** keep the first terminal destination request active ([#4738](https://github.com/mihazs/lazysh/pull/4738))
+- **agents:** keep Codex follow-up drafts when a host screen read fails ([#4760](https://github.com/mihazs/lazysh/pull/4760))
+- **workspaces:** recover a workspace tools page when scrolling stops early ([#4712](https://github.com/mihazs/lazysh/pull/4712))
+- **agents:** confirm Claude Code's selected MCP servers in Agent view ([#4751](https://github.com/mihazs/lazysh/pull/4751))
+- **agents:** return focus to the native composer after a typed question closes ([#4734](https://github.com/mihazs/lazysh/pull/4734))
+- **agents:** keep typing in Agent view while a tmux conversation is rechecked ([#4754](https://github.com/mihazs/lazysh/pull/4754))
+- **workspace:** keep Preferences clickable when Workspace tools switches pages with reduced motion ([#4778](https://github.com/mihazs/lazysh/pull/4778))
+- **agents:** keep Claude questions on the live page in Zellij ([#4828](https://github.com/mihazs/lazysh/pull/4828))
+- **agents:** browse hidden Codex syntax themes inside Agent view ([#4762](https://github.com/mihazs/lazysh/pull/4762))
+- **agents:** start each Codex text follow-up with its own answer field ([#4756](https://github.com/mihazs/lazysh/pull/4756))
+- **agents:** keep both OpenCode Stop keys on the same conversation ([#4738](https://github.com/mihazs/lazysh/pull/4738))
+- **agents:** keep the Herdr composer open while rechecking its pane ([#4808](https://github.com/mihazs/lazysh/pull/4808))
+- **herdr:** ignore late display reads after closing navigation ([#4812](https://github.com/mihazs/lazysh/pull/4812))
+- **agents:** keep paging long Codex histories in Agent view ([#4802](https://github.com/mihazs/lazysh/pull/4802))
+
 ## [2.45.2] - 2026-12-12
 
 ### Fixed

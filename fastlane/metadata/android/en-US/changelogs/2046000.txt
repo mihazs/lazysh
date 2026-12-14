@@ -1,0 +1,8 @@
+- show Claude Code's focused Auto-memory toggle in Agent View
+- navigate both Claude Code memory groups in Agent view
+- keep the first terminal destination request active
+- keep Codex follow-up drafts when a host screen read fails
+- recover a workspace tools page when scrolling stops early
+- confirm Claude Code's selected MCP servers in Agent view
+- return focus to the native composer after a typed question closes
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.0
