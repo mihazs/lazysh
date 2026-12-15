@@ -3107,6 +3107,7 @@ export const english = {
   agentTerminalInvalidDash: "A command cannot start with -.",
   agentTerminalInvalidFolder: "Enter an absolute folder path on the host.",
   agentTerminalFailedTab: "The tab was not created, and nothing was changed. {{message}}",
+  agentTerminalFailedFocus: "Could not select the command tab. {{message}}",
   agentTerminalFailedRun: "The tab was created but the command did not start; nothing was removed. {{message}}",
   agentViewStartFolder: "Start in a folder",
   agentViewStartFolderReview: "Review command",
