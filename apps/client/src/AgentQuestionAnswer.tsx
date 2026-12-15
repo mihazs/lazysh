@@ -21,22 +21,35 @@ const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolv
 const title = (question: Question) => question.header ? `${question.header}: ${question.question}` : question.question;
 
 /** The answers an agent recorded for a question call, from its result text: Claude Code writes `User has answered your questions: "Q"="A", ...`
- * and Codex a JSON `{"answers":{"<id>":{"answers":[...]}}}`. Undefined when the text is not one of those or does not match the questions one to one. */
-export function givenAnswers(text: string | undefined, questions: readonly Question[]): readonly Readonly<{question: string; answer: string}>[] | undefined {
+ * and Codex a JSON `{"answers":{"<id>":{"answers":[...]}}}` keyed by the IDs in the call arguments. */
+export function givenAnswers(text: string | undefined, questions: readonly Question[], input?: string): readonly Readonly<{question: string; answer: string}>[] | undefined {
   if (!text) return undefined;
   const claude = [...text.matchAll(/"([^"]*)"="([^"]*)"/g)];
   if (claude.length === questions.length && claude.every((pair, index) => pair[1] === questions[index].question)) return claude.map(pair => ({question: pair[1], answer: pair[2]}));
   try {
-    const answers = Object.values((JSON.parse(text) as {answers: Record<string, {answers: string[]}>}).answers);
-    if (answers.length === questions.length) return answers.map((entry, index) => ({question: questions[index].question, answer: entry.answers.join(', ')}));
+    const result: {answers?: Record<string, {answers?: unknown}>} | null = JSON.parse(text);
+    const answers = result?.answers;
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).length !== questions.length) return;
+    const source: {questions?: unknown} | null = input ? JSON.parse(input) : null;
+    const rows: readonly ({id?: unknown; question?: unknown} | null)[] = Array.isArray(source?.questions) ? source.questions : [];
+    const ids = rows.map(row => row?.id);
+    const keyed = ids.some(id => id !== undefined);
+    if (keyed && (ids.length !== questions.length || new Set(ids).size !== ids.length)) return;
+    if (!keyed && questions.length !== 1) return;
+    const entries = keyed ? ids.map((id, index) =>
+      typeof id === 'string' && id.trim() && rows[index]?.question === questions[index].question && Object.hasOwn(answers, id)
+        ? answers[id] : undefined) : Object.values(answers);
+    const values = entries.map(entry => entry?.answers);
+    if (!values.every((value): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string'))) return;
+    return values.map((value, index) => ({question: questions[index].question, answer: value.join(', ')}));
   } catch { /* not Codex's output */ }
   return undefined;
 }
 
 /** What the agent recorded for the question: each answer, with typed ones marked, or the result text as it is. */
-export function QuestionReceipt({questions, result, pending}: {questions: readonly Question[]; result?: string; pending?: 'submitted'|'live'}) {
+export function QuestionReceipt({questions, result, input, pending}: {questions: readonly Question[]; result?: string; input?: string; pending?: 'submitted'|'live'}) {
   if(pending)return <div className="chat-question-receipt"><p>{questions.map(title).join(' · ')}</p><p role="status">{t(pending==='submitted'?'agentQuestionReceiptPending':'agentQuestionWaitingLive')}</p></div>;
-  const given = givenAnswers(result, questions);
+  const given = givenAnswers(result, questions, input);
   if (given) return <ul className="chat-question-receipt">{given.map((entry, index) => {
     const labels = questions[index].options.map(option => option.label);
     const typed = !entry.answer.split(', ').every(answer => labels.includes(answer));
