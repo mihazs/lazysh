@@ -349,10 +349,14 @@ impl Fixture {
             }
         })
         .await;
-        assert!(
-            waited.is_ok(),
-            "`{field}` did not reach {expected} within {budget:?}; last relay status: {last}"
-        );
+        if waited.is_err() {
+            let count = |key: &str| last[key].as_u64();
+            panic!(
+                "`{field}` did not reach {expected} within {budget:?}; last={:?}, pending={:?}, recorded={:?}, blocked={:?}, unknown={:?}, capacity failures={:?}; {}",
+                count(field), count("pending"), count("retainedRecorded"), count("retainedBlocked"),
+                count("retainedUnknown"), count("capacityFailures"), self.delivery_progress()
+            );
+        }
     }
     async fn sender(&self, revision: &str) -> tokio::process::Child {
         let mut child = self
@@ -415,6 +419,30 @@ impl Fixture {
     async fn status(&self) -> Value {
         self.run(&["relay", "status"], None).await
     }
+
+    fn delivery_progress(&self) -> String {
+        let posts = self.tap.posts.try_lock().ok().map(|posts| posts.len());
+        let receipts = self
+            .delivery
+            .bodies
+            .try_lock()
+            .ok()
+            .map(|bodies| bodies.len());
+        format!("relay POSTs={posts:?}, destination receipts={receipts:?}")
+    }
+
+    async fn delivery_within(&self, count: u32, budget: Duration) -> Result<(), String> {
+        let permit = tokio::time::timeout(budget, self.delivery.received.acquire_many(count))
+            .await
+            .map_err(|_| {
+                format!(
+                    "{count} destination receipts not observed within {budget:?}; {}",
+                    self.delivery_progress()
+                )
+            })?;
+        permit.unwrap().forget();
+        Ok(())
+    }
 }
 async fn child_report(child: tokio::process::Child, budget: u64) -> Value {
     let output = tokio::time::timeout(Duration::from_secs(budget), child.wait_with_output())
@@ -428,15 +456,11 @@ async fn child_report(child: tokio::process::Child, budget: u64) -> Value {
     );
     serde_json::from_slice(&output.stdout).unwrap()
 }
-async fn wait_delivery(delivery: &Delivery, count: u32) {
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        delivery.received.acquire_many(count),
-    )
-    .await
-    .unwrap()
-    .unwrap()
-    .forget();
+async fn wait_delivery(fixture: &Fixture, count: u32) {
+    fixture
+        .delivery_within(count, Duration::from_secs(5))
+        .await
+        .unwrap_or_else(|failure| panic!("{failure}"));
 }
 
 async fn wait_for_sender_exit(fixture: &Fixture) {
@@ -475,7 +499,7 @@ async fn enabling_relay_starts_a_sender_that_delivers_agent_events() {
     let fixture = Fixture::automatic().await;
     let (shutdown, worker) = fixture.delivery_worker().await;
     fixture.ingest("needs_attention").await;
-    wait_delivery(&fixture.delivery, 1).await;
+    wait_delivery(&fixture, 1).await;
     fixture.wait_status("retainedRecorded", 1).await;
     let bodies = fixture.delivery.bodies.lock().await;
     assert_eq!(bodies.len(), 1);
@@ -493,7 +517,7 @@ async fn an_agent_report_recovers_an_absent_enabled_sender() {
     fixture.configure("0").await;
     let (shutdown, worker) = fixture.delivery_worker().await;
     fixture.ingest_automatic().await;
-    wait_delivery(&fixture.delivery, 1).await;
+    wait_delivery(&fixture, 1).await;
     fixture.wait_status("retainedRecorded", 1).await;
     assert_eq!(
         fixture.delivery.bodies.lock().await[0]["kind"],
@@ -521,7 +545,7 @@ async fn concurrent_agent_reports_start_one_sender_and_deliver_each_event_once()
     for child in children {
         assert!(child.wait_with_output().await.unwrap().status.success());
     }
-    wait_delivery(&fixture.delivery, REPORTS).await;
+    wait_delivery(&fixture, REPORTS).await;
     fixture
         .wait_status("retainedRecorded", u64::from(REPORTS))
         .await;
@@ -559,7 +583,7 @@ async fn reconfiguration_starts_the_new_revision_after_the_old_sender_releases_t
     .unwrap();
     assert_eq!(fixture.configure_automatic("1").await["revision"], 2);
     fixture.ingest("needs_attention").await;
-    wait_delivery(&fixture.delivery, 1).await;
+    wait_delivery(&fixture, 1).await;
     fixture.wait_status("retainedRecorded", 1).await;
     assert_eq!(fixture.remote_count(), 1);
     fixture
@@ -590,7 +614,7 @@ async fn actual_agent_cli_default_off_normalized_transitions_reach_owned_tls_des
     let report = fixture.run(&["relay", "flush"], None).await;
     assert_eq!(report["relayRecorded"], 2);
     assert_eq!(fixture.status().await["pending"], 0);
-    wait_delivery(&fixture.delivery, 2).await;
+    wait_delivery(&fixture, 2).await;
     let bodies = fixture.delivery.bodies.lock().await;
     assert_eq!(bodies.len(), 2);
     assert_eq!(
@@ -984,7 +1008,7 @@ async fn owned_startup_unit_runs_the_pinned_sender_after_a_restart() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    wait_delivery(&fixture.delivery, 1).await;
+    wait_delivery(&fixture, 1).await;
     fixture.wait_status("retainedRecorded", 1).await;
     assert_eq!(stop_sender(sender).await["relayRecorded"], 1);
     shutdown_delivery(shutdown, delivery).await;
@@ -1022,7 +1046,7 @@ async fn foreground_sender_delivers_new_events_without_manual_flush_and_owns_one
     for state in ["working", "working", "needs_attention", "done"] {
         fixture.ingest(state).await;
     }
-    wait_delivery(&fixture.delivery, 3).await;
+    wait_delivery(&fixture, 3).await;
     fixture.wait_status("retainedRecorded", 3).await;
     let report = stop_sender(child).await;
     assert_eq!(report["stopped"], "cancelled");
@@ -1077,6 +1101,12 @@ async fn idle_sender_never_reads_missing_credentials_or_writes_until_real_due_wo
 async fn held_sender_response_crosses_multiple_policy_ticks_with_exactly_one_post() {
     let fixture = Fixture::ready().await;
     let mut child = fixture.held_sender().await;
+    let failure = fixture
+        .delivery_within(1, Duration::from_millis(20))
+        .await
+        .unwrap_err();
+    assert!(failure.contains("relay POSTs=Some(1), destination receipts=Some(0)"));
+    assert!(!failure.contains("private-"));
     assert!(
         tokio::time::timeout(Duration::from_millis(2300), child.wait())
             .await
@@ -1383,7 +1413,7 @@ async fn flush_one(
         fixture.run(&["relay", "flush"], None).await["relayRecorded"],
         1
     );
-    wait_delivery(&fixture.delivery, 1).await;
+    wait_delivery(fixture, 1).await;
     delivery
 }
 
