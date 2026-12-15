@@ -2185,9 +2185,10 @@ class NativeWorkspaceTest {
         var primary:Throwable?=null
         try {
             dispatch(android.view.MotionEvent.ACTION_DOWN,last)
-            for(step in 1..10) {
+            val steps = 10
+            for(step in 1..steps) {
                 pace(step)
-                last=FloatArray(2){ from[it]+(to[it]-from[it])*step/12f }
+                last=FloatArray(2){ to[it]+(from[it]-to[it])*(steps-step)/steps }
                 dispatch(android.view.MotionEvent.ACTION_MOVE,last)
             }
             last=to
@@ -2198,6 +2199,22 @@ class NativeWorkspaceTest {
             val interrupted=Thread.interrupted()
             try {finishCleanup(primary,listOf({if(held)dispatch(android.view.MotionEvent.ACTION_CANCEL,last)}))}
             finally {if(interrupted)Thread.currentThread().interrupt()}
+        }
+    }
+
+    @Test fun ownedWorkspaceSwipeMovesToEndBeforeLifting() {
+        val move = android.view.MotionEvent.ACTION_MOVE
+        val up = android.view.MotionEvent.ACTION_UP
+        for ((from, to) in listOf(0f to 120f, 120f to 0f)) {
+            val moves = mutableListOf<Float>()
+            val waits = mutableListOf<Int>()
+            ownedWorkspaceSwipe(floatArrayOf(from, 0f), floatArrayOf(to, 0f), { action, point ->
+                if (action == move) moves.add(point[0])
+                if (action == up) assertEquals(to, point[0])
+            }, { waits.add(it) })
+            assertEquals((1..10).toList(), waits)
+            assertEquals("Every paced MOVE reaches its fraction of the swipe before lift",
+                (1..10).map { from + (to - from) * it / 10f }, moves)
         }
     }
 
