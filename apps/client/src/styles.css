@@ -1519,6 +1519,8 @@ button svg {
 .workspace-terminal-controls:empty { display: none; }
 .terminal-actions { display: flex; gap: 0; }
 .terminal-actions > .icon-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; }
+.terminal-herdr-switch-row { display: flex; justify-content: flex-end; flex: none; padding-inline-end: env(safe-area-inset-right); }
+.terminal-herdr-switch-row > .icon-button, .mux-strip > .herdr-switch-handle { flex: 0 0 44px; width: 44px; height: 40px; min-height: 40px; padding: 0; }
 .terminal-actions-fallback { position: absolute; top: 0; right: 4px; z-index: 1; background: var(--theme-panel); border-radius: 8px; }
 .repository-image { display: block; max-width: 100%; max-height: 65vh; object-fit: contain; }
 .repository-comments { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); }
