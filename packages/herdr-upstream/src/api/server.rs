@@ -493,6 +493,18 @@ fn handle_connection_with_stop(
             finish_wait_response(&mut stream, response, &request_id, method, changes_ui)
         }
         method_body => {
+            #[cfg(unix)]
+            let method_body = match method_body {
+                Method::PaneReportAgentSession(params)
+                    if params.source == "herdr:codex" && params.agent == "codex" =>
+                {
+                    match crate::platform::local_stream_peer_lineage(&stream) {
+                        Some(lineage) => Method::VerifiedCodexSession { params, lineage },
+                        None => Method::PaneReportAgentSession(params),
+                    }
+                }
+                method => method,
+            };
             let (response_write_tx, response_write_rx) = std::sync::mpsc::channel();
             let stop_caller = matches!(method_body, Method::ServerStop(_))
                 .then(|| crate::platform::local_stream_peer_description(&stream))
@@ -704,7 +716,9 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
         Method::PaneSendInput(_) => "pane.send_input",
         Method::PaneRead(_) => "pane.read",
         Method::PaneReportAgent(_) => "pane.report_agent",
-        Method::PaneReportAgentSession(_) => "pane.report_agent_session",
+        Method::PaneReportAgentSession(_) | Method::VerifiedCodexSession { .. } => {
+            "pane.report_agent_session"
+        }
         Method::PaneReportMetadata(_) => "pane.report_metadata",
         Method::PaneClearAgentAuthority(_) => "pane.clear_agent_authority",
         Method::PaneReleaseAgent(_) => "pane.release_agent",
