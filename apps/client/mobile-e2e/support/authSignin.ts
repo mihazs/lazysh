@@ -13,8 +13,10 @@ import type {Adb} from './device';
 const scripts = fileURLToPath(new URL('../../../../tests/support/auth-signin/', import.meta.url));
 
 export interface FakeIdp {
-  /** `http://127.0.0.1:<port>`; the guest reaches the same address through `adb reverse`. */
+  /** The CLI exchanges the code for a token on the host. */
   url: string;
+  /** The browser's provider origin through adb reverse, separate from the callback address. */
+  browserUrl: string;
   port: number;
   stop(): Promise<void>;
 }
@@ -33,7 +35,10 @@ export async function startFakeIdp(adb?: Adb): Promise<FakeIdp> {
     });
     if (!Number.isInteger(port) || port < 1024) throw new Error('The fake identity provider reported an invalid port');
     const unforward = adb ? await reversePort(adb, port) : undefined;
-    return {url: `http://127.0.0.1:${port}`, port, stop: async () => { try { await unforward?.(); } finally { await stopProcess(); } }};
+    const url = `http://127.0.0.1:${port}`;
+    // The reserved .localhost name reaches the guest loopback without looking like a callback the tunnel must own.
+    const browserUrl = adb ? `http://idp.localhost:${port}` : url;
+    return {url, browserUrl, port, stop: async () => { try { await unforward?.(); } finally { await stopProcess(); } }};
   } catch (error) {
     await stopProcess();
     throw error;
