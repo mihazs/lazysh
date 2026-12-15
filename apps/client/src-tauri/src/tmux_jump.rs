@@ -260,22 +260,34 @@ fn startup_command(command: &str, marker: &str, receipt: bool) -> String {
     );
     format!("exec sh -c {}", ssh::quote(&script))
 }
+pub(crate) enum HandshakeOutput {
+    Terminal,
+    PrivateReceipt,
+}
+
 pub(crate) async fn handshake(
     channel: &mut russh::Channel<client::Msg>,
     bytes: &mut Vec<u8>,
     marker: &str,
+    output: HandshakeOutput,
 ) -> Option<Identity> {
     // A handshake timeout preserves accumulated bytes and the terminal.
     // The caller's close-owned channel handles cancellation of the attachment.
     let result = tokio::time::timeout(DEADLINE, async {
+        let mut diagnostics = 0;
         loop {
             if let Some(found) = take_frame(bytes, marker) {
                 return Some(found);
             }
-            if bytes.len() >= 64 * 1024 {
+            if bytes.len() + diagnostics >= 64 * 1024 {
                 return None;
             }
             match channel.wait().await {
+                Some(ChannelMsg::ExtendedData { data, .. })
+                    if matches!(output, HandshakeOutput::PrivateReceipt) =>
+                {
+                    diagnostics += data.len();
+                }
                 Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
                     bytes.extend_from_slice(&data)
                 }
