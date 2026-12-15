@@ -4,10 +4,10 @@ export type HostKeyStage = 'review' | 'form-error' | 'submit-disabled' | 'form-r
 export function hostKeyStage(value: unknown): HostKeyStage {
   if (!value || typeof value !== 'object') return 'unavailable';
   const sample = value as Record<string, unknown>;
-  if (!['review', 'form', 'error', 'disabled', 'terminal'].every(key => typeof sample[key] === 'boolean')) return 'unavailable';
+  if (!['review', 'form', 'alertVisible', 'disabled', 'terminal'].every(key => typeof sample[key] === 'boolean')) return 'unavailable';
   if (sample.review === true) return 'review';
   if (sample.form === true) {
-    if (sample.error === true) return 'form-error';
+    if (sample.alertVisible === true) return 'form-error';
     return sample.disabled === true ? 'submit-disabled' : 'form-ready';
   }
   return sample.terminal === true ? 'terminal' : 'other';
@@ -15,6 +15,19 @@ export function hostKeyStage(value: unknown): HostKeyStage {
 
 
 export const hostKeyProblems = ['lookup', 'refused', 'timeout', 'authentication', 'hostKey', 'unknown'] as const;
+// WebDriver interprets a truthy top-level error field as a protocol failure.
+export function readHostKeyStage(problems: string[]) {
+  const shown = (node: Element | null) => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
+  const form = document.querySelector('form .destination')?.closest('form') ?? null;
+  const alert = form?.querySelector('[role="alert"]') ?? null;
+  const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]') ?? null;
+  const problem = alert?.getAttribute('data-connection-problem');
+  return {review: shown(document.querySelector('[data-testid="host-key-fingerprint"]')),
+    form: shown(form) && shown(submit), alertVisible: shown(alert), disabled: submit?.disabled ?? false,
+    terminal: shown(document.querySelector('.terminal-canvas')),
+    problem: problems.find(reason => reason === problem) ?? 'unclassified'};
+}
+
 export type HostKeyObservation = {stage: HostKeyStage; done: boolean; problem?: typeof hostKeyProblems[number] | 'unclassified'};
 
 /** A visible error is terminal only when the form is idle; an unavailable read never proves a failure reason. */

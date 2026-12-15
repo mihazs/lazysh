@@ -1,10 +1,11 @@
 import {expect, test} from 'bun:test';
-import {boundedHostKeyStage, deviceEvidence, hostKeyStage, hostKeyObservation} from './hostKeyStage';
+import {remote} from 'webdriverio';
+import {boundedHostKeyStage, deviceEvidence, hostKeyStage, hostKeyObservation, hostKeyProblems, readHostKeyStage} from './hostKeyStage';
 
 test('host-key failure stages contain only fixed labels', async () => {
-  const empty = {review:false, form:false, error:false, disabled:false, terminal:false};
+  const empty = {review:false, form:false, alertVisible:false, disabled:false, terminal:false};
   expect(hostKeyStage({...empty, review:true, secret:'PRIVATE'})).toBe('review');
-  expect(hostKeyStage({...empty, form:true, error:true})).toBe('form-error');
+  expect(hostKeyStage({...empty, form:true, alertVisible:true})).toBe('form-error');
   expect(hostKeyStage({...empty, form:true, disabled:true})).toBe('submit-disabled');
   expect(hostKeyStage({...empty, form:true})).toBe('form-ready');
   expect(hostKeyStage({...empty, terminal:true})).toBe('terminal');
@@ -15,13 +16,54 @@ test('host-key failure stages contain only fixed labels', async () => {
 
 
 test('stops only on a visible review or an idle form error carrying a closed reason', () => {
-  const failed = {review:false, form:true, error:true, disabled:false, terminal:false};
+  const failed = {review:false, form:true, alertVisible:true, disabled:false, terminal:false};
   expect(hostKeyObservation({...failed,problem:'refused',secret:'PRIVATE'})).toEqual({stage:'form-error',problem:'refused',done:true});
   expect(hostKeyObservation({...failed,problem:'PRIVATE'})).toEqual({stage:'form-error',problem:'unclassified',done:true});
   expect(hostKeyObservation({...failed,problem:'timeout',disabled:true})).toEqual({stage:'form-error',problem:'timeout',done:false});
   expect(hostKeyObservation({...failed,review:true,problem:'hostKey'})).toEqual({stage:'review',done:true});
-  expect(hostKeyObservation({...failed,error:false,problem:'hostKey'})).toEqual({stage:'form-ready',done:false});
+  expect(hostKeyObservation({...failed,alertVisible:false,problem:'hostKey'})).toEqual({stage:'form-ready',done:false});
   expect(hostKeyObservation({privateKey:'PRIVATE'})).toEqual({stage:'unavailable',done:false});
+});
+
+test('WebDriver delivers an idle connection refusal from the page probe', async () => {
+  const shown = {getClientRects: () => [{}]};
+  const formFields = new Map<string, object>([
+    ['[role="alert"]', {...shown, getAttribute: () => 'refused'}],
+    ['button[type="submit"]', {...shown, disabled: false}],
+  ]);
+  const form = {...shown, querySelector: (selector: string) => formFields.get(selector)};
+  const document = {querySelector: (selector: string) => selector === 'form .destination' ? {closest: () => form} : null};
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      switch (new URL(request.url).pathname) {
+        case '/session':
+          return Response.json({value: {sessionId: 'host-key', capabilities: {browserName: 'chrome'}}});
+        case '/session/host-key/window':
+          return Response.json({value: 'fixture-window'});
+        case '/session/host-key/execute/sync': {
+          const {script, args} = await request.json() as {script: string; args: unknown[]};
+          const execute = new Function('document', 'getComputedStyle', 'args',
+            `return (function () { ${script} }).apply(null, args);`);
+          const value = execute(document, () => ({visibility: 'visible'}), args);
+          return Response.json({value});
+        }
+        default:
+          return new Response(null, {status: 404});
+      }
+    },
+  });
+  try {
+    const browser = await remote({
+      hostname: '127.0.0.1', port: server.port, path: '/', logLevel: 'silent',
+      capabilities: {browserName: 'chrome'}, connectionRetryCount: 0,
+    });
+    const value = await browser.execute(readHostKeyStage, [...hostKeyProblems]).catch(() => undefined);
+    expect(hostKeyObservation(value)).toEqual({stage: 'form-error', problem: 'refused', done: true});
+  } finally {
+    await server.stop(true);
+  }
 });
 
 test('a stuck WebView diagnostic is bounded', async () => {
