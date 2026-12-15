@@ -1,5 +1,47 @@
 # @lazysh/client
 
+## 2.46.4
+
+### Patch Changes
+
+- fix(agents): submit a verified mirrored Claude draft once from Agent view ([#4687](https://github.com/mihazs/lazysh/pull/4687))
+
+  <details><summary>Details</summary>
+
+  A visible single-line Claude Code draft on tmux is checked at logical End before sending Enter. Unverified mirrored drafts stay in the native composer, without retyping them or asking you to switch views.
+
+  </details>
+- fix(agents): accept Unicode in Codex Other answers ([#4766](https://github.com/mihazs/lazysh/pull/4766))
+
+  <details><summary>Details</summary>
+
+  The native follow-up field accepts single-line answers such as café and 日本 on guarded tmux and managed Herdr. The host checks the exact visible answer and caret before sending Enter.
+
+  </details>
+- fix(companion): identify connection failures during release lookup ([#4739](https://github.com/mihazs/lazysh/pull/4739))
+
+  <details><summary>Details</summary>
+
+  When this device cannot reach the companion release server, the installer
+  reports a connection failure. The installation diagnostic records whether the
+  release metadata, tag reference, or manifest request failed.
+
+  </details>
+- fix(herdr): preserve the active Codex session when an earlier process exit arrives late ([#4729](https://github.com/mihazs/lazysh/pull/4729))
+
+  <details><summary>Details</summary>
+
+  Managed Herdr on Unix associates Codex session reports with the verified pane process. A detected exit clears the session for its own process generation.
+
+  </details>
+- fix(terminal): stop queued D-pad repeats when the hold changes ([#4711](https://github.com/mihazs/lazysh/pull/4711))
+
+  <details><summary>Details</summary>
+
+  The terminal drops a repeat waiting on the Android input surface or native admission when the pointer returns to center, changes direction, or releases. A repeat from an active hold still sends normally.
+
+  </details>
+
 ## 2.46.3
 
 ### Patch Changes
