@@ -332,7 +332,22 @@ if [[ "$2" == test:android-voice ]]; then exit "$VOICE_EXIT"; fi
 if [[ -n "$INSTRUMENTATION_DELAY" ]]; then sleep "$INSTRUMENTATION_DELAY"; fi
 exit "$INSTRUMENTATION_EXIT"
 `);
+  const lifecycleEvents = [
+    ...Array.from({ length: 30 }, (_, i) => `I/am_proc_bound(  700): [0,${1000 + i},app.lazysh.client]`),
+    'I/am_proc_start(  700): [0,4242,10234,app.lazysh.client,activity,private-component]',
+    'I/am_proc_bound(  700): [0,4242,app.lazysh.client]',
+    'I/am_proc_died(  700): [0,4242,app.lazysh.client,0,2]',
+    'I/am_process_start_timeout(  700): [0,4243,10234,app.lazysh.client]',
+    'I/am_proc_bound(  700): [0,5999,app.lazysh.client:other]',
+    'I/am_proc_start(  700): [0,5998,10234,other.package,activity,app.lazysh.client]',
+    'I/am_proc_bound(  700): [0,invalid,app.lazysh.client]',
+  ];
   await writeFile(fakeAdb, `#!/bin/bash
+if [[ "$*" == '-s emulator-5580 logcat -b events -d -v brief am_proc_start:I am_proc_bound:I am_process_start_timeout:I am_proc_died:I *:S' ]]; then
+  if [[ "$DIAGNOSTIC_FAILURE" == 1 ]]; then exit 79; fi
+  printf '%s\\n' ${lifecycleEvents.map(event => `'${event}'`).join(' ')}
+  exit 0
+fi
 if [[ "$*" == 'logcat -b events -d -s am_anr' ]]; then exit 0; fi
 if [[ "$*" == 'shell pidof com.android.systemui' ]]; then printf '4242\\n'; exit 0; fi
 if [[ "$1" == logcat ]]; then
@@ -353,7 +368,7 @@ exit "$SDK_EXIT"
 `);
   await Promise.all([fakeBun, fakeAdb, fakeCargo].map(path => chmod(path, 0o755)));
   await mkdir(join(directory, '.github/scripts'), { recursive: true });
-  for (const name of ['android-await-systemui.sh', 'android-dismiss-error-dialogs.sh']) await copyFile(new URL(`../.github/scripts/${name}`, import.meta.url), join(directory, `.github/scripts/${name}`));
+  for (const name of ['android-await-systemui.sh', 'android-dismiss-error-dialogs.sh', 'android-app-lifecycle.sh']) await copyFile(new URL(`../.github/scripts/${name}`, import.meta.url), join(directory, `.github/scripts/${name}`));
   const child = Bun.spawn(['sh', '-c', commands[0]], {
     cwd: directory,
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, COLLECTOR_PID: marker, INVOCATIONS: invocations,
@@ -400,12 +415,24 @@ exit "$SDK_EXIT"
   expect(() => process.kill(pid, 0)).toThrow();
   const diagnostics = join(directory, 'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results/system-diagnostics');
   const files = await readdir(diagnostics);
-  expect(files.length).toBe((expectedExit ? 15 : 4) + (watchdog ? 9 : 0));
+  const lifecycleExpected = owner === 'guarded' && expectedExit !== 0;
+  expect(files.length).toBe((expectedExit ? 15 : 4) + Number(lifecycleExpected) + (watchdog ? 9 : 0));
   const status = await readFile(join(diagnostics, 'status.txt'), 'utf8');
   for (const name of files) expect((await stat(join(diagnostics, name))).size).toBeLessThanOrEqual(1024 * 1024);
   expect(status).toContain(`test exit=${expectedExit}`);
   expect(status).toContain('collector exit=143');
   expect(status.includes('watchdog fired at')).toBe(watchdog);
+  expect(files.includes('owned-app-lifecycle.txt')).toBe(lifecycleExpected);
+  if (lifecycleExpected) {
+    expect(status).toContain(`owned-app-lifecycle exit=${diagnosticFailure ? 79 : 0}`);
+    if (!diagnosticFailure) {
+      expect((await readFile(join(diagnostics, 'owned-app-lifecycle.txt'), 'utf8')).trimEnd().split('\n')).toEqual([
+        ...Array.from({ length: 28 }, (_, i) => `am_proc_bound pid=${1002 + i}`),
+        'am_proc_start pid=4242', 'am_proc_bound pid=4242',
+        'am_proc_died pid=4242', 'am_process_start_timeout pid=4243',
+      ]);
+    }
+  }
   if (watchdog) {
     expect(files).toEqual(expect.arrayContaining(['watchdog-current-test.txt','watchdog-logcat.txt','watchdog-threads.txt','watchdog-activity.txt','watchdog-window.txt','watchdog-processes.txt','watchdog-ui.txt','watchdog-screen.png']));
     expect(status.match(/watchdog fired at/g)!.length).toBe(1);
