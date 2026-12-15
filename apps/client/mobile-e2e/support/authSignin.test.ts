@@ -33,15 +33,19 @@ test('the fake provider and CLI complete a sign-in when the browser follows the 
   expect((await fake.read()).reverses).toEqual([`tcp:${idp.port}`]);
   directory = await mkdtemp(join(tmpdir(), 'lazysh-auth-signin-test-'));
   const script = await installFakeCli(directory), result = join(directory, 'result.json');
-  cli = spawn('python3', ['-I', script, 'web', idp.url, result, '20'], {stdio: ['ignore', 'pipe', 'inherit']});
+  expect(idp.browserUrl).toBe(`http://idp.localhost:${idp.port}`);
+  cli = spawn('python3', ['-I', script, 'web', idp.url, result, '20', idp.browserUrl], {stdio: ['ignore', 'pipe', 'inherit']});
   let printed = '';
   const authorize = await new Promise<string>(resolve => cli!.stdout!.on('data', (data: Buffer) => {
     printed += data.toString();
     const url = /(http:\/\/\S+\/authorize\?\S+)/.exec(printed)?.[1];
     if (url) resolve(url);
   }));
-  // The "browser": authorize, then follow the redirect to the CLI's callback server.
-  const redirect = await fetch(authorize, {redirect: 'manual'});
+  const guestAuthorize = new URL(authorize);
+  expect(guestAuthorize.origin).toBe(idp.browserUrl);
+  // Exercise the same provider endpoint without requiring the host resolver to support .localhost.
+  const localAuthorize = new URL(guestAuthorize.pathname + guestAuthorize.search, idp.url);
+  const redirect = await fetch(localAuthorize, {redirect: 'manual'});
   expect(redirect.status).toBe(302);
   const callback = redirect.headers.get('location')!;
   expect((await fetch(callback)).status).toBe(200);
@@ -50,7 +54,7 @@ test('the fake provider and CLI complete a sign-in when the browser follows the 
   expect(done.access_token).toStartWith('TOKEN-');
   expect(callback.startsWith(done.redirect_uri)).toBe(true);
   // The same code with another redirect URI is refused (RFC 6749 4.1.3).
-  const again = await fetch(authorize, {redirect: 'manual'});
+  const again = await fetch(localAuthorize, {redirect: 'manual'});
   const code = new URL(again.headers.get('location')!).searchParams.get('code');
   const refused = await fetch(`${idp.url}/token`, {method: 'POST', body: JSON.stringify({code, redirect_uri: 'http://127.0.0.1:1/oauth/callback', code_verifier: 'x'})});
   expect(refused.status).toBe(400);
