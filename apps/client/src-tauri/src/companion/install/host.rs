@@ -519,22 +519,29 @@ impl Operation {
         publisher: &release::Publisher,
     ) -> Result<Installed> {
         let (host, selection) = self.resolve_host(work, publisher).await?;
-        reject_newer(&self.installed_version(&host).await?, &selection.version)?;
+        let installed = self.installed_version(&host).await?;
+        reject_newer(&installed, &selection.version)?;
         self.work_stage(&mut work.phase, Stage::Verifying);
         publisher.recheck(&selection).await?;
         let destination = host.managed();
         // A companion with `update` re-resolves the release itself against the pin; older ones get the script.
-        let script = match self.probe(&host).await? {
+        let script = match (&host, self.probe(&host).await?) {
             // Already the pinned version in the managed location: nothing to fetch, and the host is not asked to.
-            Some(capability) if pinned(&host, &capability, &selection) => {
+            (_, Some(capability)) if pinned(&host, &capability, &selection) => {
                 self.confirm(work, &host, &selection.version).await?;
                 return Ok(result("reused", &selection.version, &destination, None));
             }
-            Some(_) => update_command(&host, &selection)?,
-            None => match &host {
-                resolve::Host::Unix(unix) => bootstrap_command(unix, &selection)?,
-                resolve::Host::Windows(windows) => windows_bootstrap(windows, &selection)?,
-            },
+            // A current PATH-only copy would report upToDate without creating the managed executable.
+            (resolve::Host::Unix(unix), Some(capability))
+                if capability.managed.is_none()
+                    && installed.trim().strip_prefix("lazysh-agent ")
+                        == Some(selection.version.as_str()) =>
+            {
+                bootstrap_command(unix, &selection)?
+            }
+            (_, Some(_)) => update_command(&host, &selection)?,
+            (resolve::Host::Unix(unix), None) => bootstrap_command(unix, &selection)?,
+            (resolve::Host::Windows(windows), None) => windows_bootstrap(windows, &selection)?,
         };
         let committing = (selection.version.clone(), destination.clone());
         let Some(line) = self
