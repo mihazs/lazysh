@@ -680,6 +680,19 @@ mod tests {
                 at_end: false
             })
         );
+        let unicode = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "café 日本"))
+            .collect::<Vec<_>>();
+        let mut observed = snapshot(16, 8, true);
+        observed.text = observed.text.replace("Mosaic", "café 日本");
+        assert!(observed_async_other(observed, &unicode)
+            .is_some_and(|editor| editor.value == "café 日本" && editor.at_end));
+        assert!(Input::EditAsyncOther {
+            key: OtherEditKey::Submit,
+            seen: unicode
+        }
+        .valid());
         let literal = seen
             .iter()
             .map(|row| row.replace("Mosaic", "Other"))
