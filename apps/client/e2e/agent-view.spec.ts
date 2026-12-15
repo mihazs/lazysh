@@ -541,6 +541,21 @@ test('answers the open Codex question card with the digit of the chosen option, 
 
 const colorQuestion={question:'Pick a color',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]};
 const sizeQuestion={question:'Pick a size',multiple:false,options:[{label:'Small'},{label:'Large'}]};
+test('shows each recorded Codex answer under its question when the result order differs', async ({page}) => {
+  const questions = [{...colorQuestion, id: 'z_color'}, {...sizeQuestion, id: 'a_size'}];
+  const result = JSON.stringify({answers: {a_size: {answers: ['26 cm']}, z_color: {answers: ['Blue']}}});
+  await open(page);
+  await claudeHere(page, {as: {name: 'Codex', agent: 'codex', session: 'codex-thread'}, transcript: {activity: 'idle', messages: [
+    {id: 'a', role: 'assistant', blocks: [{type: 'tool_use', id: 'q1', name: 'request_user_input', text: JSON.stringify({questions}),
+      card: {kind: 'question', questions: [colorQuestion, sizeQuestion]}}]},
+    {id: 'r', role: 'tool', blocks: [{type: 'tool_result', id: 'q1', text: result}]},
+  ]}});
+  await switcher(page).getByRole('button', {name: 'Agent', exact: true}).click();
+  const receipt = agentView(page).getByRole('region', {name: 'Question', exact: true});
+  await expect(receipt.getByRole('listitem')).toHaveText([/Pick a color.*Blue/, /Pick a size.*26 cm/]);
+  await expect(receipt.getByRole('button', {name: 'Show terminal'})).toHaveCount(0);
+});
+
 const askMessages=(questions:object[],result?:string)=>[
   {id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]},
   {id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'AskUserQuestion',text:'{}',card:{kind:'question',questions}}]},
