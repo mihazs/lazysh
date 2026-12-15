@@ -35,7 +35,7 @@ describe('the registry of recorded screens', () => {
   it('never finds the vendor highlighting a dangerous choice by default', () => {
     for (const entry of plain) {
       const found = entry.kind === 'choice' ? read(entry.file) : undefined;
-      if (found) expect(found.options[found.selected].danger, `${entry.file} highlights "${found.options[found.selected].label}"`).not.toBe('dangerous');
+      if (found && found.selected >= 0) expect(found.options[found.selected].danger, `${entry.file} highlights "${found.options[found.selected].label}"`).not.toBe('dangerous');
     }
   });
   it('records that Codex highlights Trust and continue, a caution', () => {

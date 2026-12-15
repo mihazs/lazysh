@@ -1,4 +1,5 @@
 import {liftFolderTrust} from './agentDialogLiftTrust';
+import {liftClaudeHooks} from './agentDialogLiftHooks';
 
 /** A read-only lift of the list dialog Claude Code has open, from the rows of the terminal screen.
  *
@@ -28,9 +29,9 @@ export type LiftedDialog = Readonly<{
   toggle?: 'on' | 'off';
   /** Both focus groups remain visible; a clipped file path never grants a select/toggle action. */
   memory?: MemoryFocus;
-  /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
+  /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card can indicate that the visible list is partial. */
   more?: true;
-  /** A recognized Codex picker advertises additional rows in either direction. */
+  /** A recognized list window advertises additional rows in either direction. */
   listScroll?: Readonly<{previous: boolean; next: boolean}>;
   /** Same title, body, options and footer: the dialog a person saw is the dialog an answer is sent to. */
   signature: string;
@@ -66,6 +67,8 @@ export const clip = (text: string) => text.length > limits.text ? `${text.slice(
 export const liftDialog = (screen: readonly string[]): Lift => {
   const trust = liftFolderTrust('claude', screen);
   if (trust) return trust;
+  const hooks = liftClaudeHooks(screen);
+  if (hooks) return hooks;
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
 };
