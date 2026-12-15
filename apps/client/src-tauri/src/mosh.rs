@@ -1,4 +1,5 @@
 use crate::ssh::{quote, Result, Session, SshError};
+use crate::tmux_jump::{handshake, HandshakeOutput::PrivateReceipt};
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, time::Duration};
 #[cfg(any(
@@ -339,7 +340,7 @@ impl EntryStartup {
                 EntryBinding::Ordinary { marker } => {
                     // Actual child startup evidence only; this grants no tmux/Herdr input authority.
                     startup_stage!("ordinary-receipt-begin");
-                    crate::tmux_jump::handshake(&mut self.channel, &mut self.bytes, marker)
+                    handshake(&mut self.channel, &mut self.bytes, marker, PrivateReceipt)
                         .await
                         .ok_or_else(entry_failed)?;
                     startup_stage!("ordinary-receipt-ok");
@@ -351,7 +352,7 @@ impl EntryStartup {
                 } => {
                     startup_stage!("tmux-receipt-begin");
                     let identity =
-                        crate::tmux_jump::handshake(&mut self.channel, &mut self.bytes, marker)
+                        handshake(&mut self.channel, &mut self.bytes, marker, PrivateReceipt)
                             .await
                             .ok_or_else(entry_failed)?;
                     startup_stage!("tmux-receipt-ok");
@@ -381,7 +382,7 @@ impl EntryStartup {
                 } => {
                     startup_stage!("rmux-receipt-begin");
                     let identity =
-                        crate::tmux_jump::handshake(&mut self.channel, &mut self.bytes, marker)
+                        handshake(&mut self.channel, &mut self.bytes, marker, PrivateReceipt)
                             .await
                             .ok_or_else(entry_failed)?;
                     startup_stage!("rmux-receipt-ok");
@@ -807,6 +808,7 @@ mod tests {
         for (receipt, accepted) in [
             ("owned-nonce\t123\t/dev/pts/7\n", true),
             ("other-nonce\t123\t/dev/pts/7\n", false),
+            ("extra stdout\nowned-nonce\t123\t/dev/pts/7\n", false),
             ("owned-nonce\t0\t/dev/pts/7\n", false),
             ("", false),
         ] {
@@ -836,6 +838,36 @@ mod tests {
             assert_eq!(fixture.private_execs(), 0);
             fixture.closed().await;
         }
+    }
+    #[tokio::test]
+    async fn ordinary_entry_receipt_ignores_stderr_after_launcher_exit() {
+        use crate::ssh::test_support::{ready_lease, unlocked_access};
+        let access = unlocked_access();
+        let lease = ready_lease(&access);
+        let fixture = crate::ssh::guard_admission_fixture(lease.clone()).await;
+        let channel = fixture.channel(&lease).await;
+        channel
+            .exec(true, "owned mosh launcher with delayed stderr")
+            .await
+            .unwrap();
+        let startup = EntryStartup {
+            channel,
+            bytes: Zeroizing::new(Vec::new()),
+            received: 0,
+            status: None,
+            binding: EntryBinding::Ordinary {
+                marker: "owned-nonce".into(),
+            },
+        };
+        startup
+            .bind(
+                &fixture.session,
+                &fixture.session,
+                &lease,
+                tauri::ipc::Channel::new(|_| Ok(())),
+            )
+            .await
+            .unwrap();
     }
     #[tokio::test]
     async fn native_display_marker_cannot_replace_private_receipt_and_pending_entry_cancels() {
