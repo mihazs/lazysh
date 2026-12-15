@@ -26,7 +26,8 @@ class Callback(http.server.BaseHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(('', 0), Callback)
 port = server.server_address[1]
 redirect = 'http://127.0.0.1:%d/oauth/callback' % port
-authorize = idp + '/authorize?' + urllib.parse.urlencode({'client_id': 'fake-cli', 'response_type': 'code', 'redirect_uri': redirect, 'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256'})
+browser_idp = sys.argv[5] if len(sys.argv) > 5 else idp
+authorize = browser_idp + '/authorize?' + urllib.parse.urlencode({'client_id': 'fake-cli', 'response_type': 'code', 'redirect_uri': redirect, 'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256'})
 threading.Thread(target=server.serve_forever, daemon=True).start()
 print('Browser will not be automatically opened.\nPlease visit the following URL:\n\n' + authorize + '\n\nWaiting for authorization...', flush=True)
 if not done.wait(float(sys.argv[4]) if len(sys.argv) > 4 else 20):
