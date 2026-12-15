@@ -3,6 +3,7 @@ import {copyFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HerdrReportingAgent,ReportingAgent,TmuxReportingAgent} from './reportingAgent';
+import {showAgent} from './agentViewScenarios';
 import {ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
@@ -11,9 +12,7 @@ it.each(['tmux','guarded Herdr'] as const)('uploads an image and sends its host 
   const agent=await (kind==='tmux'?TmuxReportingAgent.start(fixture):HerdrReportingAgent.start(fixture)),{browser,gui}=agent;
   await agent.type('first question');
   await browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000});
-  await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
-  const view=await browser.$('section.agent-view:not([hidden])');await view.waitForDisplayed({timeout:20_000});
-  await browser.waitUntil(async()=>(await view.getText()).includes('Answered: first question'),{timeout:30_000});
+  const view=await showAgent(agent,'Answered: first question');
   const draft=await view.$('textarea[aria-label="Draft for this terminal"]');
   await draft.setValue('Describe ');
   await (await view.$('button[aria-label="Add attachment"]')).click();
