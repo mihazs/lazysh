@@ -183,8 +183,11 @@ export class SshFixture {
   }
   /** Run the pinned Zellij of a `zellijBinary` fixture against its private runtime directory only. */
   zellij(args:string[]) {
+    return this.zellijProcess(args).finish('owned Zellij observation',5000);
+  }
+  zellijProcess(args:string[]) {
     if(this.toolNamespace || !this.environment?.XDG_RUNTIME_DIR)throw new Error('Owned Zellij fixture required');
-    return new OwnedProcess(join(this.directory,'bin','zellij'),args,this.directory,this.environment).finish('owned Zellij observation',5000);
+    return new OwnedProcess(join(this.directory,'bin','zellij'),args,this.directory,this.environment);
   }
   static async start(tools?:HerdrTools,options:{privateTtyGroup?:boolean;companion?:boolean;moshBinary?:string;observeMoshBootstraps?:boolean;sharedNavigation?:boolean;ownedReceiverRoot?:boolean;tmuxBinary?:string;rmuxBinary?:string;agentBinary?:string;tmux?:boolean|string;zellijBinary?:string;commands?:Readonly<Record<string,string>>;password?:string;log?:boolean;shellSeconds?:number;exec?:boolean;sftp?:boolean;tmuxSftp?:boolean;acceptEnv?:boolean;agent?:{binary:string;sdk:string}}={}) {
     if((options.password!==undefined || options.log || options.sftp || options.acceptEnv || options.agent) && (tools || options.privateTtyGroup || options.companion || options.moshBinary || options.tmux || options.tmuxBinary || options.rmuxBinary || options.zellijBinary || options.ownedReceiverRoot || options.sharedNavigation))throw new Error('Owned password, log, SFTP and agent fixtures must be the plain loopback sshd');
