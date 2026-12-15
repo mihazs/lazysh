@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.46.3] - 2026-12-15
+
+### Fixed
+
+- **voice:** pin the Parakeet model archive the publisher re-uploaded on 2026-12-14 ([#5027](https://github.com/mihazs/lazysh/pull/5027))
+
 ## [2.46.2] - 2026-12-14
 
 ### Fixed
