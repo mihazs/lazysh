@@ -147,6 +147,26 @@ test('the Mosh fixture falls back after a release download failure and still che
   }
 });
 
+test('both pinned rmux workflows recover a 403 only with their matching asset bytes', async () => {
+  const checks = await document('.github/workflows/checks.yml');
+  const step = checks.jobs['native-linux-runtimes'].steps.find((entry: any) => entry.name === 'Install the pinned official rmux 0.11.0 release outside the checkout');
+  const download = step.run.split('\ntar --extract')[0]
+    .replace(/sha256=[0-9a-f]{64} size=\d+/g, `sha256=${sha} size=${pinned.length}`);
+  for (const [version, asset] of [['0.10.0', '501527632'], ['0.11.0', '817164936']]) {
+    const primary = `https://github.com/Helvesec/rmux/releases/download/v${version}/rmux-${version}-linux-x86_64.tar.gz`;
+    for (const [served, exit] of [[pinned, 0], ['pinned fixture bytez', 1]] as const) {
+      const { directory, cache, run } = await fakeCurl();
+      const result = await run(['bash', '-e', '-c', download], {
+        RUNNER_TEMP: directory, LAZYSH_PINNED_DOWNLOADS: cache, HTTP_STATUS: '403', UNAVAILABLE_URL: primary, LAZYSH_RMUX_FIXTURE_RELEASE: version,
+      }, { served });
+      expect(result.exit).toBe(exit);
+      expect(result.calls).toHaveLength(2);
+      expect(result.calls[0]).toContain(primary);
+      expect(result.calls[1]).toContain(`--header Accept: application/octet-stream https://api.github.com/repos/Helvesec/rmux/releases/assets/${asset}`);
+    }
+  }
+});
+
 test('both Zig downloads allow slow progress and still verify the archive before extraction', async () => {
   const linux = (await document('.github/actions/ghostty-zig/action.yml')).runs.steps;
   const windows = await readFile(join(project, '.github/scripts/windows-terminal-zig.sh'), 'utf8');
