@@ -1,7 +1,7 @@
 import {$, browser} from '@wdio/globals';
 import Page from '../page';
 import {adbFor, APP_PACKAGE} from '../../support/device';
-import {deviceEvidence, hostKeyObservation, hostKeyProblems} from '../../support/hostKeyStage';
+import {deviceEvidence, hostKeyObservation, hostKeyProblems, readHostKeyStage} from '../../support/hostKeyStage';
 
 /** The Connect to <host> dialog and the first-use host key review that follows it. */
 class ConnectDialogComponent extends Page {
@@ -33,17 +33,7 @@ class ConnectDialogComponent extends Page {
     let observed = hostKeyObservation(undefined);
     try {
       await browser.waitUntil(async () => {
-        const current = hostKeyObservation(await browser.execute((problems) => {
-          const shown = (node: Element | null) => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
-          const form = document.querySelector('form .destination')?.closest('form') ?? null;
-          const alert = form?.querySelector('[role="alert"]') ?? null;
-          const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]') ?? null;
-          const problem = alert?.getAttribute('data-connection-problem');
-          return {review: shown(document.querySelector('[data-testid="host-key-fingerprint"]')),
-            form: shown(form) && shown(submit), error: shown(alert), disabled: submit?.disabled ?? false,
-            terminal: shown(document.querySelector('.terminal-canvas')),
-            problem: problems.find(reason => reason === problem) ?? 'unclassified'};
-        }, [...hostKeyProblems]).catch(() => undefined));
+        const current = hostKeyObservation(await browser.execute(readHostKeyStage, [...hostKeyProblems]).catch(() => undefined));
         // A transient unavailable read is not a terminal result and must not erase the last positive sample.
         if (current.stage !== 'unavailable') observed = current;
         return current.stage === 'review' ? await this.fingerprint.isDisplayed().catch(() => false) : current.done;
