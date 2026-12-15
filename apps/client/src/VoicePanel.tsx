@@ -18,7 +18,7 @@ type ParakeetStatus = {
   stage: 'idle'|'downloading'|'preparing'|'loading'|'transcribing'|'removing'|'finishing';
   requestId: string|null; received: number; total: number;
 };
-const PARAKEET_BYTES = 487211443;
+const PARAKEET_BYTES = 488251891;
 function parakeetStatus(value: unknown): ParakeetStatus {
   const status = value as ParakeetStatus;
   if (!status || typeof status.available !== 'boolean' || typeof status.reason !== 'string' || status.reason.length > 1024

@@ -8,15 +8,15 @@ use std::{
 use tempfile::{NamedTempFile, TempDir};
 
 pub const MODEL_ID: &str = "parakeet-tdt-0.6b-v3-int8";
-pub const ARCHIVE_BYTES: u64 = 487_211_443;
-pub const ARCHIVE_SHA256: &str = "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9";
+pub const ARCHIVE_BYTES: u64 = 488_251_891;
+pub const ARCHIVE_SHA256: &str = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1";
 pub const ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
 const PREFIX: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
 const FILES: [(&str, u64, &str); 4] = [
     (
         "encoder.int8.onnx",
-        652_282_294,
-        "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479",
+        653_312_901,
+        "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8",
     ),
     (
         "decoder.int8.onnx",
