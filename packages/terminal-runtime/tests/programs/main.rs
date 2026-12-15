@@ -479,39 +479,45 @@ impl Tmux {
 /// when the test ends, normally or by panic.
 #[test]
 fn a_detached_daemon_does_not_outlive_the_program_guard() {
-    let alive = |pid: &str| running(pid.parse().unwrap());
     let run = |panic: bool| {
         let scratch = Scratch::new(if panic { "daemon-panic" } else { "daemon-ok" });
         let pidfile = scratch.path("daemon.pid");
-        let script = format!(
-            "setsid sleep 300 </dev/null >/dev/null 2>&1 & echo $! > {pidfile:?}; sleep 300"
+        // Force a separate launcher process. The leader of the new session reports
+        // its own PID, which exec preserves when the shell becomes the daemon.
+        let script = r#"setsid --fork /bin/sh -c 'printf "%s\n" "$$" > "$1"; exec sleep 300' daemon "$1" </dev/null >/dev/null 2>&1; exec sleep 300"#;
+        let program = Program::start(
+            Path::new("/bin/sh"),
+            &["-c", script, "launcher", pidfile.to_str().unwrap()],
+            &[],
+            80,
+            24,
         );
-        let body = std::panic::AssertUnwindSafe(|| {
-            let program = Program::start(Path::new("/bin/sh"), &["-c", &script], &[], 80, 24);
-            let pid = loop {
-                if let Ok(pid) = std::fs::read_to_string(&pidfile) {
-                    if !pid.trim().is_empty() {
-                        break pid.trim().to_string();
-                    }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let pid = loop {
+            if let Ok(receipt) = std::fs::read_to_string(&pidfile) {
+                if let Some(pid) = receipt.strip_suffix('\n').and_then(|pid| pid.parse().ok()) {
+                    break pid;
                 }
-                std::thread::sleep(Duration::from_millis(20));
-            };
-            assert!(alive(&pid), "the daemon runs while the program does");
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "detached daemon did not publish its PID"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(running(pid), "the daemon runs while the program does");
+        // SAFETY: getsid only queries the process named in the owned fixture receipt.
+        assert_eq!(unsafe { libc::getsid(pid) }, pid, "the daemon is detached");
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             let _program = program;
             if panic {
                 panic!("test body fails");
             }
-            pid
-        });
-        let result = std::panic::catch_unwind(body);
-        let pid = std::fs::read_to_string(&pidfile)
-            .unwrap()
-            .trim()
-            .to_string();
+        }));
         assert_eq!(result.is_err(), panic);
         assert!(
-            !alive(&pid),
-            "daemon {pid} outlived the test (panic: {panic})"
+            !running(pid),
+            "detached daemon {pid} outlived the test (panic: {panic})"
         );
     };
     run(false);
