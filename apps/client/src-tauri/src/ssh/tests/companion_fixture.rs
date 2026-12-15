@@ -1066,8 +1066,7 @@ async fn update_command_route(session: &Arc<Session>, directory: &Path) {
     );
 }
 
-/// The shipped `lazysh-agent update`, when the current-source build has it: the app's probe and check
-/// run against the real command, not the contract stub. (Its network paths are the command's own tests.)
+/// The app probes the real current-source updater, including when it exists only on PATH.
 async fn shipped_update_command(session: &Arc<Session>, directory: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let candidate = owned_agent_binary();
@@ -1100,6 +1099,29 @@ async fn shipped_update_command(session: &Arc<Session>, directory: &Path) {
         fs::read(&candidate).unwrap(),
         "nothing was replaced"
     );
+
+    let path_agent = directory.join("bin/lazysh-agent");
+    let legacy = path_agent.with_extension("saved");
+    fs::rename(&path_agent, &legacy).unwrap();
+    fs::rename(&agent, &path_agent).unwrap();
+    let before = curl_calls(directory);
+    let installed = owned
+        .install(
+            session.clone(),
+            &access_lease(),
+            crate::companion::install::Route::Host,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(installed).unwrap()["status"],
+        "installed"
+    );
+    assert_eq!((owned.downloads(), curl_calls(directory) - before), (0, 1));
+    let expected = fs::read(&candidate).unwrap();
+    assert_eq!(fs::read(&agent).unwrap(), expected);
+    assert_eq!(fs::read(&path_agent).unwrap(), expected);
+    fs::rename(legacy, path_agent).unwrap();
 }
 /// The bootstrap and the host's own `update` share the agent's installation lock: whichever starts second is
 /// busy (exit 26) and changes nothing, and the first one still finishes.
