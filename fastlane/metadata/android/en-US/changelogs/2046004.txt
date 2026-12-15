@@ -1,0 +1,6 @@
+- submit a verified mirrored Claude draft once from Agent view
+- accept Unicode in Codex Other answers
+- identify connection failures during release lookup
+- preserve the active Codex session when an earlier process exit arrives late
+- stop queued D-pad repeats when the hold changes
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.4

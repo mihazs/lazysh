@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.46.4] - 2026-12-15
+
+### Fixed
+
+- **agents:** submit a verified mirrored Claude draft once from Agent view ([#4687](https://github.com/mihazs/lazysh/pull/4687))
+- **agents:** accept Unicode in Codex Other answers ([#4766](https://github.com/mihazs/lazysh/pull/4766))
+- **companion:** identify connection failures during release lookup ([#4739](https://github.com/mihazs/lazysh/pull/4739))
+- **herdr:** preserve the active Codex session when an earlier process exit arrives late ([#4729](https://github.com/mihazs/lazysh/pull/4729))
+- **terminal:** stop queued D-pad repeats when the hold changes ([#4711](https://github.com/mihazs/lazysh/pull/4711))
+
 ## [2.46.3] - 2026-12-15
 
 ### Fixed
