@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {LoaderCircle,Play} from 'lucide-react';
 import type {AccessLease,bindProtectedInvoke} from './access';
 import {captureUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
@@ -59,9 +59,33 @@ export default function AgentComposerTerminal({sessionId,invoke,access,cwd,targe
 /** After a success: where the command runs and a button that selects that tab, then shows the terminal. */
 export function QuickTerminalStarted({sessionId,invoke,target,started,onOpenTerminal}:{sessionId:string;invoke:Invoke;target:QuickTerminalTarget;started:{name:string;tab?:string};onOpenTerminal?:()=>void}) {
   useUi();
-  return <p role="status" className="agent-composer-note">{t('agentTerminalStarted',{name:started.name})}{onOpenTerminal && <> <button type="button" className="subtle-button" onClick={()=>{
-    const show=()=>onOpenTerminal();
-    if(!started.tab)return show();
-    void invoke('terminal_tab_focus',{sessionId,multiplexer:target.multiplexer,tab:started.tab}).catch(()=>undefined).then(show);
-  }}>{t('agentTerminalShow')}</button></>}</p>;
+  const [focusing,setFocusing]=useState(false);
+  const [failure,setFailure]=useState<UiErrorCause>();
+  const pending=useRef(false);
+  const {tab,name}=started;
+  const {multiplexer}=target;
+  useLayoutEffect(()=>()=>{pending.current=false;},[]);
+
+  async function show() {
+    if(!onOpenTerminal || pending.current)return;
+    if(!tab) {
+      // Zellij selects the tab during creation, even on versions that omit its ID.
+      if(multiplexer.kind==='zellij')onOpenTerminal();
+      return;
+    }
+    pending.current=true;
+    setFocusing(true);
+    setFailure(undefined);
+    const error=await invoke('terminal_tab_focus',{sessionId,multiplexer,tab}).then(()=>undefined,captureUiError);
+    if(!pending.current)return;
+    pending.current=false;
+    setFocusing(false);
+    if(error===undefined)onOpenTerminal();
+    else setFailure(error);
+  }
+
+  return <>
+    <p role="status" className="agent-composer-note">{t('agentTerminalStarted',{name})}{onOpenTerminal && (tab || multiplexer.kind==='zellij') && <> <button type="button" className="subtle-button" disabled={focusing} onClick={()=>void show()}>{t('agentTerminalShow')}</button></>}</p>
+    {failure!==undefined && <p role="alert" className="agent-composer-note">{t('agentTerminalFailedFocus',{message:uiErrorText(failure)})}</p>}
+  </>;
 }

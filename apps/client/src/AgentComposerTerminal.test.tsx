@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {invoke} from '@tauri-apps/api/core';
 import AgentComposer from './AgentComposer';
 import {bindProtectedInvoke,captureAccess} from './access';
@@ -51,6 +51,53 @@ it('runs the command in a new tab in the agent folder, once, with progress, then
   fireEvent.click(screen.getByRole('button',{name:t('agentTerminalShow')}));
   await waitFor(()=>expect(shown).toHaveBeenCalledTimes(1));
   expect(calls('terminal_tab_focus')).toEqual([{sessionId:'ssh',multiplexer,tab:'@4'}]);
+});
+
+it('keeps the draft in Agent view when focus fails and retries only the selection',async()=>{
+  let refused=true;
+  reply=command=>command==='terminal_tab_run'?Promise.resolve({tab:'@4'}):command==='terminal_tab_focus'
+    ? (refused?Promise.reject('tab closed'):Promise.resolve(null)):undefined;
+  mount();
+  const draft=screen.getByRole('textbox',{name:t('chatDraftLabel')}) as HTMLTextAreaElement;
+  fireEvent.change(draft,{target:{value:'keep my draft'}});
+  fireEvent.change(open(),{target:{value:'make'}});
+  fireEvent.click(run());
+  const show=await screen.findByRole('button',{name:t('agentTerminalShow')});
+  await act(async()=>{fireEvent.click(show);});
+  expect(shown).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toContain('tab closed');
+  expect(draft.value).toBe('keep my draft');
+
+  refused=false;
+  fireEvent.click(show);
+  await waitFor(()=>expect(shown).toHaveBeenCalledTimes(1));
+  expect(calls('terminal_tab_focus')).toHaveLength(2);
+  expect(calls('terminal_tab_run')).toHaveLength(1);
+});
+
+it('ignores a pending selection when the command status is replaced',async()=>{
+  reply=command=>command==='terminal_tab_run'?Promise.resolve({tab:'@4'}):command==='terminal_tab_focus'
+    ? new Promise(resolve=>{release=resolve;}):undefined;
+  mount();
+  fireEvent.change(open(),{target:{value:'make'}});
+  fireEvent.click(run());
+  const show=await screen.findByRole('button',{name:t('agentTerminalShow')});
+  fireEvent.click(show);
+  fireEvent.click(show);
+  open();
+  await act(async()=>release(null));
+  expect(shown).not.toHaveBeenCalled();
+  expect(calls('terminal_tab_focus')).toHaveLength(1);
+});
+
+it('opens the tab selected by Zellij when creation returns no tab ID',async()=>{
+  reply=command=>command==='terminal_tab_run'?Promise.resolve({tab:null}):undefined;
+  mount({quickTerminal:{multiplexer:{kind:'zellij',name:'work'}}});
+  fireEvent.change(open(),{target:{value:'ls'}});
+  fireEvent.click(run());
+  fireEvent.click(await screen.findByRole('button',{name:t('agentTerminalShow')}));
+  expect(shown).toHaveBeenCalledTimes(1);
+  expect(calls('terminal_tab_focus')).toHaveLength(0);
 });
 
 it('sends the Herdr workspace and keeps the panel open with an alert when the command did not start',async()=>{
