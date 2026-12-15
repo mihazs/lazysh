@@ -476,12 +476,16 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   ]:[];
   const blockingSupported=!!blockingScreen&&control?.blockingNotes===true&&(blockingScreen.page?.total===1||control.blockingPages===true);
   const unavailableNotes=!!blockingScreen&&!blockingSupported&&!blockingScreen.notes&&blockingScreen.confirmation===undefined;
+  const hookEvents=dialog?.id==='claude-hook-events';
+  const [listAbove, listBelow] = hookEvents ? ['agentPickerHookEventsAbove', 'agentPickerHookEventsBelow'] as const
+    : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
+    : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
   const actions = [
-    ...dialog?.listScroll?.previous ? [{id: 'list-previous', label: t(dialog.id==='theme'?'agentPickerThemeAbove':'agentPickerModelAbove'), disabled: busy, onClick: () => void answer('previous')}] : [],
-    ...dialog?.listScroll?.next ? [{id: 'list-next', label: t(dialog.id==='theme'?'agentPickerThemeBelow':'agentPickerModelBelow'), disabled: busy, onClick: () => void answer('next')}] : [],
+    ...dialog?.listScroll?.previous ? [{id: 'list-previous', label: t(listAbove), disabled: busy, onClick: () => void answer('previous')}] : [],
+    ...dialog?.listScroll?.next ? [{id: 'list-next', label: t(listBelow), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
-    ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t(hookEvents||dialog.id==='claude-hook-matchers'?'navigationBack':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
   if(blockingScreen&&terminal&&!ownCard&&(blockingSupported||blockingScreen.notes||blockingScreen.confirmation!==undefined||asyncOnly||!dialog))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={blockingSupported} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||blockingSupported&&!!blockingAnswerer),false)} reconnect={reconnect}/>;

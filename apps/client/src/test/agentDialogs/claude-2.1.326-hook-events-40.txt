@@ -1,0 +1,19 @@
+  Hook events
+  33 events · 0 with hooks
+
+  ❯ PreToolUse
+    Before tool execution
+    PostToolUse
+    After tool execution
+    PostToolUseFailure
+    After tool execution fails
+    PostToolBatch
+    After a batch of tool calls resol…
+    PermissionDenied
+    After auto mode denies a tool call
+    Notification
+    When notifications are sent
+
+    ↓ 27 more
+
+  Enter to open · Esc to go back
