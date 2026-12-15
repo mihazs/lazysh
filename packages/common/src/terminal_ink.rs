@@ -1,7 +1,7 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: GPL-3.0-or-later
 //! The visible screen of the pane an agent runs in, as Herdr (`agent read --format ansi`) and Zellij (`dump-screen --ansi`) print it,
 //! read as rows of text and where that text is faint (#4121). The Agent view tells a suggested next prompt, which Claude Code draws in
-//! faint text (SGR 2), from text somebody typed; the text alone cannot. Nothing else of a style leaves this module.
+//! faint text (SGR 2), from text somebody typed; the text alone cannot. The inverse-cell proof is consumed only by guarded editor actions.
 
 /// Rows and columns of the screen read: a terminal is far smaller, so more is not a screen.
 pub const SCREEN_ROWS: usize = 200;
@@ -13,17 +13,22 @@ pub const SCREEN_COLUMNS: usize = 400;
 pub struct HostScreen {
     pub rows: Vec<String>,
     pub ink: Vec<String>,
+    // Internal strict proof only; the renderer wire wrapper omits this.
+    pub inverse_cells: Option<Vec<(usize, usize)>>,
 }
 
 impl HostScreen {
     /// The screen of `output`: text with escape sequences taken out and the faint state (SGR 2, until 0 or 22) tracked across them.
     /// Colours, other attributes, hyperlinks and any other sequence are dropped.
     pub fn parse(output: &str) -> Self {
-        let mut faint = false;
+        let (mut faint, mut inverse) = (false, false);
+        let mut inverse_cells = Vec::new();
+        let mut complete = !output.is_empty() && output.lines().count() <= SCREEN_ROWS;
         let (rows, ink) = output
             .lines()
             .take(SCREEN_ROWS)
-            .map(|line| {
+            .enumerate()
+            .map(|(y, line)| {
                 let (mut text, mut ink, mut width) = (String::new(), String::new(), 0);
                 let mut chars = line.chars().peekable();
                 while let Some(c) = chars.next() {
@@ -35,26 +40,38 @@ impl HostScreen {
                                 })
                                 .collect();
                                 if chars.next() == Some('m') {
-                                    faint = sgr(&params, faint);
+                                    (faint, inverse) = sgr(&params, faint, inverse);
+                                } else {
+                                    complete = false;
                                 }
                             }
                             Some(']') => {
                                 // An operating system command ends at BEL or ST (ESC \).
+                                let mut terminated = false;
                                 while let Some(c) = chars.next() {
                                     if c == '\u{7}' || (c == '\u{1b}' && chars.next() == Some('\\'))
                                     {
+                                        terminated = true;
                                         break;
                                     }
                                 }
+                                complete &= terminated;
                             }
-                            _ => {}
+                            _ => complete = false,
                         }
                         continue;
                     }
                     if width == SCREEN_COLUMNS {
+                        complete = false;
                         continue;
                     }
+                    if inverse && inverse_cells.len() < 2 {
+                        inverse_cells.push((width, y));
+                    }
                     width += 1;
+                    if c.is_control() {
+                        complete = false;
+                    }
                     let c = if c.is_control() { ' ' } else { c };
                     text.push(c);
                     ink.push(match (c.is_whitespace(), faint) {
@@ -67,19 +84,28 @@ impl HostScreen {
                 (text, ink)
             })
             .unzip();
-        Self { rows, ink }
+        Self {
+            rows,
+            ink,
+            inverse_cells: complete.then_some(inverse_cells),
+        }
     }
 }
 
 /// The faint state after one SGR sequence's parameters: 2 sets it, 0 (also none) and 22 clear it, and the arguments of the extended
 /// colours (`38;5;n`, `38;2;r;g;b`, and 48, 58) are skipped so a colour number never reads as an attribute.
-fn sgr(params: &str, mut faint: bool) -> bool {
+fn sgr(params: &str, mut faint: bool, mut inverse: bool) -> (bool, bool) {
     let mut params = params.split(';');
     while let Some(param) = params.next() {
         match param {
-            "" | "0" => faint = false,
+            "" | "0" => {
+                faint = false;
+                inverse = false;
+            }
             "22" => faint = false,
             "2" => faint = true,
+            "7" => inverse = true,
+            "27" => inverse = false,
             "38" | "48" | "58" => {
                 let skip = match params.next() {
                     Some("5") => 1,
@@ -91,7 +117,7 @@ fn sgr(params: &str, mut faint: bool) -> bool {
             _ => {}
         }
     }
-    faint
+    (faint, inverse)
 }
 
 #[cfg(test)]
@@ -121,6 +147,30 @@ mod tests {
             .all(|row| row.chars().count() == SCREEN_COLUMNS));
         assert!(screen.ink.iter().all(|ink| ink.len() == SCREEN_COLUMNS));
         assert_eq!(HostScreen::parse(""), HostScreen::default());
+    }
+
+    #[test]
+    fn strict_inverse_proof_retains_the_virtual_blank_without_changing_ink() {
+        let screen = HostScreen::parse("❯\u{a0}owned mirror\u{1b}[7m \u{1b}[0m\n");
+        assert_eq!(screen.rows[0], "❯\u{a0}owned mirror ");
+        assert_eq!(screen.ink[0], "t ttttt tttttt");
+        assert_eq!(screen.inverse_cells, Some(vec![(14, 0)]));
+        let middle = HostScreen::parse("❯\u{a0}owned \u{1b}[7mm\u{1b}[27mirror\n");
+        assert_eq!(middle.inverse_cells, Some(vec![(8, 0)]));
+        assert_eq!(
+            HostScreen::parse("\u{1b}[38;5;7mcolor\u{1b}[0m").inverse_cells,
+            Some(vec![])
+        );
+        assert_eq!(
+            HostScreen::parse("\u{1b}[7mxx ").inverse_cells,
+            Some(vec![(0, 0), (1, 0)])
+        );
+        assert_eq!(HostScreen::parse("x\u{1b}[7").inverse_cells, None);
+        assert_eq!(HostScreen::parse("x\u{1b}[2J").inverse_cells, None);
+        assert_eq!(
+            HostScreen::parse("x\u{1b}]8;;truncated").inverse_cells,
+            None
+        );
     }
 
     #[test]
