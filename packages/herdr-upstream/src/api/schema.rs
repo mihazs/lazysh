@@ -232,6 +232,12 @@ pub enum Method {
     PaneReportAgent(PaneReportAgentParams),
     #[serde(rename = "pane.report_agent_session")]
     PaneReportAgentSession(PaneReportAgentSessionParams),
+    #[serde(skip)]
+    #[schemars(skip)]
+    VerifiedCodexSession {
+        params: PaneReportAgentSessionParams,
+        lineage: crate::guarded_input::session_generation::PeerLineage,
+    },
     #[serde(rename = "pane.report_metadata")]
     PaneReportMetadata(PaneReportMetadataParams),
     #[serde(rename = "pane.clear_agent_authority")]

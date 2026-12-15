@@ -1,3 +1,4 @@
+// Modified by lazysh: classify a locally verified session report as a UI change.
 pub mod client;
 mod event_hub;
 pub mod schema;
@@ -66,6 +67,7 @@ pub(crate) fn request_changes_ui(request: &Request) -> bool {
             | Method::PaneRename(_)
             | Method::PaneReportAgent(_)
             | Method::PaneReportAgentSession(_)
+            | Method::VerifiedCodexSession { .. }
             | Method::PaneReportMetadata(_)
             | Method::PaneClearAgentAuthority(_)
             | Method::PaneReleaseAgent(_)

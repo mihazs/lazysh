@@ -1,3 +1,4 @@
+// Modified by lazysh: expose Unix socket peer lineage for managed session reports.
 //! Platform-specific process and filesystem operations.
 //!
 //! Centralizes OS-dependent behavior behind a clean boundary so core
@@ -445,7 +446,8 @@ pub(crate) mod unix_image_files;
 #[cfg(unix)]
 pub(crate) use unix_common::{
     begin_cli_output, end_cli_output, forward_remote_bridge_stdio, ignore_server_hangup,
-    local_stream_peer_description, spawn_server_signal_monitor, RemoteBridgeWake,
+    local_stream_peer_description, local_stream_peer_lineage, spawn_server_signal_monitor,
+    RemoteBridgeWake,
 };
 
 mod client_state;
