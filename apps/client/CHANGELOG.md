@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.46.3
+
+### Patch Changes
+
+- fix(voice): pin the Parakeet model archive the publisher re-uploaded on 2026-12-14 ([#5027](https://github.com/mihazs/lazysh/pull/5027))
+
+  <details><summary>Details</summary>
+
+  The Parakeet model download failed again after upstream replaced the sherpa-onnx archive on 2026-12-14 with a new encoder. The app now accepts the re-uploaded archive (488,251,891 bytes) and its new encoder, and still verifies the whole archive and every extracted file.
+
+  </details>
+
 ## 2.46.2
 
 ### Patch Changes

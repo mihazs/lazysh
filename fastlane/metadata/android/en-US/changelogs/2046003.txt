@@ -1,0 +1,2 @@
+- pin the Parakeet model archive the publisher re-uploaded on 2026-12-14
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.3
