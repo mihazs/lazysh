@@ -159,6 +159,7 @@ pub(crate) fn input_guard(
                 true,
             )
         }),
+        program,
     )
 }
 fn input_guard_for(
@@ -168,6 +169,7 @@ fn input_guard_for(
     pane: &str,
     bracketed: bool,
     caret: Option<(VirtualCaret, bool)>,
+    program: Option<&str>,
 ) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
@@ -1541,6 +1543,7 @@ impl Control {
             &target.pane_id,
             false,
             Some((caret, false)),
+            None,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let key = format!(
@@ -3265,6 +3268,31 @@ mod tests {
         assert!(command.contains("OWNED_MARKER:ok"));
         assert!(command.contains("OWNED_MARKER:gone"));
         assert!(!command.contains("send-keys"));
+    }
+
+    #[test]
+    fn input_guard_names_the_program_only_when_asked_and_a_mirrored_prompt_never_does() {
+        let identity = Identity::from_pty(4242, std::path::Path::new("/dev/pts/7")).unwrap();
+        let guard = |program| input_guard(&identity, "$1", "@2", "%3", false, None, program);
+        assert!(guard(Some("codex")).contains("#{==:#{pane_current_command},codex}"));
+        assert!(!guard(None).contains("pane_current_command"));
+        let caret = VirtualCaret {
+            x: 1,
+            y: 2,
+            width: 80,
+            height: 24,
+        };
+        let mirrored = input_guard_for(
+            &identity,
+            "$1",
+            "@2",
+            "%3",
+            false,
+            Some((caret, false)),
+            None,
+        );
+        assert_eq!(mirrored.matches("pane_current_command").count(), 1);
+        assert!(mirrored.contains("#{==:#{pane_current_command},claude}"));
     }
 
     #[test]
