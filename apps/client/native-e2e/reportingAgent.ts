@@ -172,8 +172,9 @@ export class TmuxReportingAgent extends ReportingAgent {
   private constructor(gui:NativeGui,ssh:SshFixture,browser:Browser,terminal:ReportingAgent['terminal'],readonly name:string,private readonly flavour:'claude'|'opencode') {super(gui,ssh,browser,terminal);}
 
   watchBinding() {
-    if(this.flavour!=='opencode' || !this.initialPane)return false;
-    return this.browser.execute(watchNativeBinding,opencodeSession,this.initialPane).catch(()=>false);
+    if(!this.initialPane)return false;
+    const openCode=this.flavour==='opencode';
+    return this.browser.execute(watchNativeBinding,openCode?opencodeSession:session,this.initialPane,openCode?'OpenCode':'Claude Code').catch(()=>false);
   }
 
   finishBinding() {return this.browser.execute(finishNativeBinding).catch(()=>undefined);}

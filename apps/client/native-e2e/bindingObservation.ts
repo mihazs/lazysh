@@ -5,7 +5,7 @@ type WebFetch=(resource:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;
 type ObserverWindow=Omit<Window,'fetch'> & {fetch:WebFetch;ownedBindingObservation?:{result:BindingObservation;stop:()=>void}};
 
 /** Runs inside the private WebView. Keeps counts and comparisons only, leaving the native promises untouched. */
-export function watchNativeBinding(expectedSession:string,expectedPane:string) {
+export function watchNativeBinding(expectedSession:string,expectedPane:string,expectedAgent:string) {
   const host=window as ObserverWindow;
   const bridge=Reflect.get(host,'__TAURI_INTERNALS__');
   if(typeof bridge?.convertFileSrc!=='function')return false;
@@ -62,7 +62,7 @@ export function watchNativeBinding(expectedSession:string,expectedPane:string) {
       }
       if(value?.schemaVersion!==1 || !Array.isArray(value.sessions) || value.sessions.length>100)return setState('invalid');
       const rows=value.sessions as {agent?:unknown;sessionId?:unknown;paneId?:unknown;paneServer?:unknown}[];
-      const fixtures=rows.filter(row=>row?.agent==='OpenCode' && row.sessionId===expectedSession);
+      const fixtures=rows.filter(row=>row?.agent===expectedAgent && row.sessionId===expectedSession);
       const sameServer=(row:{paneServer?:unknown})=>row.paneServer===undefined || row.paneServer==='tmux:default';
       const fixture=fixtures[0];
       const fixtureReport=fixtures.length>1?'duplicate'
