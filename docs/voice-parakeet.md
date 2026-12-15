@@ -7,18 +7,18 @@ it unavailable. Standalone runtime builds do not establish product support.
 Language detection is automatic: this runtime has no forced-language option.
 
 Select Parakeet and explicitly download its model. Viewing status or selecting
-the engine never downloads weights. The sole archive is 487,211,443 bytes, from
+the engine never downloads weights. The sole archive is 488,251,891 bytes, from
 the sherpa-onnx publisher, with the runtime's fixed SHA-256. No caller-selected
 URL, filesystem path, ONNX file, or checksum is accepted. Archive verification
 and extraction validate the pinned files before publishing without replacement.
 To download again, explicitly Remove then Download. Whisper's three-model and
 160 MiB limits remain unchanged.
 
-Allow **1,644,999,670 bytes** of peak disk space: the installed download, private
+Allow **1,648,111,173 bytes** of peak disk space: the installed download, private
 verification snapshot, and four extracted files can coexist. The manager checks
 the free space of the model's filesystem before it downloads, and again before it
 prepares an archive stored by an earlier run (which needs the peak minus the
-487,211,443 bytes already stored). It refuses with "Parakeet needs about 1.6 GB of
+488,251,891 bytes already stored). It refuses with "Parakeet needs about 1.6 GB of
 free storage to prepare its model" instead of starting; disk-full errors during a
 transfer still fail explicitly. One private native cache lock prevents another app process from
 modifying live model storage. On Linux the cache is private by owner and mode

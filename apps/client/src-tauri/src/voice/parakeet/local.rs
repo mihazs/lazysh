@@ -31,7 +31,7 @@ const CANCELLED: &str = "Parakeet result cancelled; native work may still be fin
 const ARCHIVE_NAME: &str = "parakeet-v3-int8.tar.bz2";
 /// Peak extra disk use while installing: the download, the private verification snapshot and the four extracted
 /// files coexist (docs/voice-parakeet.md). Preparing an already stored archive needs only the last two.
-const PEAK_DISK_BYTES: u64 = 1_644_999_670;
+const PEAK_DISK_BYTES: u64 = 1_648_111_173;
 const PUBLISH_FAILED: &str = "Cannot install Parakeet model; destination may already exist";
 // The release asset URL is mutable upstream; a replaced archive must read as such, not as a network fault.
 const REPUBLISHED: &str = "The downloaded Parakeet archive does not match the one this lazysh version pins, so nothing was installed. The publisher may have replaced it; if this persists, update lazysh";
