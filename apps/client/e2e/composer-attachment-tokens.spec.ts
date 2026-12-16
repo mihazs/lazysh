@@ -1,8 +1,8 @@
 import {expect,test,type Page} from '@playwright/test';
 import {connectAttachmentTerminal} from './fixtures/attachmentTerminal';
 
-async function connect(page:Page,uploadedPath?:string) {
-  await connectAttachmentTerminal(page,{nonce:'c'.repeat(64),uploadedPath,ready:'\x1b[?2004lcomposer-ready'});
+async function connect(page:Page,options:{uploadedPath?:string;local?:'supported'|'unsupported'}={}) {
+  await connectAttachmentTerminal(page,{nonce:'c'.repeat(64),...options,ready:'\x1b[?2004lcomposer-ready'});
   await expect(page.locator('.xterm-screen')).toContainText('composer-ready');
 }
 const steps=()=>window.attachmentTerminal.writes.map(write=>write.steps??[write.data]);
@@ -62,11 +62,33 @@ test('attached images become numbered inline chips that delete atomically and ex
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await expect.poll(()=>page.evaluate(steps)).toEqual([["compare '/tmp/lazysh/before.png' '/tmp/lazysh/after.png'  ",'\r']]);
   // Each upload asked the host for its default private /tmp copy, sending only the file name.
-  expect(await page.evaluate(()=>window.attachmentTerminal.uploads)).toEqual(['before.png','after.png','notes.txt'].map(path=>({path,temporary:true})));
+  expect(await page.evaluate(()=>window.attachmentTerminal.uploads)).toEqual(['before.png','after.png','notes.txt'].map(path=>({sessionId:'ssh:attachment-terminal',path,temporary:true})));
   // The next draft numbers its attachments from one again.
   await page.getByRole('button',{name:'Compose',exact:true}).click();
   await attachFromComposer(page,png('again.png'));
   await expect(editor(page)).toHaveValue('[Image #1] ');
+});
+
+test('the supported local composer stages a file and sends only on explicit Send',async({page})=>{
+  await connect(page,{local:'supported',uploadedPath:'/tmp/lazysh/local notes.txt'});
+  await page.getByRole('button',{name:'Compose',exact:true}).click();
+  await editor(page).fill('cat');
+  await attachFromComposer(page,{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local notes')});
+
+  await expect(editor(page)).toHaveValue('cat [File #1] ');
+  expect(await page.evaluate(()=>window.attachmentTerminal.uploads)).toEqual([{sessionId:'local:attachment-terminal',path:'notes.txt',temporary:true}]);
+  expect(await page.evaluate(steps)).toEqual([]);
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.attachmentTerminal.writes.map(({sessionId,steps})=>({sessionId,steps})))).toEqual([
+    {sessionId:'local:attachment-terminal',steps:["cat '/tmp/lazysh/local notes.txt' ",'\r']},
+  ]);
+});
+
+test('the local composer omits Attach when its target cannot upload',async({page})=>{
+  await connect(page,{local:'unsupported'});
+  await page.getByRole('button',{name:'Compose',exact:true}).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(page.locator('.terminal-composer-sheet').getByRole('button',{name:'Attach',exact:true})).toHaveCount(0);
 });
 
 test('the chip remove control releases its attachment',async({page})=>{
@@ -98,7 +120,7 @@ test('token text the user typed is never captured, and retyped token text restor
 });
 
 test('a forged upload path is refused before it reaches the draft',async({page})=>{
-  await connect(page,'/host/unsafe\x9b201~path');
+  await connect(page,{uploadedPath:'/host/unsafe\x9b201~path'});
   await page.getByRole('button',{name:'Compose',exact:true}).click();
   await editor(page).fill('keep');
   await uploadFromComposer(page,png('forged.png'));
