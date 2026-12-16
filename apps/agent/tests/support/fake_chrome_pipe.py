@@ -240,10 +240,30 @@ def pipe_messages():
 
 
 def run(messages):
+    starts = 0
+    delayed_start = None
+
+    def refuse_start(id):
+        send({"id": id, "error": {"code": -32000, "message": "private capture error fixture"}})
+
     for raw in messages:
         commands.write(raw + "\n")
         commands.flush()
         message = json.loads(raw)
+        if message["method"] == "Page.startScreencast":
+            starts += 1
+            if mode == "refuse-capture" or (mode == "refuse-resumed-capture" and starts == 2):
+                refuse_start(message["id"])
+                continue
+            if starts == 1 and mode in ("late-capture-on-pause", "late-capture-on-restart"):
+                delayed_start = message["id"]
+                continue
+        if delayed_start is not None and message["method"] == {
+            "late-capture-on-pause": "Page.stopScreencast",
+            "late-capture-on-restart": "Page.startScreencast",
+        }.get(mode):
+            refuse_start(delayed_start)
+            delayed_start = None
         result, after = handle(message)
         if result is None:
             send({"id": message["id"], "error": {"code": -32601, "message": "not found"}})

@@ -112,6 +112,7 @@ it('shows the page title and address as text, never as markup', async () => {
 it.each([
   ['PageClosed', undefined, 'The page was closed on the host.'],
   ['BrowserExited', undefined, 'The browser on the host exited.'],
+  ['CaptureStartRefused', 'private capture error fixture', 'The browser on the host refused to start sharing the page.'],
   ['BrowserStalled', undefined, 'The browser on the host stopped responding and was ended.'],
   ['PageCrashed', undefined, 'The page crashed on the host.'],
   ['BrowserNotFound', undefined, 'No Chrome or Chromium was found on this host. Install one or put it on the PATH.'],
