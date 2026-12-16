@@ -1,0 +1,9 @@
+
+@rows codex-0.175.0-signin-narrow 2-4
+@rows codex-0.174.0-signin-other 3-11
+     Connect using your Google Cloud
+credentials
+@rows codex-0.174.0-signin-other 13-14
+     Choose a saved configuration or
+create a new one
+@rows codex-0.174.0-signin-other 16-18

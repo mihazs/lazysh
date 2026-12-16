@@ -1,0 +1,10 @@
+
+  Welcome to Codex, OpenAI's
+command-line coding agent
+@rows codex-0.174.0-signin 2-5
+     Usage included with Plus, Pro,
+Business, and Enterprise plans
+@rows codex-0.174.0-signin 7-8
+     Sign in from another device with a
+one-time code
+@rows codex-0.174.0-signin 10-14

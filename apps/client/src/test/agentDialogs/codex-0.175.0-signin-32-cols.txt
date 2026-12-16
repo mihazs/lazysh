@@ -1,0 +1,15 @@
+
+@rows codex-0.175.0-signin-narrow 2-4
+  Choose how you want to use
+Codex.
+@rows codex-0.174.0-signin 4-5
+     Usage included with Plus,
+Pro, Business, and Enterprise
+plans
+@rows codex-0.174.0-signin 7-8
+     Sign in from another device
+with a one-time code
+@rows codex-0.174.0-signin 10-11
+     Use an API key or another
+provider
+@rows codex-0.174.0-signin 13-14
