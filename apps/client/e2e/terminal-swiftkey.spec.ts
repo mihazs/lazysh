@@ -4,6 +4,7 @@ import {requestedBackend} from '../src/e2eTerminalBackend';
 import {mountNativeSurface,nativeInput} from './fixtures/nativeSurfacePage';
 import {fingerDrag,rowHeight} from './fixtures/terminalHistory';
 import {onAdapter,terminalBounds} from './fixtures/terminalState';
+import {touchscreen} from './fixtures/touchscreen';
 import {esc,keyboard,line,open,state,swiftkeyUserAgent,typeWord,type Ime} from './fixtures/swiftkeyKeyboard';
 import {recordedTraces,type RecordedEvent} from './fixtures/swiftkeyTraces';
 
@@ -256,6 +257,34 @@ async function replay(page:Page,events:readonly RecordedEvent[]) {
     await pause(30);
   },[...events]);
 }
+test('a gesture resumes when the keyboard erases its whole preedit without compositionend',async({page},testInfo)=>{
+  await page.addInitScript(()=>localStorage.setItem('lazysh.preferences.v1',JSON.stringify({
+    version:1,bodyGestures:{swipeLeft:'escape'},
+  })));
+  await open(page);
+  const touch=await touchscreen(page,testInfo);
+  const canvas=(await page.locator('.terminal-canvas').boundingBox())!;
+  const x=canvas.x+canvas.width/2,y=canvas.y+canvas.height/2;
+  const swipe=()=>touch.gesture([{x,y}],[{x:x-100,y}]);
+  const wire=async()=>(await state(page)).writes.join('');
+  const {events}=recordedTraces.composedWordErased;
+  const deleting=events.findIndex(([type,inputType])=>type==='beforeinput'&&inputType==='deleteContentBackward')-1;
+
+  const deletion=events.slice(deleting,deleting+4);
+  await replay(page,events.slice(0,deleting));
+  // A release alone cannot stand in for the deletion and retire an unfinished preedit.
+  await replay(page,[deletion[3]]);
+  expect(await wire()).toBe('hi ');
+  await swipe();
+  expect(await wire()).toBe('hi ');
+
+  // The recording has no compositionend here. Stop at the delete's non-composing key release.
+  await replay(page,deletion);
+  expect(await wire()).toBe('hi ');
+  await swipe();
+  await expect.poll(wire).toBe('hi \x1b');
+});
+
 for(const [name,trace] of Object.entries(recordedTraces))
   test(`recorded Android WebView trace ${name} (${trace.calls}) puts exactly the typed line on the wire`,async({page})=>{
     await open(page);
