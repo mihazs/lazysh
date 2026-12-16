@@ -155,3 +155,43 @@ it('keeps the recorded API failure and native recovery guidance in Agent view',(
   }
   expect(show).not.toHaveBeenCalled();
 });
+
+const codexReceiptQuestions = [
+  {question: 'How much detail?', options: [{label: 'Detailed'}], multiple: false},
+  {question: 'Which format?', options: [{label: 'JSON'}], multiple: false},
+];
+const codexReceiptInput = (ids: readonly string[]) => JSON.stringify({
+  questions: codexReceiptQuestions.map(({question}, index) => ({question, id: ids[index]})),
+});
+const codexReceiptResult = JSON.stringify({
+  answers: {a_format: {answers: ['Plain text']}, z_detail: {answers: ['Detailed']}},
+});
+
+it('matches recorded Codex answers to the form by ID in presentation order', () => {
+  render(<ChatCard inline answered card={{kind: 'question', questions: codexReceiptQuestions}}
+    body={codexReceiptInput(['z_detail', 'a_format'])} result={codexReceiptResult}/>);
+  const [detail, format] = screen.getAllByRole('listitem');
+  expect(within(detail).getByText('How much detail?')).toBeTruthy();
+  expect(within(detail).getByText('Detailed')).toBeTruthy();
+  expect(within(format).getByText('Which format?')).toBeTruthy();
+  expect(within(format).getByText('Plain text')).toBeTruthy();
+});
+
+it.each([
+  ['when the IDs are missing', undefined],
+  ['when the IDs are duplicated', codexReceiptInput(['a_format', 'a_format'])],
+  ['when an ID is unmatched', codexReceiptInput(['missing', 'a_format'])],
+])('keeps the original result visible without assigning answers %s', (_case, body) => {
+  render(<ChatCard inline answered card={{kind: 'question', questions: codexReceiptQuestions}}
+    body={body} result={codexReceiptResult}/>);
+  expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  expect(screen.getByText(codexReceiptResult)).toBeTruthy();
+});
+
+it.each([
+  ['legacy Codex', '{"answers":{"old_id":{"answers":["Detailed"]}}}'],
+  ['Claude', 'User has answered your questions: "How much detail?"="Detailed".'],
+])('keeps a recorded %s answer readable', (_agent, result) => {
+  render(<ChatCard inline answered card={{kind: 'question', questions: codexReceiptQuestions.slice(0, 1)}} result={result}/>);
+  expect(within(screen.getByRole('listitem')).getByText('Detailed')).toBeTruthy();
+});
