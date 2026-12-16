@@ -1,5 +1,31 @@
 # @lazysh/agent
 
+## 2.47.0
+
+### Patch Changes
+
+- fix(agents): resume live transcript updates promptly after quiet checks ([#4916](https://github.com/mihazs/lazysh/pull/4916))
+
+  <details><summary>Details</summary>
+
+  After a costly history check cools down, an unchanged transcript returns to the normal watch interval. The companion still pauses after expensive checks and sends heartbeats during those waits.
+
+  </details>
+- fix(browser): show static Chromium pages and isolated changes with Data saver ([#4943](https://github.com/mihazs/lazysh/pull/4943))
+
+  <details><summary>Details</summary>
+
+  Data saver keeps its frame size, JPEG quality and device frame rate. The host can encode more intermediate frames on animated pages because the relay now keeps the latest repaint.
+
+  </details>
+- fix(browser): explain when Chromium refuses to start sharing a page ([#4934](https://github.com/mihazs/lazysh/pull/4934))
+
+  <details><summary>Details</summary>
+
+  The host browser viewer closes with a clear reason when Chromium rejects the current capture request, including after resuming.
+
+  </details>
+
 ## 2.46.7
 
 No changes in this release.
