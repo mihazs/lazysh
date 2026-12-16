@@ -4422,7 +4422,13 @@ async fn attach_family_inner(
     let command = crate::tmux_jump::attach_command(&name, &marker, &server);
     let (mut channel, mut initial) =
         open_terminal_for(&parent.handle, &creation, cols, rows, Some(command)).await?;
-    let identity = crate::tmux_jump::handshake(&mut channel, &mut initial, &marker).await;
+    let identity = crate::tmux_jump::handshake(
+        &mut channel,
+        &mut initial,
+        &marker,
+        crate::tmux_jump::HandshakeOutput::Terminal,
+    )
+    .await;
     let control = match identity {
         Some(identity) if binary == crate::tmux_server::Binary::Tmux => {
             crate::tmux_jump::prepare(&parent.handle, identity, &name, &server, &creation).await
@@ -5617,6 +5623,13 @@ mod tests {
                 .unwrap()
                 .push(String::from_utf8(command.to_vec()).unwrap());
             session.channel_success(channel)?;
+            if text == "owned mosh launcher with delayed stderr" {
+                session.exit_status_request(channel, 0)?;
+                session.extended_data(channel, 1, b"owned launcher diagnostic\n".to_vec())?;
+                session.data(channel, b"owned-nonce\t123\t/dev/pts/7\n".to_vec())?;
+                session.close(channel)?;
+                return Ok(());
+            }
             let scripted = self.scripted_exec.lock().unwrap().clone();
             if let Some((chunks, errors, status)) = scripted {
                 for chunk in chunks {
