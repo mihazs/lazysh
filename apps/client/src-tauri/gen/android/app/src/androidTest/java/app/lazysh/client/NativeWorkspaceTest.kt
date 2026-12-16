@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.view.inputmethod.EditorInfo
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PatternMatcher
@@ -3975,31 +3974,41 @@ class NativeWorkspaceTest {
         awaitCopyMode(true)
         val screen = if (native) ".terminal-canvas[data-terminal-surface='native']" else ".xterm-screen"
         tap("Array.from(document.querySelectorAll('.terminal-pane')).filter(p=>p.style.display!=='none').map(p=>p.querySelector(${JSONObject.quote(screen)}))")
-        val connection = if (native) {
-            val editor = PageDriver.poll("the native terminal input owns focus", 30) {
+        val nativeEditor = if (native) {
+            PageDriver.poll("the native terminal input owns focus", 30) {
                 PageDriver.onActivity { activity ->
                     val frame = EdgeGestureExclusion.webView(activity.window.decorView)?.parent as? ViewGroup
                     frame?.let { (0 until it.childCount).map(it::getChildAt).filterIsInstance<TerminalInputView>().singleOrNull(View::hasFocus) }
                 }
             }
-            PageDriver.onActivity { checkNotNull(editor.onCreateInputConnection(EditorInfo())) }
         } else {
             awaitDocument(scenario, "tmux terminal input focused", "document.activeElement===Array.from(document.querySelectorAll('.terminal-pane')).find(p=>p.style.display!=='none')?.querySelector('.xterm-helper-textarea')")
             null
         }
         // The cursor starts below the marker: k moves onto it, V selects the line and Enter copies it and leaves copy mode.
         // One key at a time: tmux 3.4 did not copy when those three keys arrived in a single write.
-        fun press(text: String, code: Int, shift: Boolean = false) {
-            if (connection != null) {
-                PageDriver.onActivity { assertTrue("the native editor accepted its input", connection.commitText(text, 1)) }
+        fun press(code: Int, shift: Boolean = false) {
+            if (nativeEditor != null) {
+                PageDriver.onActivity { activity ->
+                    assertTrue("the same native editor owns copy-mode input",
+                        nativeEditor.isAttachedToWindow && nativeEditor.rootView === activity.window.decorView &&
+                            nativeEditor.hasFocus() && nativeEditor.hasWindowFocus())
+                    val down = android.os.SystemClock.uptimeMillis()
+                    val modifiers = if (shift) KeyEvent.META_SHIFT_ON else 0
+                    for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        val event = KeyEvent(down, android.os.SystemClock.uptimeMillis(), action, code, 0, modifiers)
+                        assertTrue("the native editor handled copy-mode key $code action $action",
+                            nativeEditor.dispatchKeyEvent(event))
+                    }
+                }
             } else {
                 onView(isAssignableFrom(WebView::class.java)).perform(pressKey(EspressoKey.Builder().withKeyCode(code).withShiftPressed(shift).build()))
             }
             Thread.sleep(150)
         }
-        press("k", KeyEvent.KEYCODE_K)
-        press("V", KeyEvent.KEYCODE_V, shift = true)
-        press("\n", KeyEvent.KEYCODE_ENTER)
+        press(KeyEvent.KEYCODE_K)
+        press(KeyEvent.KEYCODE_V, shift = true)
+        press(KeyEvent.KEYCODE_ENTER)
         awaitDocument(scenario, "tmux copy reaches the remote clipboard request",
             "Array.from(document.querySelectorAll('[role=region]')).some(x=>x.getAttribute('aria-label')==='Remote clipboard request' && x.textContent.includes(${JSONObject.quote(marker)}))")
         assertTrue("The copied line must not reach the clipboard before Allow", copied() != line)
