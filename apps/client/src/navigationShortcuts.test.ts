@@ -16,6 +16,10 @@ describe('Agents and Workspaces keyboard chords', () => {
     for (const key of ['P', 'p', 'F', 'Y']) expect(parseNavigationShortcuts({navigationAgents: key})).toEqual({});
     expect(['P', 'F', 'Y', 'K', 'O'].map(key => navigationKeyAvailable(key, 'agents', navigationShortcutKeys()))).toEqual([false, false, false, true, true]);
   });
+  it('falls back from an old Agent switch chord and preserves the other shortcut', () => {
+    expect(navigationShortcutKeys(parseNavigationShortcuts({navigationAgents: 'l', navigationWorkspaces: 'B'}))).toEqual({agents: 'A', workspaces: 'B'});
+    expect(navigationShortcutKeys(parseNavigationShortcuts({navigationAgents: 'off', navigationWorkspaces: 'L'}))).toEqual({agents: undefined, workspaces: 'W'});
+  });
   it('never share a key: both return to their defaults', () => {
     expect(parseNavigationShortcuts({navigationAgents: 'B', navigationWorkspaces: 'B'})).toEqual({});
     // Agents on the key Workspaces still has by default.

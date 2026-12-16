@@ -1,6 +1,6 @@
 import {useEffect, useRef} from "react";
 import {terminalEditorSelector} from "./terminalAdapter";
-import {navigationShortcutKeys, navigationShortcutViews, type NavigationShortcut, type NavigationShortcutKeys} from "./navigationShortcuts";
+import {agentSwitchKey, navigationShortcutKeys, navigationShortcutViews, type NavigationShortcut, type NavigationShortcutKeys} from "./navigationShortcuts";
 
 export type AppShortcut = { action: "palette" | "switcher" | "newConnection" | "closeSession" } | { action: "session"; index: number };
 
@@ -69,6 +69,6 @@ export function useCapturedShortcut<T>(match: (event: KeyboardEvent) => T | unde
 
 /** Ctrl/Cmd+Shift+L opens the Agent view's agent switcher, also from its composer. */
 export function agentSwitchShortcut(event: KeyboardEvent): boolean {
-  return shiftedChord(event, true) === 'l';
+  return shiftedChord(event, true) === agentSwitchKey.toLowerCase();
 }
-export const agentSwitchHint = () => shiftedChordHint('L');
+export const agentSwitchHint = () => shiftedChordHint(agentSwitchKey);
