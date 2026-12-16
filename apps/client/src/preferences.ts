@@ -1,3 +1,4 @@
+import {readAndroidPreferences, writeAndroidPreferences} from "./androidPreferencesStore";
 import {LocalUiError} from './i18n/localError';
 import {isUiLanguage, t, type UiLanguage} from './i18n/core';
 import {parseNavigationShortcuts, type NavigationShortcutChoices} from './navigationShortcuts';
@@ -265,6 +266,21 @@ export function keepDevicePreferences(imported: unknown, local: Preferences): un
 }
 let cached: Preferences | undefined;
 let nativeUiLanguage: UiLanguage | undefined;
+let androidStorage = false;
+let androidRead: Promise<void> | undefined;
+let writes = Promise.resolve();
+
+/** Migrate the existing web preference on the first write. Render only after loading an already committed Android snapshot. */
+export function prepareAndroidPreferences(): Promise<void> {
+  androidStorage = true;
+  androidRead ??= readAndroidPreferences().then(value => {
+    if (value !== undefined) publishPreferences(parsePreferences(value), true);
+  }).catch(error => {
+    androidRead = undefined;
+    throw error;
+  });
+  return androidRead;
+}
 export function getPreferences(): Preferences {
   if (!cached) {
     try { cached = parsePreferences(JSON.parse(localStorage.getItem(key) ?? "null")); }
@@ -273,21 +289,46 @@ export function getPreferences(): Preferences {
   if (nativeUiLanguage && cached.uiLanguage!==nativeUiLanguage) cached={...cached,uiLanguage:nativeUiLanguage};
   return cached;
 }
-export function savePreferences(value: Preferences) {
-  const validated = parsePreferences(value);
-  if (nativeUiLanguage) validated.uiLanguage = nativeUiLanguage;
-  localStorage.setItem(key, JSON.stringify(validated));
-  cached = validated;
+function publishPreferences(value: Preferences, durable = false) {
+  if (nativeUiLanguage) value.uiLanguage = nativeUiLanguage;
+  try {localStorage.setItem(key, JSON.stringify(value));}
+  catch (error) {if (!durable) throw error;}
+  cached = value;
   window.dispatchEvent(new Event(event));
 }
+
+export function savePreferences(value: Preferences | ((previous: Preferences) => Preferences), current: () => boolean = () => true): void | Promise<void> {
+  const next = () => {
+    if (!current()) throw new Error('Preference write cancelled');
+    return parsePreferences(typeof value === "function" ? value(getPreferences()) : value);
+  };
+  if (!androidStorage) {
+    publishPreferences(next());
+    return;
+  }
+  const task = writes.then(async () => {
+    await prepareAndroidPreferences();
+    const preferences = next();
+    await writeAndroidPreferences(preferences);
+    publishPreferences(preferences, true);
+  });
+  writes = task.catch(() => {});
+  return task;
+}
+
 /** Only a successful native getter/setter may establish the cosmetic language mirror. */
 export function mirrorNativeUiLanguage(choice: UiLanguage) {
   nativeUiLanguage = choice;
-  try {savePreferences({...getPreferences(), uiLanguage:choice});}
-  catch {cached={...getPreferences(),uiLanguage:choice};window.dispatchEvent(new Event(event));}
+  const value = {...getPreferences(), uiLanguage: choice};
+  publishPreferences(value, true);
 }
+export function afterPreferenceSave(result: boolean | Promise<boolean>, saved: () => void) {
+  if (result === true) saved();
+  else if (result !== false) void result.then(ok => {if (ok) saved();});
+}
+
 function subscribe(listener: () => void) {
-  const stored = (e: StorageEvent) => { if (e.key === key || e.key === null) { cached = undefined; listener(); } };
+  const stored = (e: StorageEvent) => { if (!androidStorage && (e.key === key || e.key === null)) { cached = undefined; listener(); } };
   window.addEventListener(event, listener);
   window.addEventListener("storage", stored);
   return () => { window.removeEventListener(event, listener); window.removeEventListener("storage", stored); };

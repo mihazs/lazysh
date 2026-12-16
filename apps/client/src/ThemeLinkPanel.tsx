@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import { bindProtectedInvoke, captureAccess, isAccessReady, subscribeAccess } from './access';
 import { chromeColors, parseThemeImport, type ImportedTheme } from './themeImport';
-import { getPreferences, savePreferences } from './preferences';
+import { savePreferences } from './preferences';
 
 type Candidate = {receipt: string; code: string};
 export function themeCandidate(value: unknown): Candidate {
@@ -54,10 +54,12 @@ export default function ThemeLinkPanel({target}: {target?: HTMLElement|null}) {
         catch {setError(new LocalUiError('themeLinkThisLinkDoesNotContainASupportedThemeDiscard'));}
       } else if(candidate) {
         if(kind==='apply' && preview) {
-          // Persistence is synchronous under this mount's original current lease.
+          // Start persistence under this mount's original current lease.
           // A committed acknowledgement may outlive its revoked IPC response.
           lease.assert();
-          savePreferences({...getPreferences(),customTheme:preview.colors,customThemeInfo:{name:preview.name,mode:preview.mode},theme:'custom',appTheme:'custom'});
+          const write=savePreferences(previous=>({...previous,customTheme:preview.colors,customThemeInfo:{name:preview.name,mode:preview.mode},theme:'custom',appTheme:'custom'}),()=>mounted.current&&lease.current());
+          if(write) await write;
+          lease.assert();
           applied=true;setNotice('applied');
         }
         await invoke('theme_link_ack',{receipt:candidate.receipt});
