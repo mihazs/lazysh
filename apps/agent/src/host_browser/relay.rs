@@ -429,6 +429,7 @@ fn begin(
         target,
         viewport,
         paused: false,
+        capture_start: None,
         paused_since: None,
         idle_release,
         ladder: Ladder::new(Instant::now()),
@@ -781,6 +782,8 @@ struct Relay {
     target: String,
     viewport: Viewport,
     paused: bool,
+    /// The unanswered start request for the currently shown, unpaused capture.
+    capture_start: Option<u64>,
     /// When the view was hidden, while it is.
     paused_since: Option<Instant>,
     idle_release: Duration,
@@ -885,7 +888,7 @@ impl Relay {
         let size = |css: u32| {
             (css as f32 * self.viewport.scale * screencast.percent as f32 / 100.0).round() as u32
         };
-        self.link.cdp.send(
+        let id = self.link.cdp.send(
             "Page.startScreencast",
             json!({
                 "format": "jpeg",
@@ -896,6 +899,7 @@ impl Relay {
             }),
             Some(&self.session),
         )?;
+        self.capture_start = Some(id);
         Ok(())
     }
 
@@ -968,6 +972,7 @@ impl Relay {
             Ok(Client::Quality { rung }) => self.ladder.choose(rung, Instant::now()),
             Ok(Client::Pause {}) if !self.paused => {
                 self.paused = true;
+                self.capture_start = None;
                 self.paused_since = Some(Instant::now());
                 self.outbox.pause(true);
                 self.link
@@ -1074,8 +1079,7 @@ impl Relay {
             Some("Target.targetCrashed") if params["targetId"] == self.target.as_str() => {
                 return Err(Error::Browser("PageCrashed"));
             }
-            // The reply to a history request or to the title poll.
-            _ => self.reply(message),
+            _ => self.reply(message)?,
         }
         Ok(None)
     }
@@ -1137,9 +1141,13 @@ impl Relay {
         Ok(())
     }
 
-    /// The answer to a history request, or to the poll: what the browser says its pages are now.
-    fn reply(&mut self, message: &Value) {
-        if self
+    fn reply(&mut self, message: &Value) -> Result<()> {
+        if self.capture_start.is_some_and(|id| message["id"] == id) {
+            self.capture_start = None;
+            if message["error"].is_object() {
+                return Err(Error::Browser("CaptureStartRefused"));
+            }
+        } else if self
             .load
             .as_ref()
             .is_some_and(|load| load.call.is_some_and(|id| message["id"] == id))
@@ -1169,6 +1177,7 @@ impl Relay {
             }
             self.send_tabs(false);
         }
+        Ok(())
     }
 
     /// Load `url` in the shown page. The allow-list refuses anything but `http`, `https` and `about:blank`.
@@ -1287,6 +1296,7 @@ impl Relay {
             self.page_call("Page.handleJavaScriptDialog", json!({"accept": false}))?;
             self.dialog_closed();
         }
+        self.capture_start = None;
         let left = std::mem::replace(&mut self.session, session);
         self.link
             .cdp
