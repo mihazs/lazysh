@@ -38,6 +38,7 @@ class TerminalInputView(
     private var connection: Connection? = null
     private var nextConnection = 0L
     private var servedConnection = 0L
+    private var detached = false
     private val imm = context.getSystemService(InputMethodManager::class.java)
     val editor = TerminalImeEditor(sink, acceptsInput, resync = { imm?.restartInput(this) })
 
@@ -100,7 +101,16 @@ class TerminalInputView(
         if (!hasWindowFocus) { editor.revoke(); onComposing(null) }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (detached) servedConnection = nextConnection + 1
+        detached = false
+    }
+
     override fun onDetachedFromWindow() {
+        // Android may deliver the previous editor's queued callbacks after this view is removed.
+        detached = true
+        connection = null
         editor.revoke()
         onComposing(null)
         super.onDetachedFromWindow()
@@ -118,7 +128,7 @@ class TerminalInputView(
         private var closed = false
 
         private fun activate(): Boolean {
-            if (closed || id < servedConnection) return false
+            if (closed || detached || id < servedConnection) return false
             if (connection !== this) {
                 // Android can create and discard a connection without giving it to the keyboard.
                 servedConnection = id

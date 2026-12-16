@@ -215,6 +215,17 @@ class NativeTerminalInputTest {
         keyboard.deleteSurroundingText(1, 0)
         assertEquals("first second thir", keyboard.getTextBeforeCursor(256, 0).toString())
         assertEquals(listOf("text:first second ", "text:third", "text:\u007f"), delivered)
+
+        keyboard.setComposingText("pending", 1)
+        val detach = TerminalInputView::class.java.getDeclaredMethod("onDetachedFromWindow")
+        detach.isAccessible = true
+        detach.invoke(view)
+        assertFalse("A detached editor must not commit text", keyboard.commitText("late", 1))
+        assertFalse("A detached editor must not serve a new connection", connect(view).commitText("late", 1))
+        keyboard.closeConnection()
+        val replacement = connect(TerminalInputView(instrumentation.targetContext, sink))
+        assertTrue(replacement.commitText("fresh", 1))
+        assertEquals(listOf("text:first second ", "text:third", "text:\u007f", "text:fresh"), delivered)
     }
 
     @Test fun losingWindowFocusDropsTheComposingTextAndDeliversNothing() = onMain {
