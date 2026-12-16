@@ -10,6 +10,22 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.46.6] - 2026-12-16
+
+### Fixed
+
+- **companion:** install a managed copy when the Unix PATH companion is already current ([#4835](https://github.com/mihazs/lazysh/pull/4835))
+- **ios:** restore native app builds after the sign-in callback change ([#4872](https://github.com/mihazs/lazysh/pull/4872))
+- **files:** keep terminal path previews on the selected file ([#4844](https://github.com/mihazs/lazysh/pull/4844))
+- **mosh:** keep delayed SSH diagnostics out of private attachment receipts ([#4854](https://github.com/mihazs/lazysh/pull/4854))
+- **terminal:** restore gestures when the keyboard erases its composing word ([#4874](https://github.com/mihazs/lazysh/pull/4874))
+- **agents:** recover a partially opened Codex rewind in Agent view ([#4628](https://github.com/mihazs/lazysh/pull/4628))
+- **terminal:** enable toolbar Attach in supported local sessions ([#4868](https://github.com/mihazs/lazysh/pull/4868))
+- **agents:** keep expired approval recovery in Agent view ([#4861](https://github.com/mihazs/lazysh/pull/4861))
+- **agents:** recover Codex follow-ups after pane verification fails ([#4864](https://github.com/mihazs/lazysh/pull/4864))
+- **gestures:** keep the latest Android system gesture zones during startup ([#4877](https://github.com/mihazs/lazysh/pull/4877))
+- **agents:** follow the pane this Herdr terminal displays ([#4810](https://github.com/mihazs/lazysh/pull/4810))
+
 ## [2.46.5] - 2026-12-16
 
 ### Fixed
