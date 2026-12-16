@@ -2182,6 +2182,7 @@ const translations = {
   approvalsInvalidIdentity: ["Identidade de aprovação inválida.", "Identidad de aprobación no válida."],
   approvalsNotAccepted: ["O servidor não aceitou esta decisão. Atualize a solicitação atual.", "El servidor no aceptó esta decisión. Actualiza su solicitud actual."],
   approvalsExpiresIn: ["Expira em {{time}}", "Caduca en {{time}}"],
+  agentApprovalExpired: ["Esta aprovação expirou. Atualize as aprovações para verificar se há uma nova solicitação.", "Esta aprobación ha caducado. Actualiza las aprobaciones para comprobar si hay una nueva solicitud."],
   approvalsExpired: ["Expirada. Responda no terminal do agente.", "Caducada. Respóndela en el terminal del agente."],
   approvalsAnsweredElsewhere: ["Esta solicitação já foi respondida, no terminal ou em outro dispositivo. Nada foi enviado daqui.", "Esta solicitud ya se respondió, en el terminal o en otro dispositivo. No se envió nada desde aquí."],
   approvalsDenyMessage: ["Negar com uma mensagem", "Denegar con un mensaje"],

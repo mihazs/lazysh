@@ -224,7 +224,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
           <p className="approval-expiry">
             <Clock size={14} aria-hidden="true" />
             <time dateTime={request.expiresAt} title={t('approvalsExpires',{time:formatDateTime(new Date(expires))})}>
-              {expired?t('approvalsExpired'):t('approvalsExpiresIn',{time:formatCountdown(expires-now)})}
+              {expired?t(dock?'agentApprovalExpired':'approvalsExpired'):t('approvalsExpiresIn',{time:formatCountdown(expires-now)})}
             </time>
           </p>
           <ApprovalActions key={`${request.id}:${request.expectedHash}`} options={request.options} canMessage={request.canMessage} disabled={!visible || busy || expired} delay={delay} decide={answer=>void decide(request,answer)} />
