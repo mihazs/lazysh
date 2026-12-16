@@ -10,6 +10,17 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.46.5] - 2026-12-16
+
+### Fixed
+
+- **agents:** keep Agent view open if command tab selection fails ([#4823](https://github.com/mihazs/lazysh/pull/4823))
+- **agents:** show recorded Codex answers under the right question ([#4826](https://github.com/mihazs/lazysh/pull/4826))
+- **files:** keep the directory path you type while a listing loads ([#4797](https://github.com/mihazs/lazysh/pull/4797))
+- **agents:** browse empty Claude hook events in Agent view ([#4786](https://github.com/mihazs/lazysh/pull/4786))
+- **agents:** keep the newest conversation when reopening Agent view ([#4806](https://github.com/mihazs/lazysh/pull/4806))
+- **agents:** keep Markdown image previews and descriptions in Agent view ([#4815](https://github.com/mihazs/lazysh/pull/4815))
+
 ## [2.46.4] - 2026-12-15
 
 ### Fixed
