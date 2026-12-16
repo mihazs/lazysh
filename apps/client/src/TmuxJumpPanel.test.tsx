@@ -242,6 +242,35 @@ it.each([[0,/Zellij reports no attached client/],[2,/Another client is attached 
   fireEvent.click(tab);
   expect(invoke).toHaveBeenCalledOnce();
 });
+it('withholds Zellij jumps when two tabs claim to be current until a fresh read agrees',async()=>{
+  access(false);
+  const first={id:0,position:0,name:'Tab #1',active:true};
+  const beta={id:1,position:1,name:'beta',active:true};
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({clients:1,tabs:[first,beta]})
+    .mockResolvedValueOnce({clients:1,tabs:[{...first,active:false},beta]})
+    .mockResolvedValueOnce(undefined);
+  const close=vi.fn();
+  const {container}=render(<TmuxJumpPanel sessionId="display" zellij="work" onClose={close}/>);
+  const betaRow=await screen.findByRole<HTMLButtonElement>('button',{name:'2: beta'});
+  expect(container.querySelectorAll('[aria-current]')).toHaveLength(0);
+  expect(betaRow.disabled).toBe(true);
+  const firstRow=screen.getByRole<HTMLButtonElement>('button',{name:'1: Tab #1'});
+  expect(firstRow.disabled).toBe(true);
+  expect(screen.getByRole('status').textContent).toBe('Zellij reported more than one current tab. Refresh to verify the current tab.');
+  fireEvent.click(firstRow);
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+  expect((await screen.findByRole('button',{name:'2: beta · Current'})).getAttribute('aria-current')).toBe('location');
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'1: Tab #1'}).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'1: Tab #1'}));
+  await screen.findByRole('button',{name:'1: Tab #1 · Current'});
+  expect(invoke).toHaveBeenLastCalledWith('zellij_action',{sessionId:'display',name:'work',action:{type:'jump',tabId:0}},expect.anything());
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(close).toHaveBeenCalledOnce();
+});
 it('closes without a Zellij action when the current tab is chosen, and discloses a failed jump',async()=>{
   access(false);
   vi.mocked(invoke).mockResolvedValueOnce(zellijTree).mockRejectedValueOnce({message:'Tab 9 is gone'});
