@@ -57,17 +57,18 @@ it('positions Copy and both handles without waiting for an animation frame', () 
   expect(screen.getByRole('button', {name: 'Selection end handle'}).style.transform).toBe('translate(136px, 120px)');
 });
 
-it('keeps the controls hidden until terminal bounds are available', () => {
+it('parks the controls offscreen, still reachable, until terminal bounds are available', () => {
   const adapter = fakeAdapter();
   vi.spyOn(adapter, 'screenBounds').mockReturnValueOnce({left: 0, top: 0, width: 0, height: 0});
   const requestFrame = vi.fn((_callback: FrameRequestCallback) => 1);
   vi.stubGlobal('requestAnimationFrame', requestFrame);
   mount(adapter);
-  expect(screen.queryByRole('button', {name: 'Copy'})).toBeNull();
-  expect(screen.queryByRole('button', {name: 'Selection end handle'})).toBeNull();
+  const tools = screen.getByRole('toolbar', {name: 'Selection actions'});
+  expect(tools.style.transform).toBe('translate(-9999px, -9999px)');
+  expect(screen.getByRole('button', {name: 'Selection end handle'}).style.transform).toBe('translate(-9999px, -9999px)');
+  expect(screen.getByRole('button', {name: 'Copy screen'})).toBeTruthy();
   requestFrame.mock.calls[0][0](0);
-  expect(screen.getByRole('toolbar', {name: 'Selection actions'}).style.transform).toBe('translate(120px, 104px)');
-  expect(screen.getByRole('button', {name: 'Copy'})).toBeTruthy();
+  expect(tools.style.transform).toBe('translate(120px, 104px)');
 });
 
 describe('a tap that ends a text selection', () => {
