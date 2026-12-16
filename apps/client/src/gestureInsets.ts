@@ -44,11 +44,16 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
+  let receivedLiveInsets = false;
   window.addEventListener(gestureInsetsEvent, event => {
     const next = parseGestureInsets((event as CustomEvent).detail);
-    if (next) setGestureInsets(next);
+    if (!next) return;
+    receivedLiveInsets = true;
+    setGestureInsets(next);
   });
   if (isTauri()) invoke('edge_gesture_insets').then(value => {
+    // The initial read only fills in the zones before the window reports them.
+    if (receivedLiveInsets) return;
     const next = parseGestureInsets(value);
     if (next) setGestureInsets(next);
   }).catch(() => {});
