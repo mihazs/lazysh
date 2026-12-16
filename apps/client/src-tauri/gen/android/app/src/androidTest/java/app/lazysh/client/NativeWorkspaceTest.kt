@@ -7924,6 +7924,26 @@ class NativeWorkspaceTest {
     private fun awaitConsentClipboardWrite(
         scenario: ActivityScenario<MainActivity>, what: String, expected: String, marker: String, read: () -> String?, tapAllow: () -> Unit,
     ) {
+        runCatching {
+            evaluate(scenario, """
+                (() => {
+                  window.__clipboardConsentTap?.stop();
+                  const controller = new AbortController();
+                  const events = [];
+                  window.__clipboardConsentTap = {events, stop: () => controller.abort()};
+                  const region = '.terminal-consent[aria-label="Remote clipboard request"]';
+                  for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+                    document.addEventListener(type, event => {
+                      if (events.length >= 12) return;
+                      const button = event.target instanceof Element ? event.target.closest('button') : null;
+                      const allow = !!button?.closest(region) && button.textContent.trim() === 'Allow this copy';
+                      events.push({type, allow, trusted: event.isTrusted});
+                    }, {capture: true, passive: true, signal: controller.signal});
+                  }
+                  return true;
+                })()
+            """.trimIndent(), 1_000)
+        }
         var tapReturned = false
         var observedClipboard = "unread"
         try {
@@ -7949,11 +7969,16 @@ class NativeWorkspaceTest {
                       const alert=document.querySelector('.global-error[role=alert] span');
                       return JSON.stringify({focused:document.hasFocus(),consent:!!consent,allow:!!allow,
                         allowEnabled:!!allow&&!allow.disabled,
+                        tapEvents:window.__clipboardConsentTap?.events??null,
                         copyError:alert?.textContent==='Clipboard access was unavailable. Use your system copy menu.'});})()
                 """.trimIndent(), 1_000)
             }.getOrDefault("unavailable")
             failure.addSuppressed(AssertionError("Clipboard consent after failure: tapReturned=$tapReturned clipboard=$observedClipboard document=$document"))
             throw failure
+        } finally {
+            runCatching {
+                evaluate(scenario, "(() => { window.__clipboardConsentTap?.stop(); delete window.__clipboardConsentTap; return true; })()", 1_000)
+            }
         }
     }
 
