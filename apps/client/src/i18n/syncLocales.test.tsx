@@ -93,7 +93,7 @@ it.each(['storage','controller'] as const)('localizes only the real %s preferenc
   vi.mocked(invoke).mockImplementation(async command=>command==='sync_status'?syncStatus:command==='sync_preview'?syncPreview():{hostsAdded:1,credentialsAdded:0,preferences});
   render(<SyncPanel onHostsChanged={()=>order.push('hosts')}/>);fireEvent.click(await screen.findByRole('button',{name:t('syncPreviewSettings')}));fireEvent.click(await screen.findByRole('button',{name:t('syncApply')}));
   const alert=await screen.findByRole('alert');expect(order).toEqual(['hosts',mode==='storage'?'storage':'language-write']);
-  if(mode==='storage'){expect(intent.mock.results[0].type).toBe('throw');expect(intent.mock.results[0].value).toBeInstanceOf(preferenceIntent.PreferenceStorageError);}
+  if(mode==='storage')await expect(intent.mock.results[0].value).rejects.toBeInstanceOf(preferenceIntent.PreferenceStorageError);
   else await expect(intent.mock.results[0].value).rejects.toThrow('Native interface language could not be saved');
   await languages(()=>{expect(alert.textContent).toBe(t(mode==='storage'?'preferencesSettingsCouldNotBeSavedOnThisDevice':'nativeLocaleSaveFailed'));expect(screen.queryByRole('status')).toBeNull();});
   expect(intent).toHaveBeenCalledOnce();expect(vi.mocked(invoke).mock.calls.map(([command])=>command)).toEqual(['sync_status','sync_preview','sync_apply']);

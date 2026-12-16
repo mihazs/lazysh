@@ -26,7 +26,9 @@ test.describe('on Android',()=>{
     await expect(toggle).not.toBeChecked();
     await expect(page.getByText(/Predictive text, autocorrect and swipe typing stop working in the terminal while this is on/)).toBeVisible();
     expect(await storedChoice(page)).toBeUndefined();
-    await toggle.check();
+    // A controlled checkbox publishes the Android choice after its storage transaction commits.
+    await toggle.click();
+    await expect(toggle).toBeChecked();
     expect(await storedChoice(page)).toBe(true);
     await page.screenshot({path:testInfo.outputPath('private-keyboard-setting.png')});
     await closePreferences(page);
@@ -65,13 +67,16 @@ test.describe('on Android',()=>{
     await expect.poll(()=>reported(page).then(calls=>calls.at(-1))).toBe(true);
     const connections=await page.evaluate(()=>window.simpleShortcutResizes.length);
     // The editor stays focused while the setting changes under it: the shell is told at once.
-    await page.evaluate(async()=>{const {getPreferences,savePreferences}=await import('/src/preferences.ts');savePreferences({...getPreferences(),privateKeyboard:undefined});});
+    await page.evaluate(async()=>{const {savePreferences}=await import('/src/preferences.ts');await savePreferences(previous=>({...previous,privateKeyboard:undefined}));});
     await expect.poll(()=>reported(page).then(calls=>calls.at(-1))).toBe(false);
     expect(await storedChoice(page)).toBeUndefined();
     expect(await page.evaluate(()=>window.simpleShortcutResizes.length)).toBe(connections);
 
     await openKeyboardSettings(page);
-    await page.getByRole('checkbox',{name:label,exact:true}).check();
+    const toggle=page.getByRole('checkbox',{name:label,exact:true});
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    expect(await storedChoice(page)).toBe(true);
     await page.getByRole('button',{name:await page.evaluate(async()=>{const {t}=await import('/src/i18n/core.ts');return t('navigationBack');}),exact:true}).click();
     await openPreferenceCategory(page,'Reset');
     await page.getByRole('button',{name:'Reset preferences',exact:true}).click();

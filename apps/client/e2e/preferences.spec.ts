@@ -1,7 +1,8 @@
+import {installNativeBridge} from './fixtures/nativeBridge';
 import {workspaceControl,openPreferenceCategory} from './fixtures/workspaceControl';
 import {controlContrast} from './fixtures/controlContrast';
 import { openGestureSettings, saveAdvancedGesture, expectGestureBinding } from './fixtures/gestureSettings';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const fontFile = new URL('./fixtures/LiberationMono-Regular.ttf', import.meta.url).pathname;
 
@@ -240,4 +241,44 @@ test('control contrast composites translucent text and ancestor groups on solid 
   // dimmed by its 50%-black child, then the whole group is composited at 50%.
   const layered=samples.find(sample=>sample.text==='Nested layers')!.ratio;
   expect.soft(layered).toBeGreaterThan(1.9);expect.soft(layered).toBeLessThan(2.1);
+});
+
+async function androidPreferenceProfile(page: Page, legacy: {appTheme?: string; theme?: string; fontSize?: number}) {
+  await installNativeBridge(page);
+  await page.addInitScript(initial => {
+    window.nativeFixtureInvoke = async command => command === 'list_hosts' ? [] : undefined;
+    Object.defineProperty(navigator, 'userAgent', {value: navigator.userAgent + ' Android'});
+    // Simulate the older LocalStorage copy returned after a process stop.
+    localStorage.setItem('lazysh.preferences.v1', JSON.stringify({version: 1, ...initial}));
+  }, legacy);
+}
+
+test('Android reset restores the committed theme when the WebView reloads an older local copy', async ({page}) => {
+  await androidPreferenceProfile(page, {appTheme: 'paper', theme: 'paper'});
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'paper');
+  await (await workspaceControl(page, 'Preferences')).click();
+  await openPreferenceCategory(page, 'Reset');
+  await page.getByRole('button', {name: 'Reset preferences'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'forest');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'forest');
+});
+
+test('Android preserves changes from consecutive preference writes', async ({page}) => {
+  await androidPreferenceProfile(page, {fontSize: 22});
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'forest');
+  await page.evaluate(async () => {
+    const {savePreferences} = await import('/src/preferences.ts');
+    await Promise.all([
+      savePreferences(previous => ({...previous, appTheme: 'paper'})),
+      savePreferences(previous => ({...previous, fontFamily: 'monospace'})),
+    ]);
+  });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'paper');
+  expect(await page.evaluate(async () => (await import('/src/preferences.ts')).getPreferences())).toMatchObject({
+    appTheme: 'paper', fontSize: 22, fontFamily: 'monospace',
+  });
 });

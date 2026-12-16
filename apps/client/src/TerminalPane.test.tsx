@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {prepareClipboardPlatform} from "./deviceClipboard";
 import TerminalPane, { terminalWebUrl } from "./TerminalPane";
+import * as preferenceStore from "./preferences";
 import { defaults, getPreferences, savePreferences, toolbarKeyLabel } from "./preferences";
 import type { LiveSession } from "./terminal";
 import type {TerminalAdapter} from "./terminalAdapter";
@@ -454,6 +455,34 @@ describe('bottom menu',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Hide terminal keys'}));
     expect(screen.queryByLabelText('Terminal keys')).toBeNull();
     expect(getPreferences().toolbarHidden).toBeUndefined();
+  });
+  it.each(["resolves", "rejects"] as const)("honors both phone toolbar taps when the first write %s", async outcome => {
+    stubWindow(true);
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const save = savePreferences;
+    const mock = vi.spyOn(preferenceStore, "savePreferences")
+      .mockImplementationOnce(value => first.promise.then(() => save(value)))
+      .mockImplementationOnce(value => second.promise.then(() => save(value)));
+    try {
+      mount();
+      fireEvent.click(screen.getByRole("button", {name: "Hide terminal keys"}));
+      const nextTap = screen.getByRole("button", {name: /terminal keys/});
+      expect(nextTap.getAttribute("aria-label")).toBe("Show terminal keys");
+      fireEvent.click(nextTap);
+      expect(screen.getByLabelText("Terminal keys")).toBeTruthy();
+      await act(async () => {
+        if (outcome === "resolves") first.resolve();
+        else first.reject(new Error("first write rejected"));
+      });
+      expect(screen.getByLabelText("Terminal keys")).toBeTruthy();
+      await act(async () => second.resolve());
+      expect(getPreferences().toolbarHidden).toBe(false);
+      act(() => save({...getPreferences(), toolbarHidden: true}));
+      expect(screen.queryByLabelText("Terminal keys")).toBeNull();
+    } finally {
+      mock.mockRestore();
+    }
   });
   it('offers the menu as a visible button in screen-reader mode, and its toolbar and composer actions drive the pane',()=>{
     stubWindow(true);
