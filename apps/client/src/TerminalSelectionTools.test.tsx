@@ -37,8 +37,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-function mount() {
-  const adapter = fakeAdapter(), outside = document.createElement('button');
+function mount(adapter = fakeAdapter()) {
+  const outside = document.createElement('button');
   document.body.append(outside);
   render(<TerminalSelectionTools adapter={adapter as unknown as TerminalAdapter} handles onCopy={vi.fn()} onDone={vi.fn()} />);
   const tap = (target: Element, x: number, y: number, {hold = 50, dx = 0} = {}) => {
@@ -48,6 +48,28 @@ function mount() {
   };
   return {adapter, outside, tap};
 }
+
+it('positions Copy and both handles without waiting for an animation frame', () => {
+  mount();
+  const tools = screen.getByRole('toolbar', {name: 'Selection actions'});
+  expect(tools.style.transform).toBe('translate(120px, 104px)');
+  expect(screen.getByRole('button', {name: 'Selection start handle'}).style.transform).toBe('translate(106px, 120px)');
+  expect(screen.getByRole('button', {name: 'Selection end handle'}).style.transform).toBe('translate(136px, 120px)');
+});
+
+it('parks the controls offscreen, still reachable, until terminal bounds are available', () => {
+  const adapter = fakeAdapter();
+  vi.spyOn(adapter, 'screenBounds').mockReturnValueOnce({left: 0, top: 0, width: 0, height: 0});
+  const requestFrame = vi.fn((_callback: FrameRequestCallback) => 1);
+  vi.stubGlobal('requestAnimationFrame', requestFrame);
+  mount(adapter);
+  const tools = screen.getByRole('toolbar', {name: 'Selection actions'});
+  expect(tools.style.transform).toBe('translate(-9999px, -9999px)');
+  expect(screen.getByRole('button', {name: 'Selection end handle'}).style.transform).toBe('translate(-9999px, -9999px)');
+  expect(screen.getByRole('button', {name: 'Copy screen'})).toBeTruthy();
+  requestFrame.mock.calls[0][0](0);
+  expect(tools.style.transform).toBe('translate(120px, 104px)');
+});
 
 describe('a tap that ends a text selection', () => {
   it('clears it when the tap lands on a control outside the selection', () => {
