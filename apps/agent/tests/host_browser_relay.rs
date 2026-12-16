@@ -565,6 +565,71 @@ fn a_hidden_view_pauses_the_stream_at_the_browser_and_resuming_restarts_it() {
     relay.stop();
 }
 
+fn capture_refusal_closes(mode: &str, resumed: bool) {
+    let fixture = Fixture::enabled();
+    let mut relay = fixture.serve(mode, "Chrome/120.0.0.0");
+    relay.open("about:blank");
+    if resumed {
+        relay.next("frame");
+        relay.send(json!({"type": "pause"}));
+        assert_eq!(relay.next_json("state")["state"], "paused");
+        relay.send(json!({"type": "resume"}));
+    }
+    assert_eq!(
+        closed(&relay),
+        json!({"type": "closed", "reason": "CaptureStartRefused"})
+    );
+    assert!(!relay.exit().success());
+    fixture.nothing_is_left();
+}
+
+#[test]
+fn chromium_capture_refusal_closes_initial_session_without_browser_detail() {
+    capture_refusal_closes("refuse-capture", false);
+}
+
+#[test]
+fn chromium_capture_refusal_closes_resumed_session_without_browser_detail() {
+    capture_refusal_closes("refuse-resumed-capture", true);
+}
+
+#[test]
+fn chromium_capture_refusal_for_a_paused_or_replaced_stream_is_ignored() {
+    for (mode, action) in [
+        ("late-capture-on-pause", json!({"type": "pause"})),
+        ("late-capture-on-restart", json!({"type": "newTab"})),
+        (
+            "late-capture-on-restart",
+            json!({"type": "quality", "rung": "minimal"}),
+        ),
+    ] {
+        let fixture = Fixture::enabled();
+        let mut relay = fixture.serve(mode, "Chrome/120.0.0.0");
+        relay.open("about:blank");
+        assert_eq!(relay.next_json("state")["state"], "running");
+        relay.send(action.clone());
+        if action["type"] == "pause" {
+            assert_eq!(relay.next_json("state")["state"], "paused");
+            assert!(relay.quiet(QUIET), "a paused capture should stay paused");
+            relay.send(json!({"type": "resume"}));
+        }
+        relay.next("frame");
+        let commands = fixture.commands();
+        let starts: Vec<_> = commands
+            .iter()
+            .filter(|command| command["method"] == "Page.startScreencast")
+            .collect();
+        assert_eq!(starts.len(), 2, "{mode}");
+        assert_ne!(starts[0]["id"], starts[1]["id"]);
+        assert_eq!(
+            starts[0]["sessionId"] != starts[1]["sessionId"],
+            action["type"] == "newTab"
+        );
+        relay.stop();
+        fixture.nothing_is_left();
+    }
+}
+
 /// Each of these names a protocol method, a script or a control the closed message set does not have: counted
 /// and told to the client at 1, 2 and 4, never forwarded.
 fn refuse_what_the_closed_set_lacks(relay: &mut Relay) {

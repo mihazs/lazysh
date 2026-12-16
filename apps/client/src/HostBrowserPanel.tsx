@@ -16,6 +16,7 @@ const phaseLabel = (phase: HostBrowserPhase) => ({
 /** The reasons the relay and the app name, each with the words a person can act on; any other reason is shown as its code. */
 const reasonTexts = {
   HostBrowserDisabled: 'hostBrowserReasonDisabled', BrowserNotFound: 'hostBrowserReasonNotFound', PageClosed: 'hostBrowserReasonPageClosed',
+  CaptureStartRefused: 'hostBrowserReasonCaptureStartRefused',
   BrowserExited: 'hostBrowserReasonBrowserExited', BrowserStalled: 'hostBrowserReasonBrowserStalled', PageCrashed: 'hostBrowserReasonPageCrashed', AddressRefused: 'hostBrowserReasonAddress',
   ViewportInvalid: 'hostBrowserReasonViewport', HostBrowserUnsupported: 'hostBrowserReasonUnsupportedHost', ProtocolViolation: 'hostBrowserReasonProtocol',
   OpenTimeout: 'hostBrowserReasonTimeout', BrowserStartTimeout: 'hostBrowserReasonTimeout', StartTimeout: 'hostBrowserReasonTimeout',
