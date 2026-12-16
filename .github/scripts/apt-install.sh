@@ -39,6 +39,29 @@ install() {
   fi
 }
 
+# Without release metadata APT reports configured targets, even without a downloaded index.
+count_package_indexes() {
+  if ! targets=$(bounded 5 apt-get indextargets "$@" --format '$(FILENAME)' 'Created-By: Packages' 2>/dev/null); then
+    printf '%s\n' unknown
+    return
+  fi
+  count=0
+  while IFS= read -r target; do
+    if [ -n "$target" ] && { [ "$#" -gt 0 ] || { [ -f "$target" ] && [ -s "$target" ]; }; }; then
+      count=$((count + 1))
+    fi
+  done <<EOF
+$targets
+EOF
+  printf '%s\n' "$count"
+}
+
+fail_with_index_counts() {
+  printf '::warning::APT package indexes: configured=%s cached=%s\n' \
+    "$(count_package_indexes --no-release-info)" "$(count_package_indexes)"
+  exit "$1"
+}
+
 # Both the one-line (jammy) and deb822 (noble) source formats, and the runner mirror list.
 # Each call moves one step down the mirror list; it fails once the list is exhausted.
 fallback() {
@@ -59,7 +82,7 @@ if [ -n "$refresh" ]; then
   for file in "$etc/sources.list.d/microsoft-prod.list" "$etc/sources.list.d/microsoft-prod.sources"; do
     [ ! -f "$file" ] || mv "$file" "$file.disabled" || exit
   done
-  until update; do rc=$?; fallback 'apt-get update' || exit "$rc"; done
+  until update; do rc=$?; fallback 'apt-get update' || fail_with_index_counts "$rc"; done
 fi
 [ "$#" -gt 0 ] || exit 0
 install "$@" && exit 0
@@ -69,4 +92,4 @@ while fallback 'apt-get install'; do
   install "$@" && exit 0
   rc=$?
 done
-exit "$rc"
+fail_with_index_counts "$rc"
