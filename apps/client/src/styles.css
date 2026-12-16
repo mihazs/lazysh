@@ -676,6 +676,12 @@ button svg {
   min-height: 0;
   flex-direction: column;
 }
+.terminal-pane > .host-setup {
+  max-block-size: 30vh;
+  max-block-size: 30dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .terminal-canvas {
   flex: 1;
   min-height: 0;
