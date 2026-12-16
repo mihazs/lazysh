@@ -1,5 +1,45 @@
 # @lazysh/client
 
+## 2.46.7
+
+### Patch Changes
+
+- fix(gestures): reserve Ctrl/Cmd+Shift+L for switching agents in Agent view ([#4899](https://github.com/mihazs/lazysh/pull/4899))
+
+  <details><summary>Details</summary>
+
+  An Agents or Workspaces shortcut previously assigned to L uses its default key again. Other compatible shortcuts and Off settings keep their values.
+
+  </details>
+- fix(terminal): keep the floating composer usable above a tall keyboard ([#4889](https://github.com/mihazs/lazysh/pull/4889))
+
+  <details><summary>Details</summary>
+
+  The floating terminal composer can use the remaining terminal height when the keyboard leaves little room. This keeps more draft text and the Send control visible.
+
+  </details>
+- fix(terminal): add attachment tokens to supported local composer drafts ([#4881](https://github.com/mihazs/lazysh/pull/4881))
+
+  <details><summary>Details</summary>
+
+  The terminal composer can now upload a file into a draft in local sessions that support attachments. It sends the path only when you send or insert the draft.
+
+  </details>
+- fix(terminal): show the current Android keyboard state when a terminal opens ([#4885](https://github.com/mihazs/lazysh/pull/4885))
+
+  <details><summary>Details</summary>
+
+  The keyboard control now reads the existing IME state when the terminal mounts, even if the window does not resize. A pending status check cannot restore an old state after you show or hide the keyboard.
+
+  </details>
+- fix(android): clear stale unlock errors after a successful retry ([#4893](https://github.com/mihazs/lazysh/pull/4893))
+
+  <details><summary>Details</summary>
+
+  Keep the branded cover visible while the workspace paints, and show the normal unlock screen when the app next locks.
+
+  </details>
+
 ## 2.46.6
 
 ### Patch Changes

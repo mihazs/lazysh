@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.46.7] - 2026-12-16
+
+### Fixed
+
+- **gestures:** reserve Ctrl/Cmd+Shift+L for switching agents in Agent view ([#4899](https://github.com/mihazs/lazysh/pull/4899))
+- **terminal:** keep the floating composer usable above a tall keyboard ([#4889](https://github.com/mihazs/lazysh/pull/4889))
+- **terminal:** add attachment tokens to supported local composer drafts ([#4881](https://github.com/mihazs/lazysh/pull/4881))
+- **terminal:** show the current Android keyboard state when a terminal opens ([#4885](https://github.com/mihazs/lazysh/pull/4885))
+- **android:** clear stale unlock errors after a successful retry ([#4893](https://github.com/mihazs/lazysh/pull/4893))
+
 ## [2.46.6] - 2026-12-16
 
 ### Fixed
