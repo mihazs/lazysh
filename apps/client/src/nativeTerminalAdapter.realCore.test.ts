@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {createElement} from 'react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
+import TerminalSelectionTools from './TerminalSelectionTools';
 import {nativeCapabilities, openNativeTerminalAdapter} from './nativeTerminalAdapter';
 import {defaults, terminalPreferences} from './preferences';
 import {runTerminalAdapterContract, type ContractHarness} from './terminalAdapter.contract';
@@ -78,6 +81,28 @@ describe.skipIf(!binary)('NativeTerminalAdapter over the real core', () => {
         expect(await ask({kind: 'selectionText', range: all!}), `${c.id}: select all`).toBe(c.all);
         expect(await ask({kind: 'copyScreen'}), `${c.id}: copy screen`).toBe(c.screen);
       } finally { await core.close(); }
+    }
+  });
+
+  it('copies the exact viewport when the Copy screen toolbar action spans wide soft wraps', async () => {
+    const sample = fixture<SelectionCase>('selection').find(item => item.id === 'wide-wrap')!;
+    const core = await openStdioCore(binary!, {columns: sample.cols, rows: sample.rows});
+    const adapter = await openNativeTerminalAdapter(core);
+    let view: ReturnType<typeof render> | undefined;
+    try {
+      await adapter.attach(harness.target());
+      await adapter.write!(bytes(sample.write));
+      expect(await core.query!({kind: 'copyScreen'})).toBe(sample.screen);
+      adapter.select({start: {x: 0, y: 0}, end: {x: 3, y: 0}});
+      const onCopy = vi.fn<(text: string | Promise<string>) => void>();
+      view = render(createElement(TerminalSelectionTools, {adapter, handles: true, onCopy, onDone() {}}));
+      fireEvent.click(screen.getByRole('button', {name: 'Copy screen'}));
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(await onCopy.mock.calls[0][0]).toBe(sample.screen);
+      expect(adapter.hasSelection()).toBe(false);
+    } finally {
+      view?.unmount();
+      await adapter.dispose();
     }
   });
 

@@ -14,7 +14,7 @@ type Drag = {pointer: number; fixed: TerminalCell; dx: number; dy: number; x: nu
  * scrolling and output only while this is mounted.
  */
 export default function TerminalSelectionTools({adapter, handles, onCopy, onDone}: {
-  adapter: TerminalAdapter; handles: boolean; onCopy: (text: string) => void; onDone: () => void;
+  adapter: TerminalAdapter; handles: boolean; onCopy: (text: string | Promise<string>) => void; onDone: () => void;
 }) {
   const start = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -140,7 +140,7 @@ export default function TerminalSelectionTools({adapter, handles, onCopy, onDone
     if (drag.current) cancelAnimationFrame(drag.current.frame);
     drag.current = null;
   }
-  function copyAndClose(text: string) {
+  function copyAndClose(text: string | Promise<string>) {
     if (text) onCopy(text);
     adapter.clearSelection();
   }
@@ -156,6 +156,11 @@ export default function TerminalSelectionTools({adapter, handles, onCopy, onDone
       <button type="button" onClick={() => copyAndClose(adapter.selectedText())}>{t('terminalCopy')}</button>
       <button type="button" onClick={() => adapter.selectAll()}>{t('terminalSelectAll')}</button>
       <button type="button" onClick={() => {
+        const screen = adapter.copyScreenText?.();
+        if (screen) {
+          copyAndClose(screen);
+          return;
+        }
         const {columns, rows} = adapter.size(), top = adapter.viewport().top;
         adapter.select({start: {x: 0, y: top}, end: {x: columns - 1, y: top + rows - 1}});
         copyAndClose(adapter.selectedText());
