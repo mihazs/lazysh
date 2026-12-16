@@ -1,14 +1,15 @@
 import {$} from '@wdio/globals';
 import Page from '../page';
+import AgentView from './agent-view.component';
 
 export type LaunchLocation = 'An existing folder' | 'A new folder' | 'A new Git worktree';
 
-/** The New agent flow of the Agent view: the button in its header and the dialog it opens (agent, place, plan, confirm). */
+/** The New agent flow from the Agent view options through review and confirmation. */
 class AgentLaunchComponent extends Page {
   readonly context = 'WEBVIEW' as const;
   get root() { return $('[role="dialog"][aria-label="New agent"]'); }
-  // Every session keeps its own Agent view in the page, and the dialog's own title is also "New agent", so the button is the one in the visible view.
-  get openButton() { return $('[data-testid="agent-view"]:not([hidden]) button[aria-label="New agent"]'); }
+  get options() { return AgentView.root.$('button[aria-label="Agent view options"]'); }
+  get openButton() { return AgentView.root.$('[role="group"][aria-label="Agent view options"]').$('button=New agent'); }
   get agent() { return $('label=Agent').$('select'); }
   location(name: LaunchLocation) { return $(`aria/${name}`); }
   /** The folder field is named "Host folder", or "A folder inside the Git repository" for a worktree. */
@@ -25,7 +26,10 @@ class AgentLaunchComponent extends Page {
   get plan() { return this.root.$('.herdr-create-review'); }
   get confirm() { return $('aria/Create and start agent'); }
 
-  async open() { await this.tap(() => this.openButton); }
+  async open() {
+    await this.tap(() => this.options);
+    await this.tap(() => this.openButton);
+  }
   /** The agents the host has are offered once its `command -v` probe answers. */
   async chooseAgent(kind: string) {
     await this.in(async () => { await this.agent.waitForDisplayed({timeoutMsg: 'The launcher did not list the host agents'}); await this.agent.selectByAttribute('value', kind); });
