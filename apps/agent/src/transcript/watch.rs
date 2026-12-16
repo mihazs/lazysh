@@ -22,7 +22,7 @@ pub const PROTOCOL: u8 = 1;
 const HEARTBEAT: Duration = Duration::from_secs(5);
 /// A page is at most 512 KiB, so a snapshot frame always fits.
 const MAX_FRAME: usize = 1024 * 1024;
-/// Consecutive failed checks (about 5 s at the default interval) before the stream ends.
+/// Consecutive failed checks before the stream ends, about 5 s when checks are cheap.
 const MAX_FAILURES: u32 = 20;
 
 pub enum Source {
@@ -109,7 +109,7 @@ pub struct Watcher {
     truncated: bool,
     seen: Option<Fingerprint>,
     located: Option<PathBuf>,
-    /// Duration of the last projection; the next check waits at least three times as long.
+    /// Check cost pending the next cooldown, consumed when the wait is scheduled.
     cost: Duration,
 }
 
@@ -257,13 +257,15 @@ impl Watcher {
     /// Frames for what changed since the last call; empty when nothing did.
     pub fn poll(&mut self) -> Result<Vec<Value>> {
         let started = Instant::now();
-        let seen = self.fingerprint()?;
+        let seen = self.fingerprint();
+        self.cost = self.cost.max(started.elapsed());
+        let seen = seen?;
         if self.seen == Some(seen) {
-            self.cost = self.cost.max(started.elapsed());
             return Ok(Vec::new());
         }
-        let page = self.project()?;
+        let page = self.project();
         self.cost = started.elapsed();
+        let page = page?;
         // A replaced or shrunk file is a rewrite, never an append.
         let rewritten = self
             .seen
@@ -415,7 +417,7 @@ pub fn run(
             }
         }
         // The wait after a slow projection can outlast several heartbeats, so they are sent during it.
-        let check = Instant::now() + interval.max(watcher.cost * 3);
+        let check = Instant::now() + interval.max(std::mem::take(&mut watcher.cost) * 3);
         loop {
             if quiet.elapsed() >= HEARTBEAT {
                 write_frame(out, &json!({"type":"heartbeat"}))?;
@@ -872,6 +874,41 @@ mod tests {
             lines.last().unwrap(),
             &json!({"type":"end","reason":"InvalidEvent"})
         );
+    }
+
+    #[test]
+    fn a_quiet_check_releases_the_previous_projection_cooldown() {
+        let (_directory, path) = fixture(&chain(2));
+        let mut watch = watcher(&path, 50);
+        watch.poll().unwrap();
+        watch.cost = Duration::from_millis(500);
+        let (hello, started) = std::sync::mpsc::channel();
+        let (delta, received) = std::sync::mpsc::channel();
+        let (close, closed) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            started.recv().unwrap();
+            // Append after the first cooldown and before another would end.
+            std::thread::sleep(Duration::from_millis(1750));
+            append(
+                &path,
+                &record("m2", Some("m1"), "user", "after a quiet check"),
+            );
+            let result = received.recv_timeout(Duration::from_millis(900));
+            close.send(()).unwrap();
+            result
+        });
+        let mut out = Tap(Vec::new(), |written: &[u8], frame: &[u8]| {
+            if written.is_empty() {
+                hello.send(()).unwrap();
+            }
+            let frame: Value = serde_json::from_slice(frame).unwrap();
+            if frame["type"] == "delta" {
+                delta.send(ids(&frame, "upserts")).unwrap();
+            }
+            Ok(())
+        });
+        run(watch, Duration::from_millis(20), &mut out, &closed).unwrap();
+        assert_eq!(writer.join().unwrap().unwrap(), ["m2"]);
     }
 
     #[test]
