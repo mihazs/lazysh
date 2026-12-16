@@ -4,7 +4,8 @@ import {browser, expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../pageobjects/connect-owned-host';
 import Banner from '../../pageobjects/components/auth-signin-banner.component';
 import Terminal from '../../pageobjects/terminal.page';
-import {launchApp, resetApp} from '../../support/app';
+import {resetApp} from '../../support/app';
+import {inNative} from '../../support/contexts';
 import {deviceListeners, installFakeCli, startFakeIdp, type FakeIdp} from '../../support/authSignin';
 import {adbFor} from '../../support/device';
 import {readEndpoint, runNonce} from '../../support/hosts';
@@ -23,7 +24,7 @@ describe('Sign-in through the tunnel with a fake identity provider', () => {
   async function startSignIn(label: string, seconds: number) {
     const result = join(directory, `${label}-${runNonce()}.json`);
     await Terminal.tapScreen(name);
-    await Terminal.run(`python3 ${cli} web ${idp.url} ${result} ${seconds}`);
+    await Terminal.run(`python3 ${cli} web ${idp.url} ${result} ${seconds} ${idp.browserUrl}`);
     return result;
   }
 
@@ -65,11 +66,10 @@ describe('Sign-in through the tunnel with a fake identity provider', () => {
     // The redirect URI at the token endpoint is the unchanged one: the device listened on the same port number as the host's server.
     expect(done.redirect_uri).toBe(`http://127.0.0.1:${port}/oauth/callback`);
 
-    // The device browser took the foreground; come back to lazysh and read the outcome.
-    await launchApp();
+    // Back closes the browser tab. Activating lazysh only brings its task, with the tab still on top, forward.
+    await inNative(() => browser.back());
     await Banner.waitForHeadline(/Sign-in finished on .*The tunnel on localhost:\d+ is closed/);
     await Terminal.textEventually(name, /Login complete/);
     await browser.waitUntil(async () => !(await deviceListeners(adb)).has(Number(port)), {timeoutMsg: `The tunnel listener on port ${port} was not closed`});
-    await Banner.dismiss();
   });
 });
