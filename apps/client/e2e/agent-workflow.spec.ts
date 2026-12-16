@@ -76,7 +76,9 @@ test('the badge and a workflow row work from the keyboard and the row is a 44px 
 });
 
 test('a workflow counts from its own start, not the session start, and a stopped one keeps its end time',async({page})=>{
-  const ago=(seconds:number)=>new Date(Date.now()-seconds*1000).toISOString();
+  // One reading of the clock, so the stopped run's start and end differ by exactly 180s however slow the runner is.
+  const now=Date.now();
+  const ago=(seconds:number)=>new Date(now-seconds*1000).toISOString();
   const live={...work('running')[0],startedAt:ago(90)};
   const halted={...work('running')[0],id:'w2',title:'halted-run',state:'stopped',startedAt:ago(300),endedAt:ago(120),workflow:{...work('running')[0].workflow,name:'halted-run'}};
   await openAgentWork(page,messages,{work:[live,halted]});
