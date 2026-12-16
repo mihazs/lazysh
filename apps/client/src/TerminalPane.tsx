@@ -1087,7 +1087,9 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   /** Opens `url` on this device (the guest), through the sign-in checks: a sign-in link waits for its tunnel. */
   async function openLink(url: string) {
     try { await signIn.openLink(session.id, url); }
-    catch (error) { if (mounted.current) reportError(typeof error === 'string' ? error : new LocalUiError('terminalBrowserUnavailable')); }
+    catch (error) {
+      if (mounted.current) reportError(error instanceof LocalUiError || typeof error === 'string' ? error : new LocalUiError('terminalBrowserUnavailable'));
+    }
   }
   const openLinkRef = useRef(openLink);
   openLinkRef.current = openLink;
