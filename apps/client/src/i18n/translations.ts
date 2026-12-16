@@ -3050,6 +3050,7 @@ const translations = {
   agentNoticeOfflineTitle: ["Sem conexão", "Sin conexión"],
   agentNoticeDetails: ["Detalhes", "Detalles"],
   agentNoticeGuard: ["A entrada protegida não está disponível nesta sessão. O rascunho fica aqui.", "La entrada protegida no está disponible en esta sesión. El borrador se conserva aquí."],
+  agentNoticeClaudeCollapsedPaste: ["Claude já tem conteúdo colado recolhido no editor. Seu rascunho continua na visualização do agente.", "Claude ya tiene contenido pegado contraído en el editor. Tu borrador sigue en la vista del agente."],
   agentNoticeBlocked: ["O agente espera uma resposta ou aprovação. Complete a pergunta ou aprovação nativa antes de enviar.", "El agente espera una respuesta o aprobación. Completa la pregunta o aprobación nativa antes de enviar."],
   agentNoticeChanged: ["O painel não mostra mais este agente, ou mais de um painel o reivindica. Nada foi enviado.", "El panel ya no muestra a este agente, o más de un panel lo reclama. No se envió nada."],
   agentNoticeBusy: ["Outra mensagem ainda está sendo entregue. Nada foi enviado duas vezes. Tente de novo em instantes.", "Otro mensaje aún se está entregando. No se envió nada dos veces. Inténtalo de nuevo en un momento."],

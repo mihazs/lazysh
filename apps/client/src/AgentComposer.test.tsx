@@ -972,6 +972,39 @@ function paneScreen(initial:readonly string[],initialFaint?:readonly number[],cu
 const settled=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
 const mirrorOf=(path:string)=>({...conversation,path,report:{...conversation.report,sessionId:path}});
 
+it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed paste and keeps the Agent draft',async(action)=>{
+  const target=mirrorOf(`/mirror/opaque-${action}.jsonl`);
+  const draft='Review the parser';
+  const opaque=claudeBox('[Pasted text #1 +24 lines]');
+  const pane=paneScreen(action==='Send'?opaque:[]);
+  const sent={kind:'send',text:draft};
+  await bound({screen:pane.source,conversation:target});
+  if(action==='Retry'){
+    vi.mocked(invoke).mockImplementation((command,args)=>
+      (args as {action:{kind:string}}).action.kind==='input'
+        ?Promise.reject({kind:'tmux_chat_stale',message:'stale'})
+        :tmuxChatReply(command,args));
+    await sendTyped(draft);
+    expect(within(await screen.findByRole('alert')).getByText(t('agentNoticeNotSentTitle'))).toBeTruthy();
+    vi.mocked(invoke).mockImplementation((command,args)=>{
+      if((args as {action:{kind:string}}).action.kind==='bind')pane.show(opaque);
+      return tmuxChatReply(command,args);
+    });
+    await clickNoticeRetry();
+  }else await sendTyped(draft);
+  await settled();
+  expect(inputs().map(action=>action.input)).toEqual(action==='Retry'?[sent]:[]);
+  expect(box().value).toBe(draft);
+  expect(within(screen.getByRole('alert')).getByText(t('agentNoticeClaudeCollapsedPaste'))).toBeTruthy();
+
+  vi.mocked(invoke).mockImplementation(tmuxChatReply);
+  act(()=>pane.show(claudeBox('')));
+  await clickNoticeRetry();
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect(inputs().map(action=>action.input)).toEqual(action==='Retry'?[sent,sent]:[sent]);
+});
+
+
 it('puts the composer caret where the terminal cursor is in the agent input box',async()=>{
   const pane=paneScreen(claudeBox('hello wor'),undefined,{x:8,y:2});mount({screen:pane.source,conversation:mirrorOf('/mirror/caret.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
