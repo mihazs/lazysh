@@ -328,7 +328,16 @@ export function afterPreferenceSave(result: boolean | Promise<boolean>, saved: (
 }
 
 function subscribe(listener: () => void) {
-  const stored = (e: StorageEvent) => { if (!androidStorage && (e.key === key || e.key === null)) { cached = undefined; listener(); } };
+  const stored = (e: StorageEvent) => {
+    if (e.key !== key && e.key !== null) return;
+    cached = undefined;
+    // On Android a storage event is an in-app edit of LocalStorage (the instrumentation seeds settings this way); keep the durable copy in step so a restart does not restore an older snapshot over it.
+    if (androidStorage) {
+      const edited = getPreferences();
+      writes = writes.then(() => writeAndroidPreferences(edited)).catch(() => {});
+    }
+    listener();
+  };
   window.addEventListener(event, listener);
   window.addEventListener("storage", stored);
   return () => { window.removeEventListener(event, listener); window.removeEventListener("storage", stored); };
