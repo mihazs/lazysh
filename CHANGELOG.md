@@ -10,6 +10,25 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.47.0] - 2026-12-16
+
+### New
+
+- **agents:** answer read-only Codex Plan mode questions in Agent view ([#4921](https://github.com/mihazs/lazysh/pull/4921))
+
+### Fixed
+
+- **agents:** keep Codex Other answers visible when a host screen read fails ([#4923](https://github.com/mihazs/lazysh/pull/4923))
+- **terminal:** open printed links containing supplementary Unicode characters ([#4907](https://github.com/mihazs/lazysh/pull/4907))
+- **terminal:** recover native local terminal sizing after a full input queue ([#4903](https://github.com/mihazs/lazysh/pull/4903))
+- **agents:** protect Claude drafts when its editor shows a collapsed paste ([#4945](https://github.com/mihazs/lazysh/pull/4945))
+- **terminal:** keep the terminal visible under the first-connect setup offer ([#4919](https://github.com/mihazs/lazysh/pull/4919))
+- **agents:** show Codex sign-in choices at phone terminal widths ([#4910](https://github.com/mihazs/lazysh/pull/4910))
+- **browser:** explain when Chromium refuses to start sharing a page ([#4934](https://github.com/mihazs/lazysh/pull/4934))
+- **terminal:** distinguish renderer and native terminal input queue refusals in diagnostics ([#4937](https://github.com/mihazs/lazysh/pull/4937))
+- **agents:** resume live transcript updates promptly after quiet checks ([#4916](https://github.com/mihazs/lazysh/pull/4916))
+- **browser:** show static Chromium pages and isolated changes with Data saver ([#4943](https://github.com/mihazs/lazysh/pull/4943))
+
 ## [2.46.7] - 2026-12-16
 
 ### Fixed

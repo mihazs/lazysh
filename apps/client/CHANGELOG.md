@@ -1,5 +1,76 @@
 # @lazysh/client
 
+## 2.47.0
+
+### Minor Changes
+
+- feat(agents): answer read-only Codex Plan mode questions in Agent view ([#4921](https://github.com/mihazs/lazysh/pull/4921))
+
+  <details><summary>Details</summary>
+
+  On Linux with Codex 0.175.0 installed, start a separate read-only Plan mode conversation from Agent view and answer its blocking questions in the native question dock. The folder is reviewed before startup. Each answer applies only to the open request, and a pending question preserves the current composer draft. Earlier messages load on demand.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): keep Codex Other answers visible when a host screen read fails ([#4923](https://github.com/mihazs/lazysh/pull/4923))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps the Other question and its draft in place with input disabled until a fresh screen arrives.
+
+  </details>
+- fix(terminal): open printed links containing supplementary Unicode characters ([#4907](https://github.com/mihazs/lazysh/pull/4907))
+
+  <details><summary>Details</summary>
+
+  Paths and URLs containing emoji or supplementary CJK characters keep their exact touch and mouse ranges, including across wrapped lines.
+
+  </details>
+- fix(terminal): recover native local terminal sizing after a full input queue ([#4903](https://github.com/mihazs/lazysh/pull/4903))
+
+  <details><summary>Details</summary>
+
+  The next normal layout fit can restore the requested grid after the local terminal refused a resize before queuing it.
+
+  </details>
+- fix(agents): protect Claude drafts when its editor shows a collapsed paste ([#4945](https://github.com/mihazs/lazysh/pull/4945))
+
+  <details><summary>Details</summary>
+
+  Agent view now keeps the draft and explains the refusal when Send or Retry sees a collapsed paste in Claude's editor.
+
+  </details>
+- fix(terminal): keep the terminal visible under the first-connect setup offer ([#4919](https://github.com/mihazs/lazysh/pull/4919))
+
+  <details><summary>Details</summary>
+
+  The setup card scrolls when space is tight, leaving more terminal rows visible above the keyboard. All setup choices stay available.
+
+  </details>
+- fix(agents): show Codex sign-in choices at phone terminal widths ([#4910](https://github.com/mihazs/lazysh/pull/4910))
+
+  <details><summary>Details</summary>
+
+  Agent view reads both sign-in choice pages at narrow widths, including wrapped headings, labels and descriptions. It preserves the terminal rows that guard each key.
+
+  </details>
+- fix(browser): explain when Chromium refuses to start sharing a page ([#4934](https://github.com/mihazs/lazysh/pull/4934))
+
+  <details><summary>Details</summary>
+
+  The host browser viewer closes with a clear reason when Chromium rejects the current capture request, including after resuming.
+
+  </details>
+- fix(terminal): distinguish renderer and native terminal input queue refusals in diagnostics ([#4937](https://github.com/mihazs/lazysh/pull/4937))
+
+  <details><summary>Details</summary>
+
+  Input refused by the renderer before reaching the native queue now appears as `renderer-queue-full` in the terminal input diagnostic.
+
+  </details>
+
 ## 2.46.7
 
 ### Patch Changes

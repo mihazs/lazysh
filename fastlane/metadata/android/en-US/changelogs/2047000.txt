@@ -1,0 +1,8 @@
+- answer read-only Codex Plan mode questions in Agent view
+- keep Codex Other answers visible when a host screen read fails
+- open printed links containing supplementary Unicode characters
+- recover native local terminal sizing after a full input queue
+- protect Claude drafts when its editor shows a collapsed paste
+- keep the terminal visible under the first-connect setup offer
+- show Codex sign-in choices at phone terminal widths
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.47.0
