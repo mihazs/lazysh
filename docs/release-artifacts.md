@@ -370,8 +370,8 @@ the receipt names the executable's SHA-256. It also checks the ELF header and ru
 
 Two receipts carry the result, so the receipt the companion updater selects stays one file:
 
-* `linux-herdr-x64` lists exactly `lazysh-<version>-linux-herdr-x64.bin` (at most 64 MiB, the cap the host's fetch
-  already enforces; no release has measured it yet). `lazysh-companion-release` knows the four closed Herdr targets
+* `linux-herdr-x64` lists exactly `lazysh-<version>-linux-herdr-x64.bin`. The host enforces a 64 MiB
+  download cap. The verified v2.45.2 executable is 31,565,176 bytes. `lazysh-companion-release` knows the four closed Herdr targets
   `linux-herdr-x64`, `linux-herdr-arm64`, `macos-herdr-x64` and `macos-herdr-arm64`, but only `linux-herdr-x64` is
   built and listed in `release.json`, so the others stay unavailable.
 * `linux-herdr-notices-x64` lists `lazysh-<version>-linux-herdr-notices-x64.json` (the inventory),
@@ -382,8 +382,9 @@ Both enter aggregation, `release.json` and `SHA256SUMS` like every other target.
 runs `release-herdr.ts verify-published`: the release must be public, its tag must point at the published commit, and
 the downloaded executable and bundle must match `release.json`, GitHub's digests and each other. A failed check fails
 the run after the release is public; it never retracts it. The owned acceptance of the executable (#1761) is a
-separate step on the released asset; no platform support is claimed by publishing it. The hosted `herdr` job and the
-public check run only on a real release; locally both are exercised against fixture executables and a fake release API.
+separate step on the released asset. [The v2.45.2 acceptance record](https://github.com/mihazs/lazysh/issues/1940)
+covers Linux x64 binaries and released-app verification. The hosted `herdr` job and the public check run on a release.
+Local checks exercise the pipeline against fixture executables and a fake release API.
 
 ## Official references
 
