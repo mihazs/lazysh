@@ -2,9 +2,9 @@
 use super::*;
 #[path = "tmux_rejected_codex_input.rs"]
 mod rejected_codex_input;
-use lazysh_common::claude_mirrored_prompt::VirtualCaret;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
+use lazysh_common::claude_mirrored_prompt::VirtualCaret;
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
     async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,

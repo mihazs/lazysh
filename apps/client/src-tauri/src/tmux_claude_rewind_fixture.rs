@@ -31,33 +31,8 @@ async fn probe(misplaced: bool) {
         quote(log.to_str().unwrap()),
         u8::from(misplaced)
     );
-    assert_eq!(
-        servers.direct(
-            "chat-a",
-            &[
-                "new-session",
-                "-d",
-                "-x",
-                "80",
-                "-y",
-                "24",
-                "-s",
-                "recorded",
-                "-P",
-                "-F",
-                "#{pane_id}",
-                &start
-            ]
-        ),
-        "%0"
-    );
-    timeout(BOUND, async {
-        while !log.exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    assert_eq!(servers.recorded_pane("80", "24", &start), "%0");
+    wait_for_file(&log).await;
     let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("rewind-config"));
     let parent = f.neutral(&state, &lease).await;
     let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
