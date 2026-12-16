@@ -2167,13 +2167,28 @@ describe("extended touch toolbar", () => {
       expect(mocks.write).toHaveBeenLastCalledWith('ssh','\x1b[C');
     } finally {hidden.mockRestore();}
   });
-  it("opens the existing attachment flow only for an active connected remote terminal", () => {
+  it("opens toolbar attachments for connected local and remote terminals with an attachment handler", () => {
     const onOpenAttachments=vi.fn();
     const session={id:'ssh',name:'Host',connected:true,terminal,adapter:adapterOf(terminal)} as unknown as LiveSession;
-    const view=render(<TerminalPane session={session} active reportError={vi.fn()} onOpenAttachments={onOpenAttachments} />);
-    fireEvent.click(screen.getByRole('button',{name:'Attach'})); expect(onOpenAttachments).toHaveBeenCalledOnce();
-    view.rerender(<TerminalPane session={{...session,local:true}} active reportError={vi.fn()} onOpenAttachments={onOpenAttachments} />);
-    expect(screen.getByRole('button',{name:'Attach'})).toHaveProperty('disabled',true);
+    const local: LiveSession={...session,id:'local',name:'Local terminal',local:true};
+    const props={active:true,reportError:vi.fn()};
+    const attach=()=>screen.getByRole('button',{name:'Attach'});
+    const view=render(<TerminalPane session={session} {...props} onOpenAttachments={onOpenAttachments} />);
+    fireEvent.click(attach());
+    expect(onOpenAttachments).toHaveBeenCalledOnce();
+
+    view.rerender(<TerminalPane session={local} {...props} onOpenAttachments={onOpenAttachments} />);
+    expect(attach()).toHaveProperty('disabled',false);
+    fireEvent.click(attach());
+    expect(onOpenAttachments).toHaveBeenCalledTimes(2);
+
+    view.rerender(<TerminalPane session={local} {...props} />);
+    expect(attach()).toHaveProperty('disabled',true);
+    fireEvent.click(attach());
+    view.rerender(<TerminalPane session={{...local,connected:false}} {...props} onOpenAttachments={onOpenAttachments} />);
+    expect(attach()).toHaveProperty('disabled',true);
+    fireEvent.click(attach());
+    expect(onOpenAttachments).toHaveBeenCalledTimes(2);
   });
 });
 
