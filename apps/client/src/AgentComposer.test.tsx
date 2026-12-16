@@ -127,7 +127,7 @@ it('requests a stop only on the second press, once',async()=>{
 
 const stopButton=()=>screen.queryByRole('button',{name:t('chatTerminalStop')});
 
-it('shows Stop only while the agent runs a turn, and drops a half-made confirmation when it goes',async()=>{
+it('withdraws Stop authority during the visibility grace and requires fresh confirmation for the next turn',async()=>{
   vi.useFakeTimers({shouldAdvanceTime:true});
   try {
     const {view,access,invoke}=mount({running:false});
@@ -140,13 +140,23 @@ it('shows Stop only while the agent runs a turn, and drops a half-made confirmat
     fireEvent.click(stop);
     await screen.findByRole('button',{name:t('agentComposerStopConfirm')});
     rerender({running:false});
-    // The grace keeps it through a blink; then it goes and nothing was sent.
-    expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).not.toBeNull();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
-    expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).toBeNull();
-    expect(stopButton()).toBeNull();
+    const confirmation=()=>screen.queryByRole('button',{name:t('agentComposerStopConfirm')});
+    const lingering=confirmation() ?? stopButton()!;
+    fireEvent.click(lingering);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(10);});
     expect(inputs()).toHaveLength(0);
-    rerender({running:true});expect(await screen.findByRole('button',{name:t('chatTerminalStop')})).toBeTruthy();
+    expect(lingering.getAttribute('aria-disabled')).toBe('true');
+
+    rerender({running:true});
+    expect(confirmation()).toBeNull();
+    fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalStop')}));
+    expect(inputs()).toHaveLength(0);
+    fireEvent.click(await screen.findByRole('button',{name:t('agentComposerStopConfirm')}));
+    await waitFor(()=>expect(inputs()).toHaveLength(1));
+    expect(inputs()[0]).toMatchObject({input:{kind:'request_stop'}});
+    rerender({running:false});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(stopButton()).toBeNull();
     expect(screen.getByRole('button',{name:t('agentComposerSend')})).toBeTruthy();
   } finally {vi.useRealTimers();}
 });
