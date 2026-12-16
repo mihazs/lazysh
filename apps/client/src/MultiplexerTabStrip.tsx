@@ -1,5 +1,5 @@
 import {ChevronDown,Plus} from 'lucide-react';
-import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type PointerEvent} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type PointerEvent,type ReactNode} from 'react';
 import {formatNumber,t,useUi} from './i18n/core';
 import type {MuxEdit,MuxRef,MuxStrip,MuxTab} from './multiplexerTabs';
 import {herdrStatusKeys} from './useHerdrNavigation';
@@ -23,7 +23,7 @@ type Target=Pick<MuxTab,'title'|'rename'|'close'>;
  * offers Rename and Close (a lone action runs at once), Close asks first and names the tab, and a `+` at the end of the row drops a name prompt;
  * the name prompt is the only thing here that opens the soft keyboard, on purpose.
  */
-export default function MultiplexerTabStrip({strip,onSelect,onEdit}:{strip:MuxStrip;onSelect:(ref:MuxRef)=>void;onEdit?:(edit:MuxEdit,name:string,directory:string)=>Promise<boolean>}) {
+export default function MultiplexerTabStrip({strip,onSelect,onEdit,endControl}:{strip:MuxStrip;onSelect:(ref:MuxRef)=>void;onEdit?:(edit:MuxEdit,name:string,directory:string)=>Promise<boolean>;endControl?:ReactNode}) {
   useUi();
   const [open,setOpen]=useState(false);
   const [prompt,setPrompt]=useState<Prompt>();
@@ -115,6 +115,7 @@ export default function MultiplexerTabStrip({strip,onSelect,onEdit}:{strip:MuxSt
       <button type="button" key={tab.id} className="mux-chip" data-active={tab.active||undefined} data-attention={tab.attention||undefined} title={tab.title} aria-current={tab.active?'true':undefined} aria-label={label(tab,index+1,tabs.length)} {...press(tab)} onClick={()=>{if(!tab.active)onSelect(tab.ref);}}><Dot tab={tab}/><span>{tab.title}</span></button>)}</div>
     {strip.create && onEdit && <button type="button" className="mux-add" title={t('muxNewTab')} aria-label={t('muxNewTab')} {...press()}
       onClick={()=>{const {edit,directory}=strip.create!;ask(edit,t('muxNewTab'),'',directory);}}><Plus size={17} aria-hidden="true"/></button>}
+    {endControl}
     {menu && <div ref={menuRoot} className="mux-menu" role="group" aria-label={menu.title} onPointerDown={keepFocus}>
       <button type="button" className="mux-menu-item" onClick={()=>askRename(menu)}>{t('muxMenuRename')}</button>
       <button type="button" className="mux-menu-item" data-danger onClick={()=>askClose(menu)}>{t('muxMenuClose')}</button>

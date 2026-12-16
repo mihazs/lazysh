@@ -10,9 +10,9 @@ export type ToolbarPageId = 'keys' | 'tools' | 'snippets';
 /** The terminal toolbar: pages of keys that scroll sideways, with a row of page dots. */
 class ToolbarComponent extends Page {
   readonly context = 'WEBVIEW' as const;
-  get root() { return $('aria/Terminal keys'); }
+  get root() { return $('.terminal-pane:not([style*="display: none"]) .terminal-keys'); }
   /** A key of the keys page by its accessible name (`c`, `enter`, `Arrow left`). */
-  key(name: string) { return $(`.terminal-pane:not([style*="display: none"]) .terminal-keys`).$(`aria/${name}`); }
+  key(name: string) { return this.root.$(`aria/${name}`); }
   get find() { return $('aria/Find'); }
   dot(page: ToolbarPageId) { return $(`[data-testid="toolbar-page-dot-${page}"]`); }
 
