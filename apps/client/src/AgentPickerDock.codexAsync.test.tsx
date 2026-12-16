@@ -16,6 +16,11 @@ const control = (answer: TerminalControl['answer'], asyncQuestions=true):Termina
 const dockSlot=(node:HTMLDivElement|null)=>{publishDockSlot('s',node??undefined);};
 function HoldProbe(){const docked=useDocked('s'),open=useDialogOpen('s');return <><div ref={dockSlot}/><span>{open||docked?'Composer held':'Composer available'}</span></>;}
 const button = (name:string)=>screen.getByRole('button',{name}) as HTMLButtonElement;
+async function submitTextAnswer(value: string) {
+  fireEvent.change(await screen.findByRole('textbox',{name:'Your answer'}),{target:{value}});
+  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
+  fireEvent.click(button('Submit answer'));
+}
 afterEach(()=>{act(()=>publishComposerControl('s',undefined));cleanup();});
 
 it('retains a Codex answer draft during a failed host screen read and closes on verified output',async()=>{
@@ -86,6 +91,32 @@ it('shows the pending queue without holding the composer, opens it once and answ
   expect(answers[3]).toMatchObject({kind:'type_async_question',text:'Mosaic'});
 });
 
+it.each(['refused','unavailable'] as const)('allows explicit submit of echoed text after pane verification is %s',async failure=>{
+  const mounted=mountPicker(text,{agent:'Codex',asyncOnly:true});
+  render(<HoldProbe/>);
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question'){
+      if(failure==='refused') mounted.guard.mockResolvedValueOnce(false);
+      else mounted.guard.mockRejectedValueOnce(new Error('Owned pane snapshot unavailable'));
+      mounted.screenOf.set(text.map(row=>row.replace('Type your answer',body.text)));
+    }else if(body.kind==='pick' && body.enter) mounted.screenOf.set(['› Ask Codex to do anything']);
+    return true;
+  });
+  act(()=>publishComposerControl('s',control(answer)));
+  await submitTextAnswer('Mosaic');
+
+  await screen.findByText('The answer was not confirmed. No automatic retry.',{}, {timeout:3000});
+  expect(screen.getByText('Mosaic')).toBeTruthy();
+  expect(screen.getByText('Composer held')).toBeTruthy();
+  expect(answer.mock.calls.map(([body])=>body.kind)).toEqual(['type_async_question']);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
+  fireEvent.click(button('Submit answer'));
+  await waitFor(()=>expect(screen.getByText('Composer available')).toBeTruthy());
+  expect(answer.mock.calls.map(([body])=>body.kind)).toEqual(['type_async_question','pick']);
+  expect(answer.mock.calls[1][0]).toMatchObject({kind:'pick',rows:0,enter:true});
+});
+
 it('never opens a replaced queue or an unsupported backend',async()=>{
   const mounted=mountPicker(queue,{agent:'Codex'});
   const answer=vi.fn(async()=>true);
@@ -146,9 +177,7 @@ it('does not submit when the typed response differs from what the pane shows',as
     return true;
   });
   act(()=>publishComposerControl('s',control(answer)));
-  fireEvent.change(await screen.findByRole('textbox',{name:'Your answer'}),{target:{value:'Mosaic'}});
-  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
-  fireEvent.click(button('Submit answer'));
+  await submitTextAnswer('Mosaic');
   await screen.findByText('Different text');
   await waitFor(()=>expect(screen.getByText('The dialog is still open. Wait for a live update.')).toBeTruthy(), {timeout:6000});
   expect(answer).toHaveBeenCalledTimes(1);

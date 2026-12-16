@@ -229,6 +229,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     finally {otherFlight.current=false;setPhase(scope()?outcome:'idle');}
   }
 
+  const verifyAsyncPane = () => guard().catch(() => false);
+
   async function asyncAnswer(text?: string) {
     const {asyncForm: form, terminal: screen, control: bound} = latest.current;
     if (!form || !screen || !bound?.ready || !bound.asyncQuestions || busy || (form.kind === 'text' && (form.value !== undefined || !text?.trim()))) return;
@@ -239,7 +241,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const unchanged = () => {const next = read(); return next?.kind === form.kind && next.signature === form.signature && JSON.stringify(next.rows) === JSON.stringify(form.rows);};
     setPhase('sending');
     await screen.readAgain?.();
-    if (!unchanged() || !await guard() || !current() || latest.current.control !== bound || !unchanged()) {
+    if (!unchanged() || !await verifyAsyncPane() || !current() || latest.current.control !== bound || !unchanged()) {
       if (current()) setPhase('stale');
       return;
     }
@@ -256,7 +258,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         if (!unchanged()) return; // The next screen belongs to the next user action.
       } else if (now?.kind === 'text' && now.signature === form.signature && now.value === text) {
         // Codex can treat a burst of text plus Enter as a paste. Submit only after the exact answer is visible.
-        if (!await guard() || !current()) return;
+        if (!await verifyAsyncPane()) {if (current()) setPhase('failed'); return;}
+        if (!current()) return;
         const confirmed = read();
         if (confirmed?.kind !== 'text' || confirmed.signature !== now.signature || confirmed.value !== text ||
             JSON.stringify(confirmed.rows) !== JSON.stringify(now.rows)) {setPhase('stale'); return;}
@@ -294,7 +297,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const finish=(next:Phase)=>{if(current())setPhase(next);};
     setPhase('sending');
     await screen.readAgain?.();
-    if(!current() || !unchanged() || !await guard() || !current() || latest.current.control!==bound || !unchanged()){finish('stale');return;}
+    if(!current() || !unchanged() || !await verifyAsyncPane() || !current() || latest.current.control!==bound || !unchanged()){finish('stale');return;}
     const input:DialogAnswer=action==='clear'?{kind:'clear_async_question',seen:rows}:action==='submit'?{kind:'pick',rows:0,enter:true,seen:rows}:
       action==='skip'?{kind:'skip_async_question',seen:rows}:{kind:'navigate_async_question',next:action==='next',seen:rows};
     if(!await bound.answer(input)){finish('failed');return;}
