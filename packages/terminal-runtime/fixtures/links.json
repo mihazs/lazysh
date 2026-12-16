@@ -177,6 +177,14 @@
 {"text":"/a/./b.c","path":"/a/./b.c","start":[34,2],"end":[41,2],"line":null,"column":null,"rows":[2]},
 {"text":"a/b./c.d","path":"a/b./c.d","start":[50,2],"end":[57,2],"line":null,"column":null,"rows":[2]}
 ]},
+{"id":"supplementary-path","about":"A soft-wrapped host path containing a supplementary CJK character","cols":14,"rows":6,"scrollback":20,"write":"see /tmp/a𠀀.txt:7",
+"paths":[
+{"text":"/tmp/a𠀀.txt:7","path":"/tmp/a𠀀.txt","start":[4,0],"end":[3,1],"line":7,"column":null,"rows":[0,1]}
+]},
+{"id":"supplementary-url","about":"A soft-wrapped URL ending in a supplementary CJK character","cols":14,"rows":6,"scrollback":20,"write":"https://e.invalid/𠀀",
+"urls":[
+{"text":"https://e.invalid/𠀀","start":[0,0],"end":[5,1],"line":null,"column":null,"rows":[0,1]}
+]},
 {"id":"boxed-bullets","about":"A URL running to the border of a box, with a bullet or a numbered step on the next line: the border alone must not join them","cols":34,"rows":6,"scrollback":20,"write":"│ see https://example.com/a/b/cdef │\r\n│ - then do the next step        │\r\n│ see https://example.com/a/b/cdef │\r\n│ 1. then do the next step       │\r\n│ see https://example.com/a/b/cdef │\r\n│ * then do the next step        │",
 "urls":[
 {"text":"https://example.com/a/b/cdef","start":[6,0],"end":[33,0],"line":null,"column":null,"rows":[0]},
