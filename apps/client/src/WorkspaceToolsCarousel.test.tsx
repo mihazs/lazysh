@@ -108,3 +108,36 @@ it('finishes a control turn through a late scrollend from the previous turn unti
     }
   }
 });
+
+it('keeps the latest page when it cancels a smooth turn before any movement', () => {
+  vi.stubGlobal('matchMedia', () => ({matches: false}));
+  try {
+    const {container} = render(<WorkspaceToolsCarousel pages={['session', 'more', 'connections', 'application'].map(page)} />);
+    const track = container.querySelector<HTMLElement>('.workspace-tools-track')!;
+    let smoothTarget: number | undefined;
+    Object.defineProperties(track, {
+      clientWidth: {value: 300},
+      scrollTo: {value: ({left, behavior}: ScrollToOptions) => {
+        if (behavior === 'smooth') smoothTarget = left;
+        else { smoothTarget = undefined; track.scrollLeft = left ?? 0; }
+      }},
+    });
+    const application = screen.getByRole('tab', {name: 'application'});
+    fireEvent.click(application);
+    expect(shown()).toBe('application, 4 of 4');
+    expect(smoothTarget).toBe(900);
+    expect(track.scrollLeft).toBe(0);
+
+    fireEvent.keyDown(application, {key: 'Home'});
+    expect(shown()).toBe('session, 1 of 4');
+    if (smoothTarget !== undefined) {
+      track.scrollLeft = smoothTarget;
+      fireEvent(track, new Event('scrollend'));
+    }
+    expect(shown()).toBe('session, 1 of 4');
+    expect(track.scrollLeft).toBe(0);
+    expect(document.activeElement).toBe(screen.getByRole('tab', {name: 'session'}));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
