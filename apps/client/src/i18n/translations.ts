@@ -851,7 +851,7 @@ const translations = {
   muxLimited: ["Limitado", "Limitado"],
   muxVersionUnknown: ["Algumas ações do multiplexador ficam indisponíveis até verificar a versão. Abra Sessões para tentar novamente.", "Algunas acciones del multiplexor no están disponibles hasta comprobar la versión. Abre Sesiones para volver a intentarlo."],
   muxLimitedTmux: ["Ir para e a entrada do Chat exigem tmux 3.4 ou mais recente.", "Ir a y la entrada del Chat requieren tmux 3.4 o posterior."],
-  muxLimitedZellij: ["A árvore de áreas de trabalho, renomear, fechar, redimensionar e iniciar agentes exigem Zellij 0.45.1.", "El árbol de espacios de trabajo, renombrar, cerrar, redimensionar e iniciar agentes requieren Zellij 0.45.1."],
+  muxLimitedZellij: ["O Zellij 0.45.1 tem suporte completo. Ir para também está disponível na versão 0.46.1.", "Zellij 0.45.1 tiene compatibilidad completa. Ir a también está disponible en la versión 0.46.1."],
   muxLimitedHerdr: ["Somente a navegação está disponível. O suporte completo exige Herdr 0.9.3 a 0.9.5.", "Solo la navegación está disponible. El soporte completo requiere Herdr 0.9.3 a 0.9.5."],
   muxLimitedRmux: ["As sessões rmux abrem como um terminal com ações de janela e painel. Ir para e a entrada do Chat ainda não estão disponíveis para rmux.", "Las sesiones rmux se abren como un terminal con acciones de ventana y panel. Ir a y la entrada del Chat aún no están disponibles para rmux."],
   muxUnsupported: ["Sem suporte", "No compatible"],
