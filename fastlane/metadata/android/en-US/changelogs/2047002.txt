@@ -1,0 +1,9 @@
+- wait for the next native question page
+- disable composer Stop as soon as a turn ends
+- refresh the live prompt queue while reading older messages
+- keep historical questions out of the live composer
+- keep background work current while reading older messages
+- keep live turn status current while reading older messages
+- keep Codex question cards on valid pages
+- preserve reset preferences across an immediate restart
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.47.2

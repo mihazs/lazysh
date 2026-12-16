@@ -1,5 +1,73 @@
 # @lazysh/client
 
+## 2.47.2
+
+### Patch Changes
+
+- fix(agents): wait for the next native question page ([#5004](https://github.com/mihazs/lazysh/pull/5004))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps the last confirmed question visible when it cannot read the next page. It waits for the Claude Code review screen before sending Submit answers.
+
+  </details>
+- fix(agents): disable composer Stop as soon as a turn ends ([#5002](https://github.com/mihazs/lazysh/pull/5002))
+
+  <details><summary>Details</summary>
+
+  The Stop button can stay visible briefly to avoid flicker, but it no longer sends input after a turn ends. A new turn needs its own confirmation.
+
+  </details>
+- fix(agents): refresh the live prompt queue while reading older messages ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+
+  <details><summary>Details</summary>
+
+  Agent view shows prompts entering and leaving the queue without moving the transcript away from the page you are reading.
+
+  </details>
+- fix(agents): keep historical questions out of the live composer ([#4996](https://github.com/mihazs/lazysh/pull/4996))
+
+  <details><summary>Details</summary>
+
+  When viewing older pages, Agent view shows recorded questions in place and leaves the live composer and question controls available for the current pane.
+
+  </details>
+- fix(agents): keep background work current while reading older messages ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+
+  <details><summary>Details</summary>
+
+  Live task completion now updates the work panel without moving the transcript. An older task launch can no longer bring back a Stop action after the host clears the work list.
+
+  </details>
+- fix(agents): keep live turn status current while reading older messages ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+
+  <details><summary>Details</summary>
+
+  Agent view updates the Working and Waiting indicator without moving the transcript or marking earlier tool calls as running.
+
+  </details>
+- fix(agents): keep Codex question cards on valid pages ([#5006](https://github.com/mihazs/lazysh/pull/5006))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps the current question visible when Codex reports a page outside the question list. It follows valid page updates as they arrive.
+
+  </details>
+- fix(android): preserve reset preferences across an immediate restart ([#4857](https://github.com/mihazs/lazysh/pull/4857))
+
+  <details><summary>Details</summary>
+
+  Android commits preferences before applying them and reads the committed settings on startup. Existing preferences are carried forward.
+
+  </details>
+- fix(agents): withdraw stale Stop controls when the live watch reconnects ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+
+  <details><summary>Details</summary>
+
+  While you read earlier messages, a disconnected watch no longer leaves the old task confirmation active. The transcript stays in place as live updates reconnect.
+
+  </details>
+
 ## 2.47.1
 
 ### Patch Changes
