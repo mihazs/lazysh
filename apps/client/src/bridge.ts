@@ -73,8 +73,8 @@ export type TmuxJumpPane = { id: string; index: number; title: string; command: 
 export type TmuxJumpSnapshot = {
   generation: string;
   current: { sessionId: string; windowId: string; paneId?: string };
-  /** Zellij only: tab jumps require exactly one attached client. */
-  zellijClientState?: 'none' | 'multiple';
+  /** Zellij only: tab jumps require exactly one attached client and no conflicting active tabs. */
+  zellijClientState?: 'none' | 'multiple' | 'inconsistent';
   sessions: { id: string; name: string; restoreName: string | null; windows: { id: string; index: number; name: string; zoomed?: boolean; panes?: TmuxJumpPane[] }[] }[];
 };
 
