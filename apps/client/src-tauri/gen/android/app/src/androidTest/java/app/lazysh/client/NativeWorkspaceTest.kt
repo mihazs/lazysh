@@ -5826,6 +5826,37 @@ class NativeWorkspaceTest {
         }
     }
 
+    private fun ownedWakeLockFromCommand(bytes: ByteArray, uid: Int, pid: Int): Boolean {
+        require(bytes.size <= 262144) { "Owned power observation exceeds bound" }
+        val output = String(bytes, Charsets.UTF_8)
+        val receipt = requireNotNull(Regex("\\nLAZYSH_POWER_EXIT=([0-9]{1,3})\\n\\z").find(output)) {
+            "Owned power observation missing completion status"
+        }
+        val status = receipt.groupValues[1].toInt()
+        require(status != 124) { "Owned power observation timed out" }
+        require(status == 0) { "Owned power observation command failed" }
+        return ownedWakeLockHeld(output.substring(0, receipt.range.first), uid, pid)
+    }
+
+    @Test fun powerObservationRequiresSuccessfulCompletionBeforeReadingLocks() {
+        val valid = "Wake Locks: size=1\n" +
+            "  PARTIAL_WAKE_LOCK 'lazysh:terminal-connections' ACQ=-1s (uid=10123 isFrozen=false pid=456)\n" +
+            "Suspend Blockers:\n"
+        fun received(dump: String, status: Int? = null): ByteArray =
+            (dump + (status?.let { "\nLAZYSH_POWER_EXIT=$it\n" } ?: "")).toByteArray()
+        fun failure(bytes: ByteArray): String? =
+            runCatching { ownedWakeLockFromCommand(bytes, 10123, 456) }.exceptionOrNull()?.message
+
+        assertTrue(ownedWakeLockFromCommand(received(valid, 0), 10123, 456))
+        val partial = valid.substringBefore("Suspend Blockers:")
+        assertEquals("Owned power observation timed out", failure(received(partial, 124)))
+        assertEquals("Owned power observation timed out", failure(received(valid, 124)))
+        assertEquals("Owned power observation command failed", failure(received(valid, 1)))
+        assertEquals("Owned power observation missing completion status", failure(received(valid)))
+        assertEquals("Owned power observation unavailable", failure(received(partial, 0)))
+        assertEquals("Owned power observation exceeds bound", failure(ByteArray(262145)))
+    }
+
     @Suppress("DEPRECATION")
     private fun connectionExecutionObservation(): JSONObject {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -5839,12 +5870,10 @@ class NativeWorkspaceTest {
         }
         val notifications = context.getSystemService(android.app.NotificationManager::class.java)
             .activeNotifications.filter { it.id == 8461 && it.notification.channelId == "terminal-connections" }
-        val bytes = instrumentation.uiAutomation.executeShellCommand("timeout 2 dumpsys power").use { descriptor ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readNBytes(262145) }
-        }
-        require(bytes.size <= 262144) { "Owned power observation exceeds bound" }
-        val power = String(bytes, Charsets.UTF_8)
-        val held = ownedWakeLockHeld(power, uid, pid)
+        // Allow the emulator's binder dump to complete within the initial notification deadline.
+        val script = "timeout 4 dumpsys power\nprintf '\\nLAZYSH_POWER_EXIT=%s\\n' \"\$?\"\n"
+        val bytes = Evidence.shell("sh", script.toByteArray(), outputLimit = 262145)
+        val held = ownedWakeLockFromCommand(bytes, uid, pid)
         return JSONObject().put("serviceCount", services.size)
             .put("foreground", services.singleOrNull()?.let { it.pid == pid && it.uid == uid && it.foreground } == true)
             .put("notificationCount", notifications.size)
