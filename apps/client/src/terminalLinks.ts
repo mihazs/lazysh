@@ -104,7 +104,10 @@ export function joinWrapped(lines: Logical[], index: number, cols: number, from:
   const logical = lines[index], units: Glyph[] = [];
   let text = '';
   const push = (source: Logical, a: number, b: number) => {
-    for (const glyph of source.glyphs.slice(a, b)) { text += glyph.text; units.push(...Array.from(glyph.text, () => glyph)); }
+    for (const glyph of source.glyphs.slice(a, b)) {
+      text += glyph.text;
+      for (let unit = 0; unit < glyph.text.length; unit++) units.push(glyph);
+    }
   };
   push(logical, from, to);
   const startColumn = logical.glyphs[from].x;
