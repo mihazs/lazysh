@@ -8,13 +8,18 @@ declare global { interface Window { zellijJump: {calls: Call[]} } }
 
 const tabs=[{id:4,position:0,name:'shell',active:true},{id:9,position:1,name:"logs '$(touch NO)'",active:false},{id:12,position:2,name:'build',active:false}];
 
-async function open(page:import('@playwright/test').Page,{support,missing,clients=1}:{support:'full'|'degraded';missing:string[];clients?:number},phone:boolean) {
+async function open(page:import('@playwright/test').Page,{support,missing,clients=1,setupOffer=false}:{support:'full'|'degraded';missing:string[];clients?:number;setupOffer?:boolean},phone:boolean) {
   await installNativeBridge(page);
-  await page.addInitScript(({support,missing,tabs,clients})=>{
+  await page.addInitScript(({support,missing,tabs,clients,setupOffer})=>{
     window.zellijJump={calls:[]};
+    if(setupOffer){
+      localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,tabStrip:'on'}));
+      localStorage.setItem('lazysh.show-top-bar.v1','false');
+      Object.defineProperty(navigator,'onLine',{value:true});
+    }
     let connections=0,active=tabs[0].id;
     window.nativeFixtureInvoke=async (command,args={})=>{
-      if(command==='list_hosts')return [{id:'fixture',name:'Fixture',hostname:'localhost',port:22,username:'test'}];
+      if(command==='list_hosts')return [{id:'fixture',name:'Fixture',hostname:'localhost',port:22,username:'test',...(setupOffer?{defaultMultiplexer:{kind:'zellij',name:'work'}}:{})}];
       if(command==='local_capability')return {available:false,reason:'SSH fixture only.'};
       if(command==='connect')return {sessionId:`ssh-${++connections}`};
       if(command==='attach_multiplexer')return {sessionId:'display'};
@@ -25,16 +30,50 @@ async function open(page:import('@playwright/test').Page,{support,missing,client
       if(command==='zellij_action'){window.zellijJump.calls.push({command,args});active=(args.action as {tabId:number}).tabId;return;}
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
       if(command==='apple_status_capability')return {available:false,reason:'Browser fixture.'};
+      if(setupOffer && ['resize','companion_setup','install_companion'].includes(command)){
+        window.zellijJump.calls.push({command,args});
+        if(command==='companion_setup')return {status:'companionTooOld'};
+        return;
+      }
       if(['resize','ack_output','disconnect'].includes(command) || command.startsWith('plugin:event|'))return;
       throw new Error(`Unexpected Zellij jump fixture command: ${command}`);
     };
-  },{support,missing,tabs,clients});
+  },{support,missing,tabs,clients,setupOffer});
   await connectHost(page,'Fixture',phone);
+  if(setupOffer){
+    await expect(page.getByRole('group',{name:'zellij tabs'})).toBeVisible();
+    return;
+  }
   await (await workspaceControl(page,'Sessions')).click();
   await page.getByRole('button',{name:'List zellij sessions',exact:true}).click();
   await page.getByRole('button',{name:'Attach zellij work',exact:true}).click();
   await expect(page.getByRole('tab',{name:'Fixture / work',exact:true})).toBeVisible();
 }
+
+test('a first-connect setup offer leaves room for the Zellij terminal above the keyboard',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='phone','The keyboard reduces a phone viewport.');
+  await open(page,{support:'full',missing:[],setupOffer:true},true);
+  const card=page.getByRole('region',{name:'Set up lazysh on Fixture / work'});
+  await expect(card.getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByRole('group',{name:'zellij tabs'})).toBeVisible();
+  const terminalRows=()=>page.evaluate(()=>window.zellijJump.calls.filter(call=>call.command==='resize'&&call.args.sessionId==='display').at(-1)?.args.rows as number|undefined);
+  await expect.poll(terminalRows).toBeGreaterThan(4);
+  const fullRows=(await terminalRows())!;
+  await page.setViewportSize({width:412,height:365});
+  await expect.poll(terminalRows).toBeLessThan(fullRows);
+  await expect.poll(terminalRows).toBeGreaterThan(3);
+  expect(await card.evaluate(node=>node.scrollHeight>node.clientHeight)).toBe(true);
+
+  for(const name of ['Always','Not now','Never']){
+    const button=card.getByRole('button',{name,exact:true});
+    await button.scrollIntoViewIfNeeded();
+    expect(await button.evaluate(node=>node.getBoundingClientRect().bottom<=node.closest('section')!.getBoundingClientRect().bottom+1)).toBe(true);
+  }
+  await card.getByRole('button',{name:'Not now',exact:true}).click();
+  await expect(card).toHaveCount(0);
+  const writes=await page.evaluate(()=>window.zellijJump.calls.filter(({command,args})=>command==='install_companion'||(command==='companion_setup'&&(args.request as {action:string}).action!=='check')));
+  expect(writes).toEqual([]);
+});
 
 test('Zellij Jump To lists the tabs with exactly one current row and jumps by the tab id',async({page},testInfo)=>{
   await open(page,{support:'full',missing:[]},testInfo.project.name==='phone');
