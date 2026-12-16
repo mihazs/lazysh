@@ -1,3 +1,4 @@
+import {ok} from 'node:assert/strict';
 import {browser, expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
 import AndroidNotificationSettings from '../../../pageobjects/components/android-notification-settings.component';
@@ -65,7 +66,8 @@ describe('#1074 notification permission on the first connection', () => {
 
     it('posts the ongoing notification, which the notification shade shows while the connection lives', async () => {
       expect(seen.message).toContain('notifications');
-      expect(await observePermission(POST_NOTIFICATIONS)).toMatchObject({granted: true});
+      const permission = await observePermission(POST_NOTIFICATIONS);
+      ok(permission.granted, `POST_NOTIFICATIONS was not granted after Allow (observed ${permission.state})`);
       await ongoingNotificationIsInTheShade();
     });
   });
