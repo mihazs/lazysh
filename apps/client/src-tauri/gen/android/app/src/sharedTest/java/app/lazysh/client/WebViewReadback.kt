@@ -32,3 +32,20 @@ internal fun observePasteFocusReadback(timeoutMillis: Long, dispatch: ((String) 
     }
     return PasteFocusReadback(value, dispatched, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started))
 }
+
+/** The strict paste check reports only a known value/focus state, with no editor or clipboard contents. */
+internal enum class PasteValueReadback {
+    UNSAMPLED, FIELD_MISSING, MATCHED, FOCUSED_EMPTY, UNFOCUSED_EMPTY, FOCUSED_DIFFERENT, UNFOCUSED_DIFFERENT, INVALID;
+
+    companion object {
+        fun fromWebView(reply: String): PasteValueReadback = when (reply) {
+            "\"field_missing\"" -> FIELD_MISSING
+            "\"matched\"" -> MATCHED
+            "\"focused_empty\"" -> FOCUSED_EMPTY
+            "\"unfocused_empty\"" -> UNFOCUSED_EMPTY
+            "\"focused_different\"" -> FOCUSED_DIFFERENT
+            "\"unfocused_different\"" -> UNFOCUSED_DIFFERENT
+            else -> INVALID
+        }
+    }
+}
