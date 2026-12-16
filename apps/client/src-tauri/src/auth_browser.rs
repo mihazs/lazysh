@@ -300,8 +300,8 @@ async fn present(app: tauri::AppHandle, url: String, browser: Browser) -> Result
             use tauri::Manager;
             use tauri_plugin_lazysh_auth_tab::AuthTabExt;
             app.auth_tab().present(&url).map_err(|_| FAILED)?;
-            let ports = inspect_validated(&url)?.1.into_iter().map(|(_, port)| port);
-            app.state::<Tab>().shown(ports.collect());
+            let (inspection, _) = inspect_validated(&url)?;
+            app.state::<Tab>().shown(inspection.callback_ports);
             return Ok(Outcome::Opened);
         }
         use tauri_plugin_opener::OpenerExt;
