@@ -272,8 +272,8 @@ export function FilesPanel({ sessionId, target, onTarget }: { sessionId: string;
         </div>
         <div className="file-preview">
           {selected && <div className="preview-heading">{selected}</div>}
-          {selected && <HostFileActions key={selected} sessionId={sessionId} path={selected}/>}
-          {content ? <FilePreview key={content.path} content={content}/> : !selected && (
+          {selected && <HostFileActions key={`actions:${selected}`} sessionId={sessionId} path={selected}/>}
+          {content ? <FilePreview key={`preview:${content.path}`} content={content}/> : !selected && (
             <div className="panel-empty">
               <File size={28} />
               <h3>{t('filesReadSource')}</h3>
