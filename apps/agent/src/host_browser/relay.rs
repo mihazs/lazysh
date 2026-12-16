@@ -437,6 +437,7 @@ fn begin(
         control: false,
         limit: input::Limit::new(Instant::now()),
         sequence: 0,
+        frames: FramePacer::default(),
         refused: BTreeMap::new(),
         notices: BTreeMap::new(),
         page: (String::new(), String::new()),
@@ -795,6 +796,7 @@ struct Relay {
     control: bool,
     limit: input::Limit,
     sequence: u32,
+    frames: FramePacer,
     /// Client messages that were refused, by reason and count: never their content.
     refused: BTreeMap<&'static str, u64>,
     /// What the browser refused to do for a page (a download, a file chooser), by kind and count.
@@ -819,6 +821,43 @@ struct Relay {
     owned: Owned,
     /// The navigation that has not stopped loading yet.
     load: Option<Load>,
+}
+
+#[derive(Default)]
+struct FramePacer {
+    interval: Duration,
+    ready: Option<Instant>,
+    latest: Option<wire::Frame>,
+}
+
+impl FramePacer {
+    fn new(divisor: u32) -> Self {
+        let interval = if divisor == 1 {
+            Duration::ZERO
+        } else {
+            Duration::from_secs_f64(f64::from(divisor) / 60.0)
+        };
+        Self {
+            interval,
+            ..Self::default()
+        }
+    }
+
+    fn take(&mut self, now: Instant) -> Option<wire::Frame> {
+        if self.ready.is_some_and(|ready| now < ready) {
+            return None;
+        }
+        let frame = self.latest.take()?;
+        self.ready = Some(now + self.interval);
+        Some(frame)
+    }
+
+    fn wait(&self, now: Instant) -> Duration {
+        match (&self.latest, self.ready) {
+            (Some(_), Some(ready)) => ready.saturating_duration_since(now).min(TICK),
+            _ => TICK,
+        }
+    }
 }
 
 /// One navigation the client asked for, until its page stops loading.
@@ -885,6 +924,8 @@ impl Relay {
     }
 
     fn send_screencast(&mut self, screencast: Screencast) -> Result<()> {
+        // Chromium's frame divisor can discard the only repaint of a static page.
+        self.frames = FramePacer::new(screencast.every_nth);
         let size = |css: u32| {
             (css as f32 * self.viewport.scale * screencast.percent as f32 / 100.0).round() as u32
         };
@@ -895,7 +936,7 @@ impl Relay {
                 "quality": screencast.quality,
                 "maxWidth": size(self.viewport.width),
                 "maxHeight": size(self.viewport.height),
-                "everyNthFrame": screencast.every_nth,
+                "everyNthFrame": 1,
             }),
             Some(&self.session),
         )?;
@@ -921,6 +962,7 @@ impl Relay {
             // Chrome announces an address change but not a title that the page sets later, and a page that
             // animates keeps the inbox busy, so the poll is on the clock, not on a quiet inbox.
             let now = Instant::now();
+            self.offer_frame(now);
             if now >= self.polled + TITLE_POLL {
                 self.polled = now;
                 if !self.paused {
@@ -950,7 +992,11 @@ impl Relay {
             }
             let event = match self.link.backlog.pop_front() {
                 Some(event) => event,
-                None => match self.link.inbox.recv_timeout(TICK) {
+                None => match self
+                    .link
+                    .inbox
+                    .recv_timeout(self.frames.wait(Instant::now()))
+                {
                     Ok(event) => event,
                     Err(mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(CLIENT_CLOSED),
@@ -974,6 +1020,7 @@ impl Relay {
                 self.paused = true;
                 self.capture_start = None;
                 self.paused_since = Some(Instant::now());
+                self.frames.latest = None;
                 self.outbox.pause(true);
                 self.link
                     .cdp
@@ -1460,7 +1507,6 @@ impl Relay {
         if self.paused {
             return Ok(());
         }
-        self.ladder.produced();
         // Base64 is a third larger than the bytes it carries.
         if data.len() > wire::MAX_JPEG / 3 * 4 + 4 {
             return Ok(());
@@ -1472,16 +1518,25 @@ impl Relay {
             return Ok(());
         }
         let metadata = &params["metadata"];
-        self.sequence = self.sequence.wrapping_add(1);
-        self.outbox.frame(&wire::Frame {
-            sequence: self.sequence,
+        self.frames.latest = Some(wire::Frame {
+            sequence: 0,
             width: metadata["deviceWidth"].as_f64().unwrap_or(0.0) as u16,
             height: metadata["deviceHeight"].as_f64().unwrap_or(0.0) as u16,
             scroll_y: metadata["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32,
             timestamp_ms: (metadata["timestamp"].as_f64().unwrap_or(0.0) * 1000.0) as u64,
             jpeg,
         });
+        self.offer_frame(Instant::now());
         Ok(())
+    }
+
+    fn offer_frame(&mut self, now: Instant) {
+        if let Some(mut frame) = self.frames.take(now) {
+            self.sequence = self.sequence.wrapping_add(1);
+            frame.sequence = self.sequence;
+            self.ladder.produced();
+            self.outbox.frame(&frame);
+        }
     }
 
     /// The title and address are untrusted text: bounded here, shown as text only by the client.
@@ -1546,6 +1601,46 @@ pub(super) fn tally(counts: &mut BTreeMap<&'static str, u64>, kind: &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_pacing_keeps_the_latest_repaint_until_eligible() {
+        let mut pacer = FramePacer::new(6);
+        let start = Instant::now();
+        let frame = |sequence| wire::Frame {
+            sequence,
+            width: 1,
+            height: 1,
+            scroll_y: 0.0,
+            timestamp_ms: 0,
+            jpeg: Vec::new(),
+        };
+        pacer.latest = Some(frame(1));
+        assert_eq!(pacer.take(start).unwrap().sequence, 1);
+        pacer.latest = Some(frame(2));
+        assert!(pacer.take(start + Duration::from_millis(20)).is_none());
+        pacer.latest = Some(frame(3));
+        assert_eq!(
+            pacer.wait(start + Duration::from_millis(40)),
+            Duration::from_millis(60)
+        );
+        assert_eq!(
+            pacer
+                .take(start + Duration::from_millis(100))
+                .unwrap()
+                .sequence,
+            3
+        );
+        assert_eq!(pacer.wait(start + Duration::from_millis(100)), TICK);
+
+        // A resumed or boosted capture starts without a pending frame or an old deadline.
+        pacer.latest = Some(frame(4));
+        pacer = FramePacer::new(1);
+        assert!(pacer.take(start).is_none());
+        for sequence in [5, 6] {
+            pacer.latest = Some(frame(sequence));
+            assert_eq!(pacer.take(start).unwrap().sequence, sequence);
+        }
+    }
 
     #[test]
     fn the_browser_version_is_read_from_its_product_and_never_guessed() {
