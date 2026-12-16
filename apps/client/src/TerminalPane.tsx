@@ -67,7 +67,7 @@ const alternateHold = 500;
 
 export {terminalWebUrl};
 
-export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false }: {
+export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, inlineHerdrSwitch = false, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false }: {
   session: LiveSession;
   active: boolean;
   /** Shown beside the Agent view while a swipe moves between them, without becoming the active terminal. */
@@ -82,6 +82,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   onOpenAttachments?: (target?: 'composer') => void;
   onOpenShortcutSettings?: () => void;
   controlsTarget?: HTMLElement | null;
+  inlineHerdrSwitch?: boolean;
   bottomMenuTarget?: HTMLElement | null;
   onOpenBottomMenu?: () => void;
   /** Connection state that replaces the generic ended notice, such as reconnect progress. */
@@ -1370,9 +1371,11 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   // The header carries the keyboard button only where the toolbar's own key is out of reach, so a phone's header keeps its room for the session name.
   const keyboardKeyReachable = toolbarVisible && (!composing || floatingComposer) && keyRows.some(row => row.includes("keyboard"));
   const bottomMenuAction = menuEnabled && <button type="button" className={onOpenBottomMenu ? undefined : "icon-button"} title={t('bottomMenuOpen')} aria-label={t('bottomMenuOpen')} aria-expanded={menuOpen} onPointerDown={event => event.preventDefault()} onClick={() => {setMenuOpen(!menuOpen);if (!menuOpen) onOpenBottomMenu?.();}}>{onOpenBottomMenu ? t('bottomMenuOpen') : <ChevronsUp size={18} aria-hidden="true" />}</button>;
+  const herdrSwitch = (multiplexer === 'herdr' || herdrScreen) && <button type="button" className="icon-button herdr-switch-handle" title={t('herdrSwitchHandle')} aria-label={t('herdrSwitchHandle')} onClick={() => runGesture('openWorkspaces')}><Layers size={18} aria-hidden="true" /></button>;
+  // Gesture mode moves the header controls into the side menu, so keep this switch on the terminal.
+  const terminalSwitch = active && inlineHerdrSwitch && herdrSwitch;
   const controls = <div className={`terminal-actions${controlsTarget ? "" : " terminal-actions-fallback"}`}>
-    {/* Herdr draws its own switch button inside the terminal, where scrolled history and a resized grid can take it away; this one sits in the session header, which neither scrolls nor shrinks with the soft keyboard. */}
-    {(multiplexer === 'herdr' || herdrScreen) && <button type="button" className="icon-button herdr-switch-handle" title={t('herdrSwitchHandle')} aria-label={t('herdrSwitchHandle')} onClick={() => runGesture('openWorkspaces')}><Layers size={18} aria-hidden="true" /></button>}
+    {!inlineHerdrSwitch && herdrSwitch}
     <button type="button" className="icon-button" title={t('terminalCompose')} aria-label={t('terminalCompose')} aria-pressed={composing} onClick={() => setComposing(!composing)}><SquarePen size={18} aria-hidden="true" /></button>
     {softKeyboard.open !== null && !keyboardKeyReachable && <button type="button" className="icon-button" data-keyboard={softKeyboard.open ? "open" : "closed"} title={softKeyboard.open ? t("terminalHideKeyboard") : t("terminalShowKeyboard")} aria-label={softKeyboard.open ? t("terminalHideKeyboard") : t("terminalShowKeyboard")} disabled={!session.connected} onPointerDown={event => event.preventDefault()} onClick={toggleKeyboard}>{softKeyboard.open ? <KeyboardOff size={18} aria-hidden="true" /> : <Keyboard size={18} aria-hidden="true" />}</button>}
     <button type="button" className="icon-button" title={toolbarVisible ? t("terminalHideKeys") : t("terminalShowKeys")} aria-label={toolbarVisible ? t("terminalHideKeys") : t("terminalShowKeys")} onClick={() => setToolbarShown(!toolbarVisible)} aria-expanded={toolbarVisible}>{toolbarVisible ? <PanelBottomClose size={18} aria-hidden="true" /> : <PanelBottomOpen size={18} aria-hidden="true" />}</button>
@@ -1380,7 +1383,9 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     {!controlsTarget && !bottomMenuTarget && bottomMenuAction}
   </div>;
   return <div ref={pane} className={swiping ? "terminal-pane terminal-pane-swiping" : "terminal-pane"} style={{display: active || swiping ? "flex" : "none"}} onFocus={() => {typing.current = false;}}>
-    {tabStripShown && tabStrip.strip && <MultiplexerTabStrip strip={tabStrip.strip} onSelect={tabStrip.select} onEdit={tabStrip.edit} />}
+    {tabStripShown && tabStrip.strip
+      ? <MultiplexerTabStrip strip={tabStrip.strip} onSelect={tabStrip.select} onEdit={tabStrip.edit} endControl={terminalSwitch} />
+      : terminalSwitch && <div className="terminal-herdr-switch-row">{terminalSwitch}</div>}
     {(fonts.selection.primary || fonts.selection.cjk) && fonts.warnings.map(warning => <div className="session-notice" role="note" key={fontWarningKey(warning)}>{fontWarningText(warning)}</div>)}
     {notice ?? (!session.connected && <div className="session-notice" role="status">{t("terminalEnded",{details:session.message ? ` · ${session.message}` : ""})}</div>)}
     {!session.local && <AuthSignInBanner sessionId={session.id} hostBrowser={hostBrowserOffered} />}
