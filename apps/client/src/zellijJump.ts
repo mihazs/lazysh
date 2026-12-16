@@ -9,12 +9,14 @@ export type ZellijJumpTabs={tabs:{id?:number;position:number;name:string;active:
  * one client attached (#2046); otherwise no row claims to be current and the panel offers no jump.
  */
 export function zellijSnapshot(name:string,{tabs,clients}:ZellijJumpTabs):TmuxJumpSnapshot {
-  const alone=clients===1;
-  const active=alone ? tabs.find(tab=>tab.active && tab.id!==undefined) : undefined;
+  const activeTabs=tabs.filter(tab=>tab.active);
+  // The native adapter reads tabs and clients separately. A detach can leave two active rows with one reported client.
+  const zellijClientState=clients===0?'none':clients!==1?'multiple':activeTabs.length>1?'inconsistent':undefined;
+  const active=zellijClientState===undefined ? activeTabs[0] : undefined;
   return {
     generation:'',
     current:{sessionId:name,windowId:active?.id!==undefined ? String(active.id) : ''},
-    ...(alone ? {} : {zellijClientState:clients===0?'none':'multiple'}),
+    ...(zellijClientState ? {zellijClientState} : {}),
     sessions:[{id:name,name,restoreName:name,windows:tabs.flatMap(tab=>tab.id===undefined ? [] : [{id:String(tab.id),index:tab.position+1,name:tab.name}])}],
   };
 }

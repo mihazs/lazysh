@@ -7,6 +7,12 @@ import { errorMessage } from './SessionTools';
 import {t,useUi,formatNumber} from './i18n/core';
 import {readMuxLayout,writeMuxLayout,type MuxLayout} from './muxLayout';
 
+const zellijClientMessage={
+  none:'jumpZellijNoClient',
+  multiple:'jumpZellijSharedSession',
+  inconsistent:'jumpZellijInconsistentSnapshot',
+} as const;
+
 /** Jump To for the tmux display `sessionId`, or, with `zellij`, for the tabs of that named Zellij session. */
 export default function TmuxJumpPanel({ sessionId, zellij, paneServer, onClose, onJump, onBusyChange }: {
   sessionId: string; zellij?: string; /** `tmux:<label>` of the attached server: a report of another server names none of these panes. */paneServer?: string; onClose: () => void; onJump?: (snapshot: TmuxJumpSnapshot) => void; onBusyChange?:(busy:boolean)=>void;
@@ -91,7 +97,7 @@ export default function TmuxJumpPanel({ sessionId, zellij, paneServer, onClose, 
         })}</Fragment>;
       })}
     </details>)}</div>
-    {snapshot?.zellijClientState && <p role="status">{t(snapshot.zellijClientState==='none'?'jumpZellijNoClient':'jumpZellijSharedSession')}</p>}
+    {snapshot?.zellijClientState && <p role="status">{t(zellijClientMessage[snapshot.zellijClientState])}</p>}
     <p>{t(zellij===undefined?'jumpHint':'jumpHintZellij')}</p>
   </section>;
 }
