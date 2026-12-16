@@ -398,14 +398,15 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(ids.size!==closedLocally.size)setClosedQuestions(ids.size?{source:cacheKey,ids}:undefined);
   },[cacheKey,closedLocally,answered,toolResults]);
   const unansweredQuestions = useMemo(() => timeline ? messages.flatMap(message => message.blocks).filter(block => block.card?.kind==='question' && block.id && !answered.has(block.id) && !toolResults.has(block.id) && !closedLocally?.has(block.id)) : [], [timeline, messages, answered, toolResults, closedLocally]);
-  const pendingQuestion = unansweredQuestions.length === 1 ? unansweredQuestions[0].id : undefined;
-  // The dock under the conversation then leaves a question this card shows to it, instead of sending the person to the terminal.
-  const hasQuestionCard = nativeInput && unansweredQuestions.length > 0;
+  // A question in an older window may have its answer on a later page.
+  const liveQuestions = nativeInput && !history.newer;
+  const pendingQuestion = liveQuestions && unansweredQuestions.length === 1 ? unansweredQuestions[0].id : undefined;
+  const hasQuestionCard = liveQuestions && unansweredQuestions.length > 0;
   useEffect(() => {if(childReader)return;publishQuestionCard(sessionId, hasQuestionCard); return () => publishQuestionCard(sessionId, false);}, [sessionId, hasQuestionCard, childReader]);
   const answerer = useDialogAnswerer(sessionId);
   const blockingAnswerer=useBlockingQuestionAnswerer(sessionId);
   const answerScreen = useAnswerScreen(sessionId);
-  const dock = useDockSlot(sessionId) && timeline && nativeInput ? sessionId : undefined;
+  const dock = useDockSlot(sessionId) && timeline && liveQuestions ? sessionId : undefined;
   const stopper = useTaskStopper(sessionId);
   const previewRetained = preview && messages.some(message=>message.id===preview.messageId && message.blocks[preview.blockIndex]?.imagePreview?.data===preview.image.data);
   useEffect(()=>{if(preview && !previewRetained)setPreview(undefined);},[preview,previewRetained]);
@@ -941,7 +942,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if (timeline && (isPlanBlock(block) || isThinking(block))) return null;
         if (paired(block)) return null;
         if (timeline && block.id && block.type === 'tool_use' && !block.card) return <AgentToolCard key={index} use={block} result={toolResults.get(block.id)} live={liveCalls.has(block.id)} resultMessage={resultAnchors.get(block.id)} folder={folder} />;
-        const nativeQuestion=nativeInput && !!block.id && block.id===pendingQuestion && (bound?.agent==='claude' || bound?.agent==='codex');
+        const nativeQuestion=!!block.id && block.id===pendingQuestion && (bound?.agent==='claude' || bound?.agent==='codex');
         const card = block.card && <ChatCard card={block.card} body={block.text} answered={!!block.id && (answered.has(block.id) || toolResults.has(block.id))} inline={timeline} result={block.id ? toolResults.get(block.id)?.text : undefined} onOpenTerminal={onOpenTerminal} nativeQuestion={nativeQuestion} closedLocally={!!block.id&&closedLocally?.has(block.id)} onQuestionClosed={nativeQuestion&&block.id?()=>closeQuestion(block.id!):undefined} blockingAnswerer={nativeQuestion ? blockingAnswerer : undefined} answerer={nativeQuestion ? answerer : undefined} keys={bound?.agent==='codex' ? 'codex' : 'claude'} screen={nativeInput?answerScreen:undefined} dock={dock} />;
         if (timeline && block.card?.kind === 'question') return <Fragment key={JSON.stringify([cacheKey,block.id??index])}>{card}</Fragment>;
         // In the conversation timeline an admitted image is a visible control in the bubble, not a folded row.
