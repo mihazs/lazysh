@@ -44,6 +44,25 @@ async function aptRoot(mirrorList = mirrors, overrides: Record<string, string | 
   await writeFile(join(bin, 'apt-get'), `#!/bin/sh
 [ -f "$LAZYSH_APT_ROOT/etc/apt/apt.conf.d/99lazysh-bounded-network" ] || { echo unbounded >> "$CALLS"; exit 97; }
 echo "$*" >> "$CALLS"
+if [ "$1" = indextargets ]; then
+  case "$APT_INDEX_BEHAVIOUR:$2" in
+    configured:--no-release-info | cached:--no-release-info)
+      printf '%s\\n' https://private.invalid/index-one https://private.invalid/index-two
+      ;;
+    cached:--format)
+      printf x > "$LAZYSH_APT_ROOT/cached-index"
+      touch "$LAZYSH_APT_ROOT/empty-index"
+      printf '%s\\n' "$LAZYSH_APT_ROOT/cached-index" "$LAZYSH_APT_ROOT/empty-index" \
+        "$LAZYSH_APT_ROOT/missing-index" "$LAZYSH_APT_ROOT/etc"
+      ;;
+    unavailable:--no-release-info)
+      printf '%s\\n' https://private.invalid/partial-output
+      printf '%s\\n' 'private index error' >&2
+      exit 73
+      ;;
+  esac
+  exit 0
+fi
 case $APT_BEHAVIOUR:$1 in
   hang:*) if grep -qr azure "$LAZYSH_APT_ROOT/etc/apt"; then sleep 60; fi ;;
   regional:install) if grep -qr 'ec2\.archive' "$LAZYSH_APT_ROOT/etc/apt"; then sleep 60; fi ;;
@@ -61,9 +80,9 @@ esac
       LAZYSH_APT_UPDATE_SECONDS: '1', LAZYSH_APT_INSTALL_SECONDS: '1', APT_BEHAVIOUR: behaviour, CALLS: join(root, 'calls'), ...overrides };
     for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
     const child = Bun.spawn(argv, { cwd, stdout: 'pipe', stderr: 'pipe', env: env as Record<string, string> });
-    const [stdout, exit] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     const calls = (await readFile(join(root, 'calls'), 'utf8').catch(() => '')).split('\n').filter(Boolean);
-    return { exit, stdout, calls, seconds: (performance.now() - started) / 1000, config: await read('apt.conf.d/99lazysh-bounded-network'),
+    return { exit, stdout, stderr, calls, seconds: (performance.now() - started) / 1000, config: await read('apt.conf.d/99lazysh-bounded-network'),
       sources: [await read('sources.list'), await read('sources.list.d/ubuntu.sources'), await read('apt-mirrors.txt')],
       microsoftSource: await read('sources.list.d/microsoft-prod.list'),
       disabledMicrosoftSource: await read('sources.list.d/microsoft-prod.list.disabled') };
@@ -73,6 +92,11 @@ esac
 
 const install = async (args: string[], behaviour?: string, mirrorList?: string, overrides?: Record<string, string | undefined>) =>
   (await aptRoot(mirrorList, overrides))(['sh', script, ...args], behaviour);
+
+const indexProbes = [
+  'indextargets --no-release-info --format $(FILENAME) Created-By: Packages',
+  'indextargets --format $(FILENAME) Created-By: Packages',
+];
 
 describe.skipIf(process.platform !== 'linux')('bounded apt installer', () => {
   test('writes network timeouts, then updates and installs the exact packages from the configured mirror', async () => {
@@ -124,11 +148,23 @@ describe.skipIf(process.platform !== 'linux')('bounded apt installer', () => {
   });
 
   test('exhausted update retries fail the step before any install', async () => {
-    expect(await install(['strace'], 'fail')).toMatchObject({ exit: 100, calls: ['update', 'update', 'update'] });
+    expect(await install(['strace'], 'fail')).toMatchObject({ exit: 100, calls: ['update', 'update', 'update', ...indexProbes] });
   });
 
-  test('exhausted install retries fail the step', async () => {
-    expect(await install(['strace'], 'fail-install')).toMatchObject({ exit: 100, calls: ['update', 'install -y strace', 'update', 'dpkg --configure -a', 'install -y strace', 'update', 'dpkg --configure -a', 'install -y strace'] });
+  test.each([
+    ['absent', '0', '0'],
+    ['configured', '2', '0'],
+    ['cached', '2', '1'],
+    ['unavailable', 'unknown', '0'],
+  ])('exhausted install retries report %s indexes and preserve the original failure', async (behaviour, configured, cached) => {
+    const result = await install(['strace'], 'fail-install', mirrors, { APT_INDEX_BEHAVIOUR: behaviour });
+    expect(result.stdout).toContain(`APT package indexes: configured=${configured} cached=${cached}`);
+    expect(result.stdout + result.stderr).not.toMatch(/private\.invalid|private index error|cached-index/);
+    expect(result).toMatchObject({
+      exit: 100,
+      calls: ['update', 'install -y strace', 'update', 'dpkg --configure -a', 'install -y strace',
+        'update', 'dpkg --configure -a', 'install -y strace', ...indexProbes],
+    });
   });
 
   test('failed dpkg recovery stops before retrying install', async () => {
@@ -143,7 +179,7 @@ describe.skipIf(process.platform !== 'linux')('bounded apt installer', () => {
 
   test('a mirror that stalls every attempt fails the step within its bound instead of hanging', async () => {
     const result = await install(['strace'], 'stall');
-    expect(result).toMatchObject({ exit: 124, calls: ['update', 'update', 'update'] });
+    expect(result).toMatchObject({ exit: 124, calls: ['update', 'update', 'update', ...indexProbes] });
     expect(result.seconds).toBeLessThan(30);
   });
 
@@ -163,7 +199,7 @@ describe.skipIf(process.platform !== 'linux')('bounded apt installer', () => {
     });
     expect(await execute('fail-install')).toMatchObject({
       exit: 100, calls: ['install -y chromium-deps', 'update', 'dpkg --configure -a', 'install -y chromium-deps',
-        'update', 'dpkg --configure -a', 'install -y chromium-deps'],
+        'update', 'dpkg --configure -a', 'install -y chromium-deps', ...indexProbes],
     });
   });
 
