@@ -563,7 +563,7 @@ A local session takes the same two first commands (`terminal_launch_prepare` and
 
 ### Zellij Jump To
 
-On Zellij 0.45.1 (the version gate's `tree` capability; 0.44.x and others show no Jump To) a terminal attached to a Zellij session offers **Jump To** with that session's tabs, numbered from 1 like the tab strip. The list reads `zellij --session S action list-tabs --json` and `list-clients` (`zellij_jump_tabs`); a tab without a stable id is not listed. Host names are shown as text.
+On Zellij 0.45.1 and 0.46.1, a terminal attached to a Zellij session offers **Jump To** with that session's tabs, numbered from 1 like the tab strip. The list reads `zellij --session S action list-tabs --json` and `list-clients` (`zellij_jump_tabs`). A tab needs a stable ID to appear. On 0.46.1, the updated host companion can verify ambiguous text counts from the initial structured event. This keeps Jump To available for a single attached display when a command spans lines. If the structured count is unavailable, the text check still governs the jump.
 
 Zellij cannot address a client from the command line: `go-to-tab-by-id` carries no client id and acts on whichever client the server picks, and with two clients on different tabs `list-tabs` marks both tabs active (#2046, reproduced on Zellij 0.45.1 and 0.46.0). So Jump To claims a current tab and jumps only while this terminal is the one attached client. Then exactly one row is **Current** (`aria-current="location"`), choosing it closes the panel without a command, and choosing another tab runs `zellij --session S action go-to-tab-by-id <id>` through the typed `zellij_action` `jump`, which counts the clients again first and fails with `zellij_client_ambiguous` unless there is exactly one. With another client attached the tabs are listed without a Current row, their buttons are disabled and the panel says why. A client that attaches between that count and the jump can still be moved: Zellij offers nothing atomic. A pane is not a destination: Zellij's `focus-pane-id` leaves the attached client where it was.
 
@@ -616,7 +616,7 @@ The Sessions panel shows each multiplexer's version and a **Supported** or **Lim
 | Multiplexer | Version read from | Supported | Otherwise (Limited) | Notice | CI pins |
 | --- | --- | --- | --- | --- | --- |
 | tmux | `tmux -V` | 3.4 or newer (a patch letter is accepted, and `next-3.6` development builds count as 3.6) | No Jump To and no confirmed Chat input | "Jump To and Chat input need tmux 3.4 or newer." | 3.2a (distribution; the degraded case), 3.4 (source, sha256) and 3.8, the newest (source, sha256) |
-| Zellij | `zellij --version` | 0.45.1 only | No workspace tree, rename, close, resize, agent launch or confirmed input | "The workspace tree, rename, close, resize and agent launch need Zellij 0.45.1." | 0.45.1 (release asset, sha256) |
+| Zellij | `zellij --version` | 0.45.1 | 0.46.1 offers Jump To. Other limited versions omit the workspace tree, rename, close, resize, agent launch and confirmed input. | "Zellij 0.45.1 has full support. Jump To is also available on 0.46.1." | 0.45.1 (release asset, sha256) |
 | Herdr | `herdr --version` | 0.9.3 to 0.9.5 | Navigation only: no create, launch, rename, confirmed input or restore | "Only navigation is available. Full support needs Herdr 0.9.3 to 0.9.5." | Stock and guarded 0.9.5 built from the pinned source; 0.9.3 runs locally |
 | rmux | `rmux capabilities --json` (not `-V`, which prints rmux branding) | Not available in a released client | Not available | Not available | Not available |
 

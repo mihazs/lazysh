@@ -366,12 +366,71 @@ fn attached_clients(listing: &str) -> Result<usize> {
     }
     Ok(count)
 }
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JumpClients {
+    clients: usize,
+    current_tab: Option<u32>,
+}
+
+async fn jump_clients(host: &Host, access: &AccessLease, name: &str) -> Result<JumpClients> {
+    let clients = session_command(name, vec!["list-clients".into()])?;
+    let listing = host.run(access, &clients).await?;
+    resolve_jump_clients(attached_clients(&listing), async {
+        let session = crate::ssh::quote(&format!("--session={name}"));
+        host.companion(access, format!("lazysh-agent zellij-clients {session}"))
+            .await
+    })
+    .await
+}
+
+async fn resolve_jump_clients(
+    legacy: Result<usize>,
+    structured: impl std::future::Future<Output = Result<String>>,
+) -> Result<JumpClients> {
+    if !matches!(legacy, Ok(0 | 1)) {
+        // Multiline commands can print extra rows. Relax a refusal only after a
+        // structured snapshot for this session has been verified by the companion.
+        let verified = structured
+            .await
+            .ok()
+            .and_then(|response| serde_json::from_str::<JumpClients>(&response).ok());
+        if let Some(result) =
+            verified.filter(|result| (result.clients == 1) == result.current_tab.is_some())
+        {
+            return Ok(result);
+        }
+    }
+    legacy.map(|clients| JumpClients {
+        clients,
+        current_tab: None,
+    })
+}
 /// What Jump To shows: the tabs and how many clients are attached. Zellij cannot address a client from the command
 /// line, so with more than one the current tab of this terminal is unknown and a jump could move another client (#2046).
 #[derive(Debug, Serialize)]
 pub struct ZellijJumpTabs {
     tabs: Vec<ZellijTab>,
     clients: usize,
+}
+fn jump_snapshot(mut tabs: Vec<ZellijTab>, attached: JumpClients) -> Result<ZellijJumpTabs> {
+    if let Some(current_tab) = attached.current_tab {
+        // The tab list can predate the event. Never enable jumps from a list missing its current tab.
+        let id = Some(current_tab);
+        if tabs.iter().filter(|tab| tab.id == id).count() != 1 {
+            return Err(SshError::new(
+                "zellij_protocol",
+                "The current Zellij tab changed. Refresh the list.",
+            ));
+        }
+        for tab in &mut tabs {
+            tab.active = tab.id == id;
+        }
+    }
+    Ok(ZellijJumpTabs {
+        tabs,
+        clients: attached.clients,
+    })
 }
 #[tauri::command]
 pub async fn zellij_jump_tabs(
@@ -384,12 +443,9 @@ pub async fn zellij_jump_tabs(
     access
         .run(async {
             let tabs = tabs_command(&name)?;
-            let clients = session_command(&name, vec!["list-clients".into()])?;
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
-            Ok(ZellijJumpTabs {
-                tabs: parse_tabs(&host.run(&access, &tabs).await?)?,
-                clients: attached_clients(&host.run(&access, &clients).await?)?,
-            })
+            let tabs = parse_tabs(&host.run(&access, &tabs).await?)?;
+            jump_snapshot(tabs, jump_clients(&host, &access, &name).await?)
         })
         .await
 }
@@ -512,9 +568,7 @@ pub async fn zellij_action(
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
             let command = command?;
             if matches!(action, ZellijAction::Jump { .. }) {
-                let clients = session_command(&name, vec!["list-clients".into()])?;
-                let count = attached_clients(&host.run(&access, &clients).await?)?;
-                match count {
+                match jump_clients(&host, &access, &name).await?.clients {
                     1 => {}
                     0 => return Err(SshError::new(
                         "zellij_client_unavailable",
@@ -912,6 +966,69 @@ mod tests {
             );
         }
     }
+    #[tokio::test]
+    async fn a_structured_count_can_resolve_a_multiline_client_listing() {
+        let listing = "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n5 terminal_0 sh -c sleep 180\n123 terminal_654 fixture-row-like";
+        assert_eq!(attached_clients(listing).unwrap(), 2);
+        for count in 0..=2 {
+            let current = (count == 1).then_some(7);
+            let structured = async {
+                Ok(serde_json::json!({"clients": count, "currentTab": current}).to_string())
+            };
+            let attached = resolve_jump_clients(attached_clients(listing), structured)
+                .await
+                .unwrap();
+            assert_eq!((attached.clients, attached.current_tab), (count, current));
+        }
+        let unsupported = async { Err(SshError::new("remote_command_failed", "Unsupported")) };
+        assert_eq!(
+            resolve_jump_clients(attached_clients(listing), unsupported)
+                .await
+                .unwrap()
+                .clients,
+            2
+        );
+        for malformed in [r#"{"clients":1.5}"#, r#"{"clients":1}"#] {
+            assert!(resolve_jump_clients(attached_clients("unreadable"), async {
+                Ok(malformed.into())
+            })
+            .await
+            .is_err());
+        }
+        for unambiguous in [0, 1] {
+            let unexpected = async { panic!("a conclusive listing needs no extra query") };
+            assert_eq!(
+                resolve_jump_clients(Ok(unambiguous), unexpected)
+                    .await
+                    .unwrap()
+                    .clients,
+                unambiguous
+            );
+        }
+    }
+
+    #[test]
+    fn the_verified_current_tab_must_still_exist_in_the_tab_list() {
+        let tabs = || {
+            parse_tabs(r#"[{"tab_id":1,"position":0,"name":"Old","active":true},{"tab_id":2,"position":1,"name":"Current","active":false}]"#).unwrap()
+        };
+        let attached = |id| JumpClients {
+            clients: 1,
+            current_tab: Some(id),
+        };
+        let verified = jump_snapshot(tabs(), attached(2)).unwrap();
+        assert_eq!(
+            verified
+                .tabs
+                .iter()
+                .filter(|tab| tab.active)
+                .filter_map(|tab| tab.id)
+                .collect::<Vec<_>>(),
+            [2]
+        );
+        assert!(jump_snapshot(tabs(), attached(3)).is_err());
+    }
+
     #[test]
     fn navigation_is_fixed_and_keeps_hostile_session_names_literal() {
         for (action, verb) in [
@@ -1459,6 +1576,46 @@ mod tests {
         until("the next tab", state, || active(1, 2)).await;
         act(ZellijAction::PreviousTab).await;
         until("the previous tab", state, || active(0, 2)).await;
+        if host_version.trim() == "zellij 0.46.1"
+            && std::env::var_os("LAZYSH_TEST_BUNDLE_DIR").is_some()
+        {
+            let target = tabs_now[1].id.expect("the second tab has a stable id");
+            let opened = zellij(&[
+                "--session",
+                &name,
+                "action",
+                "new-pane",
+                "--",
+                "sh",
+                "-c",
+                "sleep 120\n123 terminal_654 fixture-row-like",
+            ]);
+            assert!(opened.status.success(), "{opened:?}");
+            until("the row-shaped command continuation", state, || async {
+                let listing = zellij(&["--session", &name, "action", "list-clients"]);
+                (attached_clients(&String::from_utf8_lossy(&listing.stdout)).ok() == Some(2))
+                    .then_some(())
+            })
+            .await;
+            let snapshot = ok(zellij_jump_tabs(
+                app.state(),
+                app.state(),
+                id.clone(),
+                name.clone(),
+                lease(),
+            ))
+            .await;
+            assert_eq!(snapshot.clients, 1);
+            assert!(snapshot
+                .tabs
+                .iter()
+                .any(|tab| tab.position == 0 && tab.active));
+            act(ZellijAction::Jump { tab_id: target }).await;
+            until("the guarded jump with a multiline command", state, || {
+                active(1, 2)
+            })
+            .await;
+        }
     }
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]

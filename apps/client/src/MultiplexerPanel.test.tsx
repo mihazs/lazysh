@@ -222,7 +222,7 @@ it('lists discovered versions, explains each limited multiplexer and reports the
   expect(screen.getAllByRole('note').map(note=>note.textContent)).toEqual([
     'Jump To and Chat input need tmux 3.4 or newer.',
     'Only navigation is available. Full support needs Herdr 0.9.3 to 0.9.5.',
-    'The workspace tree, rename, close, resize and agent launch need Zellij 0.45.1.',
+    'Zellij 0.45.1 has full support. Jump To is also available on 0.46.1.',
   ]);
   expect(onTools).toHaveBeenCalledExactlyOnceWith(tools);
 });
