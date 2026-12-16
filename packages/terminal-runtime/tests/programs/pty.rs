@@ -52,11 +52,45 @@ fn marker() -> String {
 /// or `X`) keeps its `/proc/<pid>` entry but runs nothing, so only an absent or such an entry is not running.
 pub fn running(pid: i32) -> bool {
     // The state is the first field after the command name, which is in parentheses and may contain any byte.
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-        stat.rsplit_once(')')
-            .and_then(|(_, fields)| fields.trim_start().chars().next())
-            .is_some_and(|state| !matches!(state, 'Z' | 'X'))
+    std::fs::read(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.iter()
+            .rposition(|&byte| byte == b')')
+            .and_then(|end| {
+                stat[end + 1..]
+                    .iter()
+                    .copied()
+                    .find(|byte| !byte.is_ascii_whitespace())
+            })
+            .is_some_and(|state| !matches!(state, b'Z' | b'X'))
     })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_non_utf8_process_name_does_not_hide_a_live_child() {
+    use std::process::Stdio;
+
+    // The embedded `) Z` also looks like a state field if read from the wrong delimiter.
+    let script = r#"printf 'name\377) Z (' > /proc/self/comm && printf x || exit
+        IFS= read -r parked || :"#;
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut receipt = [0];
+    let ready = child.stdout.as_mut().unwrap().read_exact(&mut receipt);
+    let pid = child.id() as i32;
+    let comm = std::fs::read(format!("/proc/{pid}/comm"));
+    let alive = running(pid);
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+
+    ready.unwrap();
+    assert_eq!(receipt, [b'x']);
+    assert_eq!(comm.unwrap(), b"name\xff) Z (\n");
+    assert!(alive, "the live child must be recognized");
 }
 
 /// Kill every process whose environment carries `marker` (Linux; elsewhere nothing is found) and wait,
