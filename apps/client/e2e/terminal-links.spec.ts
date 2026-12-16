@@ -105,6 +105,33 @@ test.describe('a right click shows Copy, Open and Open on host for the URL under
     await page.keyboard.press('Enter');
     await expect.poll(()=>opened(page)).toEqual([url]);
   });
+  test('fits an open desktop popover to the resized viewport without moving focus',async({page})=>{
+    await open(page);
+    const {rows,columns}=await terminalSize(page);
+    const row=rows-4, column=columns-url.length-2;
+    await output(page,'\x1b[2J\x1b['+(row+1)+';'+(column+1)+'H'+url);
+    await expect.poll(()=>screenText(page)).toContain(url);
+    await rightClick(page,row,column+2);
+    const popover=page.locator('.terminal-link-menu');
+    const focused=page.getByRole('menuitem',{name:/^Open$/});
+    await expect(page.getByRole('menuitem',{name:'Copy'})).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(focused).toBeFocused();
+
+    for(const height of [480,120]) {
+      const width=760;
+      await page.setViewportSize({width,height});
+      await expect.poll(async()=>{
+        const box=await popover.boundingBox();
+        return !!box && box.x>=7 && box.y>=7 && box.x+box.width<=width-7 && box.y+box.height<=height-7;
+      }).toBe(true);
+      await expect(focused).toBeFocused();
+    }
+    await expect.poll(()=>popover.evaluate(element=>element.scrollHeight>element.clientHeight)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+    await expect.poll(()=>editorFocused(page)).toBe(true);
+  });
   test('stays out of the way of a click on plain text and closes on a click elsewhere',async({page})=>{
     await open(page);
     await screenWith(page,`see ${url}\r\nplain text here\r\n`);
