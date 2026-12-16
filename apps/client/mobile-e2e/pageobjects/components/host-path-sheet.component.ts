@@ -39,12 +39,10 @@ class HostPathSheetComponent extends Page {
     return {x: Math.round(row.x + css.x * css.scale), y: Math.round(row.y + css.y * css.scale)};
   }
 
-  /** Taps `text` until the sheet opens: the terminal only offers a link once the pointer has reached it, and asks the host first. */
+  /** One native tap on the displayed text starts the asynchronous host lookup. */
   async openByTapping(text: string) {
-    await browser.waitUntil(async () => {
-      await tapAt(await this.locate(text));
-      return this.in(() => this.root.waitForDisplayed({timeout: 1500}).then(() => true, () => false));
-    }, {timeout: 15_000, timeoutMsg: 'The host file sheet did not open'});
+    await tapAt(await this.locate(text));
+    await this.in(() => this.root.waitForDisplayed({timeout: 15_000, timeoutMsg: 'The host file sheet did not open after one tap'}));
   }
 }
 export default new HostPathSheetComponent();
