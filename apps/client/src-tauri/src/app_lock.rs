@@ -243,6 +243,9 @@ fn revoke_for(app: &AppHandle, replacement: bool, native: Option<u64>) {
         if let Some(sessions) = handle.try_state::<crate::acp_sessions::AcpSessions>() {
             sessions.cancel_for_lock().await;
         }
+        if let Some(sessions) = handle.try_state::<crate::codex_native::CodexNativeSessions>() {
+            sessions.cancel_for_lock().await;
+        }
         handle
             .state::<crate::transcript_watch::TranscriptWatches>()
             .cancel_for_lock()
