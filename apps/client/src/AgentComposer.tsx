@@ -382,7 +382,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       {(automatic || stage) && <button type="submit" className="primary-button agent-composer-send" disabled={!sendable || !access.current()} aria-label={t('agentComposerSend')} title={t('agentComposerSend')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>
     {live && labels && source && <ChatTerminalInput sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
-      draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition}
+      draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition} screen={screen}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onSent={(text,sentRevision)=>{
         rememberPrompt(key,text);settleMirror(key,text);setReconnectDraft(undefined);walk.current={index:null,text:''};
