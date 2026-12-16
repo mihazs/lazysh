@@ -17,7 +17,10 @@ Use trunk-based development.
 
 # Continuous delivery without waiting
 
-Never idle on CI. A merged pull request is a finished checkpoint.
+Keep the PR, issue, and release queues moving in every implementation session.
+
+- At startup, on resume, and before handing work back, reconcile open PRs, newly merged PRs and their linked issues, the current Changesets version PR, and the latest public release. Fix actionable failures, conflicts, or stale metadata and advance every merge-ready PR under the existing driver and required checks. Continue independent work while a real dependency is pending. Record the exact outstanding check, owner, or dependency on each affected issue.
+- Start the release follow-through as soon as a user-facing PR merges. Use the Version run for current `main`, advance its regenerated version PR as soon as the release gates pass, and verify the published version and assets. If a superseded Version run is still queued with no runner or executed steps and blocks the confirmed pending successor for current `main`, verify that the older run's exact-main guard would skip release preparation, then cancel only that superseded run. Preserve the current run and all release gates.
 
 - Open a pull request only when its slice is complete, tested and shippable on its own (including relevant tests and docs, and a Changesets fragment when the change requires a release). It is merged as soon as its required checks are green, so it must never carry half-wired code or work in progress.
 - After pushing a pull request, keep implementing the next slice while CI runs. Start the next branch from fresh `origin/main`, or locally on top of the pushed branch when it depends on it, but do not open stacked pull requests: open the dependent pull request after its prerequisite has merged.
@@ -30,9 +33,9 @@ Map all work to GitHub issues before implementing it, and keep the issues curren
 
 - Every request, bug report and follow-up gets an issue first: search for an existing one and extend it, otherwise create it with the issue template (problem, current and expected behavior, scope, acceptance criteria, test strategy, dependencies). Link child issues to their epic as sub-issues and add them to the project board.
 - State the priority in the issue (P0 blocks use of the app, P1 core, P2 later) and order the work by it.
-- Every pull request references its issue. Use `Closes #N` in the PR body when the change satisfies all acceptance criteria, so the issue closes when the PR merges. Use `Refs #N` only when criteria remain open (for example a real-device check), and say which ones in a comment on the issue.
-- Track progress on the issue: comment when work starts, when a PR opens or merges, and when something blocks it. Keep checklists and sub-issues accurate.
-- After a PR merges, confirm that every issue it resolves is closed (if automatic closure did not happen, comment with the PR and, when required, the verified release). Do not close an issue without evidence that its acceptance criteria are met, and do not leave a satisfied issue open.
+- Every pull request references its issue. Use a separate `Closes #N` directive for each issue whose implementation and required acceptance checks the PR delivers. Use `Refs #N` for a related issue with remaining work, and record the exact unchecked criterion or linked follow-up on that issue.
+- Update the issue and its project-board state when work starts, a PR opens or merges, a blocker changes, or a release is verified. Keep acceptance checklists, dependencies, and child issues current. Link the exact PR, check, or verified release when it explains the change.
+- Immediately after merge, and during each reconciliation pass, confirm that every resolved issue is closed. If GitHub missed it, close it manually with the merged PR and acceptance evidence. Record publication as pending if it is the only outstanding step, then add the verified release and assets when they ship. Keep genuinely unfinished work open in its existing issue or a linked follow-up with its exact acceptance condition. Close duplicate or obsolete issues only when current evidence identifies their replacement or why the reported behavior no longer applies.
 - Work discovered while implementing becomes a new linked issue, not unrecorded scope.
 
 # Continuing implementation
