@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from 'bun:test';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gitFixtureRoots, project } from './support/gitFixture';
 
@@ -77,4 +78,48 @@ test.skipIf(!Bun.which('cmake'))('a changed Kaldi URL, archive pin or hash handl
     expect(result.stderr).toContain('Pinned kaldi-native-fbank download recipe changed');
     expect(result.contents).toBe(changed);
   }
+});
+
+test.skipIf(!Bun.which('cmake'))('the Android arm64 ORT handoff stages only a matching archive with an unchanged upstream recipe', async () => {
+  const { root } = await roots.create();
+  const archive = join(root, 'verified.zip');
+  const filename = 'onnxruntime-android-arm64-v8a-static_lib-1.28.2.zip';
+  const fixture = 'owned Android ORT fixture';
+  const pin = createHash('sha256').update(fixture).digest('hex');
+  const source = join(project, 'packages', 'parakeet-runtime', 'native', 'onnxruntime-archive.cmake');
+  const handoff = (await readFile(source, 'utf8')).replace('bc68410f35f13df82c260830bf476ee5565f5efd0ec7622297829a929613c6c0', pin);
+  const invocation = join(root, 'stage.cmake');
+  await writeFile(invocation, handoff);
+  await mkdir(join(root, 'cmake'));
+  const recipe = join(root, 'cmake', 'onnxruntime-android-aarch64-static.cmake');
+  const recipeContents = [
+    'set(onnxruntime_URL "https://example.invalid/' + filename + '")',
+    'set(onnxruntime_HASH "SHA256=' + pin + '")',
+    'set(possible_file_locations ${CMAKE_BINARY_DIR}/' + filename + ')',
+    'FetchContent_Declare(onnxruntime URL ${onnxruntime_URL} URL_HASH          ${onnxruntime_HASH})',
+  ].join('\n');
+
+  const stage = async (name: string, contents: string, bytes: string, processor = 'aarch64') => {
+    await writeFile(recipe, contents);
+    await writeFile(archive, bytes);
+    const build = join(root, name);
+    await mkdir(build);
+    const result = Bun.spawnSync(['cmake', '-DCMAKE_SYSTEM_NAME=Android', '-DCMAKE_SYSTEM_PROCESSOR=' + processor,
+      '-Dupstream=' + root, '-P', invocation], { cwd: build, env: { ...process.env, LAZYSH_PARAKEET_ORT_ARCHIVE: archive } });
+    return { exit: result.exitCode, error: result.stderr.toString(), staged: await Bun.file(join(build, filename)).text().catch(() => undefined) };
+  };
+
+  expect(await stage('verified', recipeContents, fixture)).toMatchObject({ exit: 0, staged: fixture });
+  expect(await stage('invalid', recipeContents, fixture + '!')).toMatchObject({ exit: 1, staged: undefined,
+    error: expect.stringContaining('archive checksum mismatch') });
+  for (const [name, changed] of [
+    ['pin', recipeContents.replace(pin, 'changed')],
+    ['location', recipeContents.replace('CMAKE_BINARY_DIR', 'CMAKE_CURRENT_BINARY_DIR')],
+    ['handler', recipeContents.replace('URL_HASH', 'URL')],
+  ]) {
+    expect(await stage(name, changed, fixture)).toMatchObject({ exit: 1, staged: undefined,
+      error: expect.stringContaining('Upstream no longer pins or locates') });
+  }
+  expect(await stage('x86', recipeContents, fixture, 'x86_64')).toMatchObject({ exit: 1, staged: undefined,
+    error: expect.stringMatching(/Android arm64\s+only/) });
 });
