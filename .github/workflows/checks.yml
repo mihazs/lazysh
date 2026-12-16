@@ -1942,7 +1942,13 @@ jobs:
           env-vars: LAZYSH_ANDROID_TOOLCHAIN
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: bun install --frozen-lockfile
+      - id: android-ort
+        uses: ./.github/actions/parakeet-onnxruntime
+        with:
+          platform: android-arm64
       - run: bun run build:android
+        env:
+          LAZYSH_PARAKEET_ORT_ARCHIVE: ${{ steps.android-ort.outputs.archive }}
       - name: Inspect normal Android Google push graph and packaged classes
         run: LAZYSH_ANDROID_PUSH_VARIANT=google bunx moon run client:test-android-push-artifact
       - run: ./gradlew :tauri-plugin-lazysh-vault:testDebugUnitTest --no-daemon

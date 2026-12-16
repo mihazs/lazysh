@@ -192,9 +192,12 @@ test('both Zig downloads allow slow progress and still verify the archive before
 
 // The Parakeet build script otherwise downloads the pinned Linux x64 ORT archive from GitHub.
 const ortAction = './.github/actions/parakeet-onnxruntime';
-const parakeetSteps = (await document(`${ortAction.slice(2)}/action.yml`)).runs.steps;
+const parakeetAction = await document(`${ortAction.slice(2)}/action.yml`);
+const parakeetSteps = parakeetAction.runs.steps;
 const ortStep = parakeetSteps.find((step: any) => step.run);
 const eigenStep = parakeetSteps.find((step: any) => step.id === 'eigen');
+const ortEnvironment = (platform: string): Record<string, string> =>
+  Object.fromEntries(Object.entries(ortStep.env).map(([key, value]) => [key, String(interpolate(value, { inputs: { platform } }))]));
 
 test('the Parakeet action supplies Eigen over bounded verified HTTP/1.1 and rejects incorrect bytes', async () => {
   expect(eigenStep).toBeDefined();
@@ -224,13 +227,15 @@ async function localHttps(reply: RequestListener) {
   return { directory, cert, server, origin: `https://localhost:${(server.address() as AddressInfo).port}` };
 }
 
-/** Run the Eigen step with the real curl against a local HTTPS server whose first `dropped` connections are reset. */
-async function fetchEigenThroughDroppedConnections(dropped: number) {
+/** Run a Parakeet step with real curl against a local HTTPS server whose first connections are reset. */
+async function fetchParakeetThroughDroppedConnections(step: string, dropped: number, served = pinned) {
   const versions: string[] = [];
   const { directory, cert, server, origin } = await localHttps((request, response) => {
     versions.push(request.httpVersion);
-    if (versions.length <= dropped) return request.socket.destroy();
-    response.setHeader('Content-Length', pinned.length).end(pinned);
+    response.setHeader('Content-Length', served.length);
+    if (versions.length <= dropped) {
+      response.write(served.slice(0, 5), () => request.socket.destroy());
+    } else response.end(served);
   });
   const bin = join(directory, 'bin');
   await mkdir(bin);
@@ -238,12 +243,17 @@ async function fetchEigenThroughDroppedConnections(dropped: number) {
   await writeFile(join(bin, 'curl'), `#!/bin/sh\nexec "${Bun.which('curl')}" "$@" --cacert "${cert}" --retry-delay 0\n`, { mode: 0o700 });
   try {
     const githubEnv = join(directory, 'github-env');
-    const child = Bun.spawn(['bash', '-e', '-c', eigenStep.run], { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...eigenStep.env,
-      PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv, EIGEN_SHA256: sha, EIGEN_SIZE: String(pinned.length),
-      EIGEN_URL: `${origin}/eigen.tar.gz` } });
+    const githubOutput = join(directory, 'github-output');
+    const eigen = step === 'eigen';
+    const assetEnv: Record<string, string> = eigen
+      ? { ...eigenStep.env, EIGEN_SHA256: sha, EIGEN_SIZE: String(pinned.length), EIGEN_URL: `${origin}/eigen.tar.gz` }
+      : { ...ortEnvironment(step), ORT_SHA256: sha, ORT_SIZE: String(pinned.length), ORT_ORIGIN: origin };
+    const child = Bun.spawn(['bash', '-e', '-c', eigen ? eigenStep.run : ortStep.run], { stdout: 'pipe', stderr: 'pipe', env: {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv, GITHUB_OUTPUT: githubOutput, ...assetEnv,
+    } });
     const exit = await child.exited;
-    const archive = join(directory, 'lazysh-parakeet-onnxruntime', eigenStep.env.EIGEN_NAME);
-    return { exit, versions, archive: await read(archive), env: await read(githubEnv) };
+    const archive = join(directory, 'lazysh-parakeet-onnxruntime', eigen ? assetEnv.EIGEN_NAME : assetEnv.ORT_NAME);
+    return { exit, versions, archive: await read(archive), env: await read(githubEnv), output: await read(githubOutput) };
   } finally { server.close(); }
 }
 
@@ -275,21 +285,41 @@ test('the pinned rmux fixture recovers from HTTP 503 within its retry bound and 
 }, 30_000);
 
 test('the Eigen step recovers from reset HTTPS connections within its retry bound and fails once recovery is exhausted', async () => {
-  const recovered = await fetchEigenThroughDroppedConnections(3);
+  const recovered = await fetchParakeetThroughDroppedConnections('eigen', 3);
   expect(recovered).toMatchObject({ exit: 0, archive: pinned, versions: ['1.1', '1.1', '1.1', '1.1'] });
   expect(recovered.env).toMatch(/^LAZYSH_PARAKEET_EIGEN_ARCHIVE=.*eigen-5\.0\.1\.tar\.gz\n$/);
-  const exhausted = await fetchEigenThroughDroppedConnections(4);
+  const exhausted = await fetchParakeetThroughDroppedConnections('eigen', 4);
   expect(exhausted.exit).not.toBe(0);
   expect(exhausted).toMatchObject({ env: undefined, versions: ['1.1', '1.1', '1.1', '1.1'] });
+}, 60_000);
+
+test('the required Android build recovers an interrupted ONNX Runtime download before compiling', async () => {
+  const { steps } = (await document('.github/workflows/checks.yml')).jobs['native-android'];
+  const build = steps.findIndex((step: any) => step.run === 'bun run build:android');
+  const provider = steps.slice(0, Math.max(0, build)).find((step: any) => step.uses === ortAction);
+  expect(provider?.with?.platform).toBe('android-arm64');
+  const recovered = await fetchParakeetThroughDroppedConnections(provider.with.platform, 1);
+  expect(recovered).toMatchObject({ exit: 0, archive: pinned, env: undefined, versions: ['1.1', '1.1'] });
+  const archive = recovered.output?.match(/^archive=(.*onnxruntime-android-arm64-v8a-static_lib-1\.28\.2\.zip)\n$/)?.[1];
+  expect(archive).toBeDefined();
+  const actionOutput = interpolate(parakeetAction.outputs.archive.value, { steps: { [ortStep.id]: { outputs: { archive } } } });
+  expect(interpolate(steps[build].env.LAZYSH_PARAKEET_ORT_ARCHIVE, { steps: { [provider.id]: { outputs: { archive: actionOutput } } } })).toBe(archive);
+  const exhausted = await fetchParakeetThroughDroppedConnections(provider.with.platform, 4);
+  expect(exhausted.exit).not.toBe(0);
+  expect(exhausted).toMatchObject({ env: undefined, output: undefined, versions: ['1.1', '1.1', '1.1', '1.1'] });
+  const corrupt = await fetchParakeetThroughDroppedConnections(provider.with.platform, 0, 'pinned fixture bytez');
+  expect(corrupt.exit).not.toBe(0);
+  expect(corrupt).toMatchObject({ env: undefined, output: undefined });
 }, 60_000);
 
 /** Run the action's provisioning step with fixture bytes pinned in place of the real archive's. */
 async function provisionOrt({ cached, served = pinned }: { cached?: string; served?: string } = {}) {
   const { directory, run } = await fakeCurl(cached, 'lazysh-parakeet-onnxruntime-cache');
   const githubEnv = join(directory, 'github-env');
-  const result = await run(['bash', '-e', '-c', ortStep.run], { ...ortStep.env, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv,
-    ORT_SHA256: sha, ORT_SIZE: String(pinned.length), ORT_URL: 'https://example.invalid/ort.zip' }, { served });
-  const archive = join(directory, 'lazysh-parakeet-onnxruntime', ortStep.env.ORT_NAME);
+  const env = ortEnvironment('linux-x64');
+  const result = await run(['bash', '-e', '-c', ortStep.run], { ...env, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv,
+    ORT_SHA256: sha, ORT_SIZE: String(pinned.length), ORT_ORIGIN: 'https://example.invalid' }, { served });
+  const archive = join(directory, 'lazysh-parakeet-onnxruntime', env.ORT_NAME);
   return { ...result, archive, bytes: await read(archive), env: (await read(githubEnv)) ?? '' };
 }
 
@@ -297,7 +327,8 @@ test('the ORT action downloads the pinned archive with bounded retries and point
   const result = await provisionOrt();
   expect(result).toMatchObject({ exit: 0, bytes: pinned, cached: pinned, env: `LAZYSH_PARAKEET_ORT_ARCHIVE=${result.archive}\n` });
   expect(result.calls).toHaveLength(1);
-  expect(result.calls[0].split(' ')).toEqual(expect.arrayContaining(['--fail', '--retry', '6', '--retry-all-errors', 'https://example.invalid/ort.zip']));
+  expect(result.calls[0].split(' ')).toEqual(expect.arrayContaining(['--fail', '--retry', '6', '--retry-all-errors',
+    `https://example.invalid/${ortEnvironment('linux-x64').ORT_NAME}`]));
 });
 
 test('the ORT action reuses a matching restored archive without contacting GitHub', async () => {
