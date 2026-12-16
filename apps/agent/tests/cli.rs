@@ -990,6 +990,13 @@ fn concurrent_hooks_preserve_every_event() {
     assert_eq!(sessions[0]["eventCount"], 16);
 }
 
+fn close_test_writer(writer: rusqlite::Connection) {
+    let _flush = contention::shared_run();
+    writer.execute_batch("ROLLBACK").unwrap();
+    // Closing the last SQLite connection can checkpoint the WAL.
+    writer.close().unwrap();
+}
+
 #[test]
 fn opening_another_store_preserves_an_existing_sqlite_writer_lock() {
     let dir = tempfile::tempdir().unwrap();
@@ -1004,7 +1011,7 @@ fn opening_another_store_preserves_an_existing_sqlite_writer_lock() {
     writer.execute_batch("BEGIN IMMEDIATE").unwrap();
     open();
     let output = ingest(dir.path(), "generic", &event("blocked", "working"));
-    writer.execute_batch("ROLLBACK").unwrap();
+    close_test_writer(writer);
     assert!(
         !output.status.success(),
         "opening another Store released a live SQLite writer's OS lock"
@@ -1270,9 +1277,9 @@ fn contention_cases_keep_their_budget_beside_slow_shared_flushes() {
         .status()
         .expect("build the slow flush simulation");
     assert!(built.success());
-    let copy = || {
-        Command::new(std::env::current_exe().unwrap())
-            .arg("--test-threads=4")
+    let nested = || {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
             .env("LD_PRELOAD", &library)
             .env("LAZYSH_TEST_SLOW_FLUSH_MS", "50")
             .env(
@@ -1284,9 +1291,32 @@ fn contention_cases_keep_their_budget_beside_slow_shared_flushes() {
             .env("TMPDIR", directory.path())
             .env_remove("LAZYSH_STORAGE_DIAGNOSTICS")
             .env_remove("LAZYSH_TEST_STORAGE_TRACE_DIR")
-            .output()
-            .unwrap()
+            .env_remove("LAZYSH_TEST_FLUSH_GATE_PATH");
+        command
     };
+    // An unrelated gate holder could hide an escaped flush. Verify the two
+    // writer-lock fixtures alone, before starting the parallel contention run.
+    let held_writers = nested()
+        .args([
+            "--test-threads=1",
+            "--exact",
+            "opening_another_store_preserves_an_existing_sqlite_writer_lock",
+            "storage_trace::child_observations_keep_unknown_sql_phase_and_redact_output",
+            "sustained_storage_contention_is_bounded_and_reports_only_the_sqlite_code",
+        ])
+        .env(
+            "LAZYSH_TEST_FLUSH_GATE_PATH",
+            directory.path().join("lazysh-agent-test-volume.lock"),
+        )
+        .output()
+        .unwrap();
+    let held_writers_report = String::from_utf8_lossy(&held_writers.stdout);
+    assert!(
+        held_writers.status.success() && held_writers_report.contains("3 passed; 0 failed"),
+        "{held_writers_report}\n{}",
+        String::from_utf8_lossy(&held_writers.stderr)
+    );
+    let copy = || nested().arg("--test-threads=4").output().unwrap();
     let outputs = std::thread::scope(|scope| {
         let copies = [scope.spawn(copy), scope.spawn(copy)];
         copies.map(|copy| copy.join().unwrap())
@@ -1328,7 +1358,7 @@ fn sustained_storage_contention_is_bounded_and_reports_only_the_sqlite_code() {
         String::from_utf8(output.stderr).unwrap(),
         "lazysh-agent: StorageError: operation failed (sqlite_code=5)\n"
     );
-    blocker.execute_batch("ROLLBACK").unwrap();
+    close_test_writer(blocker);
     assert!(snapshot(dir.path(), "50")["sessions"]
         .as_array()
         .unwrap()

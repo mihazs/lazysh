@@ -1164,6 +1164,7 @@ fn child_observations_keep_unknown_sql_phase_and_redact_output() {
     error.stdout = b"private output".to_vec();
     assert!(child_error(&error).is_none());
 
+    let writes = super::contention::shared_run();
     drop(super::Store::open(directory.path()).unwrap());
     let blocker = rusqlite::Connection::open(directory.path().join("events.sqlite3")).unwrap();
     blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -1176,6 +1177,8 @@ fn child_observations_keep_unknown_sql_phase_and_redact_output() {
         true,
     );
     blocker.execute_batch("ROLLBACK").unwrap();
+    blocker.close().unwrap();
+    drop(writes);
     let observed =
         InitializationWorker::child(3, &output, &(std::time::Duration::ZERO, started.elapsed()))
             .unwrap();
