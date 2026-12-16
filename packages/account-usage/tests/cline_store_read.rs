@@ -8,16 +8,21 @@ const STORE: &str = r#"{"version":1,"providers":{"cline":{"updatedAt":"2026-11-0
 
 /// The Cline availability answer for an explicit store path; a hang fails the test, not the job.
 fn available(path: &Path) -> bool {
-    let mut config = Config::default();
-    config.cline.api_key_env.clear();
-    config.cline.auth_paths = Some(vec![path.to_path_buf()]);
+    let path = path.to_path_buf();
     let (answer, received) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = answer.send(has_local_credentials(VendorId::Cline, &config));
+        let _ = answer.send(probe(&path));
     });
     received
         .recv_timeout(Duration::from_secs(30))
         .expect("reading the store stalled the availability check")
+}
+
+fn probe(path: &Path) -> bool {
+    let mut config = Config::default();
+    config.cline.api_key_env.clear();
+    config.cline.auth_paths = Some(vec![path.to_path_buf()]);
+    has_local_credentials(VendorId::Cline, &config)
 }
 
 #[test]
@@ -51,3 +56,7 @@ async fn a_pipe_in_place_of_the_store_is_refused_without_waiting_for_data() {
         .collect();
     assert!(!available(Path::new(&name)));
 }
+
+#[cfg(windows)]
+#[path = "support/cline_oplock.rs"]
+mod oplock;

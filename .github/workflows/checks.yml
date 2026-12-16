@@ -1636,6 +1636,14 @@ jobs:
         run: bun test tests/release-artifacts.test.ts --test-name-pattern 'actual Windows SHA256'
       - name: Exercise account quota collectors and process ownership
         run: bunx moon run account-usage:test-rust
+      - name: Exercise blocked Windows Cline disk reads
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          case_name=oplock::blocked_ntfs_stores_bound_callers_and_recover_reader_slots
+          cargo test --locked -p lazysh-account-usage --all-features --test cline_store_read "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          cargo test --locked -p lazysh-account-usage --all-features --test cline_store_read "$case_name" -- --ignored --exact --nocapture
       - run: bun run build:native
       - run: bunx moon run credential-vault:test-rust
       - name: Exercise the actual Windows Credential Manager round trip and chunked deletion
