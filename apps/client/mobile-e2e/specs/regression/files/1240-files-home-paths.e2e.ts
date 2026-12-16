@@ -25,7 +25,7 @@ describe('#1240 and #1242 Files and the terminal open host paths', () => {
     }
   });
 
-  it('opens a path printed in the terminal in a sheet that resolves ~ against the host home', async () => {
+  it('opens a freshly printed terminal path on one tap and resolves ~ against the host home', async () => {
     // The path is built by the shell from two arguments, so the command line the terminal echoes does not hold it: only the output does.
     const shown = `~/${folder}/${file}`;
     await Terminal.in(() => expect(Terminal.screen(name)).toBeDisplayed());
