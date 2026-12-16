@@ -118,8 +118,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     setQueuedPrompts(previous=>JSON.stringify(previous)===JSON.stringify(queued)?previous:queued);
   },[]);
   const trackUsage = useCallback((next?:Record<string,number|string>)=>setUsage(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next),[]);
-  // Under Herdr the focused pane of the attached server decides which agent this view belongs to; a 3 s read follows it.
-  const navigation=useHerdrNavigation({sessionId,herdrSession,visible:shown && !!herdrSession,intervalMs:3000});
+  // Guarded Herdr follows this display's pane; stock Herdr follows the server's shared focus.
+  const navigation=useHerdrNavigation({sessionId,herdrSession,visible:shown && !!herdrSession,intervalMs:3000,clientFocus:'verified'});
   // Only a read made while the view is shown says anything about the pane focused now.
   const hiddenData=useRef<unknown>(null);
   if(!shown)hiddenData.current=navigation.data;

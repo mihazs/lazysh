@@ -27,7 +27,7 @@ export default function HerdrNavigation({sessionId,hostLabel,herdrSession,visibl
 }) {
   useUi();
   useAccessSnapshot();
-  const model=useHerdrNavigation({sessionId,herdrSession,visible,reports,clientFocus:true});
+  const model=useHerdrNavigation({sessionId,herdrSession,visible,reports,clientFocus:'preferred'});
   const {data,failure,agentFailure,busy,query,setQuery,lease,watch,refresh,selectServer}=model;
   const [collapsed,setCollapsed]=useState<Set<string>>(()=>new Set());
   const [localStatusGroups,setLocalStatusGroups]=useState<Set<string>>(()=>new Set());

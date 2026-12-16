@@ -771,7 +771,7 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'codex',paneId:'herdr:owned:w2E:pF',agentSessionId:'session-one'}]);
   // The guarded terminal is the pane Herdr links the conversation to, so no destination step is shown and nothing is sent until Send.
   const guarded=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string}}).action.kind);
-  expect(guarded()).toEqual(['status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability','async_other_capability']);
+  expect(guarded()).toEqual(['observe','status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability','async_other_capability']);
   expect(screen.queryByRole('button',{name:'Choose terminal destination'})).toBeNull();
   fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});
   fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
@@ -781,7 +781,7 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
   await advance(0);
   expect(screen.getByText(/does not run in this terminal pane/)).toBeTruthy();
-  expect(guarded()).toEqual(['status','prepare']);
+  expect(guarded()).toEqual(['observe','status','prepare']);
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged);
   fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});expect(within(screen.getByRole('alert')).queryByRole('button',{name:'Stage in terminal'})).toBeNull();
   fireEvent.click(within(screen.getByRole('alert')).getByRole('button',{name:'Reconnect input'}));await advance(0);
@@ -789,6 +789,56 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   available=false;await advance(2000);expect(calls('agent_herdr_conversation')).toHaveLength(2);
   expect(screen.getAllByRole('alert').map(alert=>alert.textContent).join(' ')).toContain('Session unavailable');
   expect(transcriptReads()).toEqual([]);
+});
+
+it('follows the guarded Herdr display when its pane differs from shared focus',async()=>{
+  const [sharedPane]=herdrNavigationTree.panes;
+  const displayPane={...sharedPane,pane_id:'w2E:pA',terminal_id:'term-two',focused:false};
+  const shared={...herdrNavigationTree.agents[0],agent_session:{source:'herdr:codex',agent:'codex',kind:'id',value:'shared-session'}};
+  const display={...shared,pane_id:displayPane.pane_id,terminal_id:displayPane.terminal_id,agent_session:{...shared.agent_session,value:'display-session'}};
+  const destination={...herdrTarget,workspace:displayPane.workspace_id,tab:displayPane.tab_id,pane:displayPane.pane_id,terminal:displayPane.terminal_id};
+  let observationUnavailable=false;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='multiplexer_sessions')return [{name:'owned'}];
+    if(command==='herdr_tree')return {...herdrNavigationTree,panes:[sharedPane,displayPane],agents:[shared,display]};
+    if(command==='herdr_chat'){
+      if((args as {action:{kind:string}}).action.kind==='observe'){
+        if(observationUnavailable)throw {kind:'herdr_chat_unavailable'};
+        return {kind:'observed',server:'owned',destination};
+      }
+      return guardedHerdrChat(args,()=>destination);
+    }
+    if(command==='agent_herdr_conversation'){
+      const {agentSessionId}=(args as {target:{agentSessionId:string}}).target;
+      return page('codex',turn('Prompt',agentSessionId==='display-session'?'Displayed answer':'Shared answer'));
+    }
+    throw new Error('unavailable');
+  });
+  render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(calls('agent_herdr_conversation')).toEqual([expect.objectContaining({target:expect.objectContaining({
+    agentSessionId:'display-session',paneId:displayPane.pane_id,terminalId:displayPane.terminal_id,
+  })})]);
+  expect(screen.getByText('Displayed answer')).toBeTruthy();
+  expect(screen.queryByText('Shared answer')).toBeNull();
+  const inputs=()=>calls('herdr_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input');
+  expect(inputs()).toEqual([]);
+
+  observationUnavailable=true;await advance(6000);
+  expect(calls('agent_herdr_conversation')).not.toContainEqual(expect.objectContaining({
+    target:expect.objectContaining({agentSessionId:'shared-session'}),
+  }));
+  expect(screen.queryByText('Shared answer')).toBeNull();
+  expect(inputs()).toEqual([]);
+
+  observationUnavailable=false;await advance(3000);
+  expect(screen.getByText('Displayed answer')).toBeTruthy();
+
+  fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});
+  fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
+  expect(inputs()).toEqual([expect.objectContaining({action:expect.objectContaining({
+    input:{kind:'send',text:'Run the tests'},source:expect.objectContaining({path:'display-session'}),
+  })})]);
 });
 
 it.each([{supported:true,blocked:false},{supported:false,blocked:false},{supported:false,blocked:true}])('shows the native blocking notes controls for a live managed Herdr Codex ($supported/$blocked)',async({supported,blocked})=>{
