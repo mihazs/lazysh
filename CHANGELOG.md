@@ -10,6 +10,28 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.47.1] - 2026-12-16
+
+### Improved
+
+- **agents:** read indexed Codex conversation pages faster ([#4953](https://github.com/mihazs/lazysh/pull/4953))
+
+### Fixed
+
+- **android:** reject keyboard input from a detached native terminal editor ([#4792](https://github.com/mihazs/lazysh/pull/4792))
+- **agents:** keep a sub-agent's conversation available after it completes ([#4993](https://github.com/mihazs/lazysh/pull/4993))
+- **terminal:** position Copy and selection handles before they become interactive ([#4779](https://github.com/mihazs/lazysh/pull/4779))
+- **herdr:** keep the switch reachable in the mobile gesture layout ([#4842](https://github.com/mihazs/lazysh/pull/4842))
+- **zellij:** verify the current tab before enabling Jump To ([#4972](https://github.com/mihazs/lazysh/pull/4972))
+- **terminal:** return from a stalled native handback after one drain interval ([#4962](https://github.com/mihazs/lazysh/pull/4962))
+- **multiplexer:** refresh tabs after an edit overlaps a pending read ([#4968](https://github.com/mihazs/lazysh/pull/4968))
+- **account-usage:** stop Windows Cline store work after the deadline ([#4956](https://github.com/mihazs/lazysh/pull/4956))
+- **workspaces:** keep the latest Workspace tools page selection ([#4970](https://github.com/mihazs/lazysh/pull/4970))
+- **auth:** explain when a terminal sign-in link needs an approved tunnel ([#4840](https://github.com/mihazs/lazysh/pull/4840))
+- **zellij:** let Jump To count attached displays when a pane command spans lines ([#4976](https://github.com/mihazs/lazysh/pull/4976))
+- **terminal:** keep the URL menu in view after resizing the window ([#4966](https://github.com/mihazs/lazysh/pull/4966))
+- **terminal:** preserve wrapped lines when copying the native screen ([#4991](https://github.com/mihazs/lazysh/pull/4991))
+
 ## [2.47.0] - 2026-12-16
 
 ### New
