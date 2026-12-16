@@ -133,20 +133,21 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
   },[screen,acceptedOn,closedOn,ordinaryEditor,onClosed]);
   /** Before a key: false (and the card moves to the page the terminal shows) when the terminal is not on `expected`. */
   const onPage = async (expected: QuestionPage) => {
-    if (!screen) return true;
+    if (!screen) return expected !== 'review';
     const rows=await readScreen(screen);
     if(keys==='codex'&&codexNotesVisible(rows))return false;
     const page = questionPage(keys, rows, questions);
-    if (page === undefined || page === expected) return true;
+    if (page === undefined) return expected !== 'review';
+    if (page === expected) return true;
     show(page, rowsNow(screen));
     return false;
   };
-  /** After a key: whether the terminal reached `target`. A screen that shows no page is not a refusal, since nothing was read from it. */
+  /** A transition is complete only when the expected page is visible on the live screen. */
   const reached = async (target: QuestionPage, from: QuestionPage) => {
     if (!screen) {if (target === 'review') await pause(600); return true;}
     let page: QuestionPage | undefined = from;
     for (let attempt = 0; attempt < 20 && page !== target; attempt++) {await pause(150); page = questionPage(keys, await readScreen(screen), questions);}
-    return page === target || page === undefined;
+    return page === target;
   };
   const last = index === questions.length - 1;
   const pages = questions.length + (hasReview ? 1 : 0);
