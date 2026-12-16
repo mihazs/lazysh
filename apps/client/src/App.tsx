@@ -1478,7 +1478,11 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     measure();
     if(typeof ResizeObserver!=='undefined')(sessionBodyObserver.current=new ResizeObserver(measure)).observe(element);
   },[]);
-  /** A local session shows the Agent view once its target runs the companion; a remote one whenever it is connected. */
+  function canStartNativeCodex(session:LiveSession) {
+    return native&&session.id.startsWith('local:')&&(session.target??'default')==='default'
+      && /Linux/i.test(navigator.userAgent)&&!/Android/i.test(navigator.userAgent);
+  }
+  /** A local session shows Agent view once its target runs the companion. Its launch options are scoped separately. */
   function agentViewOffered(session:LiveSession) {return session.connected && (!session.local || localView(localCapability,'agents',session.target));}
   function sessionViewOf(session:LiveSession):SessionView {
     if(!agentViewOffered(session))return 'terminal';
@@ -2903,7 +2907,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                 ))}
                 {sessions.filter(session=>agentMounted.includes(session.id) && agentViewOffered(session)).map(session=>(
                   <Suspense key={session.id} fallback={null}>
-                  <AgentView images={agentImages} sessionId={session.id} hostKey={session.hostId} full={fullAgent} onToggleFull={toggleAgentFull} shown={activeId === session.id && view === "terminal" && (sessionViewOf(session) !== "terminal" || swipeFrom!==null)}
+                  <AgentView images={agentImages} sessionId={session.id} hostKey={session.hostId} full={fullAgent} onToggleFull={toggleAgentFull} nativeCodexOffered={canStartNativeCodex(session)} shown={activeId === session.id && view === "terminal" && (sessionViewOf(session) !== "terminal" || swipeFrom!==null)}
                     tmux={native && session.attached?.kind==='tmux'} paneServer={attachedPaneServer(session.attached)} tmuxSession={native && session.attached?.kind==='tmux' ? session.attached.name : undefined} zellijSession={native && session.attached?.kind==='zellij' ? session.attached.name : undefined} launchedTerminal={session.launchedTerminal} herdrSession={native && session.attached?.kind==='herdr' ? session.attached.name : undefined} herdrLaunch={!!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} terminalInput={terminalInputFor(session,muxTools[session.id],true)} terminal={session.adapter} onShowTerminal={()=>chooseSessionView(session,'terminal')}
                     onEnterHerdr={(name,target,owner,current)=>openHerdrTarget(session,name,target,owner,current,true)} onOpenCompanion={()=>showAgentSetup(session)} onOpenCompanionUpdate={session.local?undefined:()=>showAgentSetup(session,true)} onOpenTerminal={request=>openAgentTerminal(session,request)} />
                   </Suspense>

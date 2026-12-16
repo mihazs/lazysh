@@ -5,8 +5,8 @@ import {terminalDrawn} from './terminalState';
 declare global {interface Window {simpleShortcutCopies:string[];simpleShortcutWrites:string[];simpleShortcutSteps:string[][];simpleShortcutResizes:{cols:number;rows:number}[];simpleShortcutTouchMoves:number;simpleShortcutPointerMoves:number;simpleShortcutTouchTarget:Element|null;simpleShortcutOutput:(text:string)=>void;simpleShortcutOpened:string[];simpleShortcutInput?:(data:string)=>void;simpleShortcutWriteFailure?:'backpressure'|'input_closed';simpleShortcutPrivateKeyboard:boolean[];simpleShortcutKeyboard?:(action:string)=>boolean|null;simpleShortcutFiles?:Record<string,string>;simpleShortcutHostCalls:string[]}}
 
 /** One synthetic local terminal: output is injected, input and opened links are recorded. No shell runs. */
-export async function installLocalTerminal(page:Page) {
-  await page.addInitScript(()=>{
+export async function installLocalTerminal(page:Page,companion=false) {
+  await page.addInitScript(companion=>{
     window.simpleShortcutWrites=[];window.simpleShortcutPrivateKeyboard=[];window.simpleShortcutSteps=[];window.simpleShortcutResizes=[];window.simpleShortcutOpened=[];window.simpleShortcutHostCalls=[];
     Object.defineProperty(window,'isTauri',{value:true});
     window.nativeFixtureInvoke=async(command,args={})=>{
@@ -36,7 +36,9 @@ export async function installLocalTerminal(page:Page) {
       }
       if (command==='open_web_url') {window.simpleShortcutOpened.push(args.url as string);return;}
       if (command === 'app_icon_status') return {available: false, current: 'unknown', reason: 'Alternate Home Screen icons require iOS; synthetic fixture.'};
-      if (command==='local_capability') return {available:true,reason:'Synthetic shortcut fixture; no shell runs.'};
+      if (command==='local_capability') return {available:true,reason:'Synthetic shortcut fixture; no shell runs.',
+        ...(companion?{targets:[{id:'default',tools:{companion:true}}]}:{})};
+      if (companion&&command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
       if (command==='local_connect') {
         window.simpleShortcutOutput=text=>(args.events as {onmessage:(event:unknown)=>void}).onmessage({type:'data',data:Array.from(new TextEncoder().encode(text))});
         return {sessionId:'local:shortcut-fixture'};
@@ -56,7 +58,7 @@ export async function installLocalTerminal(page:Page) {
       throw new Error(`Unexpected shortcut fixture command: ${command}`);
     };
     Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{transformCallback:()=>1,unregisterCallback:()=>{},invoke:(command:string,args:Record<string,unknown>={})=>window.nativeFixtureInvoke(command,args)}});
-  });
+  },companion);
 }
 
 /** Opens that terminal from the workspace, through the hosts drawer on a phone, once its output sink is ready. */
