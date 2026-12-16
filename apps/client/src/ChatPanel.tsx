@@ -941,7 +941,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         const recordedContent=timeline ? block.text?.replace(/view in the host agent terminal$/,t('agentContentUnavailable')) : block.text;
         if(timeline&&block.responseFailure)return <div key={index} className="inline-error" role="status" aria-label={t('agentResponseFailed')}><strong>{t('agentResponseFailed')}</strong><p>{t(block.responseFailure==='authentication'?'agentResponseProviderAuth':block.responseFailure==='provider'?'agentResponseProviderError':'agentContentUnavailable')}</p></div>;
         return block.type === "text" ? (
-          <Fragment key={index}>{card ?? (block.recordedAsyncQuestions ? <RecordedAsyncQuestionCard questions={block.recordedAsyncQuestions} /> : block.pasted ? <AgentPasted text={block.text || ""} /> : <ChatRich text={block.text || ""} copy={timeline} />)}</Fragment>
+          <Fragment key={index}>{card ?? (block.recordedAsyncQuestions ? <RecordedAsyncQuestionCard questions={block.recordedAsyncQuestions} /> : block.pasted ? <AgentPasted text={block.text || ""} /> : <ChatRich text={block.text || ""} copy={timeline} agentView={timeline} />)}</Fragment>
         ) : (
           <Fragment key={index}>{card}<details>
             <summary>

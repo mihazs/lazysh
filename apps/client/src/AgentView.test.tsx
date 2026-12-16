@@ -224,6 +224,35 @@ async function openConversation(messages:unknown[]) {
   return screen.getByRole('region',{name:'Conversation messages'});
 }
 
+it('keeps Markdown image previews and unavailable image descriptions inside Agent view',async()=>{
+  const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const conversation=await openConversation([
+    {id:'image-prompt',role:'user',blocks:[{type:'text',text:'Show the diagrams'}]},
+    {id:'image-answer',role:'assistant',blocks:[
+      {type:'thinking',text:'![Reasoning diagram](/owned/reasoning.png)'},
+      {type:'text',text:`![Inline dot](${pixel}) ![Remote diagram](https://example.invalid/diagram.png) ![Local diagram](/owned/local.png)`},
+      {type:'tool_use',name:'ExitPlanMode',id:'plan-image',text:'Plan',card:{kind:'proposed_plan',text:'![Plan diagram](https://example.invalid/plan.png)'}},
+      {type:'text',text:'![Error diagram](/owned/error.png)',card:{kind:'error',cause:'unknown'}},
+    ]},
+  ]);
+  const thinking=conversation.querySelector<HTMLDetailsElement>('.agent-thinking')!;
+  thinking.open=true;
+  await openFolds(conversation);
+  expect(conversation.textContent).not.toMatch(/image — view in terminal/i);
+  const scope=within(conversation);
+  expect(scope.getAllByRole('img').map(image=>image.getAttribute('src'))).toEqual([pixel]);
+  for(const description of ['Remote diagram','Local diagram','Plan diagram','Error diagram','Reasoning diagram']){
+    expect(scope.getByText(description)).toBeTruthy();
+  }
+  const buttons=scope.getAllByRole('button',{name:'Open image in browser'});
+  expect(buttons).toHaveLength(2);
+  expect(calls('open_web_url')).toEqual([]);
+  const remote=scope.getByText('Remote diagram').closest<HTMLElement>('.chat-remote-image')!;
+  fireEvent.click(within(remote).getByRole('button',{name:'Open image in browser'}));
+  expect(scope.getByRole('region',{name:'Open this address?'}).textContent).toContain('https://example.invalid/diagram.png');
+  expect(calls('open_web_url')).toEqual([]);
+});
+
 /** The conversation page of the mocked host with the session metadata (model and effort) the agent itself reports. */
 const sessionPage=(session:unknown)=>{const base=vi.mocked(invoke).getMockImplementation()!;vi.mocked(invoke).mockImplementation(async(command,args)=>{const reply=await base(command,args);return command==='agent_reported_conversation'?{...(reply as object),session}:reply;});};
 

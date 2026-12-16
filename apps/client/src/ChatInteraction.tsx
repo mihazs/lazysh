@@ -119,8 +119,8 @@ export function parseActivity(value:unknown,agent:string,view?:string):Activity|
 }
 
 /** Markdown without raw HTML, remote images or active links; `image` replaces each image. */
-export const ChatMarkdown=memo(function ChatMarkdown({text,image,copy=false}:{text:string;image?:string;copy?:boolean}) {
-  return <Markdown components={{img:()=> <span>{image ?? t('chatImagePlaceholder')}</span>,a:({children})=> <span>{children}</span>,
+export const ChatMarkdown=memo(function ChatMarkdown({text,image,copy=false,agentView=false}:{text:string;image?:string;copy?:boolean;agentView?:boolean}) {
+  return <Markdown components={{img:({alt})=> <span>{image ?? t(agentView?'agentContentUnavailable':'chatImagePlaceholder')}{agentView && alt && <q>{alt}</q>}</span>,a:({children})=> <span>{children}</span>,
     ...(copy ? {pre:ChatCode} : {})}}>{text}</Markdown>;
 });
 
@@ -153,12 +153,12 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen
   </section>;
   if(card.kind==='error')return <section className="chat-card chat-error-card" role="alert" aria-label={t('chatErrorTitle')}>
     <h5>{t('chatErrorTitle')}</h5>
-    <ChatMarkdown text={body ?? ''} />
+    <ChatMarkdown text={body ?? ''} agentView={inline} />
     <p>{t((inline?nativeErrorNext:errorNext)[card.cause])}</p>
   </section>;
   if(card.kind==='proposed_plan')return <section className="chat-card chat-proposed-plan-card" aria-label={t('chatProposedPlanTitle')}>
     <h5>{t('chatProposedPlanTitle')}</h5>
-    <ChatRich text={card.text ?? body ?? ''} />
+    <ChatRich text={card.text ?? body ?? ''} agentView={inline} />
   </section>;
   // An open question is the region of its own dialog (in the dock, or here when there is none); the card around it only holds it.
   if(inline)return <section className="chat-card chat-question-card" aria-label={answered||closedLocally ? t('chatQuestionTitle') : undefined}>
