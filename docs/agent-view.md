@@ -29,8 +29,8 @@ This is the governing rule. Every slice must keep it and prove it in tests.
 
 1. **One session, two views.** The agent keeps running in its real PTY or
    multiplexer pane, unchanged. The Agent view is another view of that same live
-   session. lazysh never starts a second agent, a headless re-run, an SDK/ACP
-   subprocess or a replacement process to feed the Agent view.
+   session. Switching views never starts a second agent, a headless re-run, an SDK/ACP
+   subprocess or a replacement process.
 2. **The user chooses.** Each session has a **Terminal | Agent** switch. Terminal is
    the default. That switch is independent navigation, never a recovery requirement
    from Agent view. Native controls retain their unconfirmed state and draft; an
@@ -48,9 +48,9 @@ This is the governing rule. Every slice must keep it and prove it in tests.
    Appearance and fonts > Open sessions in** (Terminal by default, or Agent). That
    setting syncs with the other preferences. Choosing Terminal, Agent or Both for a
    session is stored and wins over it, so a session put back on Terminal stays there
-   when the default is Agent. Disconnected sessions always show the terminal, and so does
-   a local terminal whose target does not run the companion. A local terminal that does
-   gets the same switch, **Both** layout and remembered choice. Its reports are the
+   when the default is Agent. Disconnected sessions always show the terminal. A local terminal with companion support
+   or the Linux native Codex launch gets the same switch, **Both** layout and
+   remembered choice. Its reports are the
    companion's on this device, and a report of a local tmux terminal counts only when it
    names the live server this terminal is attached to: two tmux servers can share a
    label and a pane id, so the report's recorded server instance (Linux) must equal the
@@ -66,6 +66,19 @@ This is the governing rule. Every slice must keep it and prove it in tests.
    terminal, and turns started from the terminal appear in the Agent view. The text
    in the agent's own input box is mirrored into the composer draft (see
    [Input box mirroring](#input-box-mirroring)).
+
+## Starting a read-only Codex Plan conversation
+
+On Linux, open a local terminal with the companion, then choose
+**Native Codex in Plan mode** from the Agent view options.
+Review the working folder, then start the conversation. This option explicitly opens
+a separate conversation with Codex 0.175.0 using a read-only sandbox. The existing
+session switch continues to show the conversation in its own terminal pane.
+
+Codex questions appear in the conversation. Pick an answer, or enter text when
+Codex allows it. If there are several questions, review each one before submitting
+all the answers. The message draft remains available after the question closes.
+Use **Load earlier messages** to expand the transcript.
 
 ## Input box mirroring
 

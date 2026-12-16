@@ -21,6 +21,7 @@ import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
 import AgentFreshInput,{matchesFreshPane} from './AgentFreshInput';
 import AgentAntigravity from './AgentAntigravity';
+import AgentNativeCodex from './AgentNativeCodex';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishBlockingQuestionGuard, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
@@ -78,9 +79,10 @@ const sameSource = (left: BoundConversation | BoundRecords | undefined, right: B
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes unconfirmed input; native actions use the bound or reviewed launch path. */
-export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, launchedTerminal, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenCompanionUpdate, onOpenTerminal}: {
+export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, launchedTerminal, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenCompanionUpdate, onOpenTerminal,nativeCodexOffered=false}: {
   sessionId: string; /** The saved host, whose names for sessions apply; the session itself when absent. */hostKey?: string; shown: boolean; /** The Agent view has the whole window: the app bars around it are hidden. */full?: boolean; onToggleFull?: () => void; tmux: boolean; /** `tmux:<label>` of the attached server: a report of another server is not this terminal's. */paneServer?: string; /** The tmux session the terminal is attached to: the New agent flow opens its windows there. */tmuxSession?: string; /** The Zellij session the terminal is attached to: an agent report that names one of its panes ties the conversation to it. */zellijSession?: string; /** The identifier `LAZYSH_TERMINAL` carried when this terminal was started by New agent without a multiplexer: the one report that names it is this terminal's. */launchedTerminal?: string; herdrSession?: string; herdrLaunch?: boolean; terminalInput?: TerminalInputLabels; /** The session's terminal, whose screen shows a dialog no hook or transcript describes. */ terminal?: ScreenSource; onShowTerminal: () => void;
   images?: ReturnType<typeof storedImages>;
+  nativeCodexOffered?:boolean;
   onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;onOpenCompanionUpdate?:()=>void;/** Opens the new terminal session of a New agent launch in a session with no multiplexer. */onOpenTerminal?:(request:AgentLaunchRequest)=>Promise<void>;
 }) {
   useUi();
@@ -98,6 +100,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [unavailable,setUnavailable] = useState(false);
   const [menu,setMenu] = useState(false);
   const [launching,setLaunching] = useState(false);
+  const [nativeCodex,setNativeCodex]=useState(false);
+  useEffect(()=>{if(!shown||!nativeCodexOffered)setNativeCodex(false);},[shown,nativeCodexOffered]);
   const trigger = useRef<HTMLButtonElement>(null);
   const companionNotice=useCompanionUpdateNotice({sessionId,visible:shown});
   const [resuming,setResuming] = useState<ReturnType<typeof resumeRequest>>();
@@ -516,6 +520,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     const now = parseTerminalSnapshot(await invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}));
     return now.destination.paneId === paneId && paneAgents[now.paneCommand ?? ''] === freshAgent;
   }, [paneId, shown, freshAgent, access, invoke, sessionId]);
+  if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
+    invoke={invoke} access={access} returnFocus={()=>trigger.current}
+    close={()=>{setNativeCodex(false);requestAnimationFrame(()=>trigger.current?.focus());}}/>;
   return <section className="agent-view" data-testid="agent-view" data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
     <header className="agent-view-header">
       {state && !canSwitch && <StatusRing tone={state.tone} />}
@@ -534,6 +541,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {menu && <div id={menuId} className="agent-view-menu" role="group" aria-label={t('agentViewOptions')}>
       {reader && <AgentMenuItem icon={Search} className="agent-menu-search" aria-pressed={reading.search} onClick={()=>{changeReading({...reading,search:!reading.search,query:''});setMenu(false);}}>{t('agentSearch')}</AgentMenuItem>}
       {launchProps && <AgentMenuItem icon={SquarePlus} disabled={!shown} onClick={()=>{setMenu(false);setLaunching(true);}}>{t('agentViewNewAgent')}</AgentMenuItem>}
+      {nativeCodexOffered && <AgentMenuItem icon={MessageSquare} disabled={!shown} onClick={()=>{setMenu(false);setNativeCodex(true);}}>{t('agentNativeCodexTitle')}</AgentMenuItem>}
       <AgentMenuItem icon={TerminalSquare} onClick={()=>{setMenu(false);onShowTerminal();}}>{t('agentViewTerminal')}</AgentMenuItem>
       <CompanionMenuRows value={companionNotice} onOpen={onOpenCompanionUpdate && (()=>{setMenu(false);onOpenCompanionUpdate();})}/>
       {!selected && !herdrSession && (reader || binding.kind==='partial') && <AgentMenuItem icon={List} aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</AgentMenuItem>}

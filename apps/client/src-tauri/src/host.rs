@@ -303,6 +303,23 @@ impl Host {
             }
         }
     }
+    /// Starts a private Codex protocol process with fixed arguments and no PTY.
+    pub(crate) async fn owned_codex_stream(&self, lease: &AccessLease) -> Result<CommandStream> {
+        #[cfg(all(desktop, target_os = "linux"))]
+        if let Self::Local(host) = self {
+            let cmd = Cmd::new(&[], &["codex", "app-server", "--listen", "stdio://"]);
+            return Ok(CommandStream::Local(Box::new(
+                host.spawn_stream_profile(lease, &cmd, LocalStreamProfile::NativeCodex)
+                    .await?,
+            )));
+        }
+        let _ = lease;
+        Err(SshError::new(
+            "codex_native_unavailable",
+            "Native Codex requires a local Linux desktop session",
+        ))
+    }
+
     /// Starts one `lazysh-agent …` command line that keeps running: over an owned SSH channel, or
     /// as a child of this device.
     pub(crate) async fn companion_stream(
@@ -675,6 +692,12 @@ pub(crate) struct LocalHost {
     #[cfg(test)]
     env: Vec<(String, String)>,
 }
+#[cfg(desktop)]
+enum LocalStreamProfile {
+    Companion,
+    #[cfg(target_os = "linux")]
+    NativeCodex,
+}
 /// A local child kept running for its output. Dropping it kills the child and its descendants.
 #[cfg(desktop)]
 pub(crate) struct LocalStream {
@@ -1004,8 +1027,38 @@ impl LocalHost {
     /// A child with piped stdin and stdout that keeps running until `LocalStream::close` or the
     /// stream is dropped. Its stderr is discarded: nothing reads it.
     async fn spawn_stream(&self, lease: &AccessLease, cmd: &Cmd) -> Result<LocalStream> {
+        self.spawn_stream_profile(lease, cmd, LocalStreamProfile::Companion)
+            .await
+    }
+
+    async fn spawn_stream_profile(
+        &self,
+        lease: &AccessLease,
+        cmd: &Cmd,
+        profile: LocalStreamProfile,
+    ) -> Result<LocalStream> {
         use std::process::Stdio;
         let mut command = self.command(lease, cmd).await?;
+        match profile {
+            LocalStreamProfile::Companion => {}
+            #[cfg(target_os = "linux")]
+            LocalStreamProfile::NativeCodex => {
+                // The selected project enters only the later, read-only protocol request.
+                command.current_dir("/");
+                for name in [
+                    "TMUX_PANE",
+                    "RMUX_PANE",
+                    "ZELLIJ_PANE_ID",
+                    "HERDR_PANE_ID",
+                    "HERDR_TAB_ID",
+                    "HERDR_WORKSPACE_ID",
+                    "HERDR_ENV",
+                    "LAZYSH_TERMINAL",
+                ] {
+                    command.env_remove(name);
+                }
+            }
+        }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
