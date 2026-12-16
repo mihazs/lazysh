@@ -4,31 +4,36 @@ import {$, browser, expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
 import Preferences from '../../../pageobjects/components/preferences.component';
 import Terminal from '../../../pageobjects/terminal.page';
-import {resetApp} from '../../../support/app';
-import {inWebView} from '../../../support/contexts';
+import {resetApp, stopForeignApps} from '../../../support/app';
+import {inNative, inWebView} from '../../../support/contexts';
+import {adbFor, APP_PACKAGE} from '../../../support/device';
 import {holdAt, screenBox, screenBoxGeometry} from '../../../support/gestures';
 import {keyboardShown, keyboardTop, withKeyboardWindow} from '../../../support/softKeyboard';
+import {reversePort} from '../../../support/webdav';
 
 const title = 'Owned Host Browser';
 const path = '/owned-host-browser';
+const devicePath = '/owned-device-browser';
 let visits = 0;
+const androidVisits = new Set<string>();
 const server = createServer((request, response) => {
-  if (request.method !== 'GET' || request.url !== path) { response.writeHead(404).end(); return; }
-  visits++;
+  if (request.method !== 'GET' || (request.url !== path && request.url !== devicePath)) { response.writeHead(404).end(); return; }
+  if (request.url === path) visits++;
+  if (request.headers['user-agent']?.includes('Android')) androidVisits.add(request.url);
   response.writeHead(200, {'Content-Type': 'text/html'}).end(`<!doctype html><title>${title}</title><body style="background:green">${title}</body>`);
 });
 
-async function hostBrowserSetting(enabled: boolean) {
+async function enableHostBrowser() {
   await Preferences.open('Agents', 'agents');
   await inWebView(async () => {
     const setting = $('.host-browser-switch input[type=checkbox]');
     await setting.waitForClickable();
-    if (await setting.isSelected() !== enabled) {
+    if (!await setting.isSelected()) {
       await setting.click();
       await $('button=Save host browser setting').click();
-      if (enabled) await $('button=Turn on host browser').click();
+      await $('button=Turn on host browser').click();
       await $('p=Host browser setting saved for new browser sessions.').waitForDisplayed();
-    } else if (enabled) {
+    } else {
       await $('button=Review host browser access').click();
       await $('button=Allow on this device').click();
       await $('button=Review host browser access').waitForExist({reverse: true});
@@ -38,26 +43,34 @@ async function hostBrowserSetting(enabled: boolean) {
 }
 
 describe('#3730 the Android host browser link', () => {
-  let host: string, url: string;
+  let host: string, url: string, removeReverse: (() => Promise<void>) | undefined;
+  // Every package that took the screen from the app (the system browser, or a chooser): the next spec must not meet it.
+  const foreign = new Set<string>();
   withKeyboardWindow();
   before(async () => {
     await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
     const endpoint = server.address();
     if (!endpoint || typeof endpoint === 'string') throw new Error('Owned HTTP server did not bind loopback');
+    removeReverse = await reversePort(adbFor(process.env.ANDROID_SERIAL ?? ''), endpoint.port);
     url = `http://127.0.0.1:${endpoint.port}${path}`;
     host = await connectOwnedHost({kind: 'herdr-agents', label: 'host-browser'});
-    await hostBrowserSetting(true);
+    await enableHostBrowser();
     await Terminal.tapScreen(host);
     await Terminal.run(`printf 'http://127.0.0.1:%s${path}\\n' ${endpoint.port}`);
     await browser.waitUntil(async () => (await Terminal.text(host)).split('\n').some(row => row.trim() === url));
   });
   after(async () => {
-    try { await resetApp(); } finally {
-      await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+    // Each step runs even when the one before failed: stop the browser, bring the app back with its WebView, drop the reverse, close the server.
+    try { await stopForeignApps(foreign); } finally {
+      try { await resetApp(); } finally {
+        try { await removeReverse?.(); } finally {
+          await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+        }
+      }
     }
   });
 
-  it('keeps terminal layout and input focus when held, then opens the exact loopback page on the host', async () => {
+  it('keeps terminal input focused on hold and opens pages on the host and on Android', async () => {
     await browser.waitUntil(async () => await keyboardShown() && await keyboardTop() !== null && await Terminal.inputFocused());
     const before = (await Terminal.grid()).grid;
     const row = await screenBox(() => $(`//*[contains(@class,"xterm-rows")]/div[normalize-space(.)="${url}"]`));
@@ -92,6 +105,41 @@ describe('#3730 the Android host browser link', () => {
       await panel.$('canvas:not([hidden])').waitForDisplayed({timeout: 30_000});
     });
     expect(visits).toBeGreaterThan(0);
-    await hostBrowserSetting(false);
+
+    const openOnDevice = () => $('button[aria-label="Open on this device"]');
+    await inWebView(async () => {
+      await openOnDevice().click();
+      const preview = $('iframe.preview-frame');
+      await preview.waitForDisplayed();
+      const src = await preview.getAttribute('src');
+      expect(src && new URL(src).pathname).toBe(path);
+      await browser.waitUntil(() => androidVisits.has(path), {timeoutMsg: 'The Android Preview did not request the host loopback page'});
+      await $('button=Back').click();
+    });
+
+    // #1998: use a different hostname to exercise the device opener while both browsers can reach the owned server.
+    const external = new URL(devicePath, url);
+    external.hostname = 'device.localhost';
+    await inWebView(async () => {
+      await $('.host-browser-address').setValue(external.href);
+      await browser.keys('Enter');
+      await expect($('.host-browser-page')).toHaveText(expect.stringContaining(external.href));
+      await openOnDevice().click();
+      const confirm = $('[role=alertdialog]');
+      await expect(confirm).toHaveText(expect.stringContaining('Open device.localhost on this device?'));
+      expect(androidVisits.has(devicePath)).toBe(false);
+      await confirm.$('button=Open').click();
+    });
+    await inNative(async () => {
+      try {
+        await browser.waitUntil(async () => androidVisits.has(devicePath) && await browser.getCurrentPackage() !== APP_PACKAGE,
+          {timeout: 30_000, timeoutMsg: 'The Android browser did not request the confirmed page'});
+      } finally {
+        const opened = await browser.getCurrentPackage();
+        if (opened !== APP_PACKAGE) foreign.add(opened);
+      }
+      await browser.back();
+      await browser.waitUntil(async () => await browser.getCurrentPackage() === APP_PACKAGE);
+    });
   });
 });

@@ -3,7 +3,7 @@ import {access, mkdtemp, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, journalPath, restoreFromJournal, setDensity, setIme, setImeWithHardKeyboard, setNavigation, setPermission, setWindowSize} from './device';
+import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, forceStop, journalPath, restoreFromJournal, setDensity, setIme, setImeWithHardKeyboard, setNavigation, setPermission, setWindowSize} from './device';
 import {createFakeAdb, type FakeDevice} from './fakeAdb';
 
 const SERIAL = 'fake:5555';
@@ -128,4 +128,11 @@ test('a guest left on a gestural overlay starts from three buttons, and the base
   expect(await ensureThreeButtonNavigation(session.adb)).toBe(false);
   await session.release();
   expect(await fake.read()).toMatchObject({navigation: 'gestural'});
+});
+
+test('a browser the app opened is force-stopped, while the app and the system are left running', async () => {
+  const adb = adbFor(SERIAL, fake.binary);
+  expect(await forceStop(adb, 'com.android.chrome')).toBe(true);
+  for (const kept of ['app.lazysh.client', 'android', 'com.android.systemui', 'com.google.android.apps.nexuslauncher']) expect(await forceStop(adb, kept)).toBe(false);
+  expect((await fake.read()).calls.filter(call => call.includes(' am '))).toEqual([`-s ${SERIAL} shell am force-stop com.android.chrome`]);
 });
