@@ -1374,18 +1374,32 @@ fn data_saver_holds_a_rung_whatever_the_link_does_until_the_client_says_auto() {
         assert_ne!(message.kind(), "quality", "{message:?}");
     }
     // Held at Balanced, which is the browser's latest start: no step down came in between.
-    fixture.screencast_with(50, 2);
+    fixture.screencast_with(50, 1);
     assert!(fixture
         .methods()
         .contains(&"Page.stopScreencast".to_string()));
 
-    // Data saver is the lowest rung: 75 percent of 412 by 915, at q35, every sixth frame.
+    // The relay paces the lowest rung. Chromium still supplies isolated repaints at q35 and 75 percent size.
     relay.send(json!({"type": "quality", "rung": "minimal"}));
     assert_eq!(relay.next_json("quality")["rung"], "minimal");
-    let minimal = fixture.screencast_with(35, 6);
+    let minimal = fixture.screencast_with(35, 1);
     assert_eq!(
         (&minimal["maxWidth"], &minimal["maxHeight"]),
         (&json!(309), &json!(686))
+    );
+    relay.send(json!({"type":"pause"}));
+    assert_eq!(relay.next_json("state")["state"], "paused");
+    relay.send(json!({"type":"resume"}));
+    assert_eq!(relay.next_json("state")["state"], "running");
+    let (_, paced) = over_link(
+        &mut relay,
+        1000.0,
+        Duration::ZERO,
+        Duration::from_millis(750),
+    );
+    assert!(
+        (2..=9).contains(&paced.frames),
+        "Data saver pacing: {paced:?}"
     );
 
     relay.send(json!({"type": "quality", "rung": "auto"}));
@@ -1408,12 +1422,12 @@ fn input_gives_the_page_every_frame_for_two_seconds_and_then_the_ladder_again() 
     let mut relay = fixture.serve("animate", "Chrome/120.0.0.0");
     relay.open("about:blank");
     relay.send(json!({"type": "control", "on": true}));
-    // Nothing is acknowledged, so the ladder steps down to the lowest rung, every sixth frame.
+    // Nothing is acknowledged, so the ladder steps down to the lowest rung.
     let wait = Instant::now() + WAIT;
     while fixture
         .screencasts()
         .last()
-        .is_none_or(|last| last["everyNthFrame"] != 6)
+        .is_none_or(|last| last["quality"] != 35)
     {
         assert!(Instant::now() < wait, "{:?}", fixture.screencasts());
         std::thread::sleep(Duration::from_millis(50));
@@ -1435,13 +1449,14 @@ fn input_gives_the_page_every_frame_for_two_seconds_and_then_the_ladder_again() 
         std::thread::sleep(Duration::from_millis(50));
     }
     let (boost, back, elapsed) = boosted.expect("the stream never returned to the ladder");
-    // Every frame, at the rung's own quality and size; then the rung's own rate again after two seconds.
-    assert_eq!(boost["everyNthFrame"], 1);
-    assert_eq!(
-        (boost["quality"].as_u64(), boost["maxWidth"].as_u64()),
-        (Some(35), Some(309))
-    );
-    assert_eq!(back["everyNthFrame"], 6);
+    // Restart with the same JPEG settings at both pacing transitions.
+    for settings in [boost, back] {
+        assert_eq!(settings["everyNthFrame"], 1);
+        assert_eq!(
+            (settings["quality"].as_u64(), settings["maxWidth"].as_u64()),
+            (Some(35), Some(309))
+        );
+    }
     assert!(elapsed >= Duration::from_millis(1900), "{elapsed:?}");
     relay.stop();
 }
@@ -1791,6 +1806,57 @@ fn a_real_browser_sends_the_smaller_frames_the_lowest_rung_asks_for() {
             None => {}
         }
     }
+    relay.stop();
+}
+
+#[test]
+fn data_saver_shows_a_static_chromium_page_and_its_only_repaint() {
+    let page = r#"<!doctype html><title>Owned Static</title>
+<body style="background:#0c0">Static<script>
+addEventListener('keydown', () => { document.body.style.background = '#00c'; }, {once:true});
+</script></body>"#;
+    let Some((_fixture, mut relay, _port)) = real_relay(page, &[]) else {
+        return;
+    };
+    relay.send(json!({"type":"pause"}));
+    relay.send(json!({"type":"quality","rung":"minimal"}));
+    let deadline = Instant::now() + WAIT * 2;
+    let (mut paused, mut minimal, mut loaded) = (false, false, false);
+    while !(paused && minimal && loaded) {
+        let Some(Message::Json(message)) =
+            relay.within(deadline.saturating_duration_since(Instant::now()))
+        else {
+            assert!(
+                Instant::now() < deadline,
+                "static Data Saver page not ready"
+            );
+            continue;
+        };
+        paused |= message["type"] == "state" && message["state"] == "paused";
+        minimal |= message["type"] == "quality"
+            && message["rung"] == "minimal"
+            && message["pinned"] == true;
+        loaded |= message["type"] == "page" && message["title"] == "Owned Static";
+    }
+    relay.send(json!({"type":"resume"}));
+    let wait_for_color = |relay: &mut Relay, channel: usize| {
+        let deadline = Instant::now() + WAIT;
+        while let Some(message) = relay.within(deadline.saturating_duration_since(Instant::now())) {
+            if let Message::Frame { sequence, jpeg, .. } = message {
+                relay.send(json!({"type":"ack","sequence":sequence}));
+                let jpeg = image::load_from_memory(&jpeg).unwrap().into_rgb8();
+                let color = jpeg.get_pixel(jpeg.width() / 2, jpeg.height() / 2).0;
+                if jpeg.width() == 309 && color[channel] > 150 && color[3 - channel] < 60 {
+                    return;
+                }
+            }
+        }
+        panic!("Chromium sent no minimal-rung image for color channel {channel}");
+    };
+    wait_for_color(&mut relay, 1);
+    relay.control(true);
+    relay.send(json!({"type":"key","key":"Enter","modifiers":0}));
+    wait_for_color(&mut relay, 2);
     relay.stop();
 }
 
