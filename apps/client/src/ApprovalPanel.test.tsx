@@ -166,6 +166,30 @@ it('counts down to expiry and then refuses a decision for the expired request',a
   } finally {vi.useRealTimers();}
 });
 
+it('lets the Agent view refresh an expired approval without sending a decision',async()=>{
+  vi.useFakeTimers({now:new Date('2026-10-29T12:05:00Z')});
+  try {
+    const expiring={...request,createdAt:'2026-10-29T12:04:00Z',expiresAt:'2026-10-29T12:05:02Z'};
+    let requests=[expiring];
+    vi.mocked(invoke).mockImplementation(async command=>command==='agent_approvals'?{schemaVersion:1,requests}:{schemaVersion:1,accepted:true});
+    render(<ApprovalPanel sessionId="agent-expiry" dock compactEmpty match={{agent:'claude',agentSessionId:request.sessionId,paneId:request.paneId}}/>);
+    await act(async()=>{});
+    const allow=screen.getByRole('button',{name:'Allow this request'});
+    expect(allow).toHaveProperty('disabled',false);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(2000);});
+    expect(allow).toHaveProperty('disabled',true);
+    expect(screen.getByRole('button',{name:'Deny request'})).toHaveProperty('disabled',true);
+    expect(screen.getByRole('article').textContent).toContain('This approval expired. Refresh approvals to check for a new request.');
+    expect(screen.queryByText(/answer it in the agent.s terminal/i)).toBeNull();
+    fireEvent.click(allow);
+    requests=[];
+    fireEvent.click(screen.getByRole('button',{name:'Refresh approvals'}));
+    await act(async()=>{});
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(vi.mocked(invoke).mock.calls.map(([command])=>command)).toEqual(['agent_approvals','agent_approvals']);
+  } finally {vi.useRealTimers();}
+});
+
 const suggestion={type:'addRules',rules:[{toolName:'Bash',ruleContent:'git status'}],behavior:'allow',destination:'localSettings'};
 it('offers only the permission updates it can read, each behind a confirmation that shows the exact rule',async()=>{
   vi.mocked(invoke).mockImplementation(async command=>command==='agent_approvals'
