@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
+import {publishComposerControl,publishTaskGuard} from './agentDialogAnswer';
 import {opencodeDatabase,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {openFolds} from './test/openFolds';
 import {tmuxChatSnapshot} from './test/tmuxChat';
@@ -33,6 +34,21 @@ const sizedList=()=>{
   Object.defineProperty(list,'scrollHeight',{configurable:true,get:()=>2000});Object.defineProperty(list,'clientHeight',{configurable:true,value:400});
   return list;
 };
+async function jumpToStart() {
+  const list=sizedList();
+  list.scrollTop=100;
+  fireEvent.scroll(list);
+  fireEvent.click(screen.getByRole('button',{name:'Jump to start'}));
+  await advance(0);
+  return list;
+}
+function serveFirstPage(page: ReturnType<typeof polled> & {hasNewer: boolean}) {
+  const fallback=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_transcript' && (args as {window?:{fromStart?:boolean}}).window?.fromStart)return page;
+    return fallback(command,args);
+  });
+}
 function render_(sessionId='host',shown=true,onOpenCompanion?:()=>void) {
   const bound={agent:'claude' as const,path:'/host/session.jsonl'};
   const view=render(<ChatPanel sessionId={sessionId} shown={shown} bound={bound} timeline onOpenCompanion={onOpenCompanion}/>);
@@ -48,7 +64,12 @@ beforeEach(()=>{
     throw new Error(`Unexpected ${command}`);
   });
 });
-afterEach(()=>{cleanup();vi.useRealTimers();});
+afterEach(()=>{
+  cleanup();
+  publishComposerControl('host',undefined);
+  publishTaskGuard('host',undefined);
+  vi.useRealTimers();
+});
 
 it('reports exact receipt identities from newest watch frames and replaces them on a branch change',async()=>{
   const hash='a'.repeat(64), other='b'.repeat(64), onPrompts=vi.fn<(...args:unknown[])=>void>();
@@ -71,6 +92,44 @@ it('reports exact receipt identities from newest watch frames and replaces them 
   await advance(0);expect(proof()).toEqual({latest:false,prompts:[],messageIds:[],queued:[]});
 });
 
+it('keeps the live Codex prompt queue current while the transcript shows an older page', async()=>{
+  const onPrompts=vi.fn<(...args:unknown[])=>void>();
+  const bound={agent:'codex' as const,path:'/host/queue.jsonl'};
+  const earliest=text('earlier','user','Earlier prompt');
+  poll={...polled(...first),agent:'codex',truncated:true};
+  serveFirstPage({...polled(earliest),agent:'codex',hasNewer:true});
+  render(<ChatPanel sessionId="host" bound={bound} timeline onPrompts={onPrompts}/>);
+  await advance(0);
+  await send({...hello,agent:'codex'});
+  await send({...snapshot(1,1,first.map(message=>entry(message))),truncated:true});
+  const list=await jumpToStart();
+  const oldArticle=screen.getByText('Earlier prompt').closest('article');
+  list.scrollTop=80;
+
+  const queued={text:'A newly queued prompt',promptSha256:'a'.repeat(64)};
+  const latestPatch=entry(text('newer','assistant','A reply from the newest page'));
+  const noReceipt={latest:false,prompts:[],messageIds:[],queued:[]};
+  const expectQueue=(texts:string[])=>expect(onPrompts).toHaveBeenLastCalledWith(['Earlier prompt'],texts,noReceipt);
+  await send(delta(1,2,[latestPatch],{queued:[queued]}));
+  expect(screen.getByRole('region',{name:'Queued messages'}).textContent).toContain(queued.text);
+  expectQueue([queued.text]);
+  await send(delta(1,3,[]));
+  expectQueue([queued.text]);
+  await send(delta(1,4,[],{queued:[]}));
+  expectQueue([]);
+  expect(screen.queryByRole('region',{name:'Queued messages'})).toBeNull();
+
+  await send(delta(1,5,[],{queued:[queued]}));
+  expectQueue([queued.text]);
+  await send(snapshot(2,6,[latestPatch]));
+  expectQueue([]);
+  expect(screen.queryByRole('region',{name:'Queued messages'})).toBeNull();
+  expect(screen.getByText('Earlier prompt').closest('article')).toBe(oldArticle);
+  expect(screen.queryByText('A reply from the newest page')).toBeNull();
+  expect(list.scrollTop).toBe(80);
+  expect(calls('agent_transcript')).toHaveLength(2);
+});
+
 describe('a conversation bound by the companion reference',()=>{
   const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
   it.each([[false,{}],[true,{inlineImages:true}]])('reads, watches and polls it by reference only (previews %s)',async(images,extra)=>{
@@ -85,6 +144,36 @@ describe('a conversation bound by the companion reference',()=>{
     expect(calls('agent_transcript')).toEqual([]);
   });
 });
+
+const liveTask={id:'b1',kind:'shell',taskId:'btask',title:'Wait for CI',state:'running',events:[]};
+const taskSnapshot=()=>({...snapshot(1,1,first.map(message=>entry(message)),'working'),work:[liveTask],truncated:true});
+async function openTaskHistory() {
+  const earlier=[text('old','user','Earlier prompt'),
+    {id:'launch',role:'assistant',blocks:[{type:'tool_use',id:liveTask.id,name:'Bash',text:'{"description":"Wait for CI","run_in_background":true}'}]},
+    {id:'result',role:'tool',blocks:[{type:'tool_result',id:liveTask.id,text:'Command running in background with ID: btask.'}]}];
+  serveFirstPage({...polled(...earlier),hasNewer:true});
+  const answer=vi.fn(async()=>true);
+  publishComposerControl('host',{ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:async()=>undefined});
+  publishTaskGuard('host',async()=>true);
+
+  const onTurnWorking=vi.fn();
+  const bound={agent:'claude' as const,path:'/host/session.jsonl'};
+  const panel=(liveState?: Parameters<typeof ChatPanel>[0]['liveState'])=>
+    <ChatPanel sessionId="host" bound={bound} timeline onTurnWorking={onTurnWorking} liveState={liveState}/>;
+  poll={...polled(...first),truncated:true};
+  const view=render(panel());
+  await advance(0);
+  await send(hello);
+  await send(taskSnapshot());
+  const list=await jumpToStart();
+  const article=screen.getByText('Earlier prompt').closest('article');
+  fireEvent.click(screen.getByRole('button',{name:'1 shell'}));
+  fireEvent.click(screen.getByRole('button',{name:'Stop Wait for CI'}));
+  const confirm=()=>screen.queryByRole('button',{name:'Ask the agent to stop it'});
+  expect(confirm()).toBeTruthy();
+  list.scrollTop=80;
+  return {answer,article,confirm,list,onTurnWorking,renderState:(state?: Parameters<typeof ChatPanel>[0]['liveState'])=>view.rerender(panel(state))};
+}
 
 describe('a bound conversation with a live watch',()=>{
   it('opens one channel for the bound conversation and patches a reply that grows in parts without a reload, a poll or a scroll jump',async()=>{
@@ -104,6 +193,46 @@ describe('a bound conversation with a live watch',()=>{
     await advance(20_000);expect(calls('agent_transcript')).toHaveLength(1);
     expect(document.querySelector('section.chat-panel')!.getAttribute('data-watch')).toBe('live');
     expect(screen.queryByText(/Live updates are unavailable/)).toBeNull();
+  });
+  it('retires a completed live task and never reactivates it from the older displayed messages', async () => {
+    const {answer,article,confirm,list}=await openTaskHistory();
+    await send(delta(1,2,[entry(text('later','assistant','A newer reply'))]));
+    expect(confirm()).toBeTruthy();
+    await send(delta(1,3,[],{work:[{...liveTask,state:'done'}]}));
+    expect(confirm()).toBeNull();
+    expect(screen.queryByRole('button',{name:'1 running'})).toBeNull();
+    await send(delta(1,4,[],{work:null}));
+    expect(screen.queryByRole('button',{name:'1 running'})).toBeNull();
+    expect(screen.getByText('Earlier prompt').closest('article')).toBe(article);
+    expect(screen.queryByText('A newer reply')).toBeNull();
+    expect(list.scrollTop).toBe(80);
+    expect(answer).not.toHaveBeenCalled();
+  });
+  it('withdraws stale task controls and restores them on reconnect without leaving the older page',async()=>{
+    const {answer,article,confirm,list,onTurnWorking,renderState}=await openTaskHistory();
+    expect(onTurnWorking).toHaveBeenLastCalledWith(true);
+    await act(async()=>{channel.onmessage({type:'closed',reason:'disconnected'});});
+    expect(confirm()).toBeNull();
+    expect(screen.queryByRole('button',{name:'Stop Wait for CI'})).toBeNull();
+    expect(onTurnWorking).toHaveBeenLastCalledWith(false);
+    expect(screen.getByText('Wait for CI')).toBeTruthy();
+    expect(screen.getByText('Live updates are unavailable while you read earlier messages. Reconnecting…')).toBeTruthy();
+
+    renderState({state:'working'});
+    expect(onTurnWorking).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole('button',{name:'Stop Wait for CI'})).toBeNull();
+    renderState();
+    await advance(2000);
+    expect(calls('agent_transcript')).toHaveLength(2);
+    await send(hello);
+    expect(screen.queryByRole('button',{name:'Stop Wait for CI'})).toBeNull();
+    await send(taskSnapshot());
+    expect(screen.getByRole('button',{name:'Stop Wait for CI'})).toBeTruthy();
+    expect(confirm()).toBeNull();
+    expect(onTurnWorking).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText('Earlier prompt').closest('article')).toBe(article);
+    expect(list.scrollTop).toBe(80);
+    expect(answer).not.toHaveBeenCalled();
   });
   it('renders only the entry that changed, however many frames arrive',async()=>{
     render_();await advance(0);
@@ -165,6 +294,38 @@ describe('a bound conversation with a live watch',()=>{
     expect(screen.queryByText('Start of the session')).toBeNull();
     expect(screen.getByRole('button',{name:'Load earlier messages'})).toBeTruthy();
   });
+  it('updates live turn status without marking an older tool call as running',async()=>{
+    const oldPrompt=text('earlier','user','Earlier tool prompt');
+    const oldTool={id:'tool',role:'assistant',blocks:[{type:'tool_use',id:'old-run',name:'Bash',text:'{"command":"printf historical"}'}]};
+    serveFirstPage({...polled(oldPrompt,oldTool),hasNewer:true});
+    const onTurnWorking=vi.fn();
+    poll={...polled(...first),truncated:true};
+    render(<ChatPanel sessionId="host" timeline bound={{agent:'claude',path:'/host/session.jsonl'}} onTurnWorking={onTurnWorking}/>);
+    await advance(0);
+    await send(hello);
+    await send({...snapshot(1,1,first.map(message=>entry(message))),truncated:true});
+    const list=await jumpToStart();
+    await openFolds();
+    const oldArticle=screen.getByText('Earlier tool prompt').closest('article');
+    const tool=oldArticle?.parentElement?.querySelector('.agent-tool');
+    expect(tool?.getAttribute('data-status')).toBe('unknown');
+    const liveRow=()=>document.querySelector('.agent-working-row');
+    list.scrollTop=80;
+
+    await send(delta(1,2,[entry(text('newer','user','Newest turn'))],{activity:'working'}));
+    expect(liveRow()?.getAttribute('data-state')).toBe('working');
+    expect(onTurnWorking).toHaveBeenLastCalledWith(true);
+    expect(tool?.getAttribute('data-status')).toBe('unknown');
+    await send(delta(1,3,[],{activity:'waiting'}));
+    expect(liveRow()?.getAttribute('data-state')).toBe('waiting');
+    expect(onTurnWorking).toHaveBeenLastCalledWith(false);
+    await send(delta(1,4,[],{activity:null}));
+    expect(liveRow()).toBeNull();
+    expect(screen.getByText('Earlier tool prompt').closest('article')).toBe(oldArticle);
+    expect(screen.queryByText('Newest turn')).toBeNull();
+    expect(list.scrollTop).toBe(80);
+  });
+
   it('shows the recorded turn state as a working row that follows the stream',async()=>{
     render_();await advance(0);await send(hello);
     await send(snapshot(1,1,first.map(message=>entry(message)),'working'));
