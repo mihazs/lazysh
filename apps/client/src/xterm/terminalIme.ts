@@ -22,6 +22,7 @@ export function observeTerminalIme(terminal: Terminal, userInput: () => boolean,
   const originalReadOnly = area.readOnly;
   let previous = area.value, start = previous.length;
   let composing = false, ending = false, hardware = false, sending = false, key229 = false;
+  let deletedOutsideComposition = false;
   let keylessComposition: InputEvent | undefined;
   let generation = 0, deferred: KeyboardEvent | undefined, replaying = false;
   let keypressEvent: Event | undefined;
@@ -35,7 +36,7 @@ export function observeTerminalIme(terminal: Terminal, userInput: () => boolean,
   const reset = () => {
     generation++; clearTimeout(completion); deferred = undefined; fallbackPending = undefined;
     if (composing || ending) {cancelComposition(); area.value = '';}
-    composing = false; ending = false; key229 = false; keylessComposition = undefined;
+    composing = false; ending = false; key229 = false; deletedOutsideComposition = false; keylessComposition = undefined;
     previous = area.value; start = previous.length; hardware = false;
   };
   const foreground = () => acceptsInput() && document.hasFocus() && !document.hidden;
@@ -135,6 +136,7 @@ export function observeTerminalIme(terminal: Terminal, userInput: () => boolean,
     resume();
     if (!focused()) {event.stopImmediatePropagation(); revoke(); return;}
     keylessComposition = undefined;
+    deletedOutsideComposition = false;
     if (dropped(event)) finish();
     if (!composing && !ending) commitFallback();
     if (event.key === 'Process' && !event.code && event.keyCode === 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -175,7 +177,11 @@ export function observeTerminalIme(terminal: Terminal, userInput: () => boolean,
     if (!focused()) {event.stopImmediatePropagation(); revoke(); return;}
     const keyless = keylessComposition && !keylessComposition.defaultPrevented; keylessComposition = undefined;
     if (dropped(event)) finish();
-    if (composing || ending) {event.stopImmediatePropagation(); return;}
+    if (composing || ending) {
+      deletedOutsideComposition = !ending && event.inputType === 'deleteContentBackward' && !event.isComposing;
+      event.stopImmediatePropagation();
+      return;
+    }
     commitFallback();
     if (hardware) {reset(); return;}
     const value = area.value;
@@ -222,7 +228,14 @@ export function observeTerminalIme(terminal: Terminal, userInput: () => boolean,
   const boundary = (event: Event) => {if (event.target === area) revoke();};
   const paste = (event: Event) => {if (event.target === area) flush();};
   const activate = () => {commitFallback(); resume();};
-  const keyup = () => {hardware = false;};
+  const keyup = (event: KeyboardEvent) => {
+    hardware = false;
+    if (event.target !== area) return;
+    // Blink can drop a whole preedit on deletion without emitting compositionend.
+    const erasedPreedit = deletedOutsideComposition && dropped(event);
+    deletedOutsideComposition = false;
+    if (erasedPreedit) finish();
+  };
   const keypress = (event: Event) => {
     if (event.target !== area) return;
     if (!focused()) {event.preventDefault(); event.stopImmediatePropagation(); revoke(); return;}
