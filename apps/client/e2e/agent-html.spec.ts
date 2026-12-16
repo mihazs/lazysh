@@ -16,7 +16,13 @@ test('HTML in a message renders inside the viewport: a wide table scrolls, remot
   const viewport=page.viewportSize()!;
   await expect(flow.getByText('pasted',{exact:true})).toBeVisible();
   await expect(flow.locator('script')).toHaveCount(0);
-  await expect(flow.getByText('[Image — view in terminal]')).toBeVisible();
+  await expect(flow.getByText('[Image — view in terminal]')).toHaveCount(0);
+  await expect(flow.getByText('screenshot',{exact:true})).toBeVisible();
+  await flow.getByRole('button',{name:'Open image in browser'}).click();
+  const imageConsent=flow.getByRole('region',{name:'Open this address?'});
+  await expect(imageConsent).toContainText('https://tracker.invalid/x.png');
+  await imageConsent.getByRole('button',{name:'Dismiss link'}).click();
+  await expect(imageConsent).toHaveCount(0);
   expect(requests).toEqual([]);
   // A small embedded image shows; a remote one does not.
   await expect(flow.getByRole('img',{name:'dot'})).toBeVisible();
