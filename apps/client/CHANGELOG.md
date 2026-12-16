@@ -1,5 +1,95 @@
 # @lazysh/client
 
+## 2.47.1
+
+### Patch Changes
+
+- fix(android): reject keyboard input from a detached native terminal editor ([#4792](https://github.com/mihazs/lazysh/pull/4792))
+
+  <details><summary>Details</summary>
+
+  Retire the old editor's input connections when its view is replaced so delayed keyboard callbacks cannot type into the session.
+
+  </details>
+- fix(agents): keep a sub-agent's conversation available after it completes ([#4993](https://github.com/mihazs/lazysh/pull/4993))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps linked child conversations accessible from Background work when the last task finishes.
+
+  </details>
+- fix(terminal): position Copy and selection handles before they become interactive ([#4779](https://github.com/mihazs/lazysh/pull/4779))
+- fix(herdr): keep the switch reachable in the mobile gesture layout ([#4842](https://github.com/mihazs/lazysh/pull/4842))
+
+  <details><summary>Details</summary>
+
+  Herdr sessions show the workspace switch above the terminal when the top bar is hidden, so it stays available with the keyboard open or while reading terminal history.
+
+  </details>
+- fix(zellij): verify the current tab before enabling Jump To ([#4972](https://github.com/mihazs/lazysh/pull/4972))
+
+  <details><summary>Details</summary>
+
+  When Zellij reports one client but several current tabs, Jump To keeps the tab list visible and asks you to refresh before choosing a destination.
+
+  </details>
+- fix(terminal): return from a stalled native handback after one drain interval ([#4962](https://github.com/mihazs/lazysh/pull/4962))
+
+  <details><summary>Details</summary>
+
+  After output has moved to xterm.js, waiting for the old native terminal to close no longer adds a second drain interval. Cleanup can finish once the old terminal's lock becomes available.
+
+  </details>
+- fix(multiplexer): refresh tabs after an edit overlaps a pending read ([#4968](https://github.com/mihazs/lazysh/pull/4968))
+
+  <details><summary>Details</summary>
+
+  The tmux and Zellij tab strips reread their current session after an edit or tab switch, even if an earlier read is still finishing.
+
+  </details>
+- fix(account-usage): stop Windows Cline store work after the deadline ([#4956](https://github.com/mihazs/lazysh/pull/4956))
+
+  <details><summary>Details</summary>
+
+  When an expired Windows Cline store read returns from its current filesystem operation, it skips the remaining operations and frees its reader slot. Cancelling an operation already in progress still depends on Windows.
+
+  </details>
+- fix(workspaces): keep the latest Workspace tools page selection ([#4970](https://github.com/mihazs/lazysh/pull/4970))
+
+  <details><summary>Details</summary>
+
+  Reselecting the page that is still visible cancels an earlier smooth turn before it can move the carousel away again.
+
+  </details>
+- fix(auth): explain when a terminal sign-in link needs an approved tunnel ([#4840](https://github.com/mihazs/lazysh/pull/4840))
+
+  <details><summary>Details</summary>
+
+  The terminal identifies the callback port and directs you to the sign-in banner before opening the link.
+
+  </details>
+- fix(zellij): let Jump To count attached displays when a pane command spans lines ([#4976](https://github.com/mihazs/lazysh/pull/4976))
+
+  <details><summary>Details</summary>
+
+  With Zellij 0.46.1, Jump To can verify the count through the updated host companion when the text listing is ambiguous. Jump To still requires one attached display.
+
+  </details>
+- fix(terminal): keep the URL menu in view after resizing the window ([#4966](https://github.com/mihazs/lazysh/pull/4966))
+
+  <details><summary>Details</summary>
+
+  The desktop URL menu stays reachable when the window is resized and keeps the selected action focused.
+
+  </details>
+- fix(terminal): preserve wrapped lines when copying the native screen ([#4991](https://github.com/mihazs/lazysh/pull/4991))
+
+  <details><summary>Details</summary>
+
+  Copy screen keeps real line breaks and joins lines that only wrapped to fit the terminal.
+
+  </details>
+
 ## 2.47.0
 
 ### Minor Changes

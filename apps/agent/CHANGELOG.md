@@ -1,5 +1,24 @@
 # @lazysh/agent
 
+## 2.47.1
+
+### Patch Changes
+
+- perf(agents): read indexed Codex conversation pages faster ([#4953](https://github.com/mihazs/lazysh/pull/4953))
+
+  <details><summary>Details</summary>
+
+  Avoid rereading the same rollout prefix between indexing and page projection. Selected records and the full captured prefix are still verified before the companion returns the page.
+
+  </details>
+- fix(zellij): let Jump To count attached displays when a pane command spans lines ([#4976](https://github.com/mihazs/lazysh/pull/4976))
+
+  <details><summary>Details</summary>
+
+  With Zellij 0.46.1, Jump To can verify the count through the updated host companion when the text listing is ambiguous. Jump To still requires one attached display.
+
+  </details>
+
 ## 2.47.0
 
 ### Patch Changes

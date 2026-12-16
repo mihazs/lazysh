@@ -1,0 +1,8 @@
+- reject keyboard input from a detached native terminal editor
+- keep a sub-agent's conversation available after it completes
+- position Copy and selection handles before they become interactive
+- keep the switch reachable in the mobile gesture layout
+- verify the current tab before enabling Jump To
+- return from a stalled native handback after one drain interval
+- refresh tabs after an edit overlaps a pending read
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.47.1
