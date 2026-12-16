@@ -9,7 +9,7 @@ export default function GestureBindingField({label, action, keys, allowed, onAct
   keys?: string;
   allowed: readonly GestureAction[];
   onAction: (action: GestureAction) => void;
-  onKeys: (keys: string) => boolean;
+  onKeys: (keys: string) => boolean | Promise<boolean>;
 }) {
   return <div><label>{label}<select value={action} onChange={event => onAction(event.target.value as GestureAction)}>{allowed.map(item => <option key={item} value={item}>{t(gestureLabelKeys[item])}</option>)}</select></label>
     {action === "custom" && <ChordBuilder key={keys ?? ''} label={label} binding={keys} onSave={onKeys} />}
