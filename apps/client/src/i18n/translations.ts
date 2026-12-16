@@ -3113,6 +3113,7 @@ const translations = {
   agentTerminalInvalidDash: ["Um comando não pode começar com -.", "Un comando no puede empezar por -."],
   agentTerminalInvalidFolder: ["Informe um caminho absoluto de pasta no host.", "Introduce una ruta absoluta de carpeta en el host."],
   agentTerminalFailedTab: ["A aba não foi criada e nada foi alterado. {{message}}", "La pestaña no se creó y no se cambió nada. {{message}}"],
+  agentTerminalFailedFocus: ["Não foi possível selecionar a aba do comando. {{message}}", "No se pudo seleccionar la pestaña del comando. {{message}}"],
   agentTerminalFailedRun: ["A aba foi criada, mas o comando não iniciou; nada foi removido. {{message}}", "La pestaña se creó, pero el comando no se inició; no se quitó nada. {{message}}"],
   agentViewStartFolder: ["Iniciar em uma pasta", "Iniciar en una carpeta"],
   agentViewStartFolderReview: ["Revisar comando", "Revisar comando"],
