@@ -1674,7 +1674,23 @@ test('whole-value native clipboard paste selects existing text before paste with
   expect(source.includes('pasteOwnedText(scenario, composer, text, label, withoutEspresso = true)')).toBe(true);
   expect(body).toMatch(/else onWebView\(\).*webClick\(\)\)\s*requireTime\(\)/);
   expect(body).toContain('TimeUnit.SECONDS.toNanos(5)');
-  expect(body).toContain('?.value===${JSONObject.quote(text)}');
+  expect(body).toMatch(/evaluate\(scenario, compare, remaining\(\)\)\)\s*requireTime\(\)\s*if \(pasteValue == PasteValueReadback.MATCHED\) break/);
+  const selector='textarea[data-owned="key"]',text='owned α\n"final"';
+  const expression=body.match(/val compare = """([\s\S]*?)"""/)![1]
+    .replaceAll('${JSONObject.quote(selector)}',JSON.stringify(selector))
+    .replaceAll('${JSONObject.quote(text)}',JSON.stringify(text)).trim();
+  const evaluate=new Function('document',`return ${expression}`);
+  const readback=(value:string|null,focused:boolean)=>{
+    const field=value===null?null:{value};
+    return evaluate({activeElement:focused?field:null,querySelector:(query:string)=>query===selector?field:null});
+  };
+  expect(readback(text,true)).toBe('matched');
+  expect(readback(text,false)).toBe('matched');
+  expect(readback(text+'suffix',true)).toBe('focused_different');
+  expect(readback(text.slice(0,-1),false)).toBe('unfocused_different');
+  expect(readback('',true)).toBe('focused_empty');
+  expect(readback('',false)).toBe('unfocused_empty');
+  expect(readback(null,false)).toBe('field_missing');
 });
 
 async function herdrVisualFixture() {

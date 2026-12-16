@@ -45,4 +45,22 @@ class WebViewReadbackTest {
         assertEquals("state", seen.value)
         assertEquals(true, seen.dispatchConfirmed)
     }
+
+    @Test
+    fun pasteValueReadbackKeepsOnlyExactMatchOrClosedFailureReason() {
+        val samples = mapOf(
+            "\"matched\"" to PasteValueReadback.MATCHED,
+            "\"field_missing\"" to PasteValueReadback.FIELD_MISSING,
+            "\"focused_empty\"" to PasteValueReadback.FOCUSED_EMPTY,
+            "\"unfocused_empty\"" to PasteValueReadback.UNFOCUSED_EMPTY,
+            "\"focused_different\"" to PasteValueReadback.FOCUSED_DIFFERENT,
+            "\"unfocused_different\"" to PasteValueReadback.UNFOCUSED_DIFFERENT,
+            "null" to PasteValueReadback.INVALID,
+            "true" to PasteValueReadback.INVALID,
+            "\"matched private editor contents\"" to PasteValueReadback.INVALID,
+        )
+        for ((reply, expected) in samples) {
+            assertEquals(expected, PasteValueReadback.fromWebView(reply))
+        }
+    }
 }
