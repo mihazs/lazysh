@@ -260,3 +260,20 @@ it('sends no single-page cancel when the live question changed after the card wa
   expect((await screen.findByRole('alert')).textContent).toContain('Nothing was sent');
   expect(answerer).not.toHaveBeenCalled();
 });
+
+it('keeps the last valid Codex question when the live page number is outside the request', async () => {
+  const first = dialogScreen('codex-question-multi');
+  const terminal = fakeTerminal(first);
+  const answerer = vi.fn(async () => true);
+  render(<QuestionAnswers questions={questions} keys="codex" answerer={answerer} screen={terminal.terminal}/>);
+  for (const number of [0, 3]) {
+    await act(async () => {
+      terminal.set(first.map(row => row.replace('Question 1/2', `Question ${number}/2`)));
+      await new Promise(resolve => setTimeout(resolve, 200));
+    });
+    expect(screen.getByText('1 of 2')).toBeTruthy();
+  }
+  terminal.set(dialogScreen('codex-question-last'));
+  await screen.findByText('2 of 2');
+  expect(answerer).not.toHaveBeenCalled();
+});
