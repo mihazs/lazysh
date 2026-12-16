@@ -968,6 +968,30 @@ it.each(['inactive','disconnect','replacement','dispose'] as const)('captures di
     expect(warn.mock.calls.at(-1)![0]).not.toContain('private');
   } finally {warn.mockRestore();}
 });
+it('distinguishes renderer admission overflow from native queue rejection without retrying input',async()=>{
+  const {api}=await vi.importActual<typeof import('./bridge')>('./bridge');
+  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  const report='Terminal input queue is full';
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  const nativeWrite=vi.fn().mockResolvedValue(undefined).mockReturnValueOnce(pending);
+  mocks.invoke.mockImplementation((command:string)=>command==='write_stdin'?nativeWrite():Promise.resolve());
+  mocks.write.mockImplementation(api.write);
+  const owner=mountInputOwner();
+  try {
+    await act(async()=>{for(let i=0;i<33;i++)owner.emit('\x13',false);});
+    expect(nativeWrite).toHaveBeenCalledTimes(1);
+    expect(owner.reportError).toHaveBeenCalledWith(report);
+    await act(async()=>release());
+    expect(nativeWrite).toHaveBeenCalledTimes(32);
+    nativeWrite.mockRejectedValueOnce({kind:'backpressure',message:report});
+    await act(async()=>owner.emit('\x13',false));
+    expect(nativeWrite).toHaveBeenCalledTimes(33);
+    expect(owner.reportError.mock.calls).toEqual([[report],[report]]);
+    const receipts=warn.mock.calls.map(([line])=>JSON.parse(line.slice('lazysh-terminal-input '.length)));
+    expect(receipts.map(receipt=>receipt.cause)).toEqual(['renderer-queue-full','queue-full']);
+  } finally {await act(async()=>release());warn.mockRestore();}
+});
 /** A Herdr host whose guarded history requests fail with this error kind. */
 function herdrHistoryFails(kind:string) {
   mocks.invoke.mockRejectedValue({kind,message:'Herdr history unavailable'});
