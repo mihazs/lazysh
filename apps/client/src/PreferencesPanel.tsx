@@ -6,6 +6,7 @@ import FontDownloadPanel from "./FontDownloadPanel";
 import AppIconPanel from "./AppIconPanel";
 import {useMountedAccess,useProtectedInvoke} from './access';
 import {isAndroidApp} from './isAndroidApp';
+import {useSerializedPreferenceSave} from "./useSerializedPreferenceSave";
 import {useOptionAsMetaSupport} from './useOptionAsMetaSupport';
 import {applyPreferenceIntent, nativeLocale, PreferenceStorageError, useNativeLocale} from './i18n/nativeLocale';
 import ThemeImportPanel from "./ThemeImportPanel";
@@ -36,6 +37,7 @@ export const settingsSections=():SettingsSection[]=>[
   {id:"help",title:t("settingsSectionHelp")},
   {id:"reset",footer:t("settingsResetFooter")},
 ];
+type EditablePreference = "fontFamily" | "cjkFallback" | "fontSize" | "scrollback";
 const letters = Array.from({length: 26}, (_, i) => String.fromCharCode(65 + i));
 const count=(items:readonly unknown[])=>items.length?formatNumber(items.length):undefined;
 const usageItemLabels={follow:"preferencesUsageFollow",fixed:"preferencesUsageFixed",hidden:"preferencesUsageHidden"} as const satisfies Record<UsageBarMode,UiKey>;
@@ -65,27 +67,58 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
   const [label, setLabel] = useState("");
   const [text, setText] = useState("");
   const [chordLabel, setChordLabel] = useState("");
+  const [inputDrafts, setInputDrafts] = useState<Partial<Record<EditablePreference, {value: string}>>>({});
+  const snippetSave = useSerializedPreferenceSave();
+  const chordSave = useSerializedPreferenceSave();
   async function fontAction(action: () => Promise<unknown>) {
     if (fontOperation.current || !current()) return;
     fontOperation.current=true;
     setFontBusy(true); setError("");
     try {await action();} catch (error) {if(current())setError(fontErrorCause(error));} finally {fontOperation.current=false;if(current())setFontBusy(false);}
   }
-  function update(patch: Partial<Preferences>) {
-    try { savePreferences({ ...preferences, ...patch }); setError(""); return true; }
-    catch { setError(new LocalUiError('preferencesSettingsCouldNotBeSavedOnThisDevice')); return false; }
+  function update(patch: Partial<Preferences> | ((previous: Preferences) => Partial<Preferences>), saved = () => {}) {
+    const success = () => {setError(""); saved(); return true;};
+    const failure = () => {setError(new LocalUiError('preferencesSettingsCouldNotBeSavedOnThisDevice')); return false;};
+    try {
+      const write = savePreferences(previous => ({...previous, ...(typeof patch === "function" ? patch(previous) : patch)}));
+      return write ? write.then(success, failure) : success();
+    } catch {return failure();}
+  }
+  function editInput(field: EditablePreference, value: string) {
+    const numeric = typeof preferences[field] === "number";
+    if (numeric && !value) return;
+    const draft = {value};
+    setInputDrafts(previous => ({...previous, [field]: draft}));
+    update({[field]: numeric ? Number(value) : value}, () => {
+      setInputDrafts(previous => previous[field] === draft ? {...previous, [field]: undefined} : previous);
+    });
+  }
+  function removeListEntry(field: "snippets" | "chords", index: number) {
+    (field === "snippets" ? snippetSave : chordSave).save(() => update(previous => {
+      if (JSON.stringify(previous[field]) !== JSON.stringify(preferences[field])) throw new Error("Preference list changed");
+      return {[field]: previous[field].filter((_, entryIndex) => entryIndex !== index)};
+    }));
   }
   async function languageAction(action:()=>Promise<void>) {
     try {await action();if(current())setLanguageError(undefined);}
     catch (error) {if(current())setLanguageError(error instanceof PreferenceStorageError?'settings':'language');}
   }
   function binding(slot: GestureSlot, label: string, action: GestureAction, change: (action: GestureAction) => void, allowed: readonly GestureAction[] = discreteGestureActions) {
-    return <GestureBindingField key={slot} label={label} action={action} keys={preferences.gestureChords[slot]} allowed={allowed} onAction={change} onKeys={keys => update({gestureChords: {...preferences.gestureChords, [slot]: keys}})} />;
+    return <GestureBindingField key={slot} label={label} action={action} keys={preferences.gestureChords[slot]} allowed={allowed} onAction={change} onKeys={keys => update(previous => ({gestureChords: {...previous.gestureChords, [slot]: keys}}))} />;
   }
   const navigationKeys = navigationShortcutKeys(preferences.gestureChords);
   function changeNavigationShortcut(view: NavigationShortcut, choice: string) {
-    const {[navigationShortcutSlots[view]]: _previous, ...others} = preferences.gestureChords;
-    update({gestureChords: {...others, ...(choice ? {[navigationShortcutSlots[view]]: choice} : {})}});
+    update(previous => {
+      const {[navigationShortcutSlots[view]]: _previous, ...others} = previous.gestureChords;
+      const key = choice === navigationShortcutOff ? undefined : choice || navigationShortcutDefaults[view];
+      if (key && !navigationKeyAvailable(key, view, navigationShortcutKeys(previous.gestureChords))) {
+        throw new Error("Navigation shortcut is already in use");
+      }
+      return {gestureChords: {...others, ...(choice ? {[navigationShortcutSlots[view]]: choice} : {})}};
+    });
+  }
+  function changeEdgeGestures(patch: Partial<ReturnType<typeof edgeGestureSettings>>) {
+    update(previous => ({edgeGestures: {...edgeGestureSettings(previous), ...patch}}));
   }
   const usageItem=preferences.usageItem ?? "follow";
   const appThemeName=preferences.appTheme==="custom"?preferences.customThemeInfo?.name??t("preferencesCustom"):preferences.appTheme==="forest"?"lazysh":t(themeLabels[preferences.appTheme]);
@@ -117,9 +150,9 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
     </select></label>
     <ThemeImportPanel preferences={preferences} apply={update} />
     <h3 className="settings-group-title">{t("settingsGroupFonts")}</h3>
-    <label>{t("preferencesFontSize")}<input type="number" min={10} max={32} value={preferences.fontSize} onChange={e => { if (e.target.value) update({fontSize: Number(e.target.value)}); }} /></label>
-    <label>{t("preferencesFontFamily")}<input maxLength={256} value={preferences.fontFamily} onChange={e => update({fontFamily: e.target.value})} /></label>
-    <label>{t("preferencesCJKFallbackFamilies")}<input maxLength={256} value={preferences.cjkFallback} onChange={e => update({cjkFallback: e.target.value})} /></label>
+    <label>{t("preferencesFontSize")}<input type="number" min={10} max={32} value={inputDrafts.fontSize?.value ?? preferences.fontSize} onChange={e => editInput("fontSize", e.target.value)} /></label>
+    <label>{t("preferencesFontFamily")}<input maxLength={256} value={inputDrafts.fontFamily?.value ?? preferences.fontFamily} onChange={e => editInput("fontFamily", e.target.value)} /></label>
+    <label>{t("preferencesCJKFallbackFamilies")}<input maxLength={256} value={inputDrafts.cjkFallback?.value ?? preferences.cjkFallback} onChange={e => editInput("cjkFallback", e.target.value)} /></label>
     <p>{t("preferencesUseInstalledFontFamiliesOrImportLocalFontFiles")}</p>
     <details><summary>{t("preferencesImportedFonts")}</summary>
       <FontDownloadPanel busy={fontBusy} run={fontAction} />
@@ -143,7 +176,7 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
     <h3 className="settings-group-title">{t("settingsGroupCursorAndHistory")}</h3>
     <fieldset className="cursor-picker"><legend>{t("preferencesCursor")}</legend><div>{(["bar", "block", "underline"] as const).map(value => <label key={value}><input type="radio" name="cursor-style" value={value} checked={preferences.cursorStyle === value} onChange={() => update({cursorStyle: value})} /><span>{t(cursorLabels[value])}</span></label>)}</div></fieldset>
     <label><input type="checkbox" checked={preferences.cursorBlink} onChange={e => update({cursorBlink: e.target.checked})} />{t("preferencesBlinkCursor")}</label>
-    <label>{t("preferencesHistoryLines")}<input type="number" min={100} max={20000} step={100} value={preferences.scrollback} onChange={e => { if (e.target.value) update({scrollback: Number(e.target.value)}); }} /></label>
+    <label>{t("preferencesHistoryLines")}<input type="number" min={100} max={20000} step={100} value={inputDrafts.scrollback?.value ?? preferences.scrollback} onChange={e => editInput("scrollback", e.target.value)} /></label>
     <p>{t("preferencesReducingHistoryRemovesOlderLocalLines")}</p>
     <h3 className="settings-group-title">{t("settingsGroupAccessibility")}</h3>
     <label><input type="checkbox" checked={preferences.screenReader} onChange={e => update({screenReader: e.target.checked})} />{t("preferencesScreenReaderAnnouncements")}</label>
@@ -180,18 +213,18 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
       <p>{t("preferencesBindingsAreOptionalSelectionCompositionAndScreenReaderGestures")}</p>
       <h3 className="settings-group-title">{t("edgeGesturesHeading")}</h3>
       <p>{t("edgeGesturesHint")}</p>
-      <label>{t("gestureModeLabel")}<select value={edgeGestureSettings(preferences).mode} onChange={e => update({edgeGestures: {...edgeGestureSettings(preferences), mode: e.target.value as typeof gestureModes[number]}})}>{gestureModes.map(mode => <option key={mode} value={mode}>{t(({auto: "gestureModeAuto", handles: "gestureModeHandles", edges: "gestureModeEdges", off: "gestureModeOff"} as const)[mode])}</option>)}</select></label>
+      <label>{t("gestureModeLabel")}<select value={edgeGestureSettings(preferences).mode} onChange={e => changeEdgeGestures({mode: e.target.value as typeof gestureModes[number]})}>{gestureModes.map(mode => <option key={mode} value={mode}>{t(({auto: "gestureModeAuto", handles: "gestureModeHandles", edges: "gestureModeEdges", off: "gestureModeOff"} as const)[mode])}</option>)}</select></label>
       <p>{t("gestureModeHint")}</p>
-      {edgeGestureIds.map(id => <label key={id}><input type="checkbox" checked={edgeGestureSettings(preferences)[id]} onChange={e => update({edgeGestures: {...edgeGestureSettings(preferences), [id]: e.target.checked}})} />{t(({leftMenu: "edgeGestureLeftMenu", bottomMenu: "edgeGestureBottomMenu", viewSwitch: "edgeGestureViewSwitch"} as const)[id])}</label>)}
-      <label>{t("edgeGestureZoneWidth", {value: formatNumber(edgeGestureSettings(preferences).zoneWidth)})}<input type="range" min={edgeGestureZone.min} max={edgeGestureZone.max} step={edgeGestureZone.step} value={edgeGestureSettings(preferences).zoneWidth} onChange={e => update({edgeGestures: {...edgeGestureSettings(preferences), zoneWidth: Number(e.target.value)}})} /></label>
+      {edgeGestureIds.map(id => <label key={id}><input type="checkbox" checked={edgeGestureSettings(preferences)[id]} onChange={e => changeEdgeGestures({[id]: e.target.checked})} />{t(({leftMenu: "edgeGestureLeftMenu", bottomMenu: "edgeGestureBottomMenu", viewSwitch: "edgeGestureViewSwitch"} as const)[id])}</label>)}
+      <label>{t("edgeGestureZoneWidth", {value: formatNumber(edgeGestureSettings(preferences).zoneWidth)})}<input type="range" min={edgeGestureZone.min} max={edgeGestureZone.max} step={edgeGestureZone.step} value={edgeGestureSettings(preferences).zoneWidth} onChange={e => changeEdgeGestures({zoneWidth: Number(e.target.value)})} /></label>
       <label><input type="checkbox" checked={preferences.dismissKeyboardOnOverscroll} onChange={e=>update({dismissKeyboardOnOverscroll:e.target.checked})} />{t("preferencesDismissKeyboardOnOverscroll")}</label>
-      {bodyGestureSlots.map(slot => binding(slot, {tap: t("gestureSingleTap"), doubleTap: t("gestureDoubleTap"), tripleTap: t("gestureTripleTap"), swipeLeft: t("gestureSwipeLeft"), swipeRight: t("gestureSwipeRight")}[slot], preferences.bodyGestures[slot], action => update({bodyGestures: {...preferences.bodyGestures, [slot]: action}})))}
-      {gestureDirections.map(direction => binding(`two${direction[0].toUpperCase()}${direction.slice(1)}` as GestureSlot, t(({left:"gestureTwoLeft",right:"gestureTwoRight",up:"gestureTwoUp",down:"gestureTwoDown"} as const)[direction]), preferences.gestures[direction], action => update({gestures: {...preferences.gestures, [direction]: action}}), levelAwareGestureActions))}
+      {bodyGestureSlots.map(slot => binding(slot, {tap: t("gestureSingleTap"), doubleTap: t("gestureDoubleTap"), tripleTap: t("gestureTripleTap"), swipeLeft: t("gestureSwipeLeft"), swipeRight: t("gestureSwipeRight")}[slot], preferences.bodyGestures[slot], action => update(previous => ({bodyGestures: {...previous.bodyGestures, [slot]: action}}))))}
+      {gestureDirections.map(direction => binding(`two${direction[0].toUpperCase()}${direction.slice(1)}` as GestureSlot, t(({left:"gestureTwoLeft",right:"gestureTwoRight",up:"gestureTwoUp",down:"gestureTwoDown"} as const)[direction]), preferences.gestures[direction], action => update(previous => ({gestures: {...previous.gestures, [direction]: action}})), levelAwareGestureActions))}
       <p>{t("preferencesLevelAwareGestures")}</p>
-      {levelGestureSlots.map(slot => binding(slot, t(({pinch:"gesturePinch",pullShallow:"gesturePullShallow",pullDeep:"gesturePullDeep"} as const)[slot]), preferences.bodyGestures[slot], action => update({bodyGestures: {...preferences.bodyGestures, [slot]: action}}), slot === "pinch" ? gestureActions : levelAwareGestureActions))}
+      {levelGestureSlots.map(slot => binding(slot, t(({pinch:"gesturePinch",pullShallow:"gesturePullShallow",pullDeep:"gesturePullDeep"} as const)[slot]), preferences.bodyGestures[slot], action => update(previous => ({bodyGestures: {...previous.bodyGestures, [slot]: action}})), slot === "pinch" ? gestureActions : levelAwareGestureActions))}
       <p>{t("preferencesAddTheDPadItemUnderToolbarKeysTo")}</p>
-      {(["left", "right"] as const).map(corner => binding(corner === "left" ? "cornerLeft" : "cornerRight", t(corner === "left" ? "gestureDpadLeft" : "gestureDpadRight"), preferences.dpadCorners[corner], action => update({dpadCorners: {...preferences.dpadCorners, [corner]: action}}), ["none", "backspace", "interrupt", "custom"]))}
-      <button onClick={() => update({bodyGestures: {...defaults.bodyGestures}, gestures: {...defaults.gestures}, gestureChords: parseNavigationShortcuts(preferences.gestureChords), dpadCorners: {...defaults.dpadCorners}, pinchZoom: defaults.pinchZoom, dismissKeyboardOnOverscroll: defaults.dismissKeyboardOnOverscroll, edgeGestures: undefined})}>{t("preferencesResetGestures")}</button>
+      {(["left", "right"] as const).map(corner => binding(corner === "left" ? "cornerLeft" : "cornerRight", t(corner === "left" ? "gestureDpadLeft" : "gestureDpadRight"), preferences.dpadCorners[corner], action => update(previous => ({dpadCorners: {...previous.dpadCorners, [corner]: action}})), ["none", "backspace", "interrupt", "custom"]))}
+      <button onClick={() => update(previous => ({bodyGestures: {...defaults.bodyGestures}, gestures: {...defaults.gestures}, gestureChords: parseNavigationShortcuts(previous.gestureChords), dpadCorners: {...defaults.dpadCorners}, pinchZoom: defaults.pinchZoom, dismissKeyboardOnOverscroll: defaults.dismissKeyboardOnOverscroll, edgeGestures: undefined}))}>{t("preferencesResetGestures")}</button>
 
 </>},
 {id:"gestureTestTitle",title:t("gestureTestTitle"),parent:"input",content:<GestureTestPage />},
@@ -203,21 +236,18 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
 {id:"preferencesTextSnippets",title:t("preferencesTextSnippets"),parent:"input",value:count(preferences.snippets),content:<>
 
       <p>{t("preferencesSnippetsPasteLiteralTextIntoTheActiveProgramReview")}</p>
-      <ul>{preferences.snippets.map((snippet, index) => <li key={index}><span>{snippet.label}</span><button aria-label={t("preferencesRemoveSnippetValue1", {value1: snippet.label})} onClick={() => update({snippets: preferences.snippets.filter((_, i) => i !== index)})}>{t("appRemove")}</button></li>)}</ul>
+      <ul>{preferences.snippets.map((snippet, index) => <li key={index}><span>{snippet.label}</span><button aria-label={t("preferencesRemoveSnippetValue1", {value1: snippet.label})} disabled={snippetSave.saving} onClick={() => removeListEntry("snippets", index)}>{t("appRemove")}</button></li>)}</ul>
       <label>{t("preferencesSnippetName")}<input maxLength={32} value={label} onChange={e => setLabel(e.target.value)} /></label>
       <label>{t("preferencesSnippetText")}<textarea maxLength={2048} value={text} onChange={e => setText(e.target.value)} /></label>
-      <button disabled={!label.trim() || !text} onClick={() => { if (update({snippets: [...preferences.snippets, {label: label.trim(), text}]})) { setLabel(""); setText(""); } }}>{t("preferencesAddSnippet")}</button>
+      <button disabled={snippetSave.saving || !label.trim() || !text} onClick={() => snippetSave.save(() => update(previous => ({snippets: [...previous.snippets, {label: label.trim(), text}]}), () => {setLabel(value => value === label ? "" : value); setText(value => value === text ? "" : value);}))}>{t("preferencesAddSnippet")}</button>
 
 </>},
 {id:"preferencesKeyboardChords",title:t("preferencesKeyboardChords"),parent:"input",value:count(preferences.chords),content:<>
 
       <p>{t("preferencesSendUpTo8StepsCBST")}</p>
-      <ul>{preferences.chords.map((chord, index) => <li key={index}><span>{chord.label}: {chord.keys}</span><button aria-label={t("preferencesRemoveChordValue1", {value1: chord.label})} onClick={() => update({chords: preferences.chords.filter((_, i) => i !== index)})}>{t("appRemove")}</button></li>)}</ul>
+      <ul>{preferences.chords.map((chord, index) => <li key={index}><span>{chord.label}: {chord.keys}</span><button aria-label={t("preferencesRemoveChordValue1", {value1: chord.label})} disabled={chordSave.saving} onClick={() => removeListEntry("chords", index)}>{t("appRemove")}</button></li>)}</ul>
       <label>{t("preferencesChordName")}<input maxLength={32} value={chordLabel} onChange={e => setChordLabel(e.target.value)} /></label>
-      <ChordBuilder disabled={!chordLabel.trim()} clearAfterSave onSave={keys => {
-        if (!update({chords: [...preferences.chords, {label: chordLabel.trim(), keys}]})) return false;
-        setChordLabel(''); return true;
-      }} />
+      <ChordBuilder disabled={chordSave.saving || !chordLabel.trim()} clearAfterSave onSave={keys => chordSave.save(() => update(previous => ({chords: [...previous.chords, {label: chordLabel.trim(), keys}]}), () => setChordLabel(value => value === chordLabel ? "" : value)))} />
 
 </>},
 {id:"accountUsage",section:"agents",title:t("preferencesCategoryAccountUsage"),value:t(usageItemLabels[usageItem]),content:<>
@@ -250,7 +280,12 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
 
     <button disabled={languageBusy} onClick={() => {void languageAction(async()=>{
       await applyPreferenceIntent({...defaults,toolbar:[...defaults.toolbar],snippets:[],customTheme:undefined,customThemeInfo:undefined},true,current);
-      if(current())await fontAction(resetFontSelection);
+      if(current()) {
+        setInputDrafts(previous => Object.fromEntries(
+          Object.entries(previous).filter(([name, draft]) => inputDrafts[name as EditablePreference] !== draft)
+        ));
+        await fontAction(resetFontSelection);
+      }
     });}}>{t("preferencesResetPreferences")}</button>
     <p>{t("settingsResetFooter")}</p>
 

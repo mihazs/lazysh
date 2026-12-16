@@ -1,13 +1,13 @@
 import {t, useUi} from './i18n/core';
 import {LocalUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
 import { useId, useState } from 'react';
-import { parseChord } from './preferences';
+import { afterPreferenceSave, parseChord } from './preferences';
 import { compileSimpleChord } from './simpleChord';
 
 export default function ChordBuilder({ label, binding = '', onSave, disabled = false, clearAfterSave = false }: {
   label?: string;
   binding?: string;
-  onSave: (binding: string) => boolean;
+  onSave: (binding: string) => boolean | Promise<boolean>;
   disabled?: boolean;
   clearAfterSave?: boolean;
 }) {
@@ -26,10 +26,11 @@ export default function ChordBuilder({ label, binding = '', onSave, disabled = f
     try {
       const compiled = mode === 'simple' ? compileSimpleChord(text, modifiers) : mode === 'named' ? `${namedModifiers.ctrl ? 'C-' : ''}${namedModifiers.meta ? 'M-' : ''}${namedModifiers.shift ? 'S-' : ''}${namedKey}` : keys.startsWith('text:') ? keys : keys.trim();
       parseChord(compiled);
-      if (onSave(compiled)) {
-        setError(''); setKeys(clearAfterSave ? '' : compiled);
-        if (clearAfterSave) setText('');
-      }
+      afterPreferenceSave(onSave(compiled), () => {
+        setError('');
+        setKeys(value => value === keys ? (clearAfterSave ? '' : compiled) : value);
+        if (clearAfterSave) setText(value => value === text ? '' : value);
+      });
     } catch (error) { setError(error instanceof LocalUiError?error:String(error)); }
   }
   return <div>

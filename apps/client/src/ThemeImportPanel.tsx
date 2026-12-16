@@ -4,11 +4,11 @@ import { useEffect,useRef,useState } from 'react';
 import { chromeColors, exportTheme, parseThemeImport, type ImportedTheme } from './themeImport';
 import { readClipboardText, useClipboardPlatform } from './deviceClipboard';
 import ThemeQrPanel from './ThemeQrPanel';
-import type { Preferences } from './preferences';
+import {afterPreferenceSave, type Preferences} from './preferences';
 
 type ImportMessage = {kind:'error';cause:UiErrorCause}|{kind:'notice';notice:'exported'|'applied'};
 const noticeKeys={exported:'themeSelectTheExportedTextToCopyIt',applied:'themeThemeAppliedToAppAndTerminal'} as const;
-type Props = {preferences: Preferences; apply: (patch: Partial<Preferences>) => boolean};
+type Props = {preferences: Preferences; apply: (patch: Partial<Preferences>) => boolean | Promise<boolean>};
 export default function ThemeImportPanel({preferences,apply}: Props) {
   useUi();
   const [source,setSource]=useState(''),[name,setName]=useState(t("appImportedTheme")),[mode,setMode]=useState<'dark'|'light'>('dark');
@@ -64,7 +64,7 @@ export default function ThemeImportPanel({preferences,apply}: Props) {
     {preview && <section className="theme-preview" aria-label={t("themeThemePreview")} style={chromeColors(preview)}>
       <h3>{preview.name}</h3><p>{preview.mode === 'light' ? t("themeLight") : t("themeDark")}{" "}{t("themeThemeLazysh")}</p>
       <pre style={{background:preview.colors.background,color:preview.colors.foreground}}>agent $ ready for review</pre>
-      <button type="button" onClick={()=>{invalidateQr();if(apply({customTheme:preview.colors,customThemeInfo:{name:preview.name,mode:preview.mode},theme:'custom',appTheme:'custom'})){setPreview(undefined);setMessage({kind:'notice',notice:'applied'});}}}>{t("themeApplyToAppAndTerminal")}</button>
+      <button type="button" onClick={()=>{invalidateQr();afterPreferenceSave(apply({customTheme:preview.colors,customThemeInfo:{name:preview.name,mode:preview.mode},theme:'custom',appTheme:'custom'}),()=>{setPreview(value=>value===preview?undefined:value);setMessage({kind:'notice',notice:'applied'});});}}>{t("themeApplyToAppAndTerminal")}</button>
       <button type="button" onClick={()=>{invalidateQr();setPreview(undefined);}}>{t("themeCancelPreview")}</button>
     </section>}
     {message && (message.kind==='notice' || message.cause!=='') && <p role="status">{message.kind==='error'?uiErrorText(message.cause):t(noticeKeys[message.notice])}</p>}

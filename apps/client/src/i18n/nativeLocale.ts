@@ -1,6 +1,6 @@
 import {invoke, isTauri} from '@tauri-apps/api/core';
 import {useSyncExternalStore} from 'react';
-import {getPreferences, mirrorNativeUiLanguage, parsePreferences, savePreferences} from '../preferences';
+import {mirrorNativeUiLanguage, parsePreferences, savePreferences} from '../preferences';
 import {isUiLanguage, type UiLanguage} from './core';
 
 export class PreferenceStorageError extends Error {}
@@ -10,7 +10,7 @@ export type LocaleSnapshot = {mode:'unknown'|'frontend'|'native'; phase:'loading
 type Port = {
   native:boolean;
   invoke:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
-  commit:(choice:UiLanguage, authoritative:boolean)=>void;
+  commit:(choice:UiLanguage, authoritative:boolean)=>void|Promise<void>;
 };
 function parseStatus(value:unknown): NativeStatus {
   const v=value as Partial<NativeStatus>|null;
@@ -65,7 +65,7 @@ export function createLocaleController(port:Port) {
       if (!isUiLanguage(choice)) return Promise.reject(new Error('Invalid interface language'));
       if (snapshot.mode==='frontend') {
         if (!current()) return Promise.reject(new Error('Language action cancelled'));
-        try {port.commit(choice,false);return Promise.resolve();}
+        try {return Promise.resolve(port.commit(choice,false)).catch(()=>{throw new PreferenceStorageError('Cannot save interface preferences');});}
         catch {return Promise.reject(new PreferenceStorageError('Cannot save interface preferences'));}
       }
       if(snapshot.mode!=='native' || snapshot.phase==='error' || snapshot.phase==='loading')return Promise.reject(new Error('Retry the native language check'));
@@ -90,7 +90,7 @@ export function createLocaleController(port:Port) {
 }
 
 export const nativeLocale=createLocaleController({native:isTauri(),invoke,
-  commit:(choice,authoritative)=>authoritative?mirrorNativeUiLanguage(choice):savePreferences({...getPreferences(),uiLanguage:choice}),
+  commit:(choice,authoritative)=>authoritative?mirrorNativeUiLanguage(choice):savePreferences(previous=>({...previous,uiLanguage:choice})),
 });
 export function useNativeLocale() {
   return useSyncExternalStore(nativeLocale.subscribe,nativeLocale.snapshot,nativeLocale.snapshot);
@@ -98,14 +98,14 @@ export function useNativeLocale() {
 /** Reset/import may change locale explicitly; ordinary preference writes never do on native-authority platforms. */
 export function applyPreferenceIntent(value:unknown, explicitLanguage:boolean, current:()=>boolean=()=>true):Promise<void> {
   const preferences=parsePreferences(value);
-  const commit=()=>{
+  const commit=async()=>{
     if(!current())return;
-    try {savePreferences({...preferences,uiLanguage:getPreferences().uiLanguage});}
+    try {await savePreferences(previous=>({...preferences,uiLanguage:previous.uiLanguage}),current);}
     catch {throw new PreferenceStorageError('Cannot save interface preferences');}
   };
-  if (!explicitLanguage) {commit();return Promise.resolve();}
+  if (!explicitLanguage) return commit();
   const frontend=nativeLocale.snapshot().mode==='frontend';
   const task=nativeLocale.change(preferences.uiLanguage,current);
-  if(frontend){commit();return task;}
+  if(frontend)return Promise.all([commit(),task]).then(()=>{});
   return task.then(commit);
 }
