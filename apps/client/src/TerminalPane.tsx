@@ -229,8 +229,10 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const pending = typeof data !== 'string' ? api.writeSequence(session.id, data)
       : repeatCurrent ? api.write(session.id, data, repeatCurrent) : api.write(session.id, data);
     return pending.catch(error => {
-      const kind = error && typeof error === 'object' && 'kind' in error ? error.kind : undefined;
-      const cause = kind === 'backpressure' ? 'queue-full' : kind === 'input_closed' ? 'channel-closed' : 'other';
+      const detail = error && typeof error === 'object' ? error as {kind?:unknown; source?:unknown} : undefined;
+      const cause = detail?.kind === 'backpressure'
+        ? (detail.source === 'renderer-admission' ? 'renderer-queue-full' : 'queue-full')
+        : detail?.kind === 'input_closed' ? 'channel-closed' : 'other';
       // Never retain terminal content, identifiers, or raw errors in this receipt.
       try {console.warn('lazysh-terminal-input ' + JSON.stringify({caller, cause, utf16Units, dispatch, receipt: snapshot()}));}
       catch {/* Optional diagnostics cannot change delivery or error visibility. */}
