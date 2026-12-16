@@ -24,17 +24,18 @@ export function useSoftKeyboard() {
   const invoke = useProtectedInvoke();
   const [open, setOpen] = useState<boolean | null>(touchScreen() ? false : null);
   const alive = useRef(true);
+  const statusSequence = useRef(0);
   const reread = useRef<() => void>(() => {});
   useEffect(() => {
     alive.current = true;
     if (!touchScreen()) return () => {alive.current = false;};
-    let tallest = viewportHeight(), width = window.innerWidth, request = 0;
+    let tallest = viewportHeight(), width = window.innerWidth;
     const settle = () => {
       if (window.innerWidth !== width) {width = window.innerWidth; tallest = 0;}
       const height = viewportHeight();
       tallest = Math.max(tallest, height);
-      const proxy = keyboardCovers(tallest, height), mine = ++request;
-      const settled = (visible: boolean) => {if (alive.current && mine === request) setOpen(visible);};
+      const proxy = keyboardCovers(tallest, height), mine = ++statusSequence.current;
+      const settled = (visible: boolean) => {if (alive.current && mine === statusSequence.current) setOpen(visible);};
       if (!isTauri()) {settled(proxy); return;}
       // Android answers with the IME state; elsewhere the call returns null and the viewport decides.
       invoke<boolean | null>('soft_keyboard', {action: 'status'}).then(visible => settled(typeof visible === 'boolean' ? visible : proxy), () => settled(proxy));
@@ -43,8 +44,10 @@ export function useSoftKeyboard() {
     reread.current = settle;
     window.addEventListener('resize', settle);
     viewport?.addEventListener('resize', settle);
+    if (isTauri()) settle();
     return () => {
       alive.current = false;
+      statusSequence.current++;
       window.removeEventListener('resize', settle); viewport?.removeEventListener('resize', settle);
     };
   }, [invoke]);
@@ -54,6 +57,8 @@ export function useSoftKeyboard() {
    */
   const request = (visible: boolean) => {
     if (!isTauri() || !touchScreen()) return;
+    // A prior read cannot describe the keyboard after this explicit action.
+    statusSequence.current++;
     void invoke('soft_keyboard', {action: visible ? 'show' : 'hide'}).then(() => {setTimeout(() => {if (alive.current) reread.current();}, 350);}, () => {});
   };
   return {open, request};
