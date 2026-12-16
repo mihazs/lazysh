@@ -28,7 +28,7 @@ function herdr(host:Partial<Host>={}) {
     if(command==='agent_approvals')return {schemaVersion:1,requests:state.requests};
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
     // The guard is the same one the composer binds to; a stock host has none.
-    if(command==='herdr_chat'){if(state.guard&&!state.session&&(args as {action:{kind:string}}).action.kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
+    if(command==='herdr_chat'){if(state.guard&&(args as {action:{kind:string}}).action.kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
       if(state.guard && reply.kind==='delivered')state.press?.((args as {action:{input:{kind:string}}}).action.input);
       return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply;}
     if(command==='herdr_agent_screen'||command==='herdr_fresh_agent_screen')return state.screen;

@@ -76,7 +76,7 @@ const LIVE_SAFETY_TICKS=12;
  * `events.subscribe` (docs/companion.md), the tree is read when an event arrives instead of on every tick, and a
  * lost or unsupported stream returns to the timer.
  * `clientFocus` also asks the guarded client where it shows itself. That read shares the guard with Chat, so only the navigation surface that marks the current row asks for it. */
-export function useHerdrNavigation({sessionId,herdrSession,visible,reports,intervalMs=5000,clientFocus=false}:{sessionId:string;herdrSession?:string;visible:boolean;reports?:ReportedSessionSource;intervalMs?:number;clientFocus?:boolean}) {
+export function useHerdrNavigation({sessionId,herdrSession,visible,reports,intervalMs=5000,clientFocus}:{sessionId:string;herdrSession?:string;visible:boolean;reports?:ReportedSessionSource;intervalMs?:number;clientFocus?:'preferred'|'verified'}) {
   const [lease]=useState(captureAccess);
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
   const [choice,setChoice]=useState<{host:string;name:string}|null>(null);
@@ -110,11 +110,15 @@ export function useHerdrNavigation({sessionId,herdrSession,visible,reports,inter
           const rows=snapshot.agents===undefined?[]:parseHerdrAgents(snapshot);
           let at:HerdrDestination|undefined;
           if(clientFocus) {
+            const previous=located.current?.host===sessionId && located.current.server===server?located.current.at:undefined;
+            // Agent view must not replace a verified display's conversation with shared focus after a failed read.
+            const mustVerify=clientFocus==='verified' && !!previous;
             try {at=parseHerdrObserved(await invoke('herdr_chat',{sessionId,action:{kind:'observe'}}),server);}
             catch(error) {
-              // Stock Herdr has no such read and keeps the shared focus. A Chat turn holds the guard only briefly, so keep the last reading instead of flickering back to it.
-              if((error as {kind?:string}|undefined)?.kind==='herdr_chat_busy' && located.current?.host===sessionId && located.current.server===server)at=located.current.at;
+              if((error as {kind?:string}|undefined)?.kind==='herdr_chat_busy')at=previous;
+              else if(mustVerify)throw error;
             }
+            if(mustVerify && !at)throw invalid();
           }
           if(!owns())return;
           if(clientFocus)located.current=at?{host:sessionId,server,at}:null;
