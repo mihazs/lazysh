@@ -1,6 +1,6 @@
 //! The New agent launcher on a local session: the folder or worktree is prepared through the host
 //! context, then the agent starts in a new local terminal (no multiplexer) or in the attached tmux
-//! or Zellij session, in the chosen folder, with a stub agent standing in for the real one.
+//! or Zellij session, or a Herdr workspace, in the chosen folder, with a stub agent.
 #![cfg(unix)]
 use super::tests::{events, until_within};
 use crate::{
@@ -14,14 +14,18 @@ use tauri::{test::MockRuntime, App, Manager};
 /// A stub `claude` that records its folder and arguments in a new file of `records`, prints them and
 /// the terminal identifier, then stays alive like an interactive agent, until its terminal ends.
 fn install_agent(root: &Path) -> String {
+    install_recording_agent(root, "claude", "exec sleep 3600")
+}
+
+fn install_recording_agent(root: &Path, executable: &str, ready: &str) -> String {
     let (bin, records) = (root.join("bin"), root.join("records"));
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&records).unwrap();
-    let stub = bin.join("claude");
+    let stub = bin.join(executable);
     fs::write(
         &stub,
         format!(
-            "#!/bin/sh\nprintf 'AGENT<%s>' \"$(pwd -P)\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END ID<%s>\\n' \"${{LAZYSH_TERMINAL-unset}}\"\nf=$(mktemp '{}/XXXXXX') || exit\nprintf '%s\\0' \"$(pwd -P)\" \"$@\" > \"$f\"\nexec sleep 3600\n",
+            "#!/bin/sh\nprintf 'AGENT<%s>' \"$(pwd -P)\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END ID<%s>\\n' \"${{LAZYSH_TERMINAL-unset}}\"\nf=$(mktemp '{}/XXXXXX') || exit\nprintf '%s\\0' \"$(pwd -P)\" \"$@\" > \"$f\"\n{ready}\n",
             records.display()
         ),
     )
@@ -132,9 +136,27 @@ async fn start(
     let connected = serde_json::to_value(connected.into_inner().unwrap()).unwrap();
     connected["sessionId"].as_str().unwrap().to_owned()
 }
-fn assert_outcome(outcome: &Outcome) {
+fn assert_outcome(outcome: &Outcome) -> serde_json::Value {
     let value = serde_json::to_value(outcome).unwrap();
     assert!(value.get("failure").is_none(), "{value}");
+    value
+}
+
+async fn launch_in_session(
+    app: &App<MockRuntime>,
+    id: &str,
+    entry: &crate::multiplexer::Entry,
+    value: serde_json::Value,
+) -> Outcome {
+    ok(multiplexer_launch(
+        app.state(),
+        app.state(),
+        id.to_owned(),
+        entry.clone(),
+        request(value),
+        lease(),
+    ))
+    .await
 }
 
 #[tokio::test]
@@ -274,16 +296,7 @@ async fn real_local_launch_starts_the_agent_in_a_tmux_window_of_the_chosen_folde
         serde_json::json!({"kind":"tmux","name":session_name,"tmuxServer":label}),
     )
     .unwrap();
-    let launch = |value| {
-        ok(multiplexer_launch(
-            app.state(),
-            app.state(),
-            id.clone(),
-            entry.clone(),
-            request(value),
-            lease(),
-        ))
-    };
+    let launch = |value| launch_in_session(&app, &id, &entry, value);
     // An existing folder, a new folder with its parents, and a new worktree.
     let existing = home.path().join("existing folder");
     fs::create_dir(&existing).unwrap();
@@ -348,16 +361,90 @@ async fn real_local_launch_starts_the_agent_in_a_zellij_pane_of_the_chosen_folde
     );
     let entry: crate::multiplexer::Entry =
         serde_json::from_value(serde_json::json!({"kind":"zellij","name":session_name})).unwrap();
+    let launch = |value| launch_in_session(&app, &id, &entry, value);
     let folder = home.path().join("it's a folder");
-    let outcome = ok(multiplexer_launch(
-        app.state(),
-        app.state(),
-        id,
-        entry,
-        request(directory(&folder, true, "hello")),
-        lease(),
-    ))
-    .await;
+    let outcome = launch(directory(&folder, true, "hello")).await;
     assert_outcome(&outcome);
     assert_eq!(launched(home.path(), &folder).await, ["hello"]);
+    let (_, worktree, creation) = repository(home.path());
+    let outcome = launch(creation).await;
+    assert_outcome(&outcome);
+    assert!(launched(home.path(), &worktree).await.is_empty());
+    assert_eq!(recorded(home.path()).len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires git and herdr on PATH; runs an isolated headless Herdr"]
+async fn real_local_launch_starts_the_agent_in_a_herdr_workspace_of_the_chosen_folder() {
+    use std::process::Stdio;
+
+    let home = Isolated::new();
+    // Managed Herdr waits for the agent's composer before reporting that it started.
+    let path = install_recording_agent(
+        home.path(),
+        "codex",
+        "printf '\\n\\342\\200\\272 Ask Codex to do anything\\n'\nwhile IFS= read -r line; do :; done",
+    );
+    let (app, id) = home
+        .session_with(&[
+            ("PATH", &path),
+            ("XDG_STATE_HOME", home.path().to_str().unwrap()),
+        ])
+        .await;
+    let name = format!("lz-{}", uuid::Uuid::new_v4().simple());
+    let herdr = |args: &[&str]| {
+        let mut cmd = home.command("herdr");
+        crate::herdr::isolate_test_socket(&mut cmd, home.path());
+        cmd.current_dir(home.path())
+            .env("PATH", &path)
+            .env("SHELL", "/bin/sh")
+            .env_remove("ENV")
+            .env_remove("BASH_ENV")
+            .args(["--session", &name])
+            .args(args);
+        cmd
+    };
+    let _server = tokio::process::Command::from(herdr(&["server"]))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let _stop = Stop(&|| {
+        let _ = herdr(&["server", "stop"]).output();
+    });
+    let ready = async {
+        loop {
+            if herdr(&["api", "snapshot"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .expect("the isolated Herdr server did not become ready");
+    let entry: crate::multiplexer::Entry =
+        serde_json::from_value(serde_json::json!({"kind":"herdr","name":name})).unwrap();
+    let launch = |value| launch_in_session(&app, &id, &entry, value);
+    let folder = home.path().join("new workspace/it's a folder");
+    let mut folder_request = directory(&folder, true, "");
+    folder_request["agent"] = serde_json::json!({"kind":"codex","name":"codex-folder"});
+    let outcome = assert_outcome(&launch(folder_request).await);
+    assert!(outcome["workspaceId"].is_string() && outcome["paneId"].is_string());
+    assert!(launched(home.path(), &folder).await.is_empty());
+
+    let (_, worktree, mut creation) = repository(home.path());
+    creation["agent"] = serde_json::json!({"kind":"codex","name":"codex-worktree"});
+    let worktree_outcome = assert_outcome(&launch(creation).await);
+    assert!(worktree_outcome["workspaceId"].is_string() && worktree_outcome["paneId"].is_string());
+    assert_ne!(worktree_outcome["workspaceId"], outcome["workspaceId"]);
+    assert!(launched(home.path(), &worktree).await.is_empty());
+    assert_eq!(recorded(home.path()).len(), 2);
+    assert!(!home.path().join("NO").exists());
 }
