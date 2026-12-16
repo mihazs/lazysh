@@ -1,0 +1,7 @@
+- keep Agent view open if command tab selection fails
+- show recorded Codex answers under the right question
+- keep the directory path you type while a listing loads
+- browse empty Claude hook events in Agent view
+- keep the newest conversation when reopening Agent view
+- keep Markdown image previews and descriptions in Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.5

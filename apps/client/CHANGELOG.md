@@ -1,5 +1,52 @@
 # @lazysh/client
 
+## 2.46.5
+
+### Patch Changes
+
+- fix(agents): keep Agent view open if command tab selection fails ([#4823](https://github.com/mihazs/lazysh/pull/4823))
+
+  <details><summary>Details</summary>
+
+  Retry selecting the existing tab from the command status and keep the message draft.
+
+  </details>
+- fix(agents): show recorded Codex answers under the right question ([#4826](https://github.com/mihazs/lazysh/pull/4826))
+
+  <details><summary>Details</summary>
+
+  Agent View matches recorded answers by question ID and keeps the order in which Codex asked the questions.
+
+  </details>
+- fix(files): keep the directory path you type while a listing loads ([#4797](https://github.com/mihazs/lazysh/pull/4797))
+
+  <details><summary>Details</summary>
+
+  A completed listing still updates the visible files. It preserves directory path edits made while the request was in flight.
+
+  </details>
+- fix(agents): browse empty Claude hook events in Agent view ([#4786](https://github.com/mihazs/lazysh/pull/4786))
+
+  <details><summary>Details</summary>
+
+  Open All events, page through the list, and inspect an event with no configured hooks without leaving Agent view.
+
+  </details>
+- fix(agents): keep the newest conversation when reopening Agent view ([#4806](https://github.com/mihazs/lazysh/pull/4806))
+
+  <details><summary>Details</summary>
+
+  A transcript lookup that finishes after its view closes no longer replaces or clears the remembered conversation for that terminal.
+
+  </details>
+- fix(agents): keep Markdown image previews and descriptions in Agent view ([#4815](https://github.com/mihazs/lazysh/pull/4815))
+
+  <details><summary>Details</summary>
+
+  Agent view displays supported embedded images inline and preserves descriptions when a preview is unavailable. Remote images offer the existing browser confirmation.
+
+  </details>
+
 ## 2.46.4
 
 ### Patch Changes
