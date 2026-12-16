@@ -2178,8 +2178,7 @@ test('native D-pad count and neutral observations execute the embedded source wi
   const kotlin=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
   const body=kotlin.split('private fun verifySshDpadPan(')[1].split('private inner class OwnedRawSshInput(')[0],nonce='0123456789abcdef'.repeat(2);
   const source=body.match(/val countExpression = """([\s\S]*?)"""\.trimIndent\(\)/)![1].replaceAll('${nonce}',nonce);
-  const neutral=body.match(/while\(heldRead\("([^"\n]+)",\s*measure\s*=\s*true\)!="true"\)/)?.[1];
-  expect(neutral).toBeDefined();
+  const neutral=body.match(/val neutralOutline = "([^"\n]+)"/)![1];
   let padCount=1,buttonCount=4,outline='',text=`PRIVATE_CONTEXT D_${nonce}_3_2_2_2`;
   const buttons=()=>Array.from({length:buttonCount},()=>({style:{outline}}));
   const pad={querySelectorAll:buttons,isConnected:true},surface={get textContent(){return text;},isConnected:true};
@@ -2205,12 +2204,17 @@ test('native D-pad count and neutral observations execute the embedded source wi
   const expression=(name:string)=>body.match(new RegExp(`val ${name} = \"\"\"([\\s\\S]*?)\"\"\"\\.trimIndent\\(\\)`))![1]
     .replaceAll('${nonce}',nonce).replaceAll('${readOwner}',owner);
   const bind=new Function('window','document',`return (${expression('bindingExpression')});`);
-  const valid=new Function('window','document',`return (${expression('guardExpression')});`);
+  const guard=expression('guardExpression');
+  const valid=new Function('window','document',`return (${guard});`);
+  const ownedOutline=new Function('window','document',`if(!(${guard}))return null;return (${neutral});`);
   expect(bind(window,document)).toBe(true);expect(valid(window,document)).toBe(true);
+  expect(ownedOutline(window,document)).toBe(true);
+  outline='1px solid';expect(ownedOutline(window,document)).toBe(false);outline='';
   expect(bind(window,document)).toBe(false);
   expect(valid(window,{...document})).toBe(false);
   currentPad={...pad};expect(valid(window,document)).toBe(false);currentPad=pad;
-  currentSurface={...surface};expect(valid(window,document)).toBe(false);currentSurface=surface;
+  currentSurface={...surface};expect(valid(window,document)).toBe(false);
+  expect(ownedOutline(window,document)).toBeNull();currentSurface=surface;
   pad.isConnected=false;expect(valid(window,document)).toBe(false);pad.isConnected=true;
   surface.isConnected=false;expect(valid(window,document)).toBe(false);surface.isConnected=true;
   padCount=2;expect(valid(window,document)).toBe(false);padCount=1;
