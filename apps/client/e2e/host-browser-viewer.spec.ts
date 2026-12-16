@@ -76,6 +76,7 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
   const queue: Buffer[] = [];
   const wake: (() => void)[] = [];
   const tally = {frames: 0, commands: [] as string[], controls: [] as boolean[], inputs: 0, exitCode: undefined as number | null | undefined, started:0, acks:0, rungs:[] as {rung:string;at:number}[]};
+  const startup = {page:false, paused:false, running:0, pinnedMinimal:false, loadFailures:0, refusals:0, closed:false, framesPulled:0};
   let linkFree=0;
   const timers=new Set<ReturnType<typeof setTimeout>>();
   const later=(fn:()=>void,ms:number)=>{const timer=setTimeout(()=>{timers.delete(timer);fn();},ms);timers.add(timer);};
@@ -91,6 +92,7 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
   });
   return {
     tally,
+    startup,
     get running() { return relay !== undefined && tally.exitCode === undefined; },
     get pid() { return relay?.pid; },
     async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object; url?: string}) {
@@ -112,7 +114,16 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
               if(link) {linkFree=Math.max(linkFree,Date.now())+answer.length*8/(link.mbps*1000);later(()=>push(Buffer.from(answer)),Math.max(0,linkFree+link.roundTripMs/2-Date.now()));continue;}
             } else if(answer[0] === 1) {
               const value=JSON.parse(answer.subarray(1).toString());
-              if(value.type==='quality')tally.rungs.push({rung:value.rung,at:Date.now()});
+              if(value.type==='quality') {
+                tally.rungs.push({rung:value.rung,at:Date.now()});
+                startup.pinnedMinimal ||= value.rung==='minimal' && value.pinned===true;
+              }
+              if(value.type==='page' && value.url===url)startup.page=true;
+              if(value.type==='state' && value.state==='paused')startup.paused=true;
+              if(value.type==='state' && value.state==='running')startup.running++;
+              if(value.type==='loadFailed')startup.loadFailures++;
+              if(value.type==='refused')startup.refusals++;
+              if(value.type==='closed')startup.closed=true;
             }
             push(Buffer.from(answer));
           }
@@ -126,7 +137,10 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
       if (command === 'host_browser_next') {
         if (!queue.length && tally.exitCode === undefined) await Promise.race([new Promise<void>(resume => wake.push(resume)), new Promise(resume => setTimeout(resume, 15_000))]);
         const answer = queue.shift();
-        if (answer) return {base64: answer.toString('base64')};
+        if (answer) {
+          if(answer[0]===2)startup.framesPulled++;
+          return {base64: answer.toString('base64')};
+        }
         if (tally.exitCode !== undefined) throw new Error('The host browser ended');
         return {base64: Buffer.from([0]).toString('base64')};
       }
@@ -309,8 +323,14 @@ test('starts a real relay in Data saver before drawing the first frame', async (
     };
   });
   await withHostBrowser(page, async ({page, bridge}) => {
-    await expect(page.getByText('Quality: Minimal (fixed)')).toBeVisible({timeout:30_000});
-    await expect(viewState(page)).toHaveText('Live', {timeout:30_000});
+    try {
+      await expect(page.getByText('Quality: Minimal (fixed)')).toBeVisible({timeout:30_000});
+      await expect(viewState(page)).toHaveText('Live', {timeout:30_000});
+    } catch(error) {
+      console.info('Owned Data Saver startup',JSON.stringify({...bridge.startup, commands:bridge.tally.commands.slice(0,6),
+        framesReceived:bridge.tally.frames,rendererAcks:bridge.tally.acks,relayRunning:bridge.running,exitCode:bridge.tally.exitCode}));
+      throw error;
+    }
     expect(bridge.tally.commands.slice(0,3)).toEqual(['pause','minimal','resume']);
     expect(await page.evaluate(()=>(window as unknown as {firstHostBrowserDraw?:boolean}).firstHostBrowserDraw)).toBe(true);
     expect(await page.locator('canvas').isVisible()).toBe(true);
