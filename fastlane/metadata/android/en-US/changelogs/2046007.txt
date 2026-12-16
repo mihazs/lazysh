@@ -1,0 +1,6 @@
+- reserve Ctrl/Cmd+Shift+L for switching agents in Agent view
+- keep the floating composer usable above a tall keyboard
+- add attachment tokens to supported local composer drafts
+- show the current Android keyboard state when a terminal opens
+- clear stale unlock errors after a successful retry
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.7
