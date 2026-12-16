@@ -2362,6 +2362,7 @@ const translations = {
   hostBrowserReasonNotFound: ["Nenhum Chrome ou Chromium foi encontrado neste host. Instale um ou coloque-o no PATH.", "No se encontró Chrome ni Chromium en este host. Instala uno o ponlo en el PATH."],
   hostBrowserReasonVersion: ["A versão do navegador deste host ({{version}}) não é compatível. É preciso Chrome ou Chromium 111 ou mais recente.", "La versión del navegador de este host ({{version}}) no es compatible. Se necesita Chrome o Chromium 111 o más reciente."],
   hostBrowserReasonPageClosed: ["A página foi fechada no host.", "La página se cerró en el host."],
+  hostBrowserReasonCaptureStartRefused: ["O navegador do host recusou o compartilhamento da página.", "El navegador del host rechazó compartir la página."],
   hostBrowserReasonBrowserExited: ["O navegador do host foi encerrado.", "El navegador del host se cerró."],
   hostBrowserReasonBrowserStalled: ["O navegador do host parou de responder e foi encerrado.", "El navegador del host dejó de responder y se cerró."],
   hostBrowserReasonPageCrashed: ["A página travou no host.", "La página se bloqueó en el host."],
