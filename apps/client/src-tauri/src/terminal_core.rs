@@ -560,14 +560,14 @@ pub(crate) fn close(id: &str) {
 /// milliseconds, so this only ends a wait on a core that stopped.
 const RELEASE_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Runs `work` off the async workers and gives up after `budget`. The core's calls take the session lock, which a
+/// Runs `work` off the async workers and waits until `deadline`. The core's calls take the session lock, which a
 /// worker holds while it parses, so a stalled one must not keep a command from answering or starve other
-/// commands of their worker thread (#3435). A call that outlives `budget` still finishes on its own thread.
+/// commands of their worker thread (#3435). A call that outlives the deadline still finishes on its own thread.
 async fn bounded<T: Send + 'static>(
-    budget: std::time::Duration,
+    deadline: tokio::time::Instant,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    tokio::time::timeout(budget, tokio::task::spawn_blocking(work))
+    tokio::time::timeout_at(deadline, tokio::task::spawn_blocking(work))
         .await
         .ok()?
         .ok()
@@ -626,24 +626,21 @@ async fn release_within(
             })?
             .map_err(|error| lease.error(error))?;
     }
+    let deadline = tokio::time::Instant::now() + drain;
     record_ios_release_phase("snapshot-pending");
-    let started = std::time::Instant::now();
     let snapshot = loop {
-        if lease.check().is_err() {
+        if lease.check().is_err() || tokio::time::Instant::now() >= deadline {
             break None;
         }
         let core = attached.core.clone();
-        match bounded(drain.saturating_sub(started.elapsed()), move || {
-            core.ansi_snapshot()
-        })
-        .await
-        {
+        match bounded(deadline, move || core.ansi_snapshot()).await {
             Some(Ok((snapshot, 0))) => break Some(snapshot),
-            Some(Ok(_)) if started.elapsed() < drain => {
+            Some(Ok(_)) => {
+                let poll_at = tokio::time::Instant::now() + std::time::Duration::from_millis(2);
                 tokio::select! {
                     biased;
                     _ = lease.cancelled() => break None,
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(2)) => {}
+                    _ = tokio::time::sleep_until(poll_at.min(deadline)) => {}
                 }
             }
             _ => break None,
@@ -652,7 +649,8 @@ async fn release_within(
     record_ios_release_phase("close-pending");
     let closing = registry().live.remove(id);
     if let Some(attached) = closing {
-        let _ = bounded(drain, move || attached.core.close()).await;
+        // A timeout detaches the close task. The core still closes when its lock is released.
+        let _ = bounded(deadline, move || attached.core.close()).await;
     }
     record_ios_release_phase("release-returned");
     Ok(snapshot)
@@ -2877,6 +2875,7 @@ pub(crate) mod fake {
         }
 
         fn close(&self) {
+            let _screen = self.seen.lock().unwrap();
             self.closed.store(true, SeqCst);
         }
     }
@@ -3482,11 +3481,14 @@ mod tests {
         (core, slot)
     }
 
-    /// #3435: a core whose session lock is held (here: its screen) must not keep the release command from answering,
-    /// or the WebView never gets its receipt and the native surface is never removed.
-    #[tokio::test(flavor = "multi_thread")]
-    #[allow(clippy::await_holding_lock)] // the guard isolates the test registry
+    /// A blocked snapshot and close share the time allowed for the handback receipt.
+    #[tokio::test(start_paused = true)]
+    #[allow(clippy::await_holding_lock)] // the screen stays locked through both blocking operations
     async fn handback_answers_while_the_core_lock_is_held() {
+        use std::sync::atomic::Ordering::SeqCst;
+        use std::task::Poll;
+        use std::time::Duration;
+
         let _kept = tests_keeping_cores().read();
         let id = "stalled-core-handback";
         let (core, slot) = attached_core(id);
@@ -3494,33 +3496,34 @@ mod tests {
         let first = channel();
         let routed = slot.route(&first);
 
-        let (held, hold) = (
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            core.clone(),
-        );
-        let (still_held, locked) = (held.clone(), std::sync::mpsc::channel());
-        let holder = std::thread::spawn(move || {
-            let _screen = hold.seen.lock().unwrap();
-            locked.0.send(()).unwrap();
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            still_held.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
-        locked.1.recv().unwrap();
-
+        let screen = core.seen.lock().unwrap();
         let access = lease();
-        let answer = release_within(&access, id, next, std::time::Duration::from_millis(200))
-            .await
-            .unwrap();
-        assert!(
-            !held.load(std::sync::atomic::Ordering::SeqCst),
-            "the release waited for the lock"
-        );
-        assert!(answer.is_none(), "no screen was readable to hand over");
+        let drain = Duration::from_secs(1);
+        let handback = release_within(&access, id, next, drain);
+        tokio::pin!(handback);
+        assert!(futures_util::poll!(handback.as_mut()).is_pending());
+        tokio::time::advance(drain + Duration::from_millis(1)).await;
+        let Poll::Ready(answer) = futures_util::poll!(handback.as_mut()) else {
+            drop(screen);
+            panic!("close started a second receipt budget");
+        };
+        assert!(answer.unwrap().is_none(), "the snapshot remained blocked");
         assert!(live(id).is_err(), "the core leaves the registry");
 
         routed.data(b"after").unwrap();
         assert_eq!(fake::received(&mut received).0, b"after");
-        holder.join().unwrap();
+        assert!(
+            !core.closed.load(SeqCst),
+            "close still needs the screen lock"
+        );
+        drop(screen);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !core.closed.load(SeqCst) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the old core closes after the screen lock is released");
     }
 
     #[tokio::test]
