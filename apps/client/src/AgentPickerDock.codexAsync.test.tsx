@@ -5,6 +5,7 @@ import {publishComposerControl, publishDockSlot, useDocked, useDialogOpen} from 
 import {mountPicker} from './test/mountPicker';
 import {dialogScreen} from './test/agentDialogScreens';
 import {hostRead,hostScreen} from './agentHerdrAnswer';
+import AgentPickerDock from './AgentPickerDock';
 import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 
 const queue = dialogScreen('codex-0.175.0-async-queued');
@@ -23,24 +24,31 @@ async function submitTextAnswer(value: string) {
 }
 afterEach(()=>{act(()=>publishComposerControl('s',undefined));cleanup();});
 
-it('retains a Codex answer draft during a failed host screen read and closes on verified output',async()=>{
-  const read=vi.fn(async()=>hostRead(text));
+it.each([
+  {title:'retains a Codex answer draft during a failed host screen read and closes on verified output', rows:text, fieldName:'Your answer'},
+  {title:'retains a Codex Other draft during consecutive failed host reads and closes on verified output',
+    rows:dialogScreen('codex-0.175.0-async-other'), fieldName:'Custom answer'},
+])('$title',async({rows,fieldName})=>{
+  const read=vi.fn(async()=>hostRead(rows));
   const terminal=hostScreen(read,60_000);
   const answer=vi.fn(async()=>true);
   mountPicker([], {agent:'Codex',asyncOnly:true,terminal});
   render(<HoldProbe/>);
-  act(()=>publishComposerControl('s',control(answer)));
-  const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspectOther}));
+  const field=await screen.findByRole('textbox',{name:fieldName}) as HTMLInputElement;
   await waitFor(()=>expect(field.disabled).toBe(false));
   fireEvent.change(field,{target:{value:'Mosaic'}});
 
-  read.mockRejectedValueOnce(new Error('fixture read failed'));
-  await act(()=>terminal.readAgain());
-  await waitFor(()=>expect(screen.getByRole('textbox',{name:'Your answer'})).toHaveProperty('disabled',true));
-  expect(screen.getByRole('status').textContent).toBe('Waiting for a fresh view of this question.');
-  expect(field.value).toBe('Mosaic');
-  expect(screen.getByText('Composer held')).toBeTruthy();
-  fireEvent.click(button('Submit answer'));
+  for(let count=0;count<2;count++){
+    read.mockRejectedValueOnce(new Error('fixture read failed'));
+    await act(()=>terminal.readAgain());
+    await waitFor(()=>expect(field).toHaveProperty('disabled',true));
+    expect(screen.queryByRole('textbox',{name:fieldName})).toBe(field);
+    expect(screen.getByRole('status').textContent).toBe('Waiting for a fresh view of this question.');
+    expect(field.value).toBe('Mosaic');
+    expect(screen.getByText('Composer held')).toBeTruthy();
+    fireEvent.click(button('Submit answer'));
+  }
   expect(answer).not.toHaveBeenCalled();
 
   await act(()=>terminal.readAgain());
@@ -49,7 +57,25 @@ it('retains a Codex answer draft during a failed host screen read and closes on 
   read.mockResolvedValueOnce(hostRead([]));
   await act(()=>terminal.readAgain());
   await waitFor(()=>expect(screen.getByText('Composer available')).toBeTruthy());
-  expect(screen.queryByRole('textbox',{name:'Your answer'})).toBeNull();
+  expect(screen.queryByRole('textbox',{name:fieldName})).toBeNull();
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it.each(['session','screen source'])('discards the cached Codex Other form when its %s changes',async changed=>{
+  const read=vi.fn(async()=>hostRead(dialogScreen('codex-0.175.0-async-other')));
+  const terminal=hostScreen(read,60_000);
+  const guard=vi.fn(async()=>true);
+  const picker=(sessionId:string,source=terminal)=><AgentPickerDock {...{sessionId,guard}} terminal={source} shown answerable asyncOnly agent="Codex"/>;
+  const view=render(picker('s'));
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspectOther}));
+  await screen.findByRole('textbox',{name:'Custom answer'});
+
+  read.mockRejectedValue(new Error('fixture read failed'));
+  await act(()=>terminal.readAgain());
+  await screen.findByText('Waiting for a fresh view of this question.');
+  view.rerender(changed==='session'?picker('next'):picker('s',hostScreen(read,60_000)));
+  expect(screen.queryByRole('textbox',{name:'Custom answer'})).toBeNull();
   expect(answer).not.toHaveBeenCalled();
 });
 
