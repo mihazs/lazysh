@@ -16,15 +16,23 @@ export default function TerminalLinkMenu({url, x, y, sheet, onCopy, onOpen, onOp
   const titleId = useId();
   const [place, setPlace] = useState<{left: number; top: number} | null>(null);
   const [inset, setInset] = useState(0);
+  const placed = place !== null;
   // The popover opens at the pointer, flipped and clamped so every edge stays on screen.
   useLayoutEffect(() => {
-    const box = root.current?.getBoundingClientRect();
-    if (sheet || !box) return;
-    const edge = 8;
-    setPlace({
-      left: Math.max(edge, Math.min(x, window.innerWidth - box.width - edge)),
-      top: Math.max(edge, y + box.height + edge > window.innerHeight ? y - box.height : y),
-    });
+    if (sheet) return;
+    const position = () => {
+      const box = root.current?.getBoundingClientRect();
+      if (!box) return;
+      const edge = 8;
+      const bottom = window.innerHeight - box.height - edge;
+      setPlace({
+        left: Math.max(edge, Math.min(x, window.innerWidth - box.width - edge)),
+        top: Math.max(edge, Math.min(y > bottom ? y - box.height : y, bottom)),
+      });
+    };
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
   }, [sheet, x, y, url]);
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -35,7 +43,7 @@ export default function TerminalLinkMenu({url, x, y, sheet, onCopy, onOpen, onOp
     return () => { viewport.removeEventListener('resize', follow); viewport.removeEventListener('scroll', follow); };
   }, [sheet]);
   // Only once it is placed: a hidden element cannot take focus.
-  useEffect(() => { if (!sheet && place) root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, [sheet, place]);
+  useEffect(() => { if (!sheet && placed) root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, [sheet, placed]);
   // A press elsewhere, Escape or a key meant for the terminal closes it; a key inside the menu is the menu's own.
   useEffect(() => {
     const outside = (event: Event) => !(event.target instanceof Node && root.current?.contains(event.target));
