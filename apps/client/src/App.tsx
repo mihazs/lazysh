@@ -2898,6 +2898,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     onBackChange={bindTerminalBack}
                     onOpenShortcutSettings={()=>{setPreferencesInitialPage('preferencesTextSnippets');setPreferences(true);}}
                     controlsTarget={terminalControlsTarget}
+                    inlineHerdrSwitch={sideMenuMode}
                     bottomMenuTarget={bottomMenuTarget}
                     onOpenBottomMenu={mobileTools ? () => setMobileTools(false) : undefined}
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
