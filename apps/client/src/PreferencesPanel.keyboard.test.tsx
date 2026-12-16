@@ -32,12 +32,12 @@ describe("keyboard settings", () => {
       expect([agents.value,workspaces.value]).toEqual(['','']);
       expect(within(agents).getByRole('option',{name:defaultOption})).toHaveProperty('selected',true);
       const disabled=(select:HTMLSelectElement)=>[...select.options].filter(option=>option.disabled).map(option=>option.text.slice(-1));
-      // The palette, find in the terminal and the Agent view keep their keys, and Workspaces keeps W.
-      expect(disabled(agents)).toEqual(['F','P','W','Y']);expect(disabled(workspaces)).toEqual(['A','F','P','Y']);
+      // Fixed commands keep their keys, and Workspaces keeps W.
+      expect(disabled(agents)).toEqual(['F','L','P','W','Y']);expect(disabled(workspaces)).toEqual(['A','F','L','P','Y']);
       fireEvent.change(agents,{target:{value:'B'}});
       expect(getPreferences().gestureChords).toEqual({navigationAgents:'B'});
       // Agents' old key is free now, and Workspaces cannot take its new one.
-      expect(disabled(workspaces)).toEqual(['B','F','P','Y']);
+      expect(disabled(workspaces)).toEqual(['B','F','L','P','Y']);
       fireEvent.change(workspaces,{target:{value:'A'}});
       expect(getPreferences().gestureChords).toEqual({navigationAgents:'B',navigationWorkspaces:'A'});
       fireEvent.change(workspaces,{target:{value:'off'}});

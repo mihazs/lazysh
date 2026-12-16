@@ -254,14 +254,15 @@ To move a chord, open Preferences → Keyboard and gestures → Toolbar and shor
 and choose a letter under **Keyboard shortcut for Agents** or **Keyboard shortcut
 for Workspaces**, or **Off** to leave the chord to the terminal. The modifiers stay
 Ctrl/Cmd+Shift, so the shell keeps every unshifted Ctrl chord and the app's own
-Ctrl/Cmd+K, O, N, W and 1-9 never clash. Keys already taken by Ctrl/Cmd+Shift are
-not offered: **F** (find in the terminal), **P** (command palette) and **Y**
-(Terminal and Agent view); the two chords also need different letters, so to swap
-them turn one off or move it first. The command palette's hint and screen-reader
+Ctrl/Cmd+K, O, N, W and 1-9 never clash. The app reserves **F** (find in the
+terminal), **L** (switch agent), **P** (command palette) and **Y** (Terminal and
+Agent view). The two navigation chords need different letters. To swap them,
+turn one off or move it first. The command palette's hint and screen-reader
 shortcut follow the saved key and disappear while a chord is off. **Default** goes
 back to Ctrl+Shift+A and Ctrl+Shift+W; **Reset gestures** leaves these two
-settings alone. A saved or imported value that is not a free letter, or two
-chords on one letter, falls back to the defaults.
+settings alone. A saved or imported navigation chord using a reserved letter
+falls back to its default, including assignments to **L** from older releases.
+Two chords on the same letter fall back to both defaults.
 
 Settings sync carries the choice inside the existing gesture-chords setting, not in
 a new field. A client that predates rebinding still imports the rest of the
