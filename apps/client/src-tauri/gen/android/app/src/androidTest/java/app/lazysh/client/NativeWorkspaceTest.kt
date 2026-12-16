@@ -3658,8 +3658,9 @@ class NativeWorkspaceTest {
             // Activation focus lands a frame after the switch, so observe a settled window instead of one sample.
             val settled = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500)
             do {
-                var ime: Boolean? = null
-                scenario.onActivity { ime = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) }
+                val ime = NativeActivityFixture.onActivity(scenario, 1_000) {
+                    ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
+                }
                 assertNotNull("$action needs root insets to observe the soft keyboard", ime)
                 assertFalse("$action must keep the soft keyboard closed", ime!!)
                 assertEquals("$action must not focus an editable control", "false", evaluate(scenario, editable))
