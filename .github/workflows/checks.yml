@@ -70,6 +70,7 @@ jobs:
       native: ${{ steps.paths.outputs.native }}
       docs_only: ${{ steps.paths.outputs.docs_only }}
       terminal_perf: ${{ steps.paths.outputs.terminal_perf }}
+      terminal_perf_unselected: ${{ steps.perf-routing.outputs.unselected }}
       terminal_macos: ${{ steps.paths.outputs.terminal_macos }}
       linux_surface: ${{ steps.paths.outputs.linux_surface }}
       terminal_ios: ${{ steps.paths.outputs.terminal_ios }}
@@ -91,6 +92,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: sh .github/scripts/native-changes.sh | tee -a "$GITHUB_OUTPUT"
+      - id: perf-routing
+        env:
+          PERF_SELECTED: ${{ steps.paths.outputs.terminal_perf }}
+        run: |
+          if [ "$PERF_SELECTED" = false ]; then
+            echo 'unselected=1' >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up rustfmt for the fast gate
         if: &fast-gate github.event_name == 'pull_request' && steps.paths.outputs.native == 'true'
         uses: dtolnay/rust-toolchain@stable
@@ -645,8 +653,12 @@ jobs:
 
   terminal-perf-verdict:
     needs: [changes, terminal-perf]
-    # Report failed dependencies without keeping a superseded run in the concurrency group.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    # Let Actions finish a verified unselected benchmark without queuing a verdict runner.
+    # The routing step uses a case-sensitive comparison. Missing or inconsistent results still need a verdict.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request'
+      && !(needs.changes.result == 'success' && needs.changes.outputs.terminal_perf_unselected == '1'
+      && needs.terminal-perf.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
