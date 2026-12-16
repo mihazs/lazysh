@@ -27,7 +27,9 @@ export function questionPage(agent: 'claude' | 'codex', screen: readonly string[
   const rows = screen.map(row => row.trimEnd());
   if (agent === 'codex') {
     const found = [...rows].reverse().map(row => /^\s*Question (\d+)\/(\d+)\b/.exec(row)).find(Boolean);
-    return found && Number(found[2]) === questions.length ? Number(found[1]) - 1 : undefined;
+    if (!found || Number(found[2]) !== questions.length) return undefined;
+    const page = Number(found[1]);
+    return page >= 1 && page <= questions.length ? page - 1 : undefined;
   }
   const tabs = rows.map(row => /^←\s.*✔ Submit\s+→$/.test(row.trim())).lastIndexOf(true);
   if (tabs < 0) return questions.length === 1 && singleQuestionBlock(rows, questions[0]) ? 0 : undefined;
