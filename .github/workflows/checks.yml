@@ -1765,12 +1765,11 @@ jobs:
             cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
             cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
           done
-      # Native Zellij and Herdr on a ConPTY through the client's own local session (#1925). Non-blocking until its first hosted pass is recorded there.
+      # Native Zellij and Herdr on a ConPTY through the client's own local session (#1925). The hosted Windows cases passed on main.
       - name: Install the pinned Windows Zellij 0.45.1 and Herdr 0.9.5 releases outside the checkout
         id: windows-multiplexers
         if: runner.os == 'Windows' && !cancelled()
         timeout-minutes: 5
-        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -1793,7 +1792,6 @@ jobs:
       - name: Exercise native Zellij and Herdr through a local ConPTY session
         if: runner.os == 'Windows' && !cancelled() && steps.windows-multiplexers.outcome == 'success'
         timeout-minutes: 15
-        continue-on-error: true
         shell: bash
         run: |
           for case_name in local::attach_tests::real::real_local_zellij_lists_attaches_and_switches_a_tab local::attach_tests::real::real_local_herdr_lists_attaches_and_creates_a_workspace local::attach_tests::real::real_windows_local_session_offers_no_tmux_and_refuses_a_tmux_attach; do
