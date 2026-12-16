@@ -2892,6 +2892,8 @@ export const english = {
   agentDialogUnavailable: "This connection cannot safely answer this dialog yet.",
   agentDialogDisconnected: "The dialog input connection was lost.",
   agentDialogReconnect: "Reconnect dialog controls",
+  agentPickerHookEventsAbove: "More hook events above",
+  agentPickerHookEventsBelow: "More hook events below",
   agentPickerModelAbove: "More models above",
   agentPickerModelBelow: "More models below",
   agentPickerThemeAbove: "More themes above",
