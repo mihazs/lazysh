@@ -40,7 +40,7 @@ function Row({item, now, onOpen, codexThreads, stop}: {item: StatusItem; now: nu
 
 /** The area under the prompt in the Claude Code TUI: counters for background shells and monitors that open their list, the tree of
  * sub-agents, and one badge that holds every dynamic workflow and opens their list. Compact (one row) until opened; nothing while
- * no background work runs. */
+ * no background work runs and no child conversation is available. */
 export default function AgentStatusPanel({messages, work, onOpen, onExplore, codexThreads, stop, modelChip}: {modelChip?: ReactNode; messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Opens a workflow's explorer. */ onExplore?: (item: StatusItem) => void; /** Codex thread rows can gain a linked native conversation when the companion finds its rollout. */ codexThreads?: boolean; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
   // The companion reads the whole conversation; without it the loaded messages are all there is.
   const derived = useMemo(() => work ? fromWork(work) : deriveStatus(messages), [messages, work]);
@@ -52,10 +52,15 @@ export default function AgentStatusPanel({messages, work, onOpen, onExplore, cod
   // Workflows count in their own badge, so the rest keeps its own count and list.
   const others = items.filter(item => item.kind !== 'workflow'), workflows = items.filter(item => item.kind === 'workflow');
   const running = others.filter(item => item.state === 'running').length;
-  if (!live && !modelChip) return null;
-  const counters = (['shell', 'monitor'] as const).map(kind => [kind, runningOf(items, kind)] as const).filter(([, count]) => count > 0);
+  const unconfirmed = others.filter(item => item.state === 'unknown').length;
   const tree = items.filter(item => item.kind === 'agent').sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || (b.startedAt ?? 0) - (a.startedAt ?? 0));
-  const rows = more ? tree : tree.slice(0, shown);
+  const canOpen = (item: StatusItem) => !!(onOpen && item.childPath);
+  const showTree = running > 0 || unconfirmed > 0 || tree.some(canOpen);
+  if (!live && !modelChip && !showTree) return null;
+  const counters = (['shell', 'monitor'] as const).map(kind => [kind, runningOf(items, kind)] as const).filter(([, count]) => count > 0);
+  // Finishing must not move an actionable child behind the fold.
+  const preview = tree.filter((item, index) => index < shown || canOpen(item));
+  const rows = more ? tree : preview;
   // What still runs comes first, then what is not confirmed, then the history, newest end first; the history folds behind a button.
   // A kind with nothing running has no counter, so its list closes with it.
   const viewer = counters.some(([kind]) => kind === chosen) ? chosen : undefined;
@@ -66,17 +71,19 @@ export default function AgentStatusPanel({messages, work, onOpen, onExplore, cod
     {/* A chip only partly in view is not scrolled into view by the browser's own focus, so the keyboard would land on a clipped chip. */}
     <div className="agent-status-bar" onFocus={event => (event.target as HTMLElement).scrollIntoView?.({inline: 'nearest', block: 'nearest'})}>
       {modelChip}
-      {live && <>{others.some(item => item.state === 'running' || item.state === 'unknown') && <button type="button" className="agent-status-toggle" aria-expanded={open} aria-controls={treeId} onClick={() => setOpen(value => !value)}>
+      {showTree && <button type="button" className="agent-status-toggle" aria-expanded={open} aria-controls={treeId} onClick={() => setOpen(value => !value)}>
         {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
-        <span>{running > 0 ? t('agentStatusRunningCount', {count: running}) : t('agentStatusUnknownCount', {count: others.filter(item => item.state === 'unknown').length})}</span>
+        <span>{running > 0 ? t('agentStatusRunningCount', {count: running}) : unconfirmed > 0 ? t('agentStatusUnknownCount', {count: unconfirmed}) : t(kinds.agent)}</span>
       </button>}
-      {counters.map(([kind, count]) => <button key={kind} type="button" className="agent-status-counter" aria-expanded={viewer === kind} aria-controls={viewerId}
-        onClick={() => setViewer(current => current === kind ? undefined : kind)}>{t(kinds[kind], {count})}</button>)}
-      <WorkflowBadge workflows={workflows} now={now} expanded={flowsOpen} controls={workflowsId} onToggle={() => setFlowsOpen(value => !value)} /></>}
+      {live && <>
+        {counters.map(([kind, count]) => <button key={kind} type="button" className="agent-status-counter" aria-expanded={viewer === kind} aria-controls={viewerId}
+          onClick={() => setViewer(current => current === kind ? undefined : kind)}>{t(kinds[kind], {count})}</button>)}
+        <WorkflowBadge workflows={workflows} now={now} expanded={flowsOpen} controls={workflowsId} onToggle={() => setFlowsOpen(value => !value)} />
+      </>}
     </div>
-    <div id={treeId} hidden={!live || !open}>{live && open && <>
+    <div id={treeId} hidden={!showTree || !open}>{showTree && open && <>
       {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} codexThreads={codexThreads} stop={stop} />)}</ul>}
-      {tree.length > shown && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: tree.length - shown})}</button>}
+      {tree.length > preview.length && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: tree.length - preview.length})}</button>}
     </>}</div>
     <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: runningOf(items, viewer)})}>{[...active, ...endedRows].map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} codexThreads={codexThreads} stop={stop} />)}</ul>}
       {live && viewer && ended.length > shown && <button type="button" className="subtle-button" onClick={() => setEndedMore(value => !value)}>{endedMore ? t('agentStatusFewer') : t('agentStatusMore', {count: ended.length - shown})}</button>}</div>
