@@ -19,6 +19,7 @@ mod auth_tunnel;
 mod bindings;
 mod browser_watch;
 mod clipboard;
+mod codex_native;
 mod companion;
 mod companion_notifications;
 mod companion_settings;
@@ -166,6 +167,7 @@ pub fn run() {
         .manage(host_browser::HostBrowsers::default())
         .manage(transcript_watch::TranscriptWatches::default())
         .manage(acp_sessions::AcpSessions::default())
+        .manage(codex_native::CodexNativeSessions::default())
         .manage(browser_watch::BrowserWatches::default())
         .manage(share::ShareState::default())
         .manage(voice::cloud::CloudState::default())
@@ -421,6 +423,12 @@ pub fn run() {
                 acp_sessions::acp_decide,
                 acp_sessions::acp_answer_form,
                 acp_sessions::acp_close,
+                codex_native::codex_native_open,
+                codex_native::codex_native_start,
+                codex_native::codex_native_send,
+                codex_native::codex_native_next,
+                codex_native::codex_native_answer,
+                codex_native::codex_native_close,
                 transcript_watch::agent_watch_start,
                 transcript_watch::agent_watch_stop,
                 browser_watch::browser_watch_start,
