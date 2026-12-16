@@ -198,10 +198,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
             }
           } catch {sourceUnavailable = true;}
         }
+        if (!alive || !access.current()) return;
         if (conversation && retained.current && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
         if (conversation && row) rememberBinding(sessionId, {id: row.sessionId, conversation}); else forgetBinding(sessionId);
-        if (alive && access.current()) {setPaneCommand(destination?.paneCommand); setPaneId(destination?.destination.paneId);}
-        if (alive && access.current()) setBinding(previous => {
+        setPaneCommand(destination?.paneCommand);
+        setPaneId(destination?.destination.paneId);
+        setBinding(previous => {
           if (!row) return {kind:'none'};
           if (records) return {kind:'partial',row,records:previous.kind==='partial' && sameSource(previous.records,records) ? previous.records : records};
           if (conversation) return {
