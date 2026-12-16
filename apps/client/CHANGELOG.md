@@ -1,5 +1,81 @@
 # @lazysh/client
 
+## 2.46.6
+
+### Patch Changes
+
+- fix(companion): install a managed copy when the Unix PATH companion is already current ([#4835](https://github.com/mihazs/lazysh/pull/4835))
+
+  <details><summary>Details</summary>
+
+  The host installs the verified companion in the managed location and preserves the existing PATH copy.
+
+  </details>
+- fix(ios): restore native app builds after the sign-in callback change ([#4872](https://github.com/mihazs/lazysh/pull/4872))
+
+  <details><summary>Details</summary>
+
+  The iOS sign-in tab uses the validated callback ports so it still closes when a matching tunnel ends.
+
+  </details>
+- fix(files): keep terminal path previews on the selected file ([#4844](https://github.com/mihazs/lazysh/pull/4844))
+
+  <details><summary>Details</summary>
+
+  An older file read can no longer replace the current terminal path preview or show an error after a newer read succeeds. File actions and previews retain separate identities in the path sheet and Files view.
+
+  </details>
+- fix(mosh): keep delayed SSH diagnostics out of private attachment receipts ([#4854](https://github.com/mihazs/lazysh/pull/4854))
+
+  <details><summary>Details</summary>
+
+  Ordinary, tmux and rmux Mosh entry can complete when stderr arrives after the launcher exits and before the child's receipt.
+
+  </details>
+- fix(terminal): restore gestures when the keyboard erases its composing word ([#4874](https://github.com/mihazs/lazysh/pull/4874))
+
+  <details><summary>Details</summary>
+
+  The xterm renderer now restores gestures after the Android WebView confirms that a keyboard deletion ended composition, even when the browser omits its composition-end event.
+
+  </details>
+- fix(agents): recover a partially opened Codex rewind in Agent view ([#4628](https://github.com/mihazs/lazysh/pull/4628))
+
+  <details><summary>Details</summary>
+
+  A failed rewind stays in the native chooser. On tmux, a deliberate recovery dismisses only the verified current Codex rewind transcript and waits for the native editor to return; an unavailable or uncertain target stays held without guessing keys or switching to Terminal.
+
+  </details>
+- fix(terminal): enable toolbar Attach in supported local sessions ([#4868](https://github.com/mihazs/lazysh/pull/4868))
+- fix(agents): keep expired approval recovery in Agent view ([#4861](https://github.com/mihazs/lazysh/pull/4861))
+
+  <details><summary>Details</summary>
+
+  Agent view explains when a permission request expired and offers its existing approval refresh.
+
+  </details>
+- fix(agents): recover Codex follow-ups after pane verification fails ([#4864](https://github.com/mihazs/lazysh/pull/4864))
+
+  <details><summary>Details</summary>
+
+  Keep an already visible answer available for explicit submission in Agent view after a failed pane check.
+
+  </details>
+- fix(gestures): keep the latest Android system gesture zones during startup ([#4877](https://github.com/mihazs/lazysh/pull/4877))
+
+  <details><summary>Details</summary>
+
+  The initial inset reply can no longer restore old edge and Home bands after Android has reported the current gesture zones.
+
+  </details>
+- fix(agents): follow the pane this Herdr terminal displays ([#4810](https://github.com/mihazs/lazysh/pull/4810))
+
+  <details><summary>Details</summary>
+
+  Agent view follows the verified local display when it differs from Herdr's shared focus. If a verified display becomes unavailable, Agent view waits for another verified read. Stock Herdr continues to use shared focus.
+
+  </details>
+
 ## 2.46.5
 
 ### Patch Changes

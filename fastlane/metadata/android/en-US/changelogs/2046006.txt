@@ -1,0 +1,8 @@
+- install a managed copy when the Unix PATH companion is already current
+- restore native app builds after the sign-in callback change
+- keep terminal path previews on the selected file
+- keep delayed SSH diagnostics out of private attachment receipts
+- restore gestures when the keyboard erases its composing word
+- recover a partially opened Codex rewind in Agent view
+- enable toolbar Attach in supported local sessions
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.46.6
