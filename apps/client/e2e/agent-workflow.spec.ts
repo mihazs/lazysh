@@ -76,7 +76,8 @@ test('the badge and a workflow row work from the keyboard and the row is a 44px 
 });
 
 test('a workflow counts from its own start, not the session start, and a stopped one keeps its end time',async({page})=>{
-  const ago=(seconds:number)=>new Date(Date.now()-seconds*1000).toISOString();
+  const now=Date.now();
+  const ago=(seconds:number)=>new Date(now-seconds*1000).toISOString();
   const live={...work('running')[0],startedAt:ago(90)};
   const halted={...work('running')[0],id:'w2',title:'halted-run',state:'stopped',startedAt:ago(300),endedAt:ago(120),workflow:{...work('running')[0].workflow,name:'halted-run'}};
   await openAgentWork(page,messages,{work:[live,halted]});
@@ -89,8 +90,9 @@ test('a workflow counts from its own start, not the session start, and a stopped
 
 // The badge lists ended runs next to a live one, so a running workflow rides along.
 const explore=async(page:Page,workflow:{name?:string},state:string)=>{
+  const now=Date.now();
   const live={...work('running')[0],id:'w0',title:'live-run',workflow:{...work('running')[0].workflow,name:'live-run'}};
-  await openAgentWork(page,messages,{work:[live,{id:'w1',kind:'workflow',title:'recorded',state,events:[],startedAt:new Date(Date.now()-120000).toISOString(),endedAt:new Date(Date.now()-30000).toISOString(),workflow}]});
+  await openAgentWork(page,messages,{work:[live,{id:'w1',kind:'workflow',title:'recorded',state,events:[],startedAt:new Date(now-120000).toISOString(),endedAt:new Date(now-30000).toISOString(),workflow}]});
   await badge(page).click();
   await page.getByRole('region',{name:'Background work'}).getByRole('button',{name:new RegExp(workflow.name!)}).click();
   await expect(page.getByRole('button',{name:'Back to the conversation'})).toBeVisible();
