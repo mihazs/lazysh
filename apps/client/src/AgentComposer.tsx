@@ -201,10 +201,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     stopNode.current=node;
   },[]);
   useLayoutEffect(()=>{
-    if(showStop)return;
-    setStopArmed(false);
-    if(stopHadFocus.current){stopHadFocus.current=false;field.current?.focus({preventScroll:true});}
-  },[showStop]);
+    if(!running || !showStop)setStopArmed(false);
+    if(!showStop && stopHadFocus.current){stopHadFocus.current=false;field.current?.focus({preventScroll:true});}
+  },[running,showStop]);
   // Shift+Tab has a verified key profile for Claude Code on tmux only; every other terminal hides the button.
   const modeSwitch=useModeSwitch(control,labels?.backend==='tmux' && agent==='claude',key);
   // Skills and custom commands are Claude Code's: its session roster and its .claude folders. Nothing else is read for another agent.
@@ -377,7 +376,14 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       {quickTerminal && <button ref={terminalButton} type="button" className="icon-button" disabled={!access.current()} aria-expanded={terminalOpen} aria-label={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} title={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} onClick={()=>{setTerminalOpen(open=>!open);setStarted(undefined);setAttachmentOpen(false);setAttachmentOptions(false);}}><Terminal size={18} aria-hidden="true"/></button>}
       {modeSwitch.button}
       <button type="button" className="icon-button agent-composer-expand" aria-expanded={editor.expanded} aria-label={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} title={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} onClick={editor.expanded?editor.collapse:editor.expand}>{editor.expanded?<Minimize2 size={18} aria-hidden="true"/>:<Maximize2 size={18} aria-hidden="true"/>}</button>
-      {showStop && <button ref={stopRef} type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}
+      {showStop && <button ref={stopRef} type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined}
+        disabled={control!.busy || !access.current()} aria-disabled={!running || undefined} tabIndex={running ? undefined : -1}
+        aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')}
+        onClick={()=>{
+          if(!running)return;
+          endComposition();
+          if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);
+        }}><Square size={16} aria-hidden="true"/></button>}
       </div>
       {(automatic || stage) && <button type="submit" className="primary-button agent-composer-send" disabled={!sendable || !access.current()} aria-label={t('agentComposerSend')} title={t('agentComposerSend')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>

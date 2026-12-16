@@ -31,6 +31,7 @@
 /* Stop is a solid square at the trailing end of the row below the text, far from Send; it asks twice, and the second tap turns it red. */
 .agent-composer-field > .agent-composer-stop { margin-inline-start: auto; }
 .agent-composer-stop > svg[class*="lucide-square"] { fill: currentColor; }
+.agent-composer-stop[aria-disabled="true"] { opacity: .45; cursor: default; }
 .agent-composer-field > .agent-composer-stop[data-armed], .agent-composer-field > .agent-composer-stop[data-armed]:hover:not(:disabled) { background: var(--theme-danger-bg, var(--av-row-hover)); color: var(--danger); outline: 2px solid var(--danger); outline-offset: -2px; }
 /* Send is the one filled control: the accent when it can send, a quiet disc when it cannot. */
 .agent-composer-row > .agent-composer-send { border: 0; background: var(--accent); color: var(--theme-on-accent, var(--theme-bg)); }
