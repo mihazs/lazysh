@@ -14,8 +14,8 @@ const sent=(...commands:string[])=>calls().filter(([command])=>commands.includes
 beforeEach(()=>applyAccessStatus({initialized:true,supported:true,enabled:true,locked:false,generation:String(BigInt(accessSnapshot().status?.generation??'0')+1n),reason:'Synthetic tab strip authority',nonce:'c'.repeat(64)}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 
-function Strip({attached,enabled=true,onError=vi.fn()}:{attached:SessionAttachment;enabled?:boolean;onError?:(cause:unknown)=>void}) {
-  const {strip,select,edit}=useMultiplexerStrip({sessionId:'ssh:1',attached,enabled,onError});
+function Strip({attached,enabled=true,onError=vi.fn(),sessionId='ssh:1'}:{attached:SessionAttachment;enabled?:boolean;onError?:(cause:unknown)=>void;sessionId?:string}) {
+  const {strip,select,edit}=useMultiplexerStrip({sessionId,attached,enabled,onError});
   return strip?<MultiplexerTabStrip strip={strip} onSelect={select} onEdit={edit}/>:<p>no strip</p>;
 }
 const herdrTree=(focused:string)=>({workspaces:[{workspace_id:'w1',label:'Dev',focused:true,agent_status:'idle'}],
@@ -246,4 +246,82 @@ it('closes a tmux window in the attached tmux server and shows the remaining win
   await waitFor(()=>expect(screen.queryByRole('button',{name:/^vim/})).toBeNull());
   expect(sent('tmux_action')).toEqual([['tmux_action',{sessionId:'ssh:1',tmuxServer:'ops',action:{type:'closeWindow',target:'@2'}}]]);
   expect(sent('tmux_jump')).toEqual([]);
+});
+
+const singleTmuxWindow=(name:string)=>({
+  generation:'a'.repeat(36),current:{sessionId:'$1',windowId:'@1'},
+  sessions:[{id:'$1',name:'work',restoreName:null,windows:[{id:'@1',index:0,name}]}],
+});
+
+it('coalesces edits into one fresh tmux read after an older snapshot finishes',async()=>{
+  let name='zsh';
+  let holdOlder=false;
+  let finishOlder!:()=>void;
+  let finishFresh!:()=>void;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='tmux_jump_snapshot'){
+      if(holdOlder){
+        holdOlder=false;
+        return new Promise(resolve=>{finishOlder=()=>resolve(singleTmuxWindow('stale'));});
+      }
+      if(name!=='zsh')return new Promise(resolve=>{finishFresh=()=>resolve(singleTmuxWindow(name));});
+      return singleTmuxWindow(name);
+    }
+    if(command==='tmux_action')name=(args as {action:{name:string}}).action.name;
+  });
+  render(<Strip attached={{kind:'tmux',name:'work',tmuxServer:'ops'}}/>);
+  const original=await screen.findByRole('button',{name:/^zsh/});
+  holdOlder=true;
+  act(()=>window.dispatchEvent(new CustomEvent('lazysh-host-tools-restored',{detail:'ssh:1'})));
+  expect(sent('tmux_jump_snapshot')).toHaveLength(2);
+
+  await ask(original,'shell');
+  await ask(original,'build');
+  expect(sent('tmux_action')).toEqual(['shell','build'].map(name=>
+    ['tmux_action',{sessionId:'ssh:1',tmuxServer:'ops',action:{type:'renameWindow',target:'@1',name}}]));
+  expect(sent('tmux_jump_snapshot')).toHaveLength(2);
+
+  await act(async()=>finishOlder());
+  expect(sent('tmux_jump_snapshot')).toHaveLength(3);
+  expect(screen.getByRole('button',{name:/^zsh/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/^stale/})).toBeNull();
+  await act(async()=>finishFresh());
+  expect(screen.getByRole('button',{name:/^build/})).toBeTruthy();
+  expect(sent('tmux_jump_snapshot')).toHaveLength(3);
+  expect(sent('tmux_action')).toHaveLength(2);
+});
+
+it('does not refresh the replacement tmux strip when an older session edit settles',async()=>{
+  let finishRename!:()=>void;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='tmux_action')return new Promise<void>(resolve=>{finishRename=resolve;});
+    if(command==='tmux_jump_snapshot')return singleTmuxWindow((args as {sessionId:string}).sessionId==='ssh:1'?'original':'replacement');
+  });
+  const attached={kind:'tmux',name:'work'} as const;
+  const view=render(<Strip attached={attached}/>);
+  await ask(await screen.findByRole('button',{name:/^original/}),'shell');
+  expect(sent('tmux_action')).toHaveLength(1);
+  view.rerender(<Strip attached={attached} sessionId="ssh:2"/>);
+  await screen.findByRole('button',{name:/^replacement/});
+  await act(async()=>finishRename());
+  expect(sent('tmux_jump_snapshot')).toEqual([
+    ['tmux_jump_snapshot',{sessionId:'ssh:1'}],['tmux_jump_snapshot',{sessionId:'ssh:2'}],
+  ]);
+  expect(sent('tmux_action')).toHaveLength(1);
+});
+
+it('does not queue a trailing Zellij read for periodic polls during a held read',async()=>{
+  vi.useFakeTimers();
+  try {
+    let finishRead!:()=>void;
+    vi.mocked(invoke).mockImplementation(async command=>{
+      if(command==='zellij_tabs')return new Promise(resolve=>{finishRead=()=>resolve([{position:0,name:'shell',active:true}]);});
+    });
+    render(<Strip attached={{kind:'zellij',name:'work'}}/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(10_000);});
+    expect(sent('zellij_tabs')).toHaveLength(1);
+    await act(async()=>finishRead());
+    expect(screen.getByRole('button',{name:/^shell/})).toBeTruthy();
+    expect(sent('zellij_tabs')).toHaveLength(1);
+  } finally {vi.useRealTimers();}
 });

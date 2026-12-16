@@ -10,26 +10,45 @@ const interval=5000;
 /** Reads `load` now and every few seconds while `enabled`; a failed read keeps the last good one, so a brief outage does not blank the strip. */
 function usePolled<T>(enabled:boolean,key:string,sessionId:string,load:()=>Promise<T>) {
   const [result,setResult]=useState<{key:string;value:T}>();
-  const latest=useRef(load);latest.current=load;
-  const refresh=useRef<()=>Promise<void>>(async()=>{});
+  const context=useMemo(()=>({enabled,key,sessionId}),[enabled,key,sessionId]);
+  const latest=useRef({context,load});latest.current={context,load};
+  const refresh=useRef<{context:typeof context;run:()=>Promise<void>}|undefined>(undefined);
   useEffect(()=>{
-    if(!enabled)return;
-    let current=true,flight=false,pending=false;
-    const read=async()=>{
-      if(!current || flight || document.hidden)return;
+    if(!context.enabled)return;
+    let current=true,flight=false;
+    let pending:'recovery'|'action'|undefined;
+    const read=async(reason?:typeof pending)=>{
+      const request=latest.current;
+      if(!current || request.context!==context || document.hidden)return;
+      if(flight){
+        if(reason==='action' || (reason==='recovery' && !pending))pending=reason;
+        return;
+      }
       flight=true;
-      try {const value=await latest.current();if(current)setResult({key,value});}
+      try {
+        const value=await request.load();
+        // A completed action made the in-flight result stale. Keep the last applied value until the next read.
+        if(current && latest.current.context===context && pending!=='action')setResult({key:context.key,value});
+      }
       catch {/* The navigation sheets report host errors; the strip just keeps what it last read. */}
-      finally {flight=false;if(pending){pending=false;void read();}}
+      finally {flight=false;if(pending){pending=undefined;void read();}}
     };
-    refresh.current=read;
+    refresh.current={context,run:()=>read('action')};
     void read();
     const timer=window.setInterval(()=>void read(),interval);
-    const recovered=(event:Event)=>{if((event as CustomEvent<unknown>).detail!==sessionId || document.hidden)return;if(flight)pending=true;else void read();};
+    const recovered=(event:Event)=>{if((event as CustomEvent<unknown>).detail===context.sessionId)void read('recovery');};
     window.addEventListener('lazysh-host-tools-restored',recovered);
-    return()=>{current=false;window.clearInterval(timer);window.removeEventListener('lazysh-host-tools-restored',recovered);};
-  },[enabled,key,sessionId]);
-  return {value:result?.key===key?result.value:undefined,refresh:()=>refresh.current()};
+    return()=>{
+      current=false;
+      refresh.current=undefined;
+      window.clearInterval(timer);
+      window.removeEventListener('lazysh-host-tools-restored',recovered);
+    };
+  },[context]);
+  return {value:result?.key===key?result.value:undefined,refresh:async()=>{
+    const request=refresh.current;
+    if(request?.context===context)await request.run();
+  }};
 }
 
 /**
