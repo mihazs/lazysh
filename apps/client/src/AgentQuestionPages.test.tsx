@@ -16,8 +16,8 @@ const pages = {first: dialogScreen('claude-2.1.326-question-2-page1'), second: d
 /** The terminal's page after each key of a two-question dialog: a digit answers and moves on, Left goes back, Right forward. */
 const arrowReply = (keys: readonly DialogAnswer[]) => ({select: pages.second, back: pages.first, next: pages.second} as Record<string, string[]>)[keys.at(-1)!.kind];
 /** A card over a terminal that shows `first`; `reply` is what the terminal draws after each key the card sends. */
-function card(reply: (sent: readonly DialogAnswer[]) => string[] | undefined) {
-  const terminal = fakeTerminal(pages.first);
+function card(reply: (sent: readonly DialogAnswer[]) => string[] | undefined, initial = pages.first) {
+  const terminal = fakeTerminal(initial);
   const sent: DialogAnswer[] = [];
   const answerer = vi.fn(async (answer: DialogAnswer) => {sent.push(answer); const next = reply(sent); if (next) terminal.set(next); return true;});
   render(<QuestionAnswers questions={questions} answerer={answerer} screen={terminal.terminal}/>);
@@ -107,6 +107,19 @@ it('lets the person submit when the terminal is on the review page', async () =>
   await waitFor(() => expect(sent).toEqual([{kind: 'select', option: 1, of: 2}]));
 });
 
+it('does not submit a visible review card when the fresh live screen no longer proves review', async () => {
+  const {terminal, sent} = card(() => undefined);
+  terminal.set(pages.review);
+  const submit = await screen.findByRole('button', {name: 'Submit answers'});
+  terminal.set(['Waiting for the next screen'], false);
+  await act(async () => {fireEvent.click(submit);});
+  expect(sent).toEqual([]);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  terminal.set(pages.review, false);
+  fireEvent.click(submit);
+  await waitFor(() => expect(sent).toEqual([{kind: 'select', option: 1, of: 2}]));
+});
+
 it('stops with a message, sending nothing more, when a key leaves the terminal on the same page', async () => {
   const {sent} = card(() => undefined);
   await ready('Red');
@@ -114,6 +127,23 @@ it('stops with a message, sending nothing more, when a key leaves the terminal o
   expect((await screen.findByRole('alert', {}, {timeout: 6000})).textContent).toContain('did not move to the next page');
   expect(sent).toEqual([{kind: 'select', option: 1, of: 2}]);
   expect(screen.getByRole('button', {name: 'Blue'})).toHaveProperty('disabled', true);
+}, 10000);
+
+it.each([
+  {initial: pages.first, choice: 'Red', progress: '1 of 3', option: 1, next: pages.second, nextProgress: '2 of 3'},
+  {initial: pages.second, choice: 'Large', progress: '2 of 3', option: 2, next: pages.review, nextProgress: '3 of 3'},
+])('keeps $progress and sends no subsequent action if the next screen is unrecognized', async ({initial, choice, progress, option, next, nextProgress}) => {
+  const {terminal, sent} = card(() => ['Waiting for the next screen'], initial);
+  await ready(choice);
+  fireEvent.click(screen.getByRole('button', {name: choice}));
+  await waitFor(() => {
+    expect(sent).toEqual([{kind: 'select', option, of: 2}]);
+    expect(screen.getByText(progress)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('did not move to the next page');
+  }, {timeout: 6000});
+  terminal.set(next);
+  await screen.findByText(nextProgress);
+  expect(sent).toHaveLength(1);
 }, 10000);
 
 /** Three actual Claude Code 2.1.326 pages, captured with local fixture responses. */
