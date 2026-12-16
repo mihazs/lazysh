@@ -4957,6 +4957,7 @@ class NativeWorkspaceTest {
         var phaseStarted = started
         var focusMs = -1L
         var clickMs = -1L
+        var pasteValue = PasteValueReadback.UNSAMPLED
         var beforeTouch = ""
         var afterTouch = ""
         fun pasteFocusEvidence(budget: Long): String {
@@ -4983,7 +4984,8 @@ class NativeWorkspaceTest {
         fun requireTime() {
             val now = System.nanoTime()
             if (now >= pasteDeadline && withoutEspresso) println("lazysh owned paste focus: before=$beforeTouch after=$afterTouch final=${pasteFocusEvidence(250)}")
-            assertTrue("Owned native paste exceeded its input deadline: phase=$phase totalMs=${TimeUnit.NANOSECONDS.toMillis(now - started)} phaseMs=${TimeUnit.NANOSECONDS.toMillis(now - phaseStarted)} focusMs=$focusMs clickMs=$clickMs", now < pasteDeadline)
+            val readback = if (phase == "verify-value") " valueReadback=$pasteValue" else ""
+            assertTrue("Owned native paste exceeded its input deadline: phase=$phase totalMs=${TimeUnit.NANOSECONDS.toMillis(now - started)} phaseMs=${TimeUnit.NANOSECONDS.toMillis(now - phaseStarted)} focusMs=$focusMs clickMs=$clickMs$readback", now < pasteDeadline)
         }
         fun remaining() = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)
         fun sendKey(code: Int, modifiers: Int = 0) {
@@ -5043,14 +5045,23 @@ class NativeWorkspaceTest {
         }
         mark("paste-key")
         sendKey(KeyEvent.KEYCODE_PASTE)
-        // Boolean only: never retain a key value, DOM dump or screenshot in diagnostics.
+        // Classify the same readback without returning the editor contents.
+        val compare = """
+            (() => {
+                const field = document.querySelector(${JSONObject.quote(selector)});
+                if (!field) return "field_missing";
+                const value = field.value;
+                if (value === ${JSONObject.quote(text)}) return "matched";
+                const focus = document.activeElement === field ? "focused_" : "unfocused_";
+                return focus + (value === "" ? "empty" : "different");
+            })()
+        """
         while (true) {
             requireTime()
             mark("verify-value")
-            val remaining = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)
-            val matched = evaluate(scenario, "document.querySelector(${JSONObject.quote(selector)})?.value===${JSONObject.quote(text)}", remaining) == "true"
+            pasteValue = PasteValueReadback.fromWebView(evaluate(scenario, compare, remaining()))
             requireTime()
-            if (matched) break
+            if (pasteValue == PasteValueReadback.MATCHED) break
             Thread.sleep(50)
         }
     }
