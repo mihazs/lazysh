@@ -250,7 +250,9 @@ class NativeTerminalSessionTest {
                     const target = window.__lz.find(${quoted(selector)}${label?.let { ", ${quoted(it)}" } ?: ""});
                     if (!target) return null;
                     const rect = target.getBoundingClientRect(), x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-                    return target.contains(document.elementFromPoint(x,y)) ? [x,y,innerWidth] : null;
+                    if (!target.contains(document.elementFromPoint(x,y))) return null;
+                    window.__lz.copyTouch?.measure(rect, x, y);
+                    return [x,y,innerWidth];
                 })()
             """.trimIndent())
             result.takeIf { it.startsWith("[") }?.let(::JSONArray)
@@ -282,12 +284,28 @@ class NativeTerminalSessionTest {
             js("""
                 (() => {
                     const events = [], observer = new AbortController();
-                    window.__lz.copyTouch = {events, observer};
+                    const geometry = (rect, x, y) => {
+                        const view = window.visualViewport;
+                        return {
+                            point: [x, y],
+                            rect: rect ? [rect.left, rect.top, rect.width, rect.height] : null,
+                            viewport: view ? [view.width, view.height, view.offsetLeft, view.offsetTop, view.scale] : null,
+                            layoutWidth: innerWidth,
+                        };
+                    };
+                    const receipt = {events, observer, beforeTap: null, measure: (rect, x, y) => {
+                        receipt.beforeTap = geometry(rect, x, y);
+                    }};
+                    window.__lz.copyTouch = receipt;
                     for (const type of ['pointerdown', 'click']) document.addEventListener(type, event => {
-                        if (events.length < 8) events.push({
+                        if (events.length >= 8) return;
+                        const copy = window.__lz.find('.terminal-selection-tools button', 'Copy');
+                        events.push({
                             type,
                             selectionButton: Boolean(event.target.closest?.('.terminal-selection-tools button')),
+                            copyButton: Boolean(copy?.contains(event.target)),
                             trusted: event.isTrusted,
+                            geometry: geometry(copy?.getBoundingClientRect(), event.clientX, event.clientY),
                         });
                     }, {capture: true, signal: observer.signal});
                     return true;
@@ -300,6 +318,7 @@ class NativeTerminalSessionTest {
                 runCatching {
                     val touch = JSONObject(js("""
                         ({
+                            beforeTap: window.__lz.copyTouch.beforeTap,
                             events: window.__lz.copyTouch.events,
                             toolbarVisible: Boolean(document.querySelector('.terminal-selection-tools')),
                             documentFocused: document.hasFocus(),

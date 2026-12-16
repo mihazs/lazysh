@@ -1,9 +1,11 @@
-import {useEffect, useRef, type PointerEvent as ReactPointerEvent} from 'react';
+import {useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent} from 'react';
 import {t} from './i18n/core';
 import type {TerminalAdapter} from './terminalAdapter';
 import {edgeOverflow, edgeScrollRate, edgeScrollStep, rangeBetween, TOUCH_SELECTION_DELAY, within, type TerminalCell} from './terminalTouchSelection';
 
 const HANDLE = 28;
+// Where a control waits until the terminal has bounds: offscreen, so it never paints at the viewport origin yet stays in the accessibility tree.
+const PARKED = 'translate(-9999px, -9999px)';
 type Handle = 'start' | 'end';
 type Drag = {pointer: number; fixed: TerminalCell; dx: number; dy: number; x: number; y: number; frame: number; last: number; carry: number};
 
@@ -21,12 +23,12 @@ export default function TerminalSelectionTools({adapter, handles, onCopy, onDone
   const done = useRef(onDone);
   done.current = onDone;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let frame = 0;
     const place = () => {
       frame = 0;
       const range = adapter.getSelection()?.range, rect = adapter.screenBounds(), {columns, rows} = adapter.size();
-      if (!range || !rect || !columns || !rows) return;
+      if (!range || !rect?.width || !rect.height || !columns || !rows) return;
       // Handles sit on cell edges: the end handle after the last selected cell.
       const position = {start: range.start, end: {x: range.end.x + 1, y: range.end.y}};
       const width = rect.width / columns, height = rect.height / rows, top = adapter.viewport().top;
@@ -54,6 +56,8 @@ export default function TerminalSelectionTools({adapter, handles, onCopy, onDone
       else schedule();
     }, ['selection', 'viewport', 'geometry']);
     window.addEventListener('resize', schedule);
+    // The first frame must not expose a Copy button at the default viewport origin; without bounds the controls stay parked offscreen.
+    place();
     schedule();
     return () => {
       cancelAnimationFrame(frame);
@@ -146,13 +150,13 @@ export default function TerminalSelectionTools({adapter, handles, onCopy, onDone
   }
   const handle = (which: Handle) => <div ref={which === 'start' ? start : end} role="button" tabIndex={-1}
     aria-label={t(which === 'start' ? 'terminalSelectionStart' : 'terminalSelectionEnd')} data-selection-handle={which} data-edge-gestures-ignore="" {...grab(which)}
-    style={{position: 'fixed', left: 0, top: 0, zIndex: 1000, width: HANDLE, height: HANDLE, touchAction: 'none', cursor: 'grab',
+    style={{position: 'fixed', left: 0, top: 0, transform: PARKED, zIndex: 1000, width: HANDLE, height: HANDLE, touchAction: 'none', cursor: 'grab',
       borderRadius: which === 'start' ? '50% 0 50% 50%' : '0 50% 50% 50%', background: 'var(--theme-accent, #7aa2f7)', opacity: .9}} />;
   return <>
     {handles && handle('start')}
     {handles && handle('end')}
     <div ref={bar} className="terminal-selection-tools" role="toolbar" data-edge-gestures-ignore="" aria-label={t('terminalSelectionTools')} onPointerDown={event => event.preventDefault()}
-      style={{position: 'fixed', left: 0, top: 0, zIndex: 1001, display: 'flex', gap: 4, padding: 4, borderRadius: 8}}>
+      style={{position: 'fixed', left: 0, top: 0, transform: PARKED, zIndex: 1001, display: 'flex', gap: 4, padding: 4, borderRadius: 8}}>
       <button type="button" onClick={() => copyAndClose(adapter.selectedText())}>{t('terminalCopy')}</button>
       <button type="button" onClick={() => adapter.selectAll()}>{t('terminalSelectAll')}</button>
       <button type="button" onClick={() => {
