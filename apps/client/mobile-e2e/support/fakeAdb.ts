@@ -76,6 +76,7 @@ if (command === 'settings') {
   if (verb === 'put') state.settings[name] = value; else delete state.settings[name];
   done();
 }
+if (command === 'am') done();
 if (command === 'ime') { state.settings['secure.default_input_method'] = rest[1]; done(); }
 if (command === 'pm') { state.permissions[rest[4]] = rest[0] === 'grant'; done(); }
 if (command === 'dumpsys') {

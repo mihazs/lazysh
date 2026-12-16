@@ -47,6 +47,17 @@ export const setImeWithHardKeyboard = (adb: Adb, value: string) => putSetting(ad
 export const imeWithHardKeyboard = (adb: Adb) => read(adb, 'settings', 'get', 'secure', IME_WITH_HARD_KEYBOARD);
 export const setRotation = (adb: Adb, user: string, auto: string) =>
   Promise.all([putSetting(adb, 'system', 'user_rotation', user), putSetting(adb, 'system', 'accelerometer_rotation', auto)]);
+/** Packages that are never ours to stop: the app itself, the system server and the shell the person starts from. */
+const KEEP_RUNNING = /^(android|com\.android\.systemui)$|launcher/;
+/**
+ * Stops an app the test handed the screen to (a browser a link opened), so it neither stays in front of the next spec nor
+ * keeps loading pages in the background. Returns false for a package that must keep running.
+ */
+export async function forceStop(adb: Adb, pkg: string) {
+  if (pkg === APP_PACKAGE || KEEP_RUNNING.test(pkg)) return false;
+  await shell(adb, 'am', 'force-stop', pkg);
+  return true;
+}
 export const setPermission = (adb: Adb, permission: string, granted: boolean) =>
   shell(adb, 'pm', granted ? 'grant' : 'revoke', '--user', '0', APP_PACKAGE, permission);
 

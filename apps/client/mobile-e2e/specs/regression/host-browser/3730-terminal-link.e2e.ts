@@ -4,9 +4,9 @@ import {$, browser, expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
 import Preferences from '../../../pageobjects/components/preferences.component';
 import Terminal from '../../../pageobjects/terminal.page';
-import {resetApp} from '../../../support/app';
+import {resetApp, stopForeignApps} from '../../../support/app';
 import {inNative, inWebView} from '../../../support/contexts';
-import {adbFor} from '../../../support/device';
+import {adbFor, APP_PACKAGE} from '../../../support/device';
 import {holdAt, screenBox, screenBoxGeometry} from '../../../support/gestures';
 import {keyboardShown, keyboardTop, withKeyboardWindow} from '../../../support/softKeyboard';
 import {reversePort} from '../../../support/webdav';
@@ -44,6 +44,8 @@ async function enableHostBrowser() {
 
 describe('#3730 the Android host browser link', () => {
   let host: string, url: string, removeReverse: (() => Promise<void>) | undefined;
+  // Every package that took the screen from the app (the system browser, or a chooser): the next spec must not meet it.
+  const foreign = new Set<string>();
   withKeyboardWindow();
   before(async () => {
     await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
@@ -58,9 +60,12 @@ describe('#3730 the Android host browser link', () => {
     await browser.waitUntil(async () => (await Terminal.text(host)).split('\n').some(row => row.trim() === url));
   });
   after(async () => {
-    try { await resetApp(); } finally {
-      try { await removeReverse?.(); } finally {
-        await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+    // Each step runs even when the one before failed: stop the browser, bring the app back with its WebView, drop the reverse, close the server.
+    try { await stopForeignApps(foreign); } finally {
+      try { await resetApp(); } finally {
+        try { await removeReverse?.(); } finally {
+          await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+        }
       }
     }
   });
@@ -126,10 +131,15 @@ describe('#3730 the Android host browser link', () => {
       await confirm.$('button=Open').click();
     });
     await inNative(async () => {
-      await browser.waitUntil(async () => androidVisits.has(devicePath) && await browser.getCurrentPackage() !== 'app.lazysh.client',
-        {timeout: 30_000, timeoutMsg: 'The Android browser did not request the confirmed page'});
+      try {
+        await browser.waitUntil(async () => androidVisits.has(devicePath) && await browser.getCurrentPackage() !== APP_PACKAGE,
+          {timeout: 30_000, timeoutMsg: 'The Android browser did not request the confirmed page'});
+      } finally {
+        const opened = await browser.getCurrentPackage();
+        if (opened !== APP_PACKAGE) foreign.add(opened);
+      }
       await browser.back();
-      await browser.waitUntil(async () => await browser.getCurrentPackage() === 'app.lazysh.client');
+      await browser.waitUntil(async () => await browser.getCurrentPackage() === APP_PACKAGE);
     });
   });
 });
