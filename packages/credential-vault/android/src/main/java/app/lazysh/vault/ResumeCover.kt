@@ -74,6 +74,7 @@ internal class ResumeCover(private var activity: Activity) {
     fun register(channel: Channel) { events = channel; unlock?.isEnabled = true; if (ready) send("ready") }
     fun apply(covered: Boolean, enabled: Boolean, generation: Long, nativeGeneration: Long): Boolean {
         if (!ready || !gate.apply(covered, enabled, generation, nativeGeneration)) return false
+        if (!covered) failed = false
         render(); return true
     }
     fun relabel() = relabel(NativeUiLocale.presentationContext(activity))
