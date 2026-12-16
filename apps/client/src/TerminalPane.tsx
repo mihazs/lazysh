@@ -897,13 +897,17 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       return value;
     });
     setModifierInput((output?.available ?? false) || !!adapter.setInputModifier);
-    const resizeRemote = ({cols, rows}: {cols: number; rows: number}) => {
-      if (session.connected && !owner.disposed && inputOwner.current === owner && mounted.current && access.current())
-        void api.resize(session.id, cols, rows).catch(error => reportError(captureUiError(error)));
+    const ownsResize = () => session.connected && !owner.disposed && inputOwner.current === owner && mounted.current && access.current();
+    const resizeRemote = ({cols, rows}: {cols: number; rows: number}, onRejected?: () => void) => {
+      if (ownsResize()) void api.resize(session.id, cols, rows).catch(error => {
+        if (onRejected && ownsResize() && session.id.startsWith('local:') && error && typeof error === 'object' &&
+            'kind' in error && error.kind === 'backpressure') onRejected();
+        reportError(captureUiError(error));
+      });
     };
     // Authoritative Mosh parser resizes never echo back to the server.
     const size = session.moshResize ? session.moshResize.onResizeIntent(resizeRemote)
-      : adapter.subscribe(event => {if (event.type === "resizeIntent") resizeRemote({cols: event.size.columns, rows: event.size.rows});}, ["resizeIntent"]);
+      : adapter.subscribe(event => {if (event.type === "resizeIntent") resizeRemote({cols: event.size.columns, rows: event.size.rows}, event.onRejected);}, ["resizeIntent"]);
     const fitTerminal = () => {
       // Keep at least one measured row while the composer yields its remaining room.
       const rowHeight = adapter.layoutRowHeight();

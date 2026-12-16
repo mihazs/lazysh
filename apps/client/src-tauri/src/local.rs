@@ -2,7 +2,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use crate::app_lock::AccessState;
 use crate::app_lock::{AccessLease, Guarded, GuardedError};
-use crate::ssh::SshEvent;
+use crate::ssh::{SshError, SshEvent};
 type AccessResult<T> = Result<Guarded<T>, GuardedError<String>>;
 use serde::Serialize;
 use tauri::{ipc::Channel, State};
@@ -262,7 +262,7 @@ pub async fn local_resize(
     session_id: String,
     cols: u32,
     rows: u32,
-) -> AccessResult<()> {
+) -> crate::ssh::AccessResult<()> {
     lease
         .run(async {
             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -272,7 +272,10 @@ pub async fn local_resize(
             #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
             {
                 let _ = (state, session_id, cols, rows);
-                Err("Local terminals require the desktop app".into())
+                Err(SshError::new(
+                    "unsupported",
+                    "Local terminals require the desktop app",
+                ))
             }
         })
         .await
@@ -1766,14 +1769,27 @@ mod desktop {
         cols: u32,
         rows: u32,
         lease: AccessLease,
-    ) -> Result<(), String> {
-        size(cols, rows)?;
-        let session = state.0.session(id)?;
+    ) -> crate::ssh::Result<()> {
+        size(cols, rows).map_err(|message| SshError::new("invalid_size", message))?;
+        let session = state
+            .0
+            .session(id)
+            .map_err(|message| SshError::new("disconnected", message))?;
         session
             .input
             .try_send(Input::Resize(cols, rows, lease))
-            .map_err(|_| "Local terminal input queue is full or disconnected".to_string())?;
-        session.core.resize(cols, rows)
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => {
+                    SshError::new("backpressure", "Local terminal input queue is full")
+                }
+                mpsc::error::TrySendError::Closed(_) => {
+                    SshError::new("disconnected", "Local terminal input queue is closed")
+                }
+            })?;
+        session
+            .core
+            .resize(cols, rows)
+            .map_err(|message| SshError::new("native_terminal", message))
     }
     pub fn ack(state: &LocalState, id: &str, bytes: u32) -> Result<(), String> {
         let session = state.0.session(id)?;

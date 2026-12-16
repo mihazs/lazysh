@@ -2288,6 +2288,73 @@ it('covers the output while composing without fitting the terminal, then fits on
   }finally{width.mockRestore();}
 });
 
+it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired'] as const)(
+  'fits a native local pane after its previous resize was %s', async outcome => {
+    let pixels = 650;
+    vi.stubGlobal('devicePixelRatio', 2.625);
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(412);
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() =>
+      new DOMRect(0, 0, 1082 / window.devicePixelRatio, pixels / window.devicePixelRatio));
+    let observed: (() => void) | undefined;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly callback: () => void) {}
+      observe(target: Element) {
+        if (target.classList.contains('terminal-canvas')) observed ??= this.callback;
+      }
+      disconnect() { if (observed === this.callback) observed = undefined; }
+    });
+    let admit!: () => void, refuse!: (error: unknown) => void;
+    const first = new Promise<void>((resolve, reject) => { admit = resolve; refuse = reject; });
+    mocks.invoke.mockResolvedValue({});
+    const adapter = await openNativeTerminalAdapter(createHeadlessCore({columns:49,rows:14,feed:false}), {
+      cell: async () => ({width:22,height:44}),
+    });
+    const reportError = vi.fn();
+    const session = {id:'local:resize',name:'Owned local',connected:true,adapter} as unknown as LiveSession;
+    const pane = <TerminalPane session={session} active reportError={reportError} />;
+    const fit = () => act(() => { expect(observed).toBeDefined(); observed!(); });
+
+    try {
+      const view = render(pane);
+      await waitFor(() => expect(adapter.proposeSize()).toEqual({columns:49,rows:14}));
+      mocks.resize.mockClear().mockImplementationOnce(() => first);
+      pixels = 1254;
+      fit();
+      expect(mocks.resize.mock.calls).toEqual([['local:resize',49,28]]);
+      if (outcome === 'superseded') {
+        pixels = 1424;
+        fit();
+        expect(mocks.resize).toHaveBeenLastCalledWith('local:resize',49,32);
+        pixels = 1254;
+        fit();
+        expect(mocks.resize).toHaveBeenLastCalledWith('local:resize',49,28);
+      } else if (outcome === 'retired') {
+        view.unmount();
+        render(pane);
+      }
+      const sent = mocks.resize.mock.calls.length;
+      expect(sent).toBe(outcome === 'superseded' ? 3 : 1);
+      await act(async () => {
+        if (outcome === 'admitted') admit();
+        else if (outcome === 'uncertain') refuse({kind:'native_terminal',message:'Outcome unknown'});
+        else refuse({kind:'backpressure',message:'Local terminal input queue is full'});
+      });
+      expect(mocks.resize).toHaveBeenCalledTimes(sent);
+
+      fit();
+      const expected = sent + (outcome === 'refused' ? 1 : 0);
+      expect(mocks.resize).toHaveBeenCalledTimes(expected);
+      if (outcome === 'refused') expect(mocks.resize).toHaveBeenLastCalledWith('local:resize',49,28);
+      fit();
+      expect(mocks.resize).toHaveBeenCalledTimes(expected);
+    } finally {
+      cleanup();
+      width.mockRestore();
+      rect.mockRestore();
+      await adapter.dispose();
+    }
+  });
+
 it('keeps ordinary non-Mosh fits and resize notifications on the stock path',async()=>{
   const width=vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400);let resize!:(size:{cols:number;rows:number})=>void;
   terminal.onResize=callback=>{resize=callback;return{dispose(){}};};
