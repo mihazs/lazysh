@@ -73,10 +73,14 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
   function align(behavior: ScrollBehavior) {
     const node = track.current;
     if (!node || !node.clientWidth) return;
-    const left = currentRef.current * node.clientWidth;
-    if (Math.abs(node.scrollLeft - left) < 1) return;
-    turning.current = behavior === 'smooth' ? {index: currentRef.current, until: performance.now() + TURN_MS} : null;
-    if (node.scrollTo) node.scrollTo({left, behavior});
+    const index = currentRef.current;
+    const left = index * node.clientWidth;
+    const atTarget = Math.abs(node.scrollLeft - left) < 1;
+    if (atTarget && (!turning.current || turning.current.index === index)) return;
+    // A newer selection can still need to cancel an earlier scroll when the offset has not moved.
+    const scrollBehavior = atTarget ? 'auto' : behavior;
+    turning.current = scrollBehavior === 'smooth' ? {index, until: performance.now() + TURN_MS} : null;
+    if (node.scrollTo) node.scrollTo({left, behavior: scrollBehavior});
     else node.scrollLeft = left;
   }
 
