@@ -9746,6 +9746,27 @@ class NativeWorkspaceTest {
         assertEquals(null to 10L, observed)
     }
 
+    private fun awaitDpadNeutralOutline(read: () -> String) {
+        while (true) {
+            when (read()) {
+                "true" -> return
+                "false" -> Thread.sleep(10)
+                else -> error("Owned D-pad neutral outline read unavailable for its original DOM owner")
+            }
+        }
+    }
+
+    @Test fun dpadNeutralOutlineStopsAtUnavailableReadback() {
+        val settling = ArrayDeque(listOf("false", "true"))
+        awaitDpadNeutralOutline { settling.removeFirst() }
+        assertTrue(settling.isEmpty())
+
+        val unavailable = ArrayDeque(listOf("null", "true"))
+        val failure = runCatching { awaitDpadNeutralOutline { unavailable.removeFirst() } }.exceptionOrNull()
+        assertEquals("Owned D-pad neutral outline read unavailable for its original DOM owner", failure?.message)
+        assertEquals(listOf("true"), unavailable.toList())
+    }
+
     @Test fun dpadReadBoundsQueuedMissingLateAndStaleCallbacks() {
         var clock = 0L
         fun immediate() = DpadRead(100, { it.run(); true }, { clock })
@@ -10345,7 +10366,8 @@ class NativeWorkspaceTest {
                 }
                 currentPhase="neutral"
                 dispatch(android.view.MotionEvent.ACTION_MOVE)
-                while(heldRead("(()=>{const buttons=document.querySelectorAll('.terminal-dpad button[data-dpad-direction]');return buttons.length===4&&Array.from(buttons).every(x=>!x.style.outline);})()", measure = true)!="true")Thread.sleep(10)
+                val neutralOutline = "(()=>{const buttons=document.querySelectorAll('.terminal-dpad button[data-dpad-direction]');return buttons.length===4&&Array.from(buttons).every(x=>!x.style.outline);})()"
+                awaitDpadNeutralOutline { heldRead(neutralOutline, measure = true) }
                 markPhase(currentPhase)
                 pause("neutral-settle");stopped=counts();pause("neutral-stability")
                 assertArrayEquals("Dead-zone output must stop",stopped,counts())
