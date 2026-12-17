@@ -3,8 +3,9 @@
 //! use redacted Debug; errors contain finite codes only.
 
 use super::codex_async_question::{
-    async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
-    async_queue_seen, async_text_draft_seen, async_text_seen, AsyncOtherCaret,
+    async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
+    async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
+    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
 };
 use super::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -414,8 +415,8 @@ impl Input {
                 seen_valid(seen) && async_navigation_seen(seen, false)
             }
             Self::ClearAsyncQuestion { seen } => seen_valid(seen) && async_text_draft_seen(seen),
-            Self::EditAsyncOther { seen, .. } => {
-                seen_valid(seen) && async_edited_other(seen).is_some()
+            Self::EditAsyncOther { key, seen } => {
+                seen_valid(seen) && async_editor_accepts_edit(seen, *key == OtherEditKey::Submit)
             }
             Self::PickBlockingQuestion { rows, enter, seen } => {
                 seen_valid(seen)
@@ -496,7 +497,11 @@ impl Input {
     /// Selected Other needs a fresh styled empty-editor proof before any text.
     pub(crate) fn other_text(&self) -> Option<(&[String], &str)> {
         match self {
-            Self::TypeAsyncQuestion { seen, text } if async_other_seen(seen) => Some((seen, text)),
+            Self::TypeAsyncQuestion { seen, text }
+                if async_editor_text_requires_proof(seen, text) =>
+            {
+                Some((seen, text))
+            }
             _ => None,
         }
     }
@@ -1091,7 +1096,7 @@ guard_parameters! { ObserveAsyncOtherParams {
 
 impl ObserveAsyncOtherParams {
     pub(crate) fn valid(&self) -> bool {
-        seen_valid(&self.seen) && async_edited_other(&self.seen).is_some()
+        seen_valid(&self.seen) && async_editable_editor(&self.seen).is_some()
     }
 }
 
@@ -1107,7 +1112,7 @@ pub(crate) fn observed_empty_other_for_text(
     text: &str,
 ) -> bool {
     let width = usize::from(snapshot.width);
-    super::codex_async_question::async_other_text_fits(seen, text, width)
+    async_editor_text_fits(seen, text, width)
         && observed_async_other(snapshot, seen).is_some_and(|editor| editor.value.is_empty())
 }
 
