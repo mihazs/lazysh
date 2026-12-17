@@ -741,13 +741,16 @@ it.each([true,false])('offers a local terminal the Agent view only when its targ
   expect(mocks.api.connectLocal).toHaveBeenCalledTimes(1);expect(mocks.api.disconnect).not.toHaveBeenCalled();
 });
 
-it('opens New agent of a local terminal as a new local terminal tab that shows its Agent view',async()=>{
+it.each([
+  {platform:'POSIX',nativeWindows:false,folder:'/work/app',draft:undefined},
+  {platform:'Windows shim',nativeWindows:true,folder:String.raw`C:\work\app`,draft:'Keep this prompt in Agent view'},
+])('opens New agent of a local $platform terminal in the child Agent view',async({nativeWindows,folder,draft})=>{
   mocks.invoke.mockImplementation(async(command:string)=>{
     switch(command) {
       case 'local_capability':return {available:true,reason:'Local desktop shell',targets:[{id:'default',tools:{companion:true}}]};
       case 'agent_snapshot':return {schemaVersion:1,sessions:[]};
-      case 'herdr_agent_kinds':return [{kind:'codex',label:'Codex',executable:'codex',prompt:true,installed:true}];
-      case 'terminal_launch_plan':return {steps:[{stage:'terminal',argv:['sh'],command:"'sh' '-c'"}]};
+      case 'herdr_agent_kinds':return [{kind:'codex',label:'Codex',executable:nativeWindows?'codex.cmd':'codex',prompt:!nativeWindows,installed:true,...(nativeWindows?{nativeWindows,shim:true}:{})}];
+      case 'terminal_launch_plan':return {steps:[{stage:'terminal',argv:['codex'],command:'codex'}]};
       case 'terminal_launch_prepare':return {};
       default:return false;
     }
@@ -759,12 +762,18 @@ it('opens New agent of a local terminal as a new local terminal tab that shows i
   await screen.findByText('Live SSH terminal');
   await user.click(await screen.findByTestId('session-view-agent'));
   const parent=await screen.findByRole('region',{name:'Agent view'},{timeout:5000});
-  const request=await launchCodexInFolder(user,parent,'/work/app',()=>expect(mocks.api.agentTerminal).not.toHaveBeenCalled());
+  const request=await launchCodexInFolder(user,parent,folder,()=>expect(mocks.api.agentTerminal).not.toHaveBeenCalled(),draft);
   await waitFor(()=>expect(mocks.api.agentTerminal).toHaveBeenCalledExactlyOnceWith('local:desktop',request,expect.any(Function)));
   // The folder is prepared on this device, then the agent runs alone in a tab of its own that opens on its Agent view.
   expect(mocks.invoke.mock.calls.filter(([command])=>command==='terminal_launch_prepare').map(([,args])=>args)).toEqual([{sessionId:'local:desktop',request}]);
   await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
   expect(screen.getAllByRole('tab')[1].getAttribute('aria-selected')).toBe('true');
+  if(draft){
+    expect(await screen.findByRole('textbox',{name:'Unsent initial prompt'})).toHaveProperty('value',draft);
+    act(()=>{mocks.api.agentTerminal.mock.calls[0][2]({type:'closed',message:'The shim exited'});});
+    expect(await screen.findByRole('textbox',{name:'Unsent initial prompt'})).toHaveProperty('value',draft);
+    expect(mocks.api.agentTerminal).toHaveBeenCalledTimes(1);
+  }
   expect(mocks.api.connectLocal).toHaveBeenCalledTimes(1);expect(mocks.api.connect).not.toHaveBeenCalled();
 });
 

@@ -7,6 +7,100 @@ use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
 
+#[test]
+fn windows_launch_preserves_typed_arguments_and_does_not_change_posix_validation() {
+    let request: CreateRequest = serde_json::from_value(serde_json::json!({
+        "target":{"type":"directory","label":"Work","directory":r"C:\My work & notes","create":true},
+        "terminalId":"0123456789abcdef0123456789abcdef",
+        "agent":{"kind":"codex","name":"codex-owned","args":["--model","owned model"],"prompt":"A & B\nsecond line"},
+    })).unwrap();
+    let launch = windows_terminal_launch(&request).unwrap();
+    assert_eq!(launch.directory, r"C:\My work & notes");
+    assert_eq!(launch.executable, "codex");
+    assert_eq!(
+        launch.args,
+        ["--model", "owned model", "A & B\nsecond line"]
+    );
+    assert_eq!(launch.terminal_id, Some("0123456789abcdef0123456789abcdef"));
+    assert!(launch.create && launch.has_shim_options);
+    assert!(launch.worktree.is_none());
+    assert!(terminal_words(&request).is_err());
+}
+
+#[test]
+fn windows_launch_checks_drive_paths_and_preserves_git_worktree_words() {
+    for path in [
+        r"C:relative",
+        r"\rooted",
+        r"\\server\share\repo",
+        r"\\?\C:\device",
+        r"C:\repo\..\elsewhere",
+        "C:/repo/./other",
+        "C:/repo/file:stream",
+    ] {
+        assert!(windows_launch_path(path).is_err(), "{path:?}");
+    }
+    let request: CreateRequest = serde_json::from_value(serde_json::json!({
+        "target":{"type":"worktree","repository":"D:/dev/Main repo","branch":"feature/branch","base":"main","path":r"D:\dev\worktrees\ship it"},
+        "agent":{"kind":"claude","name":"claude-owned","prompt":"A retained prompt"}
+    })).unwrap();
+    let launch = windows_terminal_launch(&request).unwrap();
+    assert_eq!(launch.directory, r"D:\dev\worktrees\ship it");
+    assert_eq!(
+        launch.worktree,
+        Some([
+            "D:/dev/Main repo",
+            "feature/branch",
+            r"D:\dev\worktrees\ship it",
+            "main"
+        ])
+    );
+    assert_eq!(launch.args, ["A retained prompt"]);
+    assert!(!launch.create);
+    assert!(launch.terminal_id.is_none());
+    assert!(launch.has_shim_options);
+}
+
+#[test]
+fn windows_repository_reads_drive_paths_and_crlf_from_git() {
+    let mut remote = Scripted {
+        replies: [
+            (0, "C:/My repo\r\n".into()),
+            (0, "main\r\n".into()),
+            (
+                0,
+                "worktree C:/My repo\0branch refs/heads/main\0\0worktree C:/Other repo\0\0".into(),
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let result = now(repository_paths(&mut remote, r"C:\My repo\src", true)).unwrap();
+    assert_eq!(result.root, "C:/My repo");
+    assert_eq!(result.head, "main");
+    assert_eq!(result.worktrees, ["C:/My repo", "C:/Other repo"]);
+    assert_eq!(remote.calls[0][2], r"C:\My repo\src");
+}
+
+#[test]
+fn windows_launch_checks_terminal_identity_and_marks_resume_as_a_shim_option() {
+    let mut value = serde_json::json!({
+        "target":{"type":"directory","label":"Work","directory":"C:/work"},
+        "terminalId":"invalid",
+        "agent":{"kind":"claude","name":"claude-owned","resume":"019aaaaa-0000-7000-8000-000000000000"}
+    });
+    let request = serde_json::from_value(value.clone()).unwrap();
+    assert!(windows_terminal_launch(&request).is_err());
+    value["terminalId"] = "0123456789abcdef0123456789abcdef".into();
+    let request = serde_json::from_value(value).unwrap();
+    let launch = windows_terminal_launch(&request).unwrap();
+    assert_eq!(
+        launch.args,
+        ["--resume", "019aaaaa-0000-7000-8000-000000000000"]
+    );
+    assert!(launch.has_shim_options);
+}
+
 /// Runs each step exactly as the SSH exec channel would: the login shell gets
 /// `-c <script>`.
 #[cfg(unix)]
@@ -1129,7 +1223,7 @@ fn a_resume_launch_runs_the_agents_own_resume_command_in_the_new_pane() {
         let mut child = resumed(kind, none.clone());
         let identity = "0123456789abcdef0123456789abcdef";
         child.terminal_id = Some(identity.into());
-        let terminal = terminal_launch_plan(child).unwrap();
+        let terminal = posix_terminal_plan(child).unwrap();
         let launch = &terminal.steps.last().unwrap().argv;
         assert_eq!(
             launch[launch.len() - 4..],
@@ -1412,7 +1506,7 @@ fn a_launch_reports_the_new_pane_and_keeps_what_it_created_when_the_pane_fails()
 }
 
 fn terminal_plan(request: CreateRequest) -> Result<Vec<(&'static str, Vec<String>)>> {
-    let plan = terminal_launch_plan(request)?;
+    let plan = posix_terminal_plan(request)?;
     Ok(plan.steps.into_iter().map(|s| (s.stage, s.argv)).collect())
 }
 
@@ -1439,7 +1533,7 @@ fn a_terminal_plan_ends_with_one_sh_whose_arguments_are_the_folder_and_the_agent
         ]
     );
     // The review shows the argv exactly as the host's login shell will read it.
-    let shown = terminal_launch_plan(hostile_launch()).unwrap().steps;
+    let shown = posix_terminal_plan(hostile_launch()).unwrap().steps;
     assert_eq!(
         shown[2].command,
         "'sh' '-c' 'cd \"$1\" && shift && exec \"$@\"' 'sh' '/srv/it'\\''s #{y};' 'claude' 'say '\\''hi'\\''\n$(id);'"
@@ -1484,7 +1578,7 @@ fn a_terminal_launch_exports_its_identifier_to_the_agent_and_no_other_launch_acc
         ])
     );
     // The review shows the identifier, and the command the new terminal runs carries it.
-    let shown = terminal_launch_plan(identified(TERMINAL_ID)).unwrap().steps;
+    let shown = posix_terminal_plan(identified(TERMINAL_ID)).unwrap().steps;
     assert!(shown[2]
         .command
         .contains(&format!("'LAZYSH_TERMINAL={TERMINAL_ID}'")));
