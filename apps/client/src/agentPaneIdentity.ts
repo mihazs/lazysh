@@ -4,8 +4,8 @@ import type {AgentSession} from './AgentPanel';
 const SESSION_ENDED='Session ended';
 /** `tmux:<label>` or `rmux:<label>` of the server a display is attached to, the form the companion records as `paneServer`. */
 export const attachedPaneServer=(attached?:{kind:string;tmuxServer?:string}):string|undefined=>attached && (attached.kind==='tmux' || attached.kind==='rmux') ? `${attached.kind}:${attached.tmuxServer??'default'}` : undefined;
-/** A report from a companion that records no server (an older one) belongs to the attached server; a report that names another server never does, whatever its pane id. */
-export const onServer=(row:{paneServer?:string},server:string|undefined)=>row.paneServer===undefined || row.paneServer===server;
+/** An unscoped legacy report can belong to tmux, but never establishes an rmux server. Other explicit servers never match. */
+export const onServer=(row:{paneServer?:string},server:string|undefined)=>row.paneServer===server || (row.paneServer===undefined && !server?.startsWith('rmux:'));
 /** The agent a tmux pane runs: the newest companion hook report carrying that pane's `TMUX_PANE`, null when there is none or its session has ended. */
 export function paneAgent(reports:readonly AgentSession[],pane:string,server?:string):string|null {
   const newest=reports.find(row=>row.paneId===pane && onServer(row,server));
