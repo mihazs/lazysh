@@ -406,7 +406,16 @@ async fn rpc<T: Serialize>(
     match route {
         Route::Ssh(handle) => {
             Box::pin(ssh_exchange(
-                handle, name, lease, cancel, &body, deadline, reply,
+                handle,
+                SshRpc {
+                    name,
+                    method,
+                    body: &body,
+                },
+                lease,
+                cancel,
+                deadline,
+                reply,
             ))
             .await
         }
@@ -417,22 +426,34 @@ async fn rpc<T: Serialize>(
         }
     }
 }
+struct SshRpc<'a> {
+    name: &'a str,
+    method: &'static str,
+    body: &'a [u8],
+}
 async fn ssh_exchange(
     handle: &Arc<SshHandle>,
-    name: &str,
+    rpc: SshRpc<'_>,
     lease: &AccessLease,
     cancel: &mut watch::Receiver<bool>,
-    body: &[u8],
     deadline: tokio::time::Instant,
     reply: &mut Option<&mut oneshot::Sender<Result<Reply>>>,
 ) -> WireOutcome<WireResult> {
     // The connection's captured Herdr, never another one, runs every owned RPC.
-    let command = crate::herdr_backend::resolve_cached(handle, &command(name, false))
+    let command = crate::herdr_backend::resolve_cached(handle, &command(rpc.name, false))
         .map_err(|_| Fault::Unavailable)?;
+    let open = async {
+        if rpc.method == "lazysh.guard.prepare" {
+            ssh::open_herdr_prepare_channel(handle, lease, deadline).await
+        } else {
+            ssh::open_owned_channel(handle, lease, deadline).await
+        }
+    };
     let mut channel = tokio::select! { biased;
+        _ = lease.cancelled() => return Err(Fault::Stale),
         _ = cancel.changed() => return Err(Fault::Unavailable),
         _ = abandoned(reply) => return Err(Fault::Stale),
-        result = ssh::open_owned_channel(handle, lease, deadline) => result.map_err(|_| Fault::Unavailable)?,
+        result = open => result.map_err(|_| Fault::Unavailable)?,
     };
     let work = async {
         lease.check().map_err(|_| Fault::Stale)?;
@@ -441,7 +462,7 @@ async fn ssh_exchange(
             .await
             .map_err(|_| Fault::Unavailable)?;
         lease.check().map_err(|_| Fault::Stale)?;
-        channel.data(body).await.map_err(|_| Fault::Uncertain)?;
+        channel.data(rpc.body).await.map_err(|_| Fault::Uncertain)?;
         channel.eof().await.map_err(|_| Fault::Uncertain)?;
         let mut output = Zeroizing::new(Vec::new());
         let mut errors = Zeroizing::new(Vec::new());
