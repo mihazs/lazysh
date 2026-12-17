@@ -67,12 +67,13 @@ const alternateHold = 500;
 
 export {terminalWebUrl};
 
-export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, inlineHerdrSwitch = false, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false }: {
+export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, inlineHerdrSwitch = false, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false, agentsNavigationAvailable = !session.local }: {
   session: LiveSession;
   active: boolean;
   /** Shown beside the Agent view while a swipe moves between them, without becoming the active terminal. */
   swiping?: boolean;
   herdrNavigationOnly?: boolean;
+  agentsNavigationAvailable?: boolean;
   /** The Host browser tool is on for this session: a link may open there. */
   hostBrowserOffered?: boolean;
   /** Activated by the user opening this terminal to type, which may raise the soft keyboard; navigating to a terminal never does. */
@@ -715,7 +716,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     if (activeRef.current && mounted.current && access.current() && !document.hidden && !document.querySelector('[role="dialog"][aria-modal="true"]')) runGesture(preferences.bodyGestures[depth], depth);
   };
   // Without a pull action the header keeps its native touch scrolling.
-  const pulls = (['pullShallow', 'pullDeep'] as const).some(depth => resolveGesture(preferences.bodyGestures[depth], depth, multiplexer, session.local) !== "none");
+  const pulls = (['pullShallow', 'pullDeep'] as const).some(depth => resolveGesture(preferences.bodyGestures[depth], depth, multiplexer, agentsNavigationAvailable) !== "none");
   useEffect(() => {
     const header = controlsTarget?.closest('header');
     if (!header || !active || preferences.screenReader || !pulls) return;
@@ -757,7 +758,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       setPull(null);
     };
   }, [controlsTarget, active, preferences.screenReader, session.id, pulls]);
-  const pullAction = pull ? resolveGesture(preferences.bodyGestures[pull], pull, multiplexer, session.local) : "none";
+  const pullAction = pull ? resolveGesture(preferences.bodyGestures[pull], pull, multiplexer, agentsNavigationAvailable) : "none";
 
   useEffect(() => {
     const element = container.current;
@@ -1206,7 +1207,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     followLive();
   }
   function runGesture(requested: GestureAction, slot?: GestureSlot, keys = slot ? preferences.gestureChords[slot] : undefined) {
-    const action = resolveGesture(requested, slot, multiplexer, session.local);
+    const action = resolveGesture(requested, slot, multiplexer, agentsNavigationAvailable);
     if (isMultiplexerAction(action)) {runMultiplexer(action); return;}
     const zellijActions = {nextZellijTab:'nextTab',previousZellijTab:'previousTab',nextZellijPane:'nextPane',previousZellijPane:'previousPane'} as const;
     if (Object.hasOwn(zellijActions, action)) {
@@ -1283,7 +1284,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   }
   /** In a multiplexer the pinch runs its configured action once; elsewhere it resizes terminal text. */
   function pinch(scale: number, start: NonNullable<typeof gesture.current>) {
-    const resolved = multiplexer ? resolveGesture(preferences.bodyGestures.pinch, "pinch", multiplexer) : "fontSize";
+    const resolved = multiplexer ? resolveGesture(preferences.bodyGestures.pinch, "pinch", multiplexer, agentsNavigationAvailable) : "fontSize";
     if (resolved === "fontSize") {
       if (!preferences.pinchZoom || Math.abs(scale - 1) < pinchResize) return false;
       const fontSize = Math.max(10, Math.min(32, Math.round(start.fontSize * scale)));
@@ -1362,7 +1363,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     // Icons and arrows carry no text, and a locked modifier shows its lock as an icon, so each names itself for assistive technology.
     const name = key === "attach" ? t("terminalAttach") : key === "keyboard" ? t("terminalKeyboardToggle")
       : labels[key] ? t(arrowLabelKeys[key as keyof typeof arrowLabelKeys]) : Icon ? toolbarKeyLabel(key) : locked ? `${toolbarKeyLabel(key)} · ${t("terminalLock")}` : undefined;
-    return <button key={key} disabled={(!session.connected && key !== "dpad") || (modifier && !modifierInput) || (key === "attach" && !onOpenAttachments) || (key === "agents" && session.local) || (key === "paste" && (pasteBusy || clipboardPlatform.phase === "loading"))}
+    return <button key={key} disabled={(!session.connected && key !== "dpad") || (modifier && !modifierInput) || (key === "attach" && !onOpenAttachments) || (key === "agents" && !agentsNavigationAvailable) || (key === "paste" && (pasteBusy || clipboardPlatform.phase === "loading"))}
       aria-busy={key === "paste" ? pasteBusy : undefined} aria-pressed={pressed} aria-label={name}
       title={modifier && !modifierInput ? t("terminalModifiersUnavailable") : alternate ? t("terminalKeyAlternate", {action: alternate.keys ?? t(gestureLabelKeys[alternate.action])}) : undefined}
       data-alternate={alternate ? "" : undefined}
