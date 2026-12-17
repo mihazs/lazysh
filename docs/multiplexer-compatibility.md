@@ -177,8 +177,8 @@ implemented without full evidence, *part* means partial.
 | Close | session, window (tab strip), pane | tab yes; pane, session impl → yes #1685 | workspace, tab (#1573), pane | session, window, pane |
 | Split, zoom | yes | yes | yes | yes |
 | Resize | yes | impl → yes #1685 | yes | yes |
-| History | yes | yes | part: Herdr serves the newest 1000 lines | yes (0.10.0) → #1700 |
-| OSC 52 | impl; `set-clipboard` documented → yes #1699 | impl; default → yes #1699 | impl; default over SSH → yes #1699 | no → #1147 |
+| History | yes: `real_tmux_lifecycle_and_literal_names` reads line 1 of 5000 lines ([main Linux runtimes job 153801395815](https://github.com/mihazs/lazysh/actions/runs/49898102739/job/153801395815)) | yes: `real_zellij_lifecycle_and_actions` reads line 1 of 5000 lines (same job) | part: Herdr serves the newest 1000 lines; `real_herdr_history_serves_the_newest_1000_lines_of_the_focused_pane` passed (same job) | yes on the tested 0.10.0: `real_rmux_lifecycle_and_literal_names` reads line 1 of 5000 lines (same job); other versions report History as missing |
+| OSC 52 | yes; `set-clipboard` documented. `e2e/tmux-clipboard.spec.ts` (tmux and rmux) and `e2e/multiplexer-clipboard.spec.ts` (Zellij and Herdr) passed 8 of 8 cases in the same job: a mouse selection and an application OSC 52 each reach the consent prompt | yes; default (same job) | yes; default over SSH (same job) | yes (same job, `e2e/tmux-clipboard.spec.ts` against rmux) |
 | Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145); draft insert without Enter is one host call that checks the pane and pastes (#3185) | guarded yes; stock #655 | no → #1140 |
 | Agent state | companion hooks | hooks, pane link `zellij:<session>:<pane>` (#1146) | native | no → #1146 |
 | Notification opens the pane | part → #1146 | part: the attached session's pane #1690 | part → #1146 | no → #1146 |
