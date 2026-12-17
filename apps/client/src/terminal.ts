@@ -28,6 +28,8 @@ export type LiveSession = {
   attached?: import('./workspace').SessionAttachment;
   /** The `LAZYSH_TERMINAL` identifier of the agent this terminal was launched to run: its Agent view follows the one report that names it. */
   launchedTerminal?: string;
+  /** Prompt held by Agent view until this launch's conversation is identified. */
+  launchDraft?: {text:string;preserve?:true};
 };
 
 export function modifiedTerminalText(data: string, ctrl: boolean, alt: boolean): string {

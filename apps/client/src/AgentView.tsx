@@ -2,13 +2,13 @@ import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
 import {useRewind} from './useRewind';
-import {draftKey} from './agentDrafts';
+import {draftKey,readDraft,saveDraft} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
-import {AgentLaunch,AgentLaunchFlow,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type AgentLaunchRequest} from './HerdrWorkspaceCreateDialog';
+import {AgentLaunch,AgentLaunchFlow,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type OpenTerminal} from './HerdrWorkspaceCreateDialog';
 import AgentStartFolder from './AgentStartFolder';
 import AgentStarting from './AgentStarting';
 import {startingDone,type Starting} from './startingProgress';
@@ -79,11 +79,11 @@ const sameSource = (left: BoundConversation | BoundRecords | undefined, right: B
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes unconfirmed input; native actions use the bound or reviewed launch path. */
-export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, launchedTerminal, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenCompanionUpdate, onOpenTerminal,nativeCodexOffered=false}: {
-  sessionId: string; /** The saved host, whose names for sessions apply; the session itself when absent. */hostKey?: string; shown: boolean; /** The Agent view has the whole window: the app bars around it are hidden. */full?: boolean; onToggleFull?: () => void; tmux: boolean; /** `tmux:<label>` of the attached server: a report of another server is not this terminal's. */paneServer?: string; /** The tmux session the terminal is attached to: the New agent flow opens its windows there. */tmuxSession?: string; /** The Zellij session the terminal is attached to: an agent report that names one of its panes ties the conversation to it. */zellijSession?: string; /** The identifier `LAZYSH_TERMINAL` carried when this terminal was started by New agent without a multiplexer: the one report that names it is this terminal's. */launchedTerminal?: string; herdrSession?: string; herdrLaunch?: boolean; terminalInput?: TerminalInputLabels; /** The session's terminal, whose screen shows a dialog no hook or transcript describes. */ terminal?: ScreenSource; onShowTerminal: () => void;
+export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, launchedTerminal, launchDraft, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenCompanionUpdate, onOpenTerminal,nativeCodexOffered=false}: {
+  sessionId: string; /** The saved host, whose names for sessions apply; the session itself when absent. */hostKey?: string; shown: boolean; /** The Agent view has the whole window: the app bars around it are hidden. */full?: boolean; onToggleFull?: () => void; tmux: boolean; /** `tmux:<label>` of the attached server: a report of another server is not this terminal's. */paneServer?: string; /** The tmux session the terminal is attached to: the New agent flow opens its windows there. */tmuxSession?: string; /** The Zellij session the terminal is attached to: an agent report that names one of its panes ties the conversation to it. */zellijSession?: string; /** The identifier `LAZYSH_TERMINAL` carried when this terminal was started by New agent without a multiplexer: the one report that names it is this terminal's. */launchedTerminal?: string; launchDraft?:import('./terminal').LiveSession['launchDraft']; herdrSession?: string; herdrLaunch?: boolean; terminalInput?: TerminalInputLabels; /** The session's terminal, whose screen shows a dialog no hook or transcript describes. */ terminal?: ScreenSource; onShowTerminal: () => void;
   images?: ReturnType<typeof storedImages>;
   nativeCodexOffered?:boolean;
-  onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;onOpenCompanionUpdate?:()=>void;/** Opens the new terminal session of a New agent launch in a session with no multiplexer. */onOpenTerminal?:(request:AgentLaunchRequest)=>Promise<void>;
+  onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;onOpenCompanionUpdate?:()=>void;/** Opens the new terminal session of a New agent launch in a session with no multiplexer. */onOpenTerminal?:OpenTerminal;
 }) {
   useUi();
   const rmuxFamily = paneServer?.startsWith('rmux:') === true;
@@ -208,6 +208,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         if (!alive || !access.current()) return;
         if (conversation && retained.current && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
         if (conversation && row) rememberBinding(sessionId, {id: row.sessionId, conversation}); else forgetBinding(sessionId);
+        // The launch's unique pane identity owns this draft. Leave a pre-existing conversation draft intact.
+        if (alive && access.current() && launchDraft?.text && !launchDraft.preserve && launchedTerminal && conversation?.report?.paneId===`lazysh:${launchedTerminal}`) {
+          const key=draftKey(hostKey??sessionId,conversation.agent,conversation.report.sessionId);
+          if(readDraft(key))launchDraft.preserve=true;
+          else {
+            saveDraft(key,{text:launchDraft.text});
+            launchDraft.text='';
+          }
+        }
         setPaneCommand(destination?.paneCommand);
         setPaneId(destination?.destination.paneId);
         setBinding(previous => {
@@ -231,7 +240,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     void bind();
     const timer = setInterval(() => void bind(), 5000);
     return () => {alive = false; request.current++; clearInterval(timer);};
-  }, [shown, sessionId, followsTmuxPane, paneServer, zellijSession, launchedTerminal, herdrSession, invoke, access, directScope]);
+  }, [shown, sessionId, followsTmuxPane, paneServer, zellijSession, launchedTerminal, launchDraft, hostKey, herdrSession, invoke, access, directScope]);
   useEffect(()=>{
     if(!menu)return;
     if(!shown){setMenu(false);return;}
@@ -468,7 +477,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   useCapturedShortcut(agentSwitchShortcut,()=>{if(!canSwitch)return false;setMenu(false);setSwitching(open=>!open);});
   const empty=!!focus && !!navigation.data?.server && navigation.data.rows.length===0;
   const focusCreated=(workspace:string)=>void invoke('herdr_action',{sessionId,name:navigation.data!.server,action:{type:'focusWorkspace',target:workspace}}).catch(()=>undefined);
-  const known=knownDirectories(navigation.data?.snapshot,sessions.map(session=>session.project));
+  const projects=sessions.map(session=>session.project);
+  const known=knownDirectories(navigation.data?.snapshot,projects);
   const startFolder=<AgentStartFolder sessionId={sessionId} invoke={invoke} recent={known} disabled={!shown}/>;
   // The session's multiplexer starts the agent, or a plain SSH session opens a new terminal.
   const multiplexer=tmux && tmuxSession ? {kind:'tmux' as const,name:tmuxSession} : zellijSession ? {kind:'zellij' as const,name:zellijSession} : herdrSession && herdrLaunch ? {kind:'herdr' as const,name:navigation.data?.server ?? herdrSession} : undefined;
@@ -484,7 +494,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(multiplexer?.kind==='herdr')focusCreated(id);
     if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
   };
-  const launchProps=launch && {sessionId,lease:access,...launch,tree:navigation.data?.snapshot,projects:known,onCreated:created};
+  const launchProps=launch && {sessionId,lease:access,...launch,tree:navigation.data?.snapshot,projects,onCreated:created};
   // A tab for a one-off command is made in the same multiplexer; Herdr also names the workspace of the followed pane (else the focused one).
   const herdrPanes=navigation.data?.snapshot?.panes;
   const quickWorkspace=multiplexer?.kind==='herdr' ? (herdrPanes?.find(pane=>pane.pane_id===selected?.conversation.herdr?.paneId) ?? herdrPanes?.find(pane=>pane.focused))?.workspace_id : undefined;
@@ -638,6 +648,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>
+    {launchDraft?.text && <section className="agent-view-fallback" aria-label={t('agentLaunchHeldDraft')}>
+      <label>{t('agentLaunchHeldDraft')}<textarea rows={3} defaultValue={launchDraft.text} readOnly/></label>
+    </section>}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId}

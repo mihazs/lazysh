@@ -305,6 +305,13 @@ fn resume_words<'a>(kind: &str, id: &'a str) -> Result<Vec<&'a str>> {
 /// `multiline` lets a prompt hold line breaks and tabs: only an argv word of a
 /// tmux or Zellij launch carries them verbatim; Herdr's `agent start` takes one line.
 fn validate(request: &CreateRequest, multiline: bool) -> Result<Validated<'_>> {
+    validate_paths(request, multiline, absolute_path)
+}
+fn validate_paths(
+    request: &CreateRequest,
+    multiline: bool,
+    validate_path: fn(&str) -> Result<()>,
+) -> Result<Validated<'_>> {
     let (label, directory, create, worktree) = match &request.target {
         Target::Directory {
             label,
@@ -312,27 +319,27 @@ fn validate(request: &CreateRequest, multiline: bool) -> Result<Validated<'_>> {
             create,
         } => {
             text(label, 200, "Enter a workspace label")?;
-            absolute_path(directory)?;
+            validate_path(directory)?;
             (label.as_str(), directory.as_str(), *create, None)
         }
         Target::Worktree {
             repository,
             branch: name,
             base: revision,
-            path,
+            path: worktree_path,
         } => {
-            absolute_path(repository)?;
+            validate_path(repository)?;
             branch(name)?;
             base(revision)?;
-            absolute_path(path)?;
+            validate_path(worktree_path)?;
             (
                 name.as_str(),
-                path.as_str(),
+                worktree_path.as_str(),
                 false,
                 Some([
                     repository.as_str(),
                     name.as_str(),
-                    path.as_str(),
+                    worktree_path.as_str(),
                     revision.as_str(),
                 ]),
             )
@@ -384,6 +391,136 @@ fn validate(request: &CreateRequest, multiline: bool) -> Result<Validated<'_>> {
         agent_args: request.agent.as_ref().map_or(&[], |value| &value.args),
     })
 }
+
+pub(crate) fn windows_launch_path(value: &str) -> Result<()> {
+    let bytes = value.as_bytes();
+    if bytes.len() > 4096
+        || !matches!(bytes, [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+        || value.chars().any(char::is_control)
+        || value[3..].contains([':', '*', '?', '<', '>', '"', '|'])
+        || value[3..]
+            .split(['\\', '/'])
+            .any(|part| matches!(part, "." | ".."))
+    {
+        return Err(invalid(
+            "Enter an absolute Windows drive path without . or ..",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(any(windows, test))]
+#[derive(Debug)]
+pub(crate) struct WindowsTerminalLaunch<'a> {
+    pub(crate) directory: &'a str,
+    pub(crate) executable: &'static str,
+    pub(crate) args: Vec<&'a str>,
+    pub(crate) terminal_id: Option<&'a str>,
+    pub(crate) create: bool,
+    pub(crate) worktree: Option<[&'a str; 4]>,
+    pub(crate) has_shim_options: bool,
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn windows_terminal_launch(
+    request: &CreateRequest,
+) -> Result<WindowsTerminalLaunch<'_>> {
+    let valid = validate_paths(request, true, windows_launch_path)?;
+    if !matches!(request.placement, Placement::Workspace) {
+        return Err(invalid("Only Herdr starts an agent in a tab"));
+    }
+    let (_, executable, _, words) = valid
+        .agent
+        .ok_or_else(|| invalid("Choose an agent to start"))?;
+    let terminal_id = request.terminal_id.as_deref();
+    if terminal_id.is_some_and(|id| !valid_terminal_id(id)) {
+        return Err(invalid("Invalid terminal identifier"));
+    }
+    Ok(WindowsTerminalLaunch {
+        directory: valid.directory,
+        executable,
+        args: valid
+            .agent_args
+            .iter()
+            .map(String::as_str)
+            .chain(words)
+            .collect(),
+        terminal_id,
+        create: valid.create,
+        worktree: valid.worktree,
+        has_shim_options: request.agent.as_ref().is_some_and(|agent| {
+            !agent.args.is_empty()
+                || agent.resume.is_some()
+                || agent
+                    .prompt
+                    .as_ref()
+                    .is_some_and(|prompt| !prompt.trim().is_empty())
+        }),
+    })
+}
+
+fn valid_terminal_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_launch_program(
+    state: &LocalState,
+    launch: &WindowsTerminalLaunch<'_>,
+) -> Result<crate::native_program::WindowsAgentProgram> {
+    let (path, pathext) = crate::local::windows_launch_env(state);
+    let program =
+        crate::native_program::windows_agent_program(&path, pathext.as_deref(), launch.executable)
+            .map_err(|error| invalid(&error))?;
+    if program.shim.is_some() && launch.has_shim_options {
+        return Err(invalid(
+            "Windows command shims cannot launch with agent arguments, a prompt, or a conversation identifier",
+        ));
+    }
+    Ok(program)
+}
+
+#[cfg(windows)]
+fn windows_plan(state: &LocalState, request: &CreateRequest) -> Result<Plan> {
+    let launch = windows_terminal_launch(request)?;
+    let program = windows_launch_program(state, &launch)?;
+    let path = program.path.to_string_lossy();
+    let native_step = |stage, argv: Vec<String>| Step {
+        stage,
+        command: argv
+            .iter()
+            .map(|word| format!("{word:?}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        argv,
+    };
+    let mut steps = vec![native_step("agentCheck", args(&[&path]))];
+    if let Some(worktree) = launch.worktree {
+        steps.push(native_step("worktree", args(&worktree_words(worktree))));
+    } else {
+        steps.push(native_step(
+            if launch.create {
+                "folder"
+            } else {
+                "folderCheck"
+            },
+            args(&[launch.directory]),
+        ));
+    }
+    let mut argv = args(&[&path]);
+    if program.shim.is_none() {
+        argv.extend(args(&launch.args));
+    }
+    steps.push(native_step("terminal", argv));
+    Ok(Plan { steps })
+}
+
+fn worktree_words([repository, branch, path, base]: [&str; 4]) -> [&str; 10] {
+    [
+        "git", "-C", repository, "worktree", "add", "-b", branch, "--", path, base,
+    ]
+}
+
 fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<Step>> {
     let valid = validate(request, !matches!(host, Host::Herdr(_)))?;
     if let Host::Herdr(name) = host {
@@ -414,11 +551,7 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
     };
     let terminal_id = match (host, request.terminal_id.as_deref()) {
         (_, None) => None,
-        (Host::Terminal, Some(id))
-            if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
-        {
-            Some(id)
-        }
+        (Host::Terminal, Some(id)) if valid_terminal_id(id) => Some(id),
         _ => return Err(invalid("Invalid terminal identifier")),
     };
     let mut steps = vec![];
@@ -440,13 +573,8 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
         // The path is absolute, so `test` cannot read it as an operator (it takes no `--`).
         steps.push(step("folderCheck", args(&["test", "-d", valid.directory])));
     }
-    if let Some([repository, branch, path, base]) = valid.worktree {
-        steps.push(step(
-            "worktree",
-            args(&[
-                "git", "-C", repository, "worktree", "add", "-b", branch, "--", path, base,
-            ]),
-        ));
+    if let Some(worktree) = valid.worktree {
+        steps.push(step("worktree", args(&worktree_words(worktree))));
     }
     let name = match host {
         Host::Herdr(name) => name,
@@ -865,6 +993,10 @@ pub struct AgentKind {
     prompt: bool,
     /// Its canonical executable `command -v` resolves to an executable file on the host.
     installed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_windows: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shim: Option<bool>,
 }
 /// Lists every supported agent and whether its canonical executable `command -v`
 /// resolves to an executable file (dash's `command -v` also reports non-executable files).
@@ -890,6 +1022,8 @@ pub(crate) async fn agent_kinds(remote: &mut impl Remote) -> Result<Vec<AgentKin
             executable,
             prompt,
             installed: found.contains(&executable),
+            native_windows: None,
+            shim: None,
         })
         .collect())
 }
@@ -903,15 +1037,28 @@ pub struct Repository {
     detached: bool,
     worktrees: Vec<String>,
 }
-fn git_path(text: &str) -> Result<String> {
+fn git_path(text: &str, validate: fn(&str) -> Result<()>) -> Result<String> {
     let path = text.strip_suffix('\n').unwrap_or(text);
-    absolute_path(path).map_err(|_| SshError::new("invalid_output", "Unsupported Git path"))?;
+    validate(path).map_err(|_| SshError::new("invalid_output", "Unsupported Git path"))?;
     Ok(path.to_owned())
 }
 /// Reads the Git repository containing `directory`: its top level, current
 /// HEAD and the worktree paths Git already tracks (main worktree first).
+#[cfg(test)]
 pub(crate) async fn repository(remote: &mut impl Remote, directory: &str) -> Result<Repository> {
-    absolute_path(directory)?;
+    repository_paths(remote, directory, false).await
+}
+async fn repository_paths(
+    remote: &mut impl Remote,
+    directory: &str,
+    windows: bool,
+) -> Result<Repository> {
+    let validate = if windows {
+        windows_launch_path
+    } else {
+        absolute_path
+    };
+    validate(directory)?;
     let git = |rest: &[&str], dir: &str| {
         let mut argv = args(&["git", "-C", dir]);
         argv.extend(args(rest));
@@ -925,11 +1072,17 @@ pub(crate) async fn repository(remote: &mut impl Remote, directory: &str) -> Res
         }
     };
     let timeout = Duration::from_secs(15);
-    let root = git_path(&check(
+    let reported_root = check(
         remote
             .run(&git(&["rev-parse", "--show-toplevel"], directory), timeout)
             .await?,
-    )?)?;
+    )?;
+    let root = if windows {
+        reported_root.strip_suffix("\r\n").unwrap_or(&reported_root)
+    } else {
+        &reported_root
+    };
+    let root = git_path(root, validate)?;
     let symbolic = remote
         .run(
             &git(&["symbolic-ref", "--quiet", "--short", "HEAD"], &root),
@@ -963,7 +1116,7 @@ pub(crate) async fn repository(remote: &mut impl Remote, directory: &str) -> Res
             if worktrees.len() >= 1000 {
                 return Err(SshError::new("output_too_large", "Too many Git worktrees"));
             }
-            if let Ok(path) = git_path(path) {
+            if let Ok(path) = git_path(path, validate) {
                 worktrees.push(path);
             }
         }
@@ -1051,7 +1204,28 @@ pub fn multiplexer_launch_plan(multiplexer: Entry, request: CreateRequest) -> Re
 /// The plan of a launch in a new terminal session: [`terminal_launch_prepare`] runs every step but the last,
 /// which `agent_terminal` runs as a new SSH terminal.
 #[tauri::command]
-pub fn terminal_launch_plan(request: CreateRequest) -> Result<Plan> {
+pub async fn terminal_launch_plan(
+    access: AccessLease,
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: Option<String>,
+    request: CreateRequest,
+) -> crate::ssh::AccessResult<Plan> {
+    access
+        .run(async {
+            if let Some(session_id) = session_id {
+                let host = crate::host::Host::resolve(&state, &local, &session_id, &access).await?;
+                #[cfg(windows)]
+                if host.uses_windows_paths() {
+                    return windows_plan(&local, &request);
+                }
+                let _ = host;
+            }
+            posix_terminal_plan(request)
+        })
+        .await
+}
+fn posix_terminal_plan(request: CreateRequest) -> Result<Plan> {
     Ok(Plan {
         steps: plan_steps(&Host::Terminal, &request, NEW_PANE)?,
     })
@@ -1101,31 +1275,6 @@ pub async fn herdr_workspace_create(
         ))
         .await
 }
-/// Runs the launch plan of a session's multiplexer, or none: the steps before the new terminal session.
-async fn launch(
-    (state, local, access): (State<'_, AppState>, State<'_, LocalState>, AccessLease),
-    session_id: String,
-    multiplexer: Option<Entry>,
-    request: CreateRequest,
-) -> crate::ssh::AccessResult<Outcome> {
-    access
-        .run(run_on_session(
-            (&state, &local, &access),
-            &session_id,
-            &request,
-            |device| match (&multiplexer, device) {
-                (None, _) => Ok(Host::Terminal),
-                (Some(entry), crate::host::Host::Remote(session)) => Host::of(entry, Some(session)),
-                #[cfg(desktop)]
-                (Some(entry), crate::host::Host::Local(_)) => Host::of_local(
-                    entry,
-                    crate::local::tmux_server(&local, &session_id, &access)
-                        .map_err(|error| SshError::new("disconnected", error))?,
-                ),
-            },
-        ))
-        .await
-}
 /// Prepares the worktree (if asked) and starts the agent in the multiplexer
 /// session the terminal is attached to.
 #[tauri::command]
@@ -1137,13 +1286,22 @@ pub async fn multiplexer_launch(
     request: CreateRequest,
     access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
-    launch(
-        (state, local, access),
-        session_id,
-        Some(multiplexer),
-        request,
-    )
-    .await
+    access
+        .run(run_on_session(
+            (&state, &local, &access),
+            &session_id,
+            &request,
+            |device| match device {
+                crate::host::Host::Remote(session) => Host::of(&multiplexer, Some(session)),
+                #[cfg(desktop)]
+                crate::host::Host::Local(_) => Host::of_local(
+                    &multiplexer,
+                    crate::local::tmux_server(&local, &session_id, &access)
+                        .map_err(|error| SshError::new("disconnected", error))?,
+                ),
+            },
+        ))
+        .await
 }
 /// Checks the agent and prepares the folder or worktree of a launch in a new terminal session; nothing
 /// runs in a terminal yet.
@@ -1155,18 +1313,88 @@ pub async fn terminal_launch_prepare(
     session_id: String,
     request: CreateRequest,
 ) -> crate::ssh::AccessResult<Outcome> {
-    launch((state, local, access), session_id, None, request).await
+    access
+        .run(async {
+            let host = crate::host::Host::resolve(&state, &local, &session_id, &access).await?;
+            #[cfg(windows)]
+            if host.uses_windows_paths() {
+                return prepare_windows_launch(&host, &local, &access, &request).await;
+            }
+            run_plan(&host, &access, &Host::Terminal, &request).await
+        })
+        .await
+}
+
+#[cfg(windows)]
+async fn prepare_windows_launch(
+    host: &crate::host::Host,
+    local: &LocalState,
+    access: &AccessLease,
+    request: &CreateRequest,
+) -> Result<Outcome> {
+    let launch = windows_terminal_launch(request)?;
+    let program = windows_launch_program(local, &launch)?;
+    if program.shim.is_some() {
+        crate::native_program::system_command_interpreter().map_err(|error| invalid(&error))?;
+    }
+    if let Some(worktree) = launch.worktree {
+        let [repository, _, path, _] = worktree;
+        host.prepare_windows_agent_folder(access, repository, false)
+            .await?;
+        let output = OnHost { host, access }
+            .run(&args(&worktree_words(worktree)), Duration::from_secs(120))
+            .await?;
+        if output.status != 0 {
+            return Err(SshError::new("remote_command_failed", failed(&output)));
+        }
+        return Ok(Outcome {
+            worktree: Some(path.to_owned()),
+            ..Outcome::default()
+        });
+    }
+    host.prepare_windows_agent_folder(access, launch.directory, launch.create)
+        .await?;
+    Ok(Outcome {
+        folder: launch.create.then(|| launch.directory.to_owned()),
+        ..Outcome::default()
+    })
 }
 #[tauri::command]
 pub async fn herdr_agent_kinds(
     state: State<'_, AppState>,
     local: State<'_, LocalState>,
     session_id: String,
+    terminal_launch: Option<bool>,
     access: AccessLease,
 ) -> crate::ssh::AccessResult<Vec<AgentKind>> {
     access
         .run(async {
             let host = crate::host::Host::resolve(&state, &local, &session_id, &access).await?;
+            #[cfg(windows)]
+            if terminal_launch == Some(true) && host.uses_windows_paths() {
+                let (path, pathext) = crate::local::windows_launch_env(&local);
+                return Ok(AGENTS
+                    .iter()
+                    .map(|&(kind, executable, label, prompt)| {
+                        let program = crate::native_program::windows_agent_program(
+                            &path,
+                            pathext.as_deref(),
+                            executable,
+                        )
+                        .ok();
+                        AgentKind {
+                            kind,
+                            executable,
+                            label,
+                            prompt,
+                            installed: program.is_some(),
+                            native_windows: Some(true),
+                            shim: program.and_then(|program| program.shim.map(|_| true)),
+                        }
+                    })
+                    .collect());
+            }
+            let _ = terminal_launch;
             agent_kinds(&mut OnHost {
                 host: &host,
                 access: &access,
@@ -1185,14 +1413,14 @@ pub async fn herdr_repository(
 ) -> crate::ssh::AccessResult<Repository> {
     access
         .run(async {
-            absolute_path(&directory)?;
             let host = crate::host::Host::resolve(&state, &local, &session_id, &access).await?;
-            repository(
+            repository_paths(
                 &mut OnHost {
                     host: &host,
                     access: &access,
                 },
                 &directory,
+                host.uses_windows_paths(),
             )
             .await
         })

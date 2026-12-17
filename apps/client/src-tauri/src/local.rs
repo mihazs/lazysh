@@ -134,6 +134,35 @@ pub struct Connected {
 }
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use desktop::LocalState;
+
+#[cfg(windows)]
+pub(crate) fn windows_agent_directory(directory: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::fs::canonicalize(directory).map_err(|error| error.to_string())?;
+    if !path.is_dir() {
+        return Err("The agent's working directory is not a folder".into());
+    }
+    desktop::start_directory(Some(path))?
+        .ok_or_else(|| "The agent needs a working directory".into())
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_launch_env(
+    state: &LocalState,
+) -> (std::ffi::OsString, Option<std::ffi::OsString>) {
+    let read = |name: &str| {
+        #[cfg(test)]
+        if let Some((_, value)) = state
+            .test_env()
+            .into_iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        {
+            return Some(value.into());
+        }
+        std::env::var_os(name)
+    };
+    let _ = state;
+    (read("PATH").unwrap_or_default(), read("PATHEXT"))
+}
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 #[derive(Default)]
 pub struct LocalState;
@@ -1065,6 +1094,7 @@ mod desktop {
     }
     /// The command of a launched agent's terminal: the plan's `terminal` step as a typed argv, in the
     /// login PATH, which finds the agent as the user's own terminal does.
+    #[cfg(not(windows))]
     pub(super) fn agent_command(
         request: &crate::herdr_create::CreateRequest,
         path: Option<std::ffi::OsString>,
@@ -1082,8 +1112,39 @@ mod desktop {
         }
         Ok(command)
     }
-    /// Starts the agent in a new terminal of this device. A Windows or WSL session runs another shell
-    /// than the POSIX one the plan is written for, so it is refused until it has its own launch.
+    #[cfg(windows)]
+    pub(super) fn windows_agent_command(
+        state: &LocalState,
+        request: &crate::herdr_create::CreateRequest,
+    ) -> Result<CommandBuilder, String> {
+        let launch = crate::herdr_create::windows_terminal_launch(request)
+            .map_err(|error| error.message().to_owned())?;
+        let program = crate::herdr_create::windows_launch_program(state, &launch)
+            .map_err(|error| error.message().to_owned())?;
+        let mut command = if let Some(shim) = program.shim {
+            let mut command =
+                CommandBuilder::new(crate::native_program::system_command_interpreter()?);
+            command.args(["/D", "/V:OFF", "/C", "%LAZYSH_AGENT_SHIM%"]);
+            command.env("LAZYSH_AGENT_SHIM", shim);
+            command
+        } else {
+            let mut command = CommandBuilder::new(program.path);
+            command.args(&launch.args);
+            command
+        };
+        let directory = super::windows_agent_directory(launch.directory)?;
+        command.cwd(directory);
+        command.env("TERM", "xterm-256color");
+        for name in crate::host::INHERITED {
+            command.env_remove(name);
+        }
+        if let Some(id) = launch.terminal_id {
+            command.env("LAZYSH_TERMINAL", id);
+        }
+        Ok(command)
+    }
+
+    /// Starts the agent in a new terminal of this device.
     pub async fn agent_terminal(
         state: &LocalState,
         creation: AccessLease,
@@ -1094,9 +1155,13 @@ mod desktop {
         events: Channel<SshEvent>,
     ) -> Result<Connected, String> {
         let (_, wsl) = host_session(state, session_id, &creation)?;
-        if cfg!(windows) || wsl.is_some() {
-            return Err("Starting an agent in a new local terminal needs a POSIX shell on this device; it is not available for Windows or WSL yet".into());
+        if wsl.is_some() {
+            return Err("Starting an agent in a new local terminal is unavailable for WSL".into());
         }
+        #[cfg(windows)]
+        #[cfg_attr(not(test), allow(unused_mut))]
+        let mut command = windows_agent_command(state, request)?;
+        #[cfg(not(windows))]
         #[cfg_attr(not(test), allow(unused_mut))]
         let mut command = agent_command(request, crate::host::login_path().await.cloned())?;
         #[cfg(test)]
@@ -1116,7 +1181,7 @@ mod desktop {
         Ok(command)
     }
     /// Where a local shell starts: the validated `directory`, else the home directory.
-    fn start_directory(
+    pub(super) fn start_directory(
         directory: Option<std::path::PathBuf>,
     ) -> Result<Option<std::path::PathBuf>, String> {
         if let Some(directory) = directory {
@@ -3678,3 +3743,6 @@ mod attach_tests;
 #[cfg(all(test, unix))]
 #[path = "local_launch_tests.rs"]
 mod launch_tests;
+#[cfg(all(test, windows))]
+#[path = "local_windows_launch_tests.rs"]
+mod windows_launch_tests;
