@@ -1,0 +1,17 @@
+  >_ Session status          v0.175.0
+
+   Overview   Configuration         ›
+
+  Server:       Local background
+                server
+  Model:        GPT-6.2-Sol
+                (reasoning low)
+  Token usage:  0 total  (0 input + 0
+                output)
+  Limits:       data not available
+                yet
+
+
+
+
+  ←→  ↑/↓/j/k  c all  u usage  esc
