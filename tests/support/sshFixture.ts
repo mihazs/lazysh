@@ -1,7 +1,7 @@
 import {reportOwnedTeardownFailure,OwnedProcess, OUTPUT_LIMIT, identity, descendants, type OwnedPid} from './ownedProcess';
 import {constants} from 'node:fs';
 import {chmod, copyFile, cp, mkdir, mkdtemp, open, readFile, rm, stat, writeFile} from 'node:fs/promises';
-import {tmpdir, userInfo} from 'node:os';
+import {constants as osConstants, tmpdir, userInfo} from 'node:os';
 import {basename, dirname, isAbsolute, join, normalize} from 'node:path';
 import {createServer, connect} from 'node:net';
 import {randomUUID} from 'node:crypto';
@@ -106,16 +106,25 @@ async function retireDescendants(parent:OwnedPid) {
 }
 export async function stopOwnedTree(daemon:OwnedProcess,label:'SSH'|'Herdr'|'tmux'='SSH',cleanSupervisorExit=false) {
   let primary:unknown;
+  let phase:'observe-root'|'retire-descendants'|'verify-supervisor-exit'='observe-root';
+  let rootObserved=false;
+  let identityAfterRetirement:'unobserved'|'matching-live'|'terminal'|'changed'|'missing'='unobserved';
   try {
     const root=await daemon.liveIdentity();
     if(!root)throw new Error(`Owned ${label} root identity unavailable`);
+    rootObserved=true;
+    phase='retire-descendants';
     await retireDescendants(root);
+    phase='verify-supervisor-exit';
     // The explicit mount supervisor exits cleanly when its owned child is
     // retired. A root missing before retirement still fails the check above.
     if((await daemon.liveIdentity())?.start!==root.start) {
       // Only a vanished or terminal original can be a supervisor awaiting its exit receipt.
       const current=await identity(root.pid);
-      const retiring=cleanSupervisorExit && (!current || (current.start===root.start && current.parent===root.parent && ['Z','X'].includes(current.state)));
+      if(!current)identityAfterRetirement='missing';
+      else if(current.start!==root.start || current.parent!==root.parent)identityAfterRetirement='changed';
+      else identityAfterRetirement=['Z','X'].includes(current.state)?'terminal':'matching-live';
+      const retiring=cleanSupervisorExit && (identityAfterRetirement==='missing' || identityAfterRetirement==='terminal');
       const exit=retiring && daemon.child.exitCode===null && daemon.child.signalCode===null
         ? await Promise.race([daemon.done,delay(1000,null,{ref:false})])
         : daemon.child.exitCode;
@@ -125,7 +134,11 @@ export async function stopOwnedTree(daemon:OwnedProcess,label:'SSH'|'Herdr'|'tmu
     primary=error;
     const {exitCode,signalCode}=daemon.child;
     const exit=exitCode===0?'clean':exitCode!==null?'nonzero':signalCode!==null?'signaled':'unobserved';
-    try{console.error('Owned tree pre-stop '+JSON.stringify({label,cleanSupervisorExit,exit}));}catch{/* Preserve the original failure. */}
+    try{
+      console.error('Owned tree pre-stop '+JSON.stringify({label,cleanSupervisorExit,exit,phase,rootObserved,identityAfterRetirement,
+        exitCode:exitCode!==null && Number.isInteger(exitCode) && exitCode>=0 && exitCode<=255?exitCode:null,
+        signal:signalCode && Object.hasOwn(osConstants.signals,signalCode)?signalCode:null}));
+    }catch{/* Preserve the original failure. */}
   }
   try{await daemon.stop();}catch(error){primary??=error;}
   if(primary) {await reportOwnedTeardownFailure(daemon,label==='Herdr'?'herdr-stop':label==='tmux'?'tmux-stop':'ssh-stop');throw primary;}
