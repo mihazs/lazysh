@@ -764,7 +764,7 @@ for them, and a Waydroid or phone check is still open. What the client decides:
   or a long press. The deltas are never summed into a scroll position: where the page is comes from the frame's
   `scrollOffsetY`, because smooth scrolling does not move 1:1 (measured). The client does not correct the travel from
   that offset while a drag is under way, so a page that scrolls by more or less than the finger moved lags or leads
-  it. **Select** turns the drag into `pointer` move (button `left`), press at the touch point and release where it ends.
+  it. **Select** turns the drag into `pointer` move (button `left`), press at the touch point and release where it ends. The drag is held back on the phone and sent whole when the finger lifts (at most 64 moves), because a browser cannot cancel a pressed button without clicking the page under it (measured on Chromium 157 and Firefox 160): turning Control off, a pinch or a cancelled touch drops the drag and the host never sees a held button. The selection therefore appears when the finger lifts, not while it moves.
 - **Pinch** zooms the displayed frame locally at once (up to what the page scale allows: 1 to 5 times the page scale
   the frame reports in `pageScaleFactor`), keeps the part of the frame under the fingers under them, and sends
   nothing. While it is zoomed in, a one-finger drag pans the zoomed frame instead of scrolling, and a tap still lands
