@@ -1,8 +1,8 @@
 import {expect,test} from 'bun:test';
-import {OwnedProcess} from './support/ownedProcess';
+import {OUTPUT_LIMIT,OwnedProcess} from './support/ownedProcess';
 import {readdir,readlink,stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijFailureClientReceipt,zellijTabHistoryVerified} from './support/androidZellij';
+import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijDetachedMarker,zellijFailureClientReceipt,zellijTabHistoryVerified} from './support/androidZellij';
 import {listening} from './support/androidSsh';
 import {zellijClients} from '../apps/client/native-e2e/zellijPane';
 
@@ -58,6 +58,41 @@ test('Zellij client count is the rows under the header and refuses anything else
   for(const malformed of ['', 'No such session\n', 'CLIENT_ID ZELLIJ_PANE_ID UNKNOWN\n',
     `${header}4294967296 terminal_1 sleep\n`, `${header}1 terminal_4294967296 sleep\n`])
     expect(()=>zellijClientCount(malformed)).toThrow('unreadable');
+});
+
+test('Zellij detach evidence does not replace a failed viewport verdict with a scrollback hit',async()=>{
+  const marker='OWNED_MARKER',calls:string[][]=[],reports:unknown[]=[];
+  const panes=JSON.stringify([{id:0,is_plugin:false,tab_position:0,tab_name:'alpha'},{id:1,is_plugin:false,tab_position:1,tab_name:'beta'}]);
+  const read=async(args:string[])=>{
+    calls.push(args);
+    return args[0]==='list-panes'?panes:args.includes('--full')?`older ${marker}`:'current content';
+  };
+  expect(await zellijDetachedMarker(read,marker,receipt=>reports.push(receipt))).toBe(false);
+  expect(calls).toEqual([
+    ['dump-screen','--pane-id','terminal_1'],['dump-screen','--pane-id','terminal_1','--full'],['list-panes','--tab','--json'],
+  ]);
+  expect(reports).toEqual([{viewport:'missing',scrollback:'present',mapping:'expected'}]);
+  calls.length=0;reports.length=0;
+  expect(await zellijDetachedMarker(async args=>{calls.push(args);return marker;},marker,receipt=>reports.push(receipt))).toBe(true);
+  expect(calls).toHaveLength(1);
+  expect(reports).toEqual([]);
+});
+
+test('Zellij detach evidence distinguishes an empty, capped or failed capture',async()=>{
+  const reports:unknown[]=[];
+  const report=(receipt:unknown)=>reports.push(receipt);
+  expect(await zellijDetachedMarker(async args=>args[0]==='list-panes'?'[]':args.includes('--full')?' '.repeat(OUTPUT_LIMIT):'', 'OWNED_MARKER',report)).toBe(false);
+  expect(reports).toEqual([{viewport:'empty',scrollback:'bounded',mapping:'changed'}]);
+  reports.length=0;
+  const failure=new Error('original dump failure');
+  const failedRead=async(args:string[])=>{
+    if(args[0]==='dump-screen'&&!args.includes('--full'))throw failure;
+    if(args[0]==='list-panes')return 'truncated [';
+    throw new Error('supplemental dump failure');
+  };
+  await expect(zellijDetachedMarker(failedRead,'OWNED_MARKER',report)).rejects.toBe(failure);
+  expect(reports).toEqual([{viewport:'unavailable',scrollback:'unavailable',mapping:'unavailable'}]);
+  await expect(zellijDetachedMarker(failedRead,'OWNED_MARKER',()=>{throw new Error('reporter failed');})).rejects.toBe(failure);
 });
 
 for(const [owner,observe] of [
@@ -153,6 +188,11 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
     await owned.verifyDetachedAndReattached();
     expect(owned.diagnostic()).toEqual({schemaVersion:1,history:[null,0,1,null,1,0,1,null],tabs:2});
     expect(await owned.failureDiagnostic()).toMatchObject({schemaVersion:2,log:{state:'available',truncated:false,serverStarts:1,clientStarts:2}});
+    const reports:unknown[]=[];
+    expect(await owned.detachedPaneHolds('RESTORE_echo',receipt=>reports.push(receipt))).toBe(true);
+    expect(reports).toEqual([]);
+    expect(await owned.detachedPaneHolds('NOT_IN_THE_OWNED_RESTORE_PANE',receipt=>reports.push(receipt))).toBe(false);
+    expect(reports).toEqual([{viewport:'missing',scrollback:'missing',mapping:'expected'}]);
   } finally {
     await client?.stop();
     await owned.stop();
