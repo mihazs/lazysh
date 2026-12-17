@@ -1,0 +1,17 @@
+  >_ Session status          v0.175.0
+
+  ‹  Configuration   Session
+
+  Account:      API key configured
+                (run codex login to
+                use ChatGPT)
+  Collaboration mode:  Default
+  Session:
+                00000000-0000-0000-00
+                00-000000000000
+
+
+
+
+
+  ←→  ↑/↓/j/k  c all  u usage  esc
