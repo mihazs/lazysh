@@ -2906,6 +2906,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
                     notice={connectionNotice(session)}
                     hostBrowserOffered={activeId === session.id && remoteActive && hostBrowserOffered}
+                    agentsNavigationAvailable={!session.local || (activeId === session.id && !agentsNavigationUnavailable)}
                   />
                 ))}
                 {sessions.filter(session=>agentMounted.includes(session.id) && agentViewOffered(session)).map(session=>(
