@@ -1,0 +1,8 @@
+- open new agents in native Windows terminals
+- manage the Parakeet dictation model in Preferences without a session
+- list the files a shell command changed in the Agent view
+- read quick tmux command output in Agent view
+- Jump To works when a pane runs a multiline command on older Zellij
+- preserve draft edits made after a refused send
+- keep sent text out of the Agent view draft
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.49.0

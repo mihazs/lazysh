@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.49.0
+
+### Patch Changes
+
+- fix(agents): stream Codex history pages beyond the rollout size limit ([#4954](https://github.com/mihazs/lazysh/pull/4954))
+
+  <details><summary>Details</summary>
+
+  Agent view receives progress while the companion reads a large Codex rollout, then opens a verified page. Older and newer pages keep their message anchors, and the current draft stays editable. Cancel ends the owned page read. The streamed reader keeps bounded records, indexes and pages.
+
+  </details>
+
 ## 2.48.1
 
 No changes in this release.
