@@ -18,6 +18,64 @@ const BOUND: Duration = Duration::from_secs(5);
 const SOURCE: &str = "abababababababababababababababababababababababababababababababab";
 const PREFIX: &[u8] = b"\x1eLAZYSH-GUARD-1:";
 
+#[cfg(target_os = "linux")]
+#[test]
+fn early_codex_session_exit_releases_the_verified_report() {
+    let mut fixture = Fixture::new();
+    let session = "early-exit";
+    fixture.start(session);
+    let cwd = fixture.base.join(session);
+    fs::copy("/usr/bin/python3", cwd.join("codex")).unwrap();
+    fs::write(
+        cwd.join("hook.sh"),
+        include_bytes!("../herdr-upstream/src/integration/assets/codex/herdr-agent-state.sh"),
+    )
+    .unwrap();
+    let id = "880a6ca3-0504-4451-a1cd-bf1f476319fb";
+    fs::write(
+        cwd.join("codex-fixture.py"),
+        format!(
+            r#"import json, pathlib, subprocess, time
+subprocess.run(['/bin/sh', 'hook.sh', 'session'], input=json.dumps({{
+    'hook_event_name': 'SessionStart', 'source': 'startup', 'session_id': '{id}',
+    'transcript_path': str(pathlib.Path('session.jsonl').absolute()),
+}}), text=True, check=True)
+pathlib.Path('report-sent').touch()
+while not pathlib.Path('allow-exit').exists():
+    time.sleep(0.01)
+"#,
+        ),
+    )
+    .unwrap();
+    let pane = fixture.workload(
+        session,
+        "Codex exit",
+        "./codex codex-fixture.py",
+        "report-sent",
+    );
+    let read_pane = || {
+        let response = fixture.api(session, "pane.get", json!({"pane_id": pane["pane_id"]}));
+        assert!(response.get("error").is_none(), "{response}");
+        response["result"]["pane"].clone()
+    };
+    let accepted = read_pane();
+    assert_eq!(accepted["agent_session"]["value"], id, "{accepted}");
+    assert_eq!(accepted["agent_status"], "unknown", "{accepted}");
+    fs::write(cwd.join("allow-exit"), "").unwrap();
+    let started = Instant::now();
+    loop {
+        let current = read_pane();
+        if current["agent_session"].is_null() {
+            break;
+        }
+        assert!(
+            started.elapsed() < BOUND,
+            "exited Codex retained its session: {current}"
+        );
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
 /// The application directory the built server uses under every XDG root; it mirrors
 /// `config::io::app_dir_name`, and the server's own socket proves the two agree.
 fn app_dir_name() -> &'static str {
