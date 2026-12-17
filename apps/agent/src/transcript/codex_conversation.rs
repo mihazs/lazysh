@@ -648,9 +648,8 @@ pub(super) fn conversation(
     images: bool,
     window: &Window,
 ) -> Result<TranscriptPage> {
-    let mut page = project(codex_lineage::read(path)?, limit, images, window)?;
-    super::codex_children::attach(&mut page, path);
-    Ok(page)
+    let history = codex_lineage::read(path)?;
+    project_with_children(path, history, limit, images, window)
 }
 
 pub(super) fn conversation_large(
@@ -659,14 +658,18 @@ pub(super) fn conversation_large(
     images: bool,
     window: &Window,
 ) -> Result<TranscriptPage> {
-    let mut page = project(
-        codex_lineage::read_large(path, images)?,
-        limit,
-        images,
-        window,
-    )?;
-    super::codex_children::attach(&mut page, path);
-    Ok(page)
+    conversation_with_mode(path, limit, images, window, codex_lineage::ReadMode::Large)
+}
+
+pub(super) fn conversation_with_mode(
+    path: &Path,
+    limit: u8,
+    images: bool,
+    window: &Window,
+    mode: codex_lineage::ReadMode<'_>,
+) -> Result<TranscriptPage> {
+    let history = codex_lineage::read_large(path, images, mode)?;
+    project_with_children(path, history, limit, images, window)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -676,23 +679,29 @@ pub(super) fn anchored(
     limit: u8,
     expected: &super::SourceSnapshot,
     window: &Window,
-    allow_large: bool,
+    mode: codex_lineage::ReadMode<'_>,
 ) -> Result<TranscriptPage> {
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
-    let mut page = project(
-        codex_lineage::read_anchored(root, path, expected, allow_large)?,
-        limit,
-        false,
-        window,
-    )?;
+    let history = codex_lineage::read_anchored(root, path, expected, mode)?;
+    project_with_children(path, history, limit, false, window)
+}
+
+fn project_with_children(
+    path: &Path,
+    history: codex_lineage::History<'_>,
+    limit: u8,
+    images: bool,
+    window: &Window,
+) -> Result<TranscriptPage> {
+    let mut page = project(history, limit, images, window)?;
     super::codex_children::attach(&mut page, path);
     Ok(page)
 }
 
 fn project(
-    history: codex_lineage::History,
+    history: codex_lineage::History<'_>,
     limit: u8,
     images: bool,
     window: &Window,
@@ -859,7 +868,7 @@ fn project(
 /// Materialize only the requested page from a complete bounded index. Every selected
 /// record is checked against its indexed hash, then all source prefixes are reverified.
 fn project_indexed(
-    history: codex_lineage::History,
+    history: codex_lineage::History<'_>,
     limit: u8,
     images: bool,
     window: &Window,

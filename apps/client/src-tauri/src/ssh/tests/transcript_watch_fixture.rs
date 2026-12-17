@@ -3,7 +3,7 @@
 //! No agent CLI or provider runs; the transcript is synthetic.
 use super::*;
 use crate::transcript_watch::{
-    agent_watch_start, agent_watch_stop, TranscriptWatches, WatchTarget,
+    agent_watch_start, agent_watch_stop, TranscriptWatches, WatchEvent, WatchTarget,
 };
 use serde_json::{json, Value};
 use std::{io::Write, path::Path, time::Instant};
@@ -42,20 +42,11 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         allow_large_history: false,
         transcript_session_id: None,
     };
-    let start = |events| {
-        agent_watch_start(
-            access_lease(),
-            app.state(),
-            app.state(),
-            id.into(),
-            target(),
-            events,
-        )
-    };
+    let start = |events| start_watch(app, id, target(), None, events);
 
     // A new conversation: hello, a snapshot, then only what changed, within a fraction of a second.
     let (events, seen) = collector();
-    let token = start(events).await.unwrap().into_inner().unwrap();
+    let token = start(events).await;
     until(&seen, frame_of("hello")).await;
     let (snapshot, _) = until(&seen, frame_of("snapshot")).await;
     assert_eq!(snapshot["frame"]["entries"][0]["id"], "m0");
@@ -104,7 +95,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
 
     // The app lock cancels a running watch.
     let (events, seen) = collector();
-    start(events).await.unwrap().into_inner().unwrap();
+    start(events).await;
     until(&seen, frame_of("snapshot")).await;
     app.state::<TranscriptWatches>().cancel_for_lock().await;
     until(&seen, |event| event["type"] == "closed").await;
@@ -120,18 +111,30 @@ pub(super) async fn old_companion(
     target: impl Fn() -> WatchTarget,
 ) {
     super::watch_events::reports_outdated_companion(directory, |events| async {
-        agent_watch_start(
-            access_lease(),
-            app.state(),
-            app.state(),
-            id.into(),
-            target(),
-            events,
-        )
-        .await
-        .unwrap()
-        .into_inner()
-        .unwrap();
+        start_watch(app, id, target(), None, events).await;
     })
     .await;
+}
+
+pub(super) async fn start_watch(
+    app: &App,
+    id: &str,
+    target: WatchTarget,
+    page: Option<crate::ssh::TranscriptWindow>,
+    events: Channel<WatchEvent>,
+) -> String {
+    agent_watch_start(
+        access_lease(),
+        app.state(),
+        app.state(),
+        app.state(),
+        id.into(),
+        target,
+        page,
+        events,
+    )
+    .await
+    .unwrap()
+    .into_inner()
+    .unwrap()
 }

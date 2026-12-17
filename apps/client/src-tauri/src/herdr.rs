@@ -780,6 +780,19 @@ pub async fn herdr_fresh_agent_screen(
         .await
 }
 
+/// The one-shot page reader uses the captured remote or local command owner.
+pub(crate) async fn check_selected_host(
+    host: &Host,
+    name: &str,
+    pane: &str,
+    terminal: &str,
+    agent: &str,
+    id: &str,
+    access: &AccessLease,
+) -> Result<()> {
+    check_selection(read_tree(host, name, access), pane, terminal, agent, id).await
+}
+
 /// Fails unless the live Herdr tree still names this pane's one agent session.
 pub(crate) async fn check_selected(
     session: &crate::ssh::Session,
@@ -790,10 +803,26 @@ pub(crate) async fn check_selected(
     id: &str,
     access: &AccessLease,
 ) -> Result<()> {
+    check_selection(
+        read_tree_ssh(session, name, access),
+        pane,
+        terminal,
+        agent,
+        id,
+    )
+    .await
+}
+
+async fn check_selection(
+    read: impl std::future::Future<Output = Result<HerdrTree>>,
+    pane: &str,
+    terminal: &str,
+    agent: &str,
+    id: &str,
+) -> Result<()> {
     target(pane, Some('p'))?;
     text(terminal, 256)?;
-    let tree = read_tree_ssh(session, name, access).await?;
-    if selected_agent(&tree, pane, terminal, agent, id) {
+    if selected_agent(&read.await?, pane, terminal, agent, id) {
         return Ok(());
     }
     Err(SshError::new(

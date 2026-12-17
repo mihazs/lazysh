@@ -1,5 +1,5 @@
 //! Bounded projection of a fully validated large Codex rollout.
-use super::{Error, Result, SourceSnapshot};
+use super::{codex_lineage::ReadMode, Error, Result, SourceSnapshot};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,7 +8,7 @@ use std::{
     io::{BufReader, Read},
 };
 
-const MAX_SOURCE: u64 = 1024 * 1024 * 1024;
+pub(super) const MAX_SOURCE: u64 = 1024 * 1024 * 1024;
 const MAX_RECORD: u64 = 16 * 1024 * 1024;
 const MAX_RETAINED: usize = 8 * 1024 * 1024;
 
@@ -26,10 +26,8 @@ pub(super) fn capture(
     before: &SourceSnapshot,
     end: u64,
     require_complete: bool,
+    mode: ReadMode<'_>,
 ) -> Result<Capture> {
-    if before.len() > MAX_SOURCE {
-        return Err(Error::TooLarge);
-    }
     if end == 0 || end > before.len() {
         return Err(Error::InvalidEvent);
     }
@@ -55,6 +53,7 @@ pub(super) fn capture(
         if line.is_empty() {
             return Err(Error::InvalidEvent);
         }
+        mode.read(line.len() as u64)?;
         hash.update(&line);
         let start = offset;
         offset += line.len() as u64;
@@ -101,6 +100,7 @@ pub(super) fn capture(
         if n == 0 {
             break;
         }
+        mode.read(n as u64)?;
         hash.update(&rest[..n]);
     }
     if reader.get_ref().limit() != 0 {
@@ -123,7 +123,12 @@ pub(super) fn capture(
 
 /// The selected name must still be the same file and the entire captured prefix unchanged;
 /// appends beyond that prefix are permitted.
-pub(super) fn verify(mut file: File, before: &SourceSnapshot, expected: &[u8; 32]) -> Result<()> {
+pub(super) fn verify(
+    mut file: File,
+    before: &SourceSnapshot,
+    expected: &[u8; 32],
+    mode: ReadMode<'_>,
+) -> Result<()> {
     before.same_file(&file)?;
     if file.metadata()?.len() < before.len() {
         return Err(Error::InvalidEvent);
@@ -136,6 +141,7 @@ pub(super) fn verify(mut file: File, before: &SourceSnapshot, expected: &[u8; 32
         if n == 0 {
             break;
         }
+        mode.read(n as u64)?;
         hash.update(&bytes[..n]);
     }
     let actual: [u8; 32] = hash.finalize().into();
@@ -157,7 +163,8 @@ mod tests {
         std::fs::write(&path, b"{\"type\":\"session_meta\",\"payload\":{\"id\":\"11111111-1111-4111-8111-111111111111\"}}\n").unwrap();
         let mut file = File::open(&path).unwrap();
         let snapshot = SourceSnapshot::capture(&file).unwrap();
-        let captured = capture(&mut file, &snapshot, snapshot.len(), false).unwrap();
+        let captured =
+            capture(&mut file, &snapshot, snapshot.len(), false, ReadMode::Large).unwrap();
         writeln!(
             std::fs::OpenOptions::new()
                 .append(true)
@@ -166,11 +173,19 @@ mod tests {
             "{{}}"
         )
         .unwrap();
-        verify(File::open(&path).unwrap(), &snapshot, &captured.digest).unwrap();
+        let verify_path = || {
+            verify(
+                File::open(&path).unwrap(),
+                &snapshot,
+                &captured.digest,
+                ReadMode::Large,
+            )
+        };
+        verify_path().unwrap();
         std::fs::write(&path, vec![b'x'; snapshot.len() as usize]).unwrap();
-        assert!(verify(File::open(&path).unwrap(), &snapshot, &captured.digest).is_err());
+        assert!(verify_path().is_err());
         std::fs::rename(&path, dir.path().join("old.jsonl")).unwrap();
         std::fs::write(&path, vec![b'x'; snapshot.len() as usize]).unwrap();
-        assert!(verify(File::open(&path).unwrap(), &snapshot, &captured.digest).is_err());
+        assert!(verify_path().is_err());
     }
 }
