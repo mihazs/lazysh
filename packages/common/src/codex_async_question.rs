@@ -327,9 +327,9 @@ mod tests {
 
     #[test]
     fn literal_text_needs_normal_ink_and_a_visible_caret_at_its_end() {
-        let form =
-            include_str!("../../../apps/client/src/test/agentDialogs/codex-0.175.0-async-text.txt")
-                .trim_end_matches('\n');
+        // Same frame as apps/client/src/test/agentDialogs/codex-0.175.0-async-text.txt, inline so this
+        // file builds from the trimmed herdr-native copy, which has no apps/client.
+        let form = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt";
         let seen = rows(form);
         let row = seen
             .iter()
