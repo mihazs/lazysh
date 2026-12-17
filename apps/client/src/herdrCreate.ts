@@ -10,6 +10,22 @@ export function validLabel(value:string) {return freeText(value,200);}
 export function validAbsolutePath(value:string) {
   return freeText(value,4096) && value.startsWith('/') && !value.split('/').slice(1).some(part=>part==='.'||part==='..');
 }
+const windowsRoot=/^[A-Za-z]:[\\/]/;
+export function validWindowsAbsolutePath(value:string) {
+  return windowsRoot.test(value) && bytes(value)<=4096 && !control.test(value)
+    && value.slice(3).split(/[\\/]/).every(part=>part!=='.' && part!=='..' && !/[<>:"|?*]/.test(part));
+}
+export function joinHostDirectory(path:string,name:string,nativeWindows=false) {
+  const separator=nativeWindows?'\\':'/';
+  const parent=nativeWindows?path.replace(/[\\/]+$/,'').replaceAll('/','\\'):path==='/'?'':path;
+  return `${parent}${separator}${name}`;
+}
+export function parentHostDirectory(path:string,nativeWindows=false) {
+  if(!nativeWindows)return path.slice(0,Math.max(1,path.lastIndexOf('/')));
+  const normalized=path.replaceAll('/','\\').replace(/\\+$/,'');
+  const separator=normalized.lastIndexOf('\\');
+  return separator>2?normalized.slice(0,separator):`${normalized.slice(0,2)}\\`;
+}
 /** `git check-ref-format --branch` rules, checked without the repository. */
 export function validBranch(value:string) {
   if(!value || bytes(value)>200 || value==='HEAD' || value==='@')return false;
@@ -40,15 +56,15 @@ export function branchFromLabel(label:string,head?:string) {
   const branch=validBranch(slug)?slug:'worktree';
   return branch===head?`${branch}-2`:branch;
 }
-const parent=(path:string)=>path.slice(0,Math.max(1,path.lastIndexOf('/')));
 const name=(path:string)=>path.slice(path.lastIndexOf('/')+1);
 /** The repository's own convention when every linked worktree shares a parent, else `<repo>-worktrees`. */
-export function suggestWorktreePath(repository:{main:string;worktrees:readonly string[]},branch:string) {
+export function suggestWorktreePath(repository:{main:string;worktrees:readonly string[]},branch:string,nativeWindows=false) {
   const leaf=branch.replaceAll('/','-');
   const linked=repository.worktrees.filter(path=>path!==repository.main);
-  const parents=new Set(linked.map(parent));
-  const directory=parents.size===1?[...parents][0]:`${parent(repository.main)==='/'?'':parent(repository.main)}/${name(repository.main)}-worktrees`;
-  return `${directory}/${leaf}`;
+  const parents=new Set(linked.map(path=>parentHostDirectory(path,nativeWindows)));
+  const main=nativeWindows?repository.main.replaceAll('\\','/'):repository.main;
+  const directory=parents.size===1?[...parents][0]:joinHostDirectory(parentHostDirectory(main,nativeWindows),`${name(main)}-worktrees`,nativeWindows);
+  return joinHostDirectory(directory,leaf,nativeWindows);
 }
 /** Herdr agent names are `[a-z][a-z0-9_-]{0,31}` and unique per server. */
 /** The identifier a launched terminal exports as `LAZYSH_TERMINAL`: 32 random lowercase hex digits, the form the companion reports as `lazysh:<id>`. */
@@ -70,6 +86,6 @@ export function worktreeSource(tree:HerdrTree) {
   }
   return undefined;
 }
-export function knownDirectories(tree:HerdrTree|undefined,projects:readonly string[]=[]) {
-  return [...new Set([...(tree?.panes.map(pane=>pane.cwd??'')??[]),...projects].filter(validAbsolutePath))];
+export function knownDirectories(tree:HerdrTree|undefined,projects:readonly string[]=[],nativeWindows=false) {
+  return [...new Set([...(tree?.panes.map(pane=>pane.cwd??'')??[]),...projects].filter(nativeWindows?validWindowsAbsolutePath:validAbsolutePath))];
 }
