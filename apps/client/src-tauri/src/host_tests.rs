@@ -1878,6 +1878,69 @@ exec "$@"
         }
 
         #[tokio::test]
+        async fn transcript_watch_page_preserves_legacy_local_companion_fallback() {
+            use crate::transcript_watch::{agent_watch_start, TranscriptWatches, WatchTarget};
+
+            let (temp, app, id) = session("/").await;
+            app.manage(TranscriptWatches::default());
+            let hello = r#"{"type":"hello","mode":"page","protocol":1,"agent":"codex","limit":50,"companion":"1.2.3"}"#;
+            let page = r#"{"type":"page","page":{"schemaVersion":1,"agent":"codex","view":"active_branch","messages":[],"nextOffset":0,"hasMore":false,"truncated":false}}"#;
+            let ready =
+                |status| format!("#!/bin/sh\nprintf '%s\\n' '{hello}' '{page}'\nexit {status}\n");
+            for (script, expected) in [
+                ("#!/bin/sh\nexit 2\n".into(), "companion_required"),
+                ("#!/bin/sh\nexit 1\n".into(), "remote_command_failed"),
+                (ready(2), "remote_command_failed"),
+                (ready(0), "page"),
+            ] {
+                managed_agent(&app, temp.path(), &script);
+                let target = WatchTarget::Path {
+                    agent: "codex".into(),
+                    path: "/owned/rollout.jsonl".into(),
+                    inline_images: false,
+                    allow_large_history: true,
+                    transcript_session_id: None,
+                };
+                let (send, mut read) = tokio::sync::mpsc::unbounded_channel();
+                let events = tauri::ipc::Channel::new(move |body| {
+                    let tauri::ipc::InvokeResponseBody::Json(raw) = body else {
+                        unreachable!()
+                    };
+                    let _ = send.send(serde_json::from_str::<serde_json::Value>(&raw).unwrap());
+                    Ok(())
+                });
+                ok(Box::pin(agent_watch_start(
+                    lease(),
+                    app.state(),
+                    app.state(),
+                    app.state(),
+                    id.clone(),
+                    target,
+                    Some(crate::ssh::TranscriptWindow::default()),
+                    events,
+                )))
+                .await;
+                let last = tokio::time::timeout(Duration::from_secs(3), async {
+                    loop {
+                        let event = read.recv().await.unwrap();
+                        if event["frame"]["type"] != "hello" {
+                            break event;
+                        }
+                    }
+                })
+                .await
+                .unwrap();
+                assert_eq!(
+                    last["reason"]
+                        .as_str()
+                        .or_else(|| last["frame"]["type"].as_str()),
+                    Some(expected),
+                    "{last}"
+                );
+            }
+        }
+
+        #[tokio::test]
         async fn wsl_companion_cannot_spawn_after_access_or_session_is_closed() {
             let (temp, app, id) = session("/").await;
             managed_agent(&app, temp.path(), "#!/bin/sh\nexit 0\n");

@@ -218,6 +218,51 @@ fn codex_legacy_watch_file(turn: &str, prompt: &str) -> (tempfile::TempDir, std:
 }
 
 #[test]
+fn codex_one_shot_page_keeps_the_same_message_cursor_as_the_live_tail() {
+    let (_directory, path) = codex_legacy_watch_file("one", "earlier prompt");
+    append(
+        &path,
+        &json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"two"}}),
+    );
+    append(
+        &path,
+        &json!({"type":"event_msg","payload":{"type":"user_message","message":"latest prompt"}}),
+    );
+    let read = |before: Option<&str>| {
+        let mut args = vec![
+            "--agent",
+            "codex",
+            "--path",
+            path.to_str().unwrap(),
+            "--limit",
+            "1",
+            "--allow-large-history",
+            "--once-page",
+        ];
+        if let Some(id) = before {
+            args.extend(["--before", id]);
+        }
+        let mut watch = Watch::start(&args, &[]);
+        let hello = watch.next();
+        assert_eq!(hello["type"], "hello");
+        assert_eq!(hello["mode"], "page");
+        let page = watch.next_of("page")["page"].clone();
+        assert_eq!(
+            watch.lines.recv_timeout(Duration::from_secs(5)),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+        );
+        assert!(watch.child.wait().unwrap().success());
+        page
+    };
+    let latest = read(None);
+    assert_eq!(latest["messages"][0]["blocks"][0]["text"], "latest prompt");
+    assert_eq!(latest["truncated"], true);
+    let older = read(latest["messages"][0]["id"].as_str());
+    assert_eq!(older["messages"][0]["blocks"][0]["text"], "earlier prompt");
+    assert_eq!(older["hasNewer"], true);
+}
+
+#[test]
 fn codex_watch_publishes_recorded_async_questions_without_pending_activity() {
     let (_directory, path) = codex_legacy_watch_file("turn", "initial prompt");
     let mut watch = Watch::start(
