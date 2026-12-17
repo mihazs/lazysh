@@ -1,0 +1,19 @@
+@rows claude-2.1.326-release-notes-wide 1-30
+     Version 2.1.303   1 item
+     Version 2.1.302   1 item
+     Version 2.1.301   1 item
+     Version 2.1.300   1 item
+     Version 2.1.299   1 item
+     Version 2.1.298   1 item
+     Version 2.1.297   1 item
+     Version 2.1.296   1 item
+     Version 2.1.295   1 item
+     Version 2.1.294   1 item
+     Version 2.1.293   1 item
+     Version 2.1.292   1 item
+     Version 2.1.291   1 item
+     Version 2.1.290   1 item
+     Version 2.1.289   1 item
+     ↓ 39 more
+
+   ↑/↓ to navigate · Enter to view · Esc to close
