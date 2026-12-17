@@ -29,6 +29,8 @@ export type LiftedDialog = Readonly<{
   toggle?: 'on' | 'off';
   /** Both focus groups remain visible; a clipped file path never grants a select/toggle action. */
   memory?: MemoryFocus;
+  /** Horizontal movement activates a status tab immediately, without Enter. */
+  statusTabs?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card can indicate that the visible list is partial. */
   more?: true;
   /** A recognized list window advertises additional rows in either direction. */
