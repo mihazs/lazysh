@@ -123,7 +123,9 @@ function liftTheme(lines: readonly string[], text: readonly number[], title: num
     listScroll, signature: JSON.stringify([lines[title].trim(), body, options, hint, listScroll]), rows: Object.freeze(lines.slice(title, footer + 1))})};
 }
 
-const statusTitle = /^ {2}>_ Session status {2,}v\d+\.\d+\.\d+$/;
+// Codex replaces the version with its copy result, and at a narrow width the result alone takes the title row.
+const statusCopied = 'Sent Whole status · try pasting';
+const statusTitle = new RegExp(`^ {2}(?:>_ Session status {2,}(?:v\\d+\\.\\d+\\.\\d+|${statusCopied})|${statusCopied})$`);
 const statusFooters = ['  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close', '  ←→  ↑/↓/j/k  c all  u usage  esc'];
 const statusTabs = ['Overview', 'Configuration', 'Session'];
 const statusTabBar = /^\s*(?:Overview +Configuration +(?:Session|›)|‹ +Configuration +Session)\s*$/;
