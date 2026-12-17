@@ -112,6 +112,7 @@ test.describe('host file paths in the output',()=>{
   const log='/var/log/build.log',home='/home/fixture/notes/todo.md';
   test('leaves the file closed when a touch starts below the terminal grid',async({page},testInfo)=>{
     test.skip(testInfo.project.name!=='phone','Touch starts in a phone-sized xterm gutter.');
+    test.skip(!!nativeBinary,'The gutter below the grid is xterm DOM geometry; the native canvas has none.');
     await page.setViewportSize({width:412,height:376});
     await page.addInitScript(path=>{window.simpleShortcutFiles={[path]:'# todo'};},home);
     await open(page);
