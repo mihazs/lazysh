@@ -359,10 +359,14 @@ fn attached_clients(listing: &str) -> Result<usize> {
                 .parse::<u32>()
                 .ok()
         });
-        if client.is_none() || pane.is_none() {
+        if client.is_some() && pane.is_some() {
+            count += 1;
+        } else if count == 0 {
             return Err(unreadable());
         }
-        count += 1;
+        // A later line that is not a row continues the previous row's running command, which Zellij prints without
+        // escaping its newlines (#4959). Every real row has this shape, so a continuation can only raise the count,
+        // never lower it: text that looks like a row refuses the jump or is settled by the structured snapshot.
     }
     Ok(count)
 }
@@ -954,9 +958,33 @@ mod tests {
             attached_clients(&format!("{header}1 terminal_2 bash\n2 plugin_1 N/A\n")).unwrap(),
             2
         );
+        // A multiline running command continues its row on lines that are not rows (stock Zellij 0.45.1 and 0.46.0).
+        assert_eq!(
+            attached_clients(&format!(
+                "{header}1 terminal_2 bash -c echo one\necho two\nwait; read x\n"
+            ))
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            attached_clients(&format!(
+                "{header}1 terminal_2 sh -c a\nb\n3 terminal_4 sh -c a\nb\n"
+            ))
+            .unwrap(),
+            2
+        );
+        // Text that looks like a row is counted, so the listing can only refuse a jump, never allow a wrong one.
+        assert_eq!(
+            attached_clients(&format!(
+                "{header}1 terminal_2 sh -c a\n1 terminal_9 fake\n"
+            ))
+            .unwrap(),
+            2
+        );
         for malformed in [
             "",
             "unreadable header\nnot a client\n",
+            "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\nnot a row\n1 terminal_2 bash",
             "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\ninvalid terminal_2 bash",
             "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1",
         ] {
