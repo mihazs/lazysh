@@ -98,14 +98,15 @@ test('owned process failures never include captured output or arguments',async()
   expect(await owned.startupDiagnostic()).toEqual({state:'early-exit',exitCode:31});
 });
 
-test.skipIf(process.platform!=='linux')('owned tree identity failure reports only pre-stop exit category',async()=>{
+test.skipIf(process.platform!=='linux')('owned tree identity failure reports a live root during exit validation',async()=>{
   const owned=new OwnedProcess('sleep',['60']);
   const live=owned.liveIdentity.bind(owned);let reads=0;
   const probe=spyOn(owned,'liveIdentity').mockImplementation(async()=>++reads===2?undefined:live());
   const warning=spyOn(console,'error').mockImplementation(()=>{});
   try {
     await expect(stopOwnedTree(owned,'Herdr',true)).rejects.toThrow('Owned Herdr root identity lost');
-    expect(warning).toHaveBeenCalledWith('Owned tree pre-stop {"label":"Herdr","cleanSupervisorExit":true,"exit":"unobserved"}');
+    expect(warning).toHaveBeenCalledWith('Owned tree pre-stop '+JSON.stringify({label:'Herdr',cleanSupervisorExit:true,exit:'unobserved',
+      phase:'verify-supervisor-exit',rootObserved:true,identityAfterRetirement:'matching-live',exitCode:null,signal:null}));
     expect(owned.child.exitCode!==null || owned.child.signalCode!==null).toBe(true);
   } finally {probe.mockRestore();warning.mockRestore();await owned.stop();}
 });
@@ -124,11 +125,20 @@ test.skipIf(process.platform!=='linux').each([
     Object.defineProperty(owned,'done',{value:receipt,configurable:true});
     return undefined;
   });
+  const warning=spyOn(console,'error').mockImplementation(()=>{});
   try {
     const stopped=stopOwnedTree(owned,'Herdr',true);
-    if(accepted)await expect(stopped).resolves.toBeUndefined();
-    else await expect(stopped).rejects.toThrow('Owned Herdr root identity lost');
-  } finally {probe.mockRestore();await receipt;await owned.stop();}
+    if(accepted) {
+      await expect(stopped).resolves.toBeUndefined();
+      expect(warning).not.toHaveBeenCalled();
+    } else {
+      await expect(stopped).rejects.toThrow('Owned Herdr root identity lost');
+      if(code!==0)expect(warning).toHaveBeenCalledWith('Owned tree pre-stop '+JSON.stringify({
+        label:'Herdr',cleanSupervisorExit:true,exit:'nonzero',phase:'verify-supervisor-exit',
+        rootObserved:true,identityAfterRetirement:'missing',exitCode:code,signal:null,
+      }));
+    }
+  } finally {warning.mockRestore();probe.mockRestore();await receipt;await owned.stop();}
 });
 
 test.skipIf(process.platform!=='linux')('a live supervisor cannot be accepted as a clean exit receipt',async()=>{
@@ -153,7 +163,9 @@ test.skipIf(process.platform!=='linux').each(['clean','nonzero','signaled'] as c
   const warning=spyOn(console,'error').mockImplementation(()=>{});
   try {
     await expect(stopOwnedTree(owned,'Herdr',true)).rejects.toThrow('Owned Herdr root identity unavailable');
-    expect(warning).toHaveBeenCalledWith('Owned tree pre-stop '+JSON.stringify({label:'Herdr',cleanSupervisorExit:true,exit}));
+    expect(warning).toHaveBeenCalledWith('Owned tree pre-stop '+JSON.stringify({label:'Herdr',cleanSupervisorExit:true,exit,
+      phase:'observe-root',rootObserved:false,identityAfterRetirement:'unobserved',
+      exitCode:exit==='clean'?0:exit==='nonzero'?31:null,signal:exit==='signaled'?'SIGKILL':null}));
     expect(JSON.stringify(warning.mock.calls)).not.toContain('private-fixture-secret');
   } finally {warning.mockRestore();}
 });
