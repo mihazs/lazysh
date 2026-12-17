@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,cleanup,renderHook} from '@testing-library/react';
-import {useInputMirror,writeDelayMs,retryDelayMs,type BoxWriter} from './useInputMirror';
+import {settleMirror,useInputMirror,writeDelayMs,retryDelayMs,type BoxWriter} from './useInputMirror';
 import type {ScreenSource} from './AgentPickerDock';
 
 const rule='─'.repeat(30);
@@ -13,17 +13,18 @@ const noop=()=>undefined;
 const setup=(options:{box?:string;clear?:(box:string)=>string;insert?:(box:string,text:string)=>string|undefined}={})=>{
   const state={box:options.box??'',running:0,overlapped:false,clears:0,inserts:[] as string[]};
   const rows=()=>pane(state.box);
-  const screen:ScreenSource={readRows:(first:number,count:number)=>rows().slice(first,first+count),readFaintRows:undefined,readStyledRows:undefined,viewport:()=>({top:0,rows:5,length:5,following:true}),subscribe:()=>({dispose:noop})} as unknown as ScreenSource;
+  let notify:()=>void=noop;
+  const subscribe:ScreenSource['subscribe']=listener=>{notify=()=>listener({type:'output'});return {dispose:()=>{notify=noop;}};};
+  const screen:ScreenSource={readRows:(first:number,count:number)=>rows().slice(first,first+count),readFaintRows:undefined,readStyledRows:undefined,viewport:()=>({top:0,rows:5,length:5,following:true}),subscribe} as unknown as ScreenSource;
   const guard=async<T,>(run:()=>T):Promise<T>=>{if(state.running++)state.overlapped=true;await new Promise(resolve=>setTimeout(resolve,40));state.running--;return run();};
   const writer:BoxWriter={
     clear:()=>guard(()=>{state.clears++;state.box=(options.clear??(()=>''))(state.box);return true;}),
     insert:text=>guard(()=>{const next=(options.insert??((box,value)=>box+value))(state.box,text);state.inserts.push(text);if(next===undefined)return false;state.box=next;return true;}),
   };
-  return {state,screen,writer};
+  return {state,screen,writer,draw:(text:string)=>{state.box=text;notify();}};
 };
 let key=0;
-const mount=(fake:ReturnType<typeof setup>,draft:string)=>{
-  const name=`k${key++}`;
+const mount=(fake:ReturnType<typeof setup>,draft:string,name=`k${key++}`)=>{
   return renderHook(({draft})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:name,draft,hold:false,paused:false,adopt:noop,writer:fake.writer}),{initialProps:{draft}});
 };
 // Effects run when an act ends, so time passes in small steps: each write and retry is armed by the render that follows the one before.
@@ -31,6 +32,25 @@ const settle=async(ms:number)=>{for(let spent=0;spent<ms;spent+=100)await act(()
 
 beforeEach(()=>{vi.useFakeTimers();});
 afterEach(()=>{cleanup();vi.useRealTimers();});
+
+it('defers the next draft write until the pane clears the sent text',async()=>{
+  const name='after-submit';
+  const fake=setup({box:'old'});
+  const view=mount(fake,'old',name);
+  await settle(200);
+
+  settleMirror(name,'old with edits');
+  fake.draw('old with edits');
+  view.rerender({draft:'next draft'});
+  await settle(writeDelayMs+200);
+  expect(fake.state.inserts).toEqual([]);
+  expect(fake.state.clears).toBe(0);
+
+  fake.draw('');
+  await settle(writeDelayMs+500);
+  expect(fake.state.inserts).toEqual(['next draft']);
+  expect(fake.state.clears).toBe(0);
+});
 
 it('writes only the last draft of a typing burst, one write at a time',async()=>{
   const fake=setup();
