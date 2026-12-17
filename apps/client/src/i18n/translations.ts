@@ -3089,6 +3089,7 @@ const translations = {
   agentPastedCopy: ["Copiar texto colado", "Copiar texto pegado"],
   agentToolCopied: ["Copiado", "Copiado"],
   agentDiffCounts: ["{{added}} linhas adicionadas, {{removed}} removidas", "{{added}} líneas añadidas, {{removed}} eliminadas"],
+  agentShellChanged: ["Arquivos que este comando parece ter alterado", "Archivos que este comando parece haber cambiado"],
   agentDiffOpenFile: ["Abrir {{path}} em Arquivos", "Abrir {{path}} en Archivos"],
   agentDiffOpenDiff: ["Abrir {{path}} em Diff", "Abrir {{path}} en Diff"],
   agentDiffWrap: ["Quebrar linhas", "Ajustar líneas"],
