@@ -10,6 +10,26 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.49.0] - 2026-12-17
+
+### New
+
+- **agents:** open new agents in native Windows terminals ([#4890](https://github.com/mihazs/lazysh/pull/4890))
+- **settings:** manage the Parakeet dictation model in Preferences without a session ([#5071](https://github.com/mihazs/lazysh/pull/5071))
+- **agent:** list the files a shell command changed in the Agent view ([#5072](https://github.com/mihazs/lazysh/pull/5072))
+- **agents:** read quick tmux command output in Agent view ([#4978](https://github.com/mihazs/lazysh/pull/4978))
+
+### Fixed
+
+- **zellij:** Jump To works when a pane runs a multiline command on older Zellij ([#5066](https://github.com/mihazs/lazysh/pull/5066))
+- **agents:** preserve draft edits made after a refused send ([#4865](https://github.com/mihazs/lazysh/pull/4865))
+- **agents:** keep sent text out of the Agent view draft ([#4824](https://github.com/mihazs/lazysh/pull/4824))
+- **herdr:** clear Agent view when Codex exits before Herdr detects it ([#5063](https://github.com/mihazs/lazysh/pull/5063))
+- **agents:** keep the Codex Session status card after Codex copies it ([#5064](https://github.com/mihazs/lazysh/pull/5064))
+- **host-browser:** turning Control off during Select no longer leaves the mouse button held ([#5065](https://github.com/mihazs/lazysh/pull/5065))
+- **agents:** stream Codex history pages beyond the rollout size limit ([#4954](https://github.com/mihazs/lazysh/pull/4954))
+- **agents:** restore large unsent drafts after reopening Agent view ([#4775](https://github.com/mihazs/lazysh/pull/4775))
+
 ## [2.48.1] - 2026-12-17
 
 ### Fixed

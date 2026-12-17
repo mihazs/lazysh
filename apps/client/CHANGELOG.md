@@ -1,5 +1,89 @@
 # @lazysh/client
 
+## 2.49.0
+
+### Minor Changes
+
+- feat(agents): open new agents in native Windows terminals ([#4890](https://github.com/mihazs/lazysh/pull/4890))
+
+  <details><summary>Details</summary>
+
+  Choose a Windows folder or Git worktree from Agent view. Windows command shims start with zero arguments and keep the initial prompt as an unsent draft.
+
+  </details>
+- feat(settings): manage the Parakeet dictation model in Preferences without a session ([#5071](https://github.com/mihazs/lazysh/pull/5071))
+
+  <details><summary>Details</summary>
+
+  Preferences → Dictation models now also downloads and removes the local Parakeet model without an open terminal session. Voice keeps engine choice and recording and links to the page. The page is locked while dictation records or transcribes or cancelled native work is still finishing, and closing it cancels only its own download.
+
+  </details>
+- feat(agent): list the files a shell command changed in the Agent view ([#5072](https://github.com/mihazs/lazysh/pull/5072))
+
+  <details><summary>Details</summary>
+
+  A successful shell command in the Agent view now lists the files its text plainly writes (redirects, tee, touch, rm, mv, cp and sed -i) under "Files this command appears to have changed", with Open in Files and Open in Diff buttons. Paths the shell would expand and relative paths after a cd are left out.
+
+  </details>
+- feat(agents): read quick tmux command output in Agent view ([#4978](https://github.com/mihazs/lazysh/pull/4978))
+
+  <details><summary>Details</summary>
+
+  Open or refresh the recent output of a quick command directly in Agent view. Reading the original tmux pane preserves your draft and terminal focus.
+
+  </details>
+
+### Patch Changes
+
+- fix(zellij): Jump To works when a pane runs a multiline command on older Zellij ([#5066](https://github.com/mihazs/lazysh/pull/5066))
+
+  <details><summary>Details</summary>
+
+  On Zellij 0.45.1 and 0.46.0 a focused pane running a multiline command no longer makes Jump To refuse with an unreadable client list. Jump To still refuses when it cannot tell how many displays are attached, or when more than one is.
+
+  </details>
+- fix(agents): preserve draft edits made after a refused send ([#4865](https://github.com/mihazs/lazysh/pull/4865))
+- fix(agents): keep sent text out of the Agent view draft ([#4824](https://github.com/mihazs/lazysh/pull/4824))
+
+  <details><summary>Details</summary>
+
+  Ignore old terminal editor text while the pane redraws after a confirmed send. Resume mirroring when the pane clears or shows new text.
+
+  </details>
+- fix(herdr): clear Agent view when Codex exits before Herdr detects it ([#5063](https://github.com/mihazs/lazysh/pull/5063))
+- fix(agents): keep the Codex Session status card after Codex copies it ([#5064](https://github.com/mihazs/lazysh/pull/5064))
+
+  <details><summary>Details</summary>
+
+  When Codex shows its copy result in the status title row, Agent view keeps the status card and its tabs and Close action.
+
+  </details>
+- fix(host-browser): turning Control off during Select no longer leaves the mouse button held ([#5065](https://github.com/mihazs/lazysh/pull/5065))
+
+  <details><summary>Details</summary>
+
+  A Select drag is now sent to the host browser when your finger lifts, so the host never holds a pressed button when you turn Control off, pinch or cancel mid-drag. The selection appears when you lift your finger, not while you drag.
+
+  </details>
+- fix(agents): stream Codex history pages beyond the rollout size limit ([#4954](https://github.com/mihazs/lazysh/pull/4954))
+
+  <details><summary>Details</summary>
+
+  Agent view receives progress while the companion reads a large Codex rollout, then opens a verified page. Older and newer pages keep their message anchors, and the current draft stays editable. Cancel ends the owned page read. The streamed reader keeps bounded records, indexes and pages.
+
+  </details>
+- fix(agents): restore large unsent drafts after reopening Agent view ([#4775](https://github.com/mihazs/lazysh/pull/4775))
+
+  <details><summary>Details</summary>
+
+  Native drafts now use IndexedDB when available, so the localStorage quota no longer prevents the app from restoring large text. Existing drafts migrate when the database commits. The Agent view preserves its existing send safeguards and reports browser storage failures.
+
+  When Agent view follows the latest turn, it stays there as the composer restores a saved draft. Readers who have scrolled up keep their place.
+
+  Pasting text starts the durable write immediately, so an ordinary reload during the typing debounce can recover the complete draft.
+
+  </details>
+
 ## 2.48.1
 
 ### Patch Changes
