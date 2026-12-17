@@ -50,7 +50,8 @@ pub(super) fn serve(
             | Method::GuardCapabilities(_)
             | Method::GuardBlockingQuestionCapability(_)
             | Method::GuardBlockingQuestionPagesCapability(_)
-            | Method::GuardAsyncOtherCapability(_) => true,
+            | Method::GuardAsyncOtherCapability(_)
+            | Method::GuardFreshThemeCapability(_) => true,
             Method::GuardObserveAsyncOther(params) => params.valid(),
             Method::GuardScrollHistory(params) => params.valid(),
             Method::GuardPrepare(params) => params.valid(),
