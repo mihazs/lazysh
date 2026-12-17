@@ -58,7 +58,7 @@ fn tmux_creates_a_background_window_whose_first_process_runs_the_command_as_one_
         outcome,
         Outcome {
             tab: Some("@4".into()),
-            failure: None
+            ..Outcome::default()
         }
     );
     assert_eq!(remote.calls.len(), 1, "nothing is typed into any pane");
@@ -74,7 +74,7 @@ fn tmux_creates_a_background_window_whose_first_process_runs_the_command_as_one_
             "-d",
             "-P",
             "-F",
-            "#{window_id}",
+            IDENTITY,
             "-t",
             "=work:",
             "-n",
@@ -84,11 +84,50 @@ fn tmux_creates_a_background_window_whose_first_process_runs_the_command_as_one_
             "--",
             "sh",
             "-c",
-            SHELL_SCRIPT,
+            create[at + 14],
             "sh",
             &tmux_word(HOSTILE)
         ]
     );
+    assert!(create[at + 14]
+        .strip_prefix(": lazysh-")
+        .and_then(|script| script.strip_suffix(&format!(" ; {SHELL_SCRIPT}")))
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok()));
+}
+
+#[test]
+fn a_tmux_launch_produces_a_receipt_for_its_exact_root_pane() {
+    let host = Host::Tmux("work", TmuxServer::default());
+    let mut remote = Scripted::replying([(0, "$1|@4|%6|20|30|40\n")]);
+    let outcome = run(&host, &mut remote, &request("make")).unwrap();
+    assert_eq!(outcome.tab.as_deref(), Some("@4"));
+    let token = outcome.output_target.unwrap().token;
+    assert!(remote.calls[0].iter().any(|word| word.contains(&token)));
+}
+
+#[test]
+fn tmux_output_reads_only_the_original_pane_and_refuses_a_replacement() {
+    let target = Target::from_launch(
+        &TmuxServer::default(),
+        "lazysh-receipt".into(),
+        "$1|@4|%6|20|30|40",
+    )
+    .unwrap();
+    let original = "$1|@4|%6|20|30|40|sh -c script lazysh-receipt 'make | cat'";
+    let replaced = "$1|@4|%6|20|30|41|sh -c script lazysh-receipt make";
+    let mut stable = Scripted::replying([(0, original), (0, "owned output\n"), (0, original)]);
+    let output = target.read(&mut stable).now_or_never().unwrap().unwrap();
+    assert_eq!(
+        serde_json::to_value(output).unwrap(),
+        serde_json::json!({"text":"owned output\n","truncated":false})
+    );
+    assert_eq!(stable.calls[1].last().unwrap(), "%6");
+    assert!(stable.calls[1].contains(&"capture-pane".into()));
+    let mut stale = Scripted::replying([(0, replaced)]);
+    assert!(target.read(&mut stale).now_or_never().unwrap().is_err());
+    assert_eq!(stale.calls.len(), 1);
+    let mut retired = Scripted::replying([(0, original), (0, "foreign output"), (0, replaced)]);
+    assert!(target.read(&mut retired).now_or_never().unwrap().is_err());
 }
 
 #[test]
@@ -270,4 +309,88 @@ fn focus_selects_only_the_tab_it_was_given() {
         .unwrap()
         .unwrap();
     assert!(remote.calls.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires tmux on PATH"]
+async fn real_tmux_output_stays_with_the_launched_pane_after_focus_changes() {
+    use crate::host::tests::local::Isolated;
+
+    struct PrivateTmux(Isolated);
+    impl PrivateTmux {
+        fn command(&self, argv: &[String]) -> Output {
+            let result = self.0.command(&argv[0]).args(&argv[1..]).output().unwrap();
+            Output {
+                status: result.status.code().unwrap(),
+                text: String::from_utf8_lossy(if result.status.success() {
+                    &result.stdout
+                } else {
+                    &result.stderr
+                })
+                .into_owned(),
+            }
+        }
+        fn tmux(&self, words: &[&str]) {
+            let mut argv = TmuxServer::default().argv();
+            argv.extend(args(words));
+            let result = self.command(&argv);
+            assert_eq!(result.status, 0, "{}", result.text);
+        }
+    }
+    impl Remote for PrivateTmux {
+        async fn run(&mut self, argv: &[String], _: Duration) -> Result<Output> {
+            Ok(self.command(argv))
+        }
+    }
+    impl Drop for PrivateTmux {
+        fn drop(&mut self) {
+            let mut argv = TmuxServer::default().argv();
+            argv.push("kill-server".into());
+            let _ = self.command(&argv);
+        }
+    }
+
+    let mut remote = PrivateTmux(Isolated::new());
+    remote.tmux(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        "work",
+        "-n",
+        "foreign",
+        "sleep 30",
+    ]);
+    remote.tmux(&["set-option", "-g", "default-shell", "/bin/sh"]);
+    remote.tmux(&["set-environment", "-g", "SHELL", "/bin/sh"]);
+    let host = Host::Tmux("work", TmuxServer::default());
+    let launch = RunRequest {
+        directory: remote.0.path().to_str().unwrap().into(),
+        ..request("printf 'owned quick output with shell name %s\\n' \"$0\"")
+    };
+    let outcome = execute(&mut remote, &host, &launch).await.unwrap();
+    let tab = outcome.tab.unwrap();
+    let target = outcome.output_target.unwrap();
+
+    remote.tmux(&["select-window", "-t", &tab]);
+    remote.tmux(&["select-window", "-t", "=work:foreign"]);
+    let mut original = false;
+    for _ in 0..25 {
+        let output = target.read(&mut remote).await.unwrap();
+        let output = serde_json::to_value(output).unwrap();
+        if output["text"]
+            .as_str()
+            .unwrap()
+            .contains("owned quick output with shell name sh")
+        {
+            original = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    assert!(original);
+    remote.tmux(&["respawn-pane", "-k", "-t", &tab, "sleep 30"]);
+    assert!(target.read(&mut remote).await.is_err());
 }
