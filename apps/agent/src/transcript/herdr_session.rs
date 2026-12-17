@@ -1,5 +1,5 @@
 //! Exact Herdr-selected provider sessions; no path supplied by the caller.
-use super::window::Window;
+use super::{codex_lineage::ReadMode, window::Window};
 use super::{Error, Result, TranscriptAgent, TranscriptPage};
 use std::path::{Path, PathBuf};
 
@@ -49,11 +49,21 @@ pub fn read_herdr_conversation_window_large(
     window: &Window,
     allow_large: bool,
 ) -> Result<TranscriptPage> {
+    read_herdr_conversation_with_mode(agent, id, limit, window, allow_large.into())
+}
+
+pub(super) fn read_herdr_conversation_with_mode(
+    agent: TranscriptAgent,
+    id: &str,
+    limit: u8,
+    window: &Window,
+    mode: ReadMode<'_>,
+) -> Result<TranscriptPage> {
     let root = session_root(agent, id)?;
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
-    match read_in_large(&root, agent, id, limit, window, allow_large) {
+    match read_in_large(&root, agent, id, limit, window, mode) {
         // Not even the agent's session directory exists yet.
         Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(TranscriptPage::empty_conversation(agent))
@@ -185,7 +195,7 @@ fn read_in_large(
     _: &str,
     _: u8,
     _: &Window,
-    _: bool,
+    _: ReadMode<'_>,
 ) -> Result<TranscriptPage> {
     Err(Error::InvalidArgument)
 }
@@ -236,7 +246,7 @@ fn read_in(
     limit: u8,
     window: &Window,
 ) -> Result<TranscriptPage> {
-    read_in_large(root, agent, id, limit, window, false)
+    read_in_large(root, agent, id, limit, window, ReadMode::Standard)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -246,7 +256,7 @@ fn read_in_large(
     id: &str,
     limit: u8,
     window: &Window,
-    allow_large: bool,
+    mode: ReadMode<'_>,
 ) -> Result<TranscriptPage> {
     let (home, root) = open_roots(root, agent)?;
     let Some(path) = find_if_written(&root, agent, id)? else {
@@ -293,13 +303,13 @@ fn read_in_large(
             }
         }
         TranscriptAgent::Codex => {
-            let page = super::anchored_codex_large(
+            let page = super::codex_conversation::anchored(
                 home.as_ref().ok_or(Error::InvalidArgument)?,
                 &path,
                 limit,
                 &source,
                 window,
-                allow_large,
+                mode,
             )?;
             if page.branch_id.as_deref() != Some(id) {
                 return Err(Error::InvalidEvent);

@@ -2,9 +2,9 @@
 //! exec channel, against an owned real Herdr server, through the client's own start and stop commands.
 //! The stub agent reports its state with `herdr pane report-agent`; no agent CLI or provider runs, and the
 //! server, its socket and the SSH session's HOME all live in the test's private directory.
-use super::transcript_watch_fixture::{collector, frame_of, old_companion, until};
+use super::transcript_watch_fixture::{collector, frame_of, old_companion, start_watch, until};
 use super::*;
-use crate::transcript_watch::{agent_watch_start, agent_watch_stop, WatchTarget};
+use crate::transcript_watch::{agent_watch_stop, WatchTarget};
 use std::{path::Path, process::Command, process::Stdio, time::Instant};
 use tauri::Manager;
 
@@ -117,18 +117,7 @@ async fn check(app: &App, id: &str, directory: &Path) {
         herdr_session: "default".into(),
     };
     let (events, seen) = collector();
-    let token = agent_watch_start(
-        access_lease(),
-        app.state(),
-        app.state(),
-        id.into(),
-        target(),
-        events,
-    )
-    .await
-    .unwrap()
-    .into_inner()
-    .unwrap();
+    let token = start_watch(app, id, target(), None, events).await;
     until(&seen, frame_of("hello")).await;
     // A blocked agent and a finished one in a hidden workspace reach the client's channel within a bound.
     for (state, expected) in [("blocked", "blocked"), ("idle", "done")] {

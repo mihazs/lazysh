@@ -49,6 +49,7 @@ pub use opencode_conversation::{
 };
 #[cfg(test)]
 mod mutation_observer;
+pub mod page_stream;
 mod session_info;
 mod session_roster;
 mod snapshot;
@@ -73,19 +74,7 @@ pub(crate) fn anchored_codex(
     expected: &SourceSnapshot,
     window: &window::Window,
 ) -> Result<TranscriptPage> {
-    codex_conversation::anchored(root, path, limit, expected, window, false)
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn anchored_codex_large(
-    root: &crate::managed_directory::Directory,
-    path: &Path,
-    limit: u8,
-    expected: &SourceSnapshot,
-    window: &window::Window,
-    allow_large: bool,
-) -> Result<TranscriptPage> {
-    codex_conversation::anchored(root, path, limit, expected, window, allow_large)
+    codex_conversation::anchored(root, path, limit, expected, window, false.into())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

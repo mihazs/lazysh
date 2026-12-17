@@ -308,7 +308,23 @@ as the paged commands (the last `--limit` messages of the recorded branch, at mo
 partial last line ignored until its newline arrives), so an idle conversation costs one
 `open` and `fstat` per interval. After a projection that took *t*, the next check waits at
 least 3*t*, which keeps a very large transcript below about a quarter of one core.
-Heartbeats are still sent during that wait; only a single projection that itself runs longer than 5 s delays one.
+Heartbeats are still sent during that wait. With `--agent codex --allow-large-history`,
+the read also sends heartbeats while captured source bytes advance during projection. The
+owner can close stdin to cancel a scan before it publishes a snapshot or delta.
+
+
+For Codex, add `--allow-large-history --once-page` to stream one verified page.
+The same source selector and optional `--before`, `--after` or `--from-start` use the
+ordinary message IDs and page shape. Keep stdin open until the command returns.
+The first frame is `hello` with `mode:"page"`, protocol 1, the agent, limit and
+companion version. As bytes advance, optional `progress` frames carry an increasing
+`scannedBytes` count across the validation passes. One `page` frame wraps the normal
+conversation page under `page` and is followed by clean command exit. An `end` frame
+reports a fixed error class and carries no conversation data. A canceled read yields
+no page. The streamed Codex path keeps the record, lineage, metadata and page bounds
+while dropping the fixed aggregate source size limit. Source identity and captured
+contents are checked before publication.
+
 
 | Frame | Fields | Meaning |
 | --- | --- | --- |

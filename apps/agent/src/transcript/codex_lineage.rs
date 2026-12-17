@@ -132,7 +132,41 @@ pub(super) struct Record {
     pub key: String,
     pub thread: String,
 }
-pub(super) struct History {
+#[derive(Clone, Copy)]
+pub(super) enum ReadMode<'a> {
+    Standard,
+    Large,
+    Streaming(&'a dyn Fn(u64) -> Result<()>),
+}
+impl ReadMode<'_> {
+    fn allows_large(self) -> bool {
+        !matches!(self, Self::Standard)
+    }
+    fn byte_limit(self) -> u64 {
+        match self {
+            Self::Standard => MAX_BYTES as u64,
+            Self::Large => super::codex_large::MAX_SOURCE,
+            Self::Streaming(_) => u64::MAX,
+        }
+    }
+    pub(super) fn read(self, bytes: u64) -> Result<()> {
+        match self {
+            Self::Streaming(observe) => observe(bytes),
+            _ => Ok(()),
+        }
+    }
+}
+impl From<bool> for ReadMode<'_> {
+    fn from(allow_large: bool) -> Self {
+        if allow_large {
+            Self::Large
+        } else {
+            Self::Standard
+        }
+    }
+}
+
+pub(super) struct History<'a> {
     pub records: Vec<Record>,
     pub thread: String,
     pub mode: String,
@@ -144,6 +178,7 @@ pub(super) struct History {
     requires_index: bool,
     selected_start: Option<u64>,
     pub indexed: Option<super::codex_conversation::index::IndexResult>,
+    read_mode: ReadMode<'a>,
 }
 struct Source {
     path: PathBuf,
@@ -154,7 +189,7 @@ struct Source {
     thread: String,
     start: Option<u64>,
 }
-impl History {
+impl History<'_> {
     /// Re-read one indexed record through the captured source authority. `verify` must
     /// still run after all indexed records have been materialized.
     pub fn read_indexed_record(&self, key: &str, expected: &[u8; 32]) -> Result<Value> {
@@ -182,6 +217,7 @@ impl History {
         if line.last() != Some(&b'\n') {
             return Err(Error::InvalidEvent);
         }
+        self.read_mode.read(line.len() as u64)?;
         let actual: [u8; 32] = Sha256::digest(&line).into();
         if &actual != expected {
             return Err(Error::InvalidEvent);
@@ -214,6 +250,7 @@ impl History {
                 if line.is_empty() {
                     return Err(Error::InvalidEvent);
                 }
+                self.read_mode.read(line.len() as u64)?;
                 digest.update(&line);
                 let start = offset;
                 offset += line.len() as u64;
@@ -255,6 +292,7 @@ impl History {
                 if n == 0 {
                     break;
                 }
+                self.read_mode.read(n as u64)?;
                 digest.update(&chunk[..n]);
             }
             let actual: [u8; 32] = digest.finalize().into();
@@ -293,6 +331,7 @@ impl History {
                     self.access.file(&source.path)?,
                     &source.snapshot,
                     source.digest.as_ref().ok_or(Error::InvalidEvent)?,
+                    self.read_mode,
                 )?;
                 source
                     .snapshot
@@ -303,26 +342,26 @@ impl History {
     }
 }
 
-pub(super) fn read(path: &Path) -> Result<History> {
-    read_with(path, SourceAccess::Path, false, false)
+pub(super) fn read(path: &Path) -> Result<History<'static>> {
+    read_with(path, SourceAccess::Path, ReadMode::Standard, false)
 }
-pub(super) fn read_large(path: &Path, images: bool) -> Result<History> {
-    read_with(path, SourceAccess::Path, true, images)
+pub(super) fn read_large<'a>(path: &Path, images: bool, mode: ReadMode<'a>) -> Result<History<'a>> {
+    read_with(path, SourceAccess::Path, mode, images)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn read_anchored(
+pub(super) fn read_anchored<'a>(
     directory: &crate::managed_directory::Directory,
     path: &Path,
     expected: &SourceSnapshot,
-    allow_large: bool,
-) -> Result<History> {
+    mode: ReadMode<'a>,
+) -> Result<History<'a>> {
     let root = directory.path.clone();
     let directory = directory.child_or_self(Path::new(""))?;
     let history = read_with(
         path,
         SourceAccess::Anchored { root, directory },
-        allow_large,
+        mode,
         false,
     )?;
     let selected = history
@@ -334,12 +373,12 @@ pub(super) fn read_anchored(
     Ok(history)
 }
 
-fn read_with(
+fn read_with<'a>(
     path: &Path,
     access: SourceAccess,
-    allow_large: bool,
+    mode: ReadMode<'a>,
     images: bool,
-) -> Result<History> {
+) -> Result<History<'a>> {
     let mut history = History {
         records: Vec::new(),
         thread: String::new(),
@@ -352,9 +391,10 @@ fn read_with(
         requires_index: false,
         selected_start: None,
         indexed: None,
+        read_mode: mode,
     };
     let mut visited = HashSet::new();
-    load(path, None, &mut history, &mut visited, &mut 0, allow_large)?;
+    load(path, None, &mut history, &mut visited, &mut 0)?;
     if history.requires_index {
         history.indexed = Some(history.validate_full_stream(images)?);
         history.requires_index = false;
@@ -506,11 +546,12 @@ fn referenced(selected: &Path, id: &str, access: &SourceAccess) -> Result<PathBu
 fn load(
     path: &Path,
     cutoff: Option<(u64, u64, String)>,
-    history: &mut History,
+    history: &mut History<'_>,
     visited: &mut HashSet<PathBuf>,
-    charged: &mut usize,
-    allow_large: bool,
+    charged: &mut u64,
 ) -> Result<()> {
+    let mode = history.read_mode;
+    let allow_large = mode.allows_large();
     if history.sources.len() >= MAX_SOURCES {
         return Err(Error::InvalidArgument);
     }
@@ -520,16 +561,8 @@ fn load(
     }
     let mut original = history.access.file(path)?;
     let snapshot = SourceSnapshot::capture(&original)?;
-    *charged = charged
-        .checked_add(usize::try_from(snapshot.len()).map_err(|_| Error::TooLarge)?)
-        .ok_or(Error::InvalidArgument)?;
-    if *charged
-        > if allow_large {
-            1024 * 1024 * 1024
-        } else {
-            MAX_BYTES
-        }
-    {
+    *charged = charged.checked_add(snapshot.len()).ok_or(Error::TooLarge)?;
+    if *charged > mode.byte_limit() {
         return Err(Error::TooLarge);
     }
     let length = cutoff
@@ -548,7 +581,7 @@ fn load(
     let mut omitted = false;
     if large {
         let captured =
-            super::codex_large::capture(&mut original, &snapshot, length, cutoff.is_some())?;
+            super::codex_large::capture(&mut original, &snapshot, length, cutoff.is_some(), mode)?;
         snapshot.same_file(&history.access.file(path)?)?;
         meta = captured
             .records
@@ -682,7 +715,6 @@ fn load(
             history,
             visited,
             charged,
-            allow_large,
         )?;
     } else if mode == "paginated"
         && records.first().and_then(|(_, r)| r["ordinal"].as_u64()) != Some(0)
@@ -718,7 +750,7 @@ fn load(
     if allow_large
         && (large
             || history.requires_index
-            || *charged > MAX_BYTES
+            || *charged > MAX_BYTES as u64
             || history.scanned > MAX_RECORDS)
     {
         let mut size = 0usize;
