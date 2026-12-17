@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.48.1
+
+### Patch Changes
+
+- fix(agents): skip Codex's first-run update from a managed Herdr Agent view ([#4901](https://github.com/mihazs/lazysh/pull/4901))
+
+  <details><summary>Details</summary>
+
+  Tap Skip before there is a conversation when the managed Herdr host supports it. The guard verifies the foreground agent and complete update dialog before sending Escape.
+
+  </details>
+
 ## 2.48.0
 
 ### Minor Changes
