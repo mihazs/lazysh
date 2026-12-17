@@ -548,6 +548,39 @@ impl Host {
             Self::Local(host) => cfg!(windows) && host.wsl.is_none(),
         }
     }
+    #[cfg(windows)]
+    pub(crate) async fn prepare_windows_agent_folder(
+        &self,
+        lease: &AccessLease,
+        directory: &str,
+        create: bool,
+    ) -> Result<()> {
+        let Self::Local(host) = self else {
+            return Err(SshError::new(
+                "invalid_target",
+                "This launcher requires a Windows session",
+            ));
+        };
+        let cancel = host.cancel.clone();
+        let authority = lease.clone();
+        let directory = directory.to_owned();
+        host.blocking(lease, move || {
+            if create {
+                let path = local_fs::resolve(&directory)?;
+                authority
+                    .check()
+                    .map_err(|_| SshError::new("app_locked", "App access changed"))?;
+                if *cancel.borrow() {
+                    return Err(SshError::new("disconnected", "Session closed"));
+                }
+                std::fs::create_dir_all(path)?;
+            }
+            crate::local::windows_agent_directory(&directory)
+                .map(drop)
+                .map_err(|error| SshError::new("invalid_path", error))
+        })
+        .await
+    }
     /// A WSL session's distribution identity, for the installer; any other host is refused.
     pub(crate) async fn wsl_unix(
         &self,

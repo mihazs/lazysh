@@ -13,6 +13,7 @@ import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencode
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
+import {draftKey,saveDraft} from './agentDrafts';
 import {attachmentFile} from './test/attachmentData';
 import {recordedCodexQuestionsPage} from '../e2e/fixtures/interactionPages';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -206,6 +207,33 @@ function reportsHost(rows:ReturnType<typeof row>[]) {
     throw new Error(`Unexpected ${command}`);
   });
 }
+it.each([false,true])('keeps the initial prompt through ambiguous binding and existing draft = %s',async(existing)=>{
+  const id='d5b82ad4bd5dc0c20a1f021cc25288b1';
+  const own=row('Claude Code',`lazysh:${id}`);
+  const rows=[row('Codex','lazysh:other'),own,{...own,sessionId:'duplicate'}];
+  reportsHost(rows);
+  const launchDraft={text:'Keep my initial prompt'};
+  if(existing)saveDraft(draftKey('ssh','claude',own.sessionId),{text:'Existing conversation draft'});
+  render(<AgentView sessionId="ssh" shown tmux={false} launchedTerminal={id} launchDraft={launchDraft} onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(screen.getByRole('textbox',{name:'Unsent initial prompt'})).toHaveProperty('value',launchDraft.text);
+  expect(calls('agent_reported_history_reference')).toEqual([]);
+  rows.pop();
+  await advance(5000);
+  const composer=screen.getByRole('textbox',{name:'Draft for this terminal'});
+  expect(composer).toHaveProperty('value',existing?'Existing conversation draft':'Keep my initial prompt');
+  if(existing){
+    fireEvent.change(composer,{target:{value:''}});
+    await advance(5000);
+    expect(screen.getByRole('textbox',{name:'Unsent initial prompt'})).toHaveProperty('value','Keep my initial prompt');
+    expect(composer).toHaveProperty('value','');
+  }else expect(screen.queryByRole('textbox',{name:'Unsent initial prompt'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Send to the agent'})).toHaveProperty('disabled',true);
+  expectOnlyClaudeRead();
+  expect(calls('write_stdin')).toEqual([]);
+  expect(calls('local_write')).toEqual([]);
+});
+
 describe('a Zellij session',()=>{
   const labels={backend:'zellij' as const,hostLabel:'host',terminalLabel:'work'};
   const send=async(text:string)=>{
