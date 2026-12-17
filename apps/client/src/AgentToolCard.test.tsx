@@ -38,6 +38,29 @@ describe('AgentToolCard', () => {
     rerender(<AgentToolCard use={bash('rm -rf x')} result={{text: "The user doesn't want to proceed with this tool use.", isError: true}} live={false} />);
     expect(screen.getByText('Declined')).toBeTruthy();
   });
+  it('lists the files a successful shell command changed, resolved against the working folder, and offers Files only for files that remain', () => {
+    const files = vi.fn(), diffs = vi.fn();
+    window.addEventListener('lazysh-open-host-file', files);
+    window.addEventListener('lazysh-open-host-diff', diffs);
+    render(<AgentToolCard use={bash('echo hi > out.txt && rm old.txt')} result={{text: ''}} live={false} folder="/srv/app" />);
+    const card = screen.getByRole('region', {name: 'Files this command appears to have changed'});
+    expect(within(card).getAllByRole('listitem').map(item => item.querySelector('code')?.textContent)).toEqual(['out.txt', 'old.txt']);
+    fireEvent.click(within(card).getByRole('button', {name: 'Open /srv/app/out.txt in Files'}));
+    fireEvent.click(within(card).getByRole('button', {name: 'Open /srv/app/old.txt in Diff'}));
+    expect(within(card).queryByRole('button', {name: 'Open /srv/app/old.txt in Files'})).toBeNull();
+    expect((files.mock.calls[0][0] as CustomEvent).detail).toBe('/srv/app/out.txt');
+    expect((diffs.mock.calls[0][0] as CustomEvent).detail).toBe('/srv/app/old.txt');
+    window.removeEventListener('lazysh-open-host-file', files);
+    window.removeEventListener('lazysh-open-host-diff', diffs);
+  });
+  it('lists no changed files for a failed, declined or running command or one that only reads', () => {
+    const {rerender} = render(<AgentToolCard use={bash('echo hi > out.txt')} result={{text: 'Exit code 1\nnope', isError: true}} live={false} />);
+    expect(screen.queryByRole('region', {name: /appears to have changed/})).toBeNull();
+    rerender(<AgentToolCard use={bash('echo hi > out.txt')} live />);
+    expect(screen.queryByRole('region', {name: /appears to have changed/})).toBeNull();
+    rerender(<AgentToolCard use={bash('cat out.txt | grep hi')} result={{text: 'hi'}} live={false} />);
+    expect(screen.queryByRole('region', {name: /appears to have changed/})).toBeNull();
+  });
   it('titles a single-file delete and rename card with its operation and paths', () => {
     const patch = '*** Begin Patch\n*** Delete File: old.rs\n*** Update File: a.rs\n*** Move to: b.rs\n@@\n-x\n+y\n*** End Patch';
     render(<AgentToolCard use={{name: 'apply_patch', text: patch}} result={{text: 'Done'}} live={false} />);
