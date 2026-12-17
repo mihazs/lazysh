@@ -30,6 +30,15 @@ const work = (n: number) => n === 0 ? {id: 'm0', role: 'user', blocks: [{type: '
   : n % 10 === 0 ? {id: `m${n}`, role: 'assistant', blocks: [{type: 'text', text: `note ${n}`}]}
   : n % 2 ? {id: `m${n}`, role: 'assistant', blocks: [{type: 'tool_use', id: `t${n}`, name: 'Bash', text: 'ls'}]}
   : {id: `m${n}`, role: 'tool', blocks: [{type: 'tool_result', id: `t${n - 1}`, text: 'ok'}]};
+/** A companion without live watches: a paged Codex watch is told to fall back, any other watch has no channel. */
+function watchCommand(command: string, args: unknown): {result: string | undefined} | undefined {
+  if (command === 'agent_watch_stop') return {result: undefined};
+  if (command !== 'agent_watch_start') return undefined;
+  const stream = args as {page?: unknown; events: {onmessage: (event: unknown) => void}};
+  if (!stream.page) throw new Error('no channel');
+  stream.events.onmessage({type: 'unavailable', reason: 'companion_required'});
+  return {result: 'old-page-watch'};
+}
 let oldCompanion: boolean;
 const transcriptCalls = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'agent_transcript').map(([, args]) => (args as {window?: unknown}).window);
 const articles = () => screen.queryAllByRole('article').map(node => node.textContent);
@@ -42,7 +51,8 @@ beforeEach(() => {
       if (window && oldCompanion) throw new Error("error: unexpected argument '--before' found");
       return host(window);
     }
-    if (command === 'agent_watch_start') throw new Error('no channel');
+    const watch = watchCommand(command, args);
+    if (watch) return watch.result;
     throw new Error(`Unexpected ${command}`);
   });
 });
@@ -132,12 +142,8 @@ describe('reading a 12k message session from the Agent view', () => {
         expect(options.allowLargeHistory).toBe(true);
         return {...host(options.window), agent: 'codex'};
       }
-      if (command === 'agent_watch_start') {
-        const stream=args as {page?:unknown;events:{onmessage:(event:unknown)=>void}};
-        if(stream.page){stream.events.onmessage({type:'unavailable',reason:'companion_required'});return 'old-page-watch';}
-        throw new Error('no channel');
-      }
-      if (command === 'agent_watch_stop') return;
+      const watch = watchCommand(command, args);
+      if (watch) return watch.result;
       throw new Error(`Unexpected ${command}`);
     });
     render(<ChatPanel sessionId="host" bound={{agent: 'codex', path: '/host/session.jsonl'}} />);
