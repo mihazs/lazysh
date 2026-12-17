@@ -29,6 +29,8 @@ it('ignores the report of another server for the same pane id, and keeps one fro
   expect(paneAgent([other],'%4','tmux:work')).toBeNull();
   expect(paneAgent([other,legacy],'%4','tmux:work')).toBe('Older');
   expect(paneAgent([work],'%4','rmux:work')).toBeNull();
+  expect(paneAgent([legacy],'%4','rmux:work')).toBeNull();
+  expect(paneAgent([{...work,paneServer:'rmux:work'}],'%4','rmux:work')).toBe('Claude Code');
 });
 it('names the server a display is attached to as the companion records it',()=>{
   expect(attachedPaneServer({kind:'tmux'})).toBe('tmux:default');
