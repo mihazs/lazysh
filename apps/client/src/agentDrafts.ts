@@ -1,5 +1,6 @@
 import {useEffect,useSyncExternalStore} from 'react';
 import {composerTokenText,type ComposerAttachment} from './composerTokens';
+import {openObjectStore} from './indexedDbOpen';
 
 /** An uploaded file a draft refers to; the preview image is not kept. */
 export type DraftAttachment=Omit<ComposerAttachment,'preview'>;
@@ -66,16 +67,7 @@ function load():Record<string,Stored> {
   try {return legacy(localStorage.getItem(storageKey));} catch {return {...memory};}
 }
 
-function openDatabase():Promise<IDBDatabase> {
-  return new Promise((resolve,reject)=>{
-    const request=indexedDB.open(databaseName,1);
-    let blocked=false;
-    request.onupgradeneeded=()=>request.result.createObjectStore(storeName);
-    request.onerror=()=>reject(request.error);
-    request.onblocked=()=>{blocked=true;reject(new Error('Draft database blocked'));};
-    request.onsuccess=()=>{if(blocked)request.result.close();else resolve(request.result);};
-  });
-}
+const openDatabase=()=>openObjectStore(databaseName,storeName,'Draft database blocked');
 
 /** A successful put request may still be rolled back, so wait for the transaction. */
 function updateDatabase(db:IDBDatabase,update:(saved:unknown)=>Record<string,Stored>):Promise<Record<string,Stored>> {
