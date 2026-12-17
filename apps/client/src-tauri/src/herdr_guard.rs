@@ -178,6 +178,7 @@ enum WireResult {
     GuardBlockingQuestionCapability { supported: bool },
     GuardBlockingQuestionPagesCapability { supported: bool },
     GuardAsyncOtherCapability { supported: bool },
+    GuardFreshThemeCapability { supported: bool },
     GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
 }
 #[derive(Deserialize)]
@@ -863,6 +864,7 @@ pub enum Action {
     BlockingQuestionCapability,
     BlockingQuestionPagesCapability,
     AsyncOtherCapability,
+    FreshThemeCapability,
     ObserveAsyncOther {
         receipt: String,
         source: Source,
@@ -931,6 +933,7 @@ impl Action {
             | Self::BlockingQuestionCapability
             | Self::BlockingQuestionPagesCapability
             | Self::AsyncOtherCapability
+            | Self::FreshThemeCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -1006,6 +1009,9 @@ pub enum Reply {
         supported: bool,
     },
     AsyncOtherCapability {
+        supported: bool,
+    },
+    FreshThemeCapability {
         supported: bool,
     },
     AsyncOther {
@@ -1146,6 +1152,7 @@ impl Control {
             | Action::BlockingQuestionCapability
             | Action::BlockingQuestionPagesCapability
             | Action::AsyncOtherCapability
+            | Action::FreshThemeCapability
             | Action::ObserveAsyncOther { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
@@ -1249,6 +1256,7 @@ impl Control {
             Action::Capabilities
             | Action::BlockingQuestionCapability
             | Action::BlockingQuestionPagesCapability
+            | Action::FreshThemeCapability
             | Action::AsyncOtherCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
@@ -1258,6 +1266,7 @@ impl Control {
                         "lazysh.guard.blocking_question_pages_capability"
                     }
                     Action::AsyncOtherCapability => "lazysh.guard.async_other_capability",
+                    Action::FreshThemeCapability => "lazysh.guard.fresh_theme_capability",
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1276,6 +1285,14 @@ impl Control {
                     reply,
                 )
                 .await;
+                if matches!(action, Action::FreshThemeCapability) {
+                    return Ok(Reply::FreshThemeCapability {
+                        supported: matches!(
+                            result,
+                            Ok(WireResult::GuardFreshThemeCapability { supported: true })
+                        ),
+                    });
+                }
                 if matches!(action, Action::AsyncOtherCapability) {
                     self.async_other = self.capabilities.advanced_async_questions
                         && matches!(
