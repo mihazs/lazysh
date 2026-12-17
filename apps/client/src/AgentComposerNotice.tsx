@@ -23,8 +23,8 @@ const copies:Partial<Record<TerminalProblem['key'],Copy>>={
 const unconfirmed:Copy={title:'agentNoticeUnconfirmedTitle',reason:'agentNoticeUnconfirmed',actions:['reconnect']};
 
 /** The single inline notice of the composer for a refused or unconfirmed send. The draft stays in the field. */
-export default function AgentComposerNotice({problem,busy,onRetry,onReconnect,onDismiss}:{
-  problem:TerminalProblem;busy:boolean;onRetry?:()=>void;onReconnect?:()=>void;onDismiss:()=>void;
+export default function AgentComposerNotice({problem,busy,onRetry,onReconnect,onDismiss,reconnectOnly=false}:{
+  problem:TerminalProblem;busy:boolean;onRetry?:()=>void;onReconnect?:()=>void;onDismiss:()=>void;reconnectOnly?:boolean;
 }) {
   // After a failure while writing, delivery is unknown, so nothing here resends on its own.
   const unknown=!!problem.uncertain || problem.key==='chatHerdrUncertain';
@@ -34,7 +34,7 @@ export default function AgentComposerNotice({problem,busy,onRetry,onReconnect,on
     retry:onRetry?{label:'agentReceiptRetry',onClick:onRetry,disabled:busy}:undefined,
     reconnect:onReconnect?{label:'agentReceiptInputReconnect',onClick:onReconnect,disabled:busy}:undefined,
   };
-  const actions=copy.actions.map(name=>run[name]).filter(action=>!!action);
+  const actions=(reconnectOnly?['reconnect'] as const:copy.actions).map(name=>run[name]).filter(action=>!!action);
   const details=[problem.uncertain==='paste'?t('agentNoticePasteUnconfirmedDetail'):problem.uncertain?t('agentNoticeUnconfirmedDetail'):'',problem.raw ?? ''].filter(Boolean);
   const Icon=offline?WifiOff:AlertTriangle;
   return <div role="alert" className="agent-composer-notice" data-tone={unknown?'danger':'warning'}>
