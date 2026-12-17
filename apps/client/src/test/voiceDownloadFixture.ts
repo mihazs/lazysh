@@ -7,6 +7,7 @@ export function downloadFixture(installed:{id:string;bytes:number}[]=[],entry=ca
   vi.mocked(invoke).mockImplementation(command=>{
     if(command==='voice_models')return Promise.resolve(installed) as never;
     if(command==='voice_model_catalog')return Promise.resolve([entry]) as never;
+    if(command==='voice_parakeet_status')return Promise.resolve({available:false,reason:'Parakeet is unavailable here.',installed:false,ready:false,busy:false,stage:'idle',requestId:null,received:0,total:488251891}) as never;
     if(command==='voice_download_model')return new Promise<void>((resolve,reject)=>{complete=resolve;fail=reject;}) as never;
     if(command==='voice_download_cancel')return Promise.resolve(true) as never;
     return Promise.resolve() as never;

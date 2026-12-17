@@ -243,50 +243,19 @@ it('retains real cancelled UUID cleanup and waits for native finishing capacity 
   expect(screen.getByRole('button',{name:'Record speech'})).toHaveProperty('disabled',false);
   expect(screen.getByLabelText('Speech engine')).toHaveProperty('disabled',false);
 });
-it('keeps Whisper default and requires explicit fixed Parakeet download with bounded request-scoped progress',async()=>{
-  const fixture=parakeetFixture();render(<VoicePanel/>);
+it('keeps Whisper default, never downloads from Voice and hands Parakeet model management to Preferences',async()=>{
+  parakeetFixture();const open=vi.fn();render(<VoicePanel onOpenModelSettings={open}/>);
   expect(screen.getByLabelText('Speech engine')).toHaveProperty('value','whisper');
   await chooseParakeet();
   expect(screen.queryByLabelText('Language')).toBeNull();
   expect(screen.getByText(/Audio stays on this device/)).toBeTruthy();
   fireEvent.click(screen.getByText('About Parakeet'));
   expect(screen.getByText(/Language is detected automatically/)).toBeTruthy();
-  expect(screen.getByText(/488,251,891 bytes/)).toBeTruthy();
-  expect(invoke).not.toHaveBeenCalledWith('voice_parakeet_install',expect.anything(),expect.anything());
-  fireEvent.click(screen.getByRole('button',{name:'Download Parakeet model'}));
-  const request=vi.mocked(invoke).mock.calls.find(([name])=>name==='voice_parakeet_install')![1] as {requestId:string;events:{onmessage:(event:unknown)=>void}};
-  expect(request.requestId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(Object.keys(request).sort()).toEqual(['events','requestId']);
-  await act(async()=>request.events.onmessage({...fixture.status,requestId:crypto.randomUUID(),received:123}));
-  expect(screen.getByRole('progressbar',{name:'Parakeet model download'})).toHaveProperty('value',0);
-  await act(async()=>request.events.onmessage({...fixture.status,received:123}));
-  expect(screen.getByRole('progressbar',{name:'Parakeet model download'})).toHaveProperty('value',123);
-  expect(screen.getByRole('button',{name:'Record speech'})).toHaveProperty('disabled',true);
-  expect(screen.getByLabelText('Speech engine')).toHaveProperty('disabled',true);
-  Object.assign(fixture.status,{busy:false,stage:'idle',requestId:null,installed:true,ready:true});
-  await act(async()=>fixture.install());
-  expect(screen.getByRole('button',{name:'Download Parakeet model'})).toHaveProperty('disabled',true);
-  expect(screen.getByRole('button',{name:'Record speech'})).toHaveProperty('disabled',false);
-  fireEvent.click(screen.getByRole('button',{name:'Remove Parakeet model'}));
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Download Parakeet model'})).toHaveProperty('disabled',false));
-  expect(invoke).toHaveBeenCalledWith('voice_parakeet_remove',{requestId:expect.any(String)},expect.anything());
-});
-it('cancels before install replies and keeps finishing controls blocked until native status releases capacity',async()=>{
-  const fixture=parakeetFixture();render(<VoicePanel/>);await chooseParakeet();
-  vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button',{name:'Download Parakeet model'}));
-  const request=vi.mocked(invoke).mock.calls.find(([name])=>name==='voice_parakeet_install')![1] as {requestId:string;events:{onmessage:(event:unknown)=>void}};
-  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
-  expect(invoke).toHaveBeenCalledWith('voice_parakeet_cancel',{requestId:request.requestId},expect.anything());
-  await act(async()=>{ request.events.onmessage({...fixture.status,stage:'downloading',received:999}); fixture.failInstall(); });
-  expect(screen.getByRole('status').textContent).toContain('Native work is still finishing');
-  expect(screen.getByRole('button',{name:'Finishing cancelled work…'})).toHaveProperty('disabled',true);
-  expect(screen.getByRole('button',{name:'Download Parakeet model'})).toHaveProperty('disabled',true);
-  expect(screen.queryAllByRole('alert').filter(alert=>!alert.closest('[aria-label="Dictation history"]'))).toEqual([]);
-  Object.assign(fixture.status,{busy:false,stage:'idle',requestId:null});
-  await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
-  expect(screen.getByRole('button',{name:'Download Parakeet model'})).toHaveProperty('disabled',false);
-  expect(vi.mocked(invoke).mock.calls.filter(([name])=>name==='voice_parakeet_install')).toHaveLength(1);
+  expect(screen.queryByRole('button',{name:'Download Parakeet model'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Remove Parakeet model'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Manage models in Preferences'}));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(invoke).mock.calls.some(([name])=>name==='voice_parakeet_install'||name==='voice_parakeet_remove')).toBe(false);
 });
 it('recovers finishing native work on remount and blocks all engine controls until native idle',async()=>{
   const requestId=crypto.randomUUID();
@@ -371,49 +340,22 @@ function changeVoiceAccess(locked: boolean) {
     generation:String(BigInt(accessSnapshot().status?.generation ?? '0')+1n),
     ...(locked ? {} : {nonce:'a'.repeat(64)})});
 }
-for (const operation of ['install','transcribe'] as const) {
-  it(`does not publish revoked ${operation} errors or completion on the same old mount after lock and unlock`,async()=>{
-    const fixture=parakeetFixture({installed:operation==='transcribe'});parakeetMicrophone();const deliver=vi.fn();
-    const view=render(<VoicePanel sessionId="ssh1" onDirectDictation={deliver}/>);await chooseParakeet();
-    let requestId='';
-    if(operation==='install')fireEvent.click(screen.getByRole('button',{name:'Download Parakeet model'}));
-    else requestId=(await recordParakeet()).requestId;
-    await act(async()=>changeVoiceAccess(true));
-    await act(async()=>changeVoiceAccess(false));
-    const calls=vi.mocked(invoke).mock.calls.length;
-    await act(async()=>{if(operation==='install')fixture.failInstall();else fixture.complete(requestId,'revoked private text');});
-    expect(screen.queryAllByRole('alert').filter(alert=>!alert.closest('[aria-label="Dictation history"]'))).toEqual([]);
-    expect(screen.getByLabelText('Dictation draft')).toHaveProperty('value','');
-    expect(deliver).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledTimes(calls);
-    view.unmount();
-    Object.assign(fixture.status,{busy:false,stage:'idle',requestId:null});
-    render(<VoicePanel/>);await chooseParakeet();
-    expect(screen.getByLabelText('Speech engine')).toHaveProperty('disabled',false);
-  });
-}
-it.each(['success','failure'])('does not let an older cancel status %s overwrite the newer final idle status',async outcome=>{
-  const fixture=parakeetFixture();const implementation=vi.mocked(invoke).getMockImplementation()!;
-  let holdStatus=false, finishStatus!:()=>void;
-  vi.mocked(invoke).mockImplementation((command,args,options)=>{
-    if(command==='voice_parakeet_status' && holdStatus){
-      holdStatus=false;const stale={...fixture.status};
-      return new Promise((resolve,reject)=>{finishStatus=()=>outcome==='success'?resolve(stale):reject(new Error('Old status failure'));}) as never;
-    }
-    return implementation(command,args,options);
-  });
-  render(<VoicePanel/>);await chooseParakeet();vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button',{name:'Download Parakeet model'}));
-  holdStatus=true;
-  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
-  await act(async()=>{});
-  Object.assign(fixture.status,{busy:false,stage:'idle',requestId:null});
-  await act(async()=>fixture.failInstall());
-  expect(screen.getByRole('button',{name:'Download Parakeet model'})).toHaveProperty('disabled',false);
-  await act(async()=>finishStatus());
-  expect(screen.getByRole('button',{name:'Download Parakeet model'})).toHaveProperty('disabled',false);
-  expect(screen.queryByText(/Native work is still finishing/)).toBeNull();
+it('does not publish revoked transcribe completion on the same old mount after lock and unlock',async()=>{
+  const fixture=parakeetFixture({installed:true});parakeetMicrophone();const deliver=vi.fn();
+  const view=render(<VoicePanel sessionId="ssh1" onDirectDictation={deliver}/>);await chooseParakeet();
+  const {requestId}=await recordParakeet();
+  await act(async()=>changeVoiceAccess(true));
+  await act(async()=>changeVoiceAccess(false));
+  const calls=vi.mocked(invoke).mock.calls.length;
+  await act(async()=>fixture.complete(requestId,'revoked private text'));
   expect(screen.queryAllByRole('alert').filter(alert=>!alert.closest('[aria-label="Dictation history"]'))).toEqual([]);
+  expect(screen.getByLabelText('Dictation draft')).toHaveProperty('value','');
+  expect(deliver).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenCalledTimes(calls);
+  view.unmount();
+  Object.assign(fixture.status,{busy:false,stage:'idle',requestId:null});
+  render(<VoicePanel/>);await chooseParakeet();
+  expect(screen.getByLabelText('Speech engine')).toHaveProperty('disabled',false);
 });
 
 function reviewFixture(){
