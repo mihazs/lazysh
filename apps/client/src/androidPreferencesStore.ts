@@ -1,23 +1,10 @@
+import { openObjectStore } from './indexedDbOpen';
+
 const databaseName = 'lazysh.preferences';
 const storeName = 'settings';
 const recordKey = 'current';
 
-function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 1);
-    let blocked = false;
-    request.onupgradeneeded = () => request.result.createObjectStore(storeName);
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => {
-      blocked = true;
-      reject(new Error('Preferences storage is blocked'));
-    };
-    request.onsuccess = () => {
-      if (blocked) request.result.close();
-      else resolve(request.result);
-    };
-  });
-}
+const open = () => openObjectStore(databaseName, storeName, 'Preferences storage is blocked');
 
 export async function readAndroidPreferences(): Promise<unknown> {
   const database = await open();
