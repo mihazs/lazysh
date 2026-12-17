@@ -3,12 +3,12 @@ import {claudeBoxViewport,readScreenBox, type InputBox} from './agentInputLift';
 import type {ScreenSource} from './AgentPickerDock';
 
 /** What each conversation's composer and the agent's input box last agreed on, as text: it outlives the composer, as its draft does. */
-const synced = new Map<string, string>();
+const synced = new Map<string, {text: string; sent?: string}>();
 const attempted = new Set<string>();
 /** Risk indicator only, never authority to submit the box. */
 export const mirrorMayContainDraft = (key: string) => attempted.has(key);
-/** The composer sent `text`: the box still showing it for a moment is not something to take back. */
-export const settleMirror = (key: string, text: string) => void synced.set(key, text);
+/** Until the pane redraws, it can still show either the previous editor contents or what was sent. */
+export const settleMirror = (key: string, sent: string) => void synced.set(key, {text: synced.get(key)?.text ?? '', sent});
 
 /** How the composer text goes into the agent's own input box, without Enter: the text is pasted, after the box was emptied (guarded Ctrl+U, caret to the end of its line first when `end`) unless it only grows. */
 export type BoxWriter = Readonly<{clear: (lines: number, end?: true) => Promise<boolean>; insert: (text: string) => Promise<boolean>}>;
@@ -174,12 +174,17 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       timer = undefined;
       const now = latest.current;
       if (gone || now.hold || now.paused || writing.current) return;
-      const observed = readScreenBox(screen, agent).box;
-      if (observed.kind==='empty') attempted.delete(now.mirrorKey);
-      else if (observed.kind==='text') attempted.add(now.mirrorKey);
-      const step = mirrorStep(observed, now.draft, synced.get(now.mirrorKey) ?? '');
+      const box = readScreenBox(screen, agent).box;
+      if (box.kind==='empty') attempted.delete(now.mirrorKey);
+      else if (box.kind==='text') attempted.add(now.mirrorKey);
+      const previous = synced.get(now.mirrorKey);
+      if (previous?.sent !== undefined) {
+        if (box.kind === 'unknown' || (box.kind === 'text' && (box.text === previous.text || box.text === previous.sent))) return;
+        setWritten(count => count + 1);
+      }
+      const step = mirrorStep(box, now.draft, previous?.sent === undefined ? previous?.text ?? '' : '');
       if (!step) return;
-      synced.set(now.mirrorKey, step.last);
+      synced.set(now.mirrorKey, {text: step.last});
       if (step.set !== undefined) now.adopt(step.set, step.caret);
       setState(previous => {
         const taken = step.set ? step.set : previous.key === now.mirrorKey ? previous.taken : undefined;
@@ -203,10 +208,11 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
     const redo = again.current && !!triedNow;
     const delay = retrying.current ? 0 : redo ? retryDelayMs : writeDelayMs;
     retrying.current = false;
-    if (!writable || draft === (synced.get(mirrorKey) ?? '') || triedNow && !redo) return;
+    const previous = synced.get(mirrorKey);
+    if (!writable || previous?.sent !== undefined || draft === (previous?.text ?? '') || triedNow && !redo) return;
     const timer = setTimeout(() => {
       const writerForKey = writerNow.current;
-      if (!writerForKey || writing.current) return;
+      if (!writerForKey || writing.current || synced.get(mirrorKey)?.sent !== undefined) return;
       writing.current = true;
       again.current = false;
       const retries = tried.current?.key === mirrorKey && tried.current.draft === draft ? tried.current.retries : 0;
@@ -214,14 +220,19 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       setState(previous => ({key: mirrorKey, taken: previous.key === mirrorKey ? previous.taken : undefined, syncing: true}));
       const read = () => readScreenBox(screen!, agent!).box;
       // What the box holds after the write, as the clear rounds left it: the record of the last sync never differs from it.
-      let boxText = synced.get(mirrorKey) ?? '';
+      let boxText = synced.get(mirrorKey)?.text ?? '';
+      const onBox = (text: string) => {
+        boxText = text;
+        if (synced.get(mirrorKey)?.sent === undefined) synced.set(mirrorKey, {text});
+      };
       const writer: BoxWriter = {
         clear:(lines,end)=>{attempted.add(mirrorKey);return writerForKey.clear(lines,end);},
         insert:text=>{attempted.add(mirrorKey);return writerForKey.insert(text);},
       };
-      void replaceBox({read, writer, text: draft, last: boxText, agent,viewport:agent==='Claude Code'?claudeBoxViewport(screen!):undefined,current:()=>latest.current.screen===screen&&latest.current.mirrorKey===mirrorKey&&latest.current.draft===draft&&!latest.current.hold&&!latest.current.paused,onBox: now => synced.set(mirrorKey, boxText = now)})
+      void replaceBox({read, writer, text: draft, last: boxText, agent,viewport:agent==='Claude Code'?claudeBoxViewport(screen!):undefined,current:()=>latest.current.screen===screen&&latest.current.mirrorKey===mirrorKey&&latest.current.draft===draft&&!latest.current.hold&&!latest.current.paused,onBox})
         .catch(() => 'failed' as const).then(outcome => {
           writing.current = false;
+          if (synced.get(mirrorKey)?.sent !== undefined) return;
           // A write the host failed is tried again, a pause apart, before the line says so.
           if (outcome === 'failed' && retries < maxRetries) {
             tried.current = {key: mirrorKey, draft, retries: retries + 1};
@@ -233,7 +244,7 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
           // A box that cannot be lifted (no agent screen there yet, a recalled history entry) is not "other text in the box": no note.
           const problem = ({skipped: 'other', failed: 'failed', stuck: 'stuck', unverified:'unverified'} as const)[outcome as 'skipped' | 'failed' | 'stuck' | 'unverified'];
           // An emptied draft over a box that shows its agent's suggestion again: the box holds that, and it is not taken as a draft.
-          if (outcome === 'synced') synced.set(mirrorKey, draft || boxText);
+          if (outcome === 'synced') synced.set(mirrorKey, {text: draft || boxText});
           setState({key: mirrorKey, problem});
           setWritten(count => count + 1);
         });
