@@ -1,7 +1,8 @@
 import {readdirSync} from 'node:fs';
 import type {Danger, DialogAgent} from '../agentDialogModel';
+import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScreens';
 
-/** The registry of recorded screens: every file of `src/test/agentDialogs` with the agent and version that drew it and what the dialog model must read from it. A vendor redraw
+/** The registry of recorded screens: every capture in `src/test/agentDialogs` and the shared Herdr guard fixtures with the agent and version that drew it and what the dialog model must read from it. A vendor redraw
  * changes what a reader returns, so the test that walks this list fails before a user sees a card that disappeared; a screen added without an entry fails it too (`unregistered`).
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
@@ -200,4 +201,4 @@ export const fixtures: readonly Fixture[] = [
 /** The files of the corpus that no entry names, and the entries whose file is missing: both mean the registry and the recorded screens no longer agree. */
 export const unregistered = (files: readonly string[], registry: readonly Fixture[] = fixtures) => files.filter(file => !registry.some(entry => `${entry.file}.txt` === file));
 export const missing = (files: readonly string[], registry: readonly Fixture[] = fixtures) => registry.filter(entry => !files.includes(`${entry.file}.txt`)).map(entry => entry.file);
-export const corpus = () => readdirSync('src/test/agentDialogs').filter(file => file.endsWith('.txt')).sort();
+export const corpus = () => [...readdirSync('src/test/agentDialogs'), ...readdirSync(sharedGuardDialogCaptures).filter(file => sharedGuardDialogName.test(file.replace(/\.txt$/, '')))].filter(file => file.endsWith('.txt')).sort();

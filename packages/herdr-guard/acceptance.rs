@@ -1433,26 +1433,10 @@ struct Display {
     bytes: Vec<u8>,
     failed: bool,
 }
-/// A named foreground process in an owned pane emits the same trust dialog twice, as a user
-/// declining one new process and starting another can. No provider or real folder trust changes.
-#[test]
-fn fresh_trust_receipt_expires_when_the_foreground_agent_changes_but_the_screen_does_not() {
-    let mut fixture = Fixture::new();
-    let program = fixture.base.join("claude");
-    let editor = fixture.base.join("owned-trust.py");
-    let screen = fixture.base.join("owned-trust.txt");
-    let seen = [
-        "Accessing workspace:",
-        "",
-        "/owned",
-        "",
-        "Quick safety check: Is this a project you trust?",
-        "",
-        "❯ No, exit",
-        "  Yes, I trust this folder",
-        "",
-        "Enter to confirm · Esc to cancel",
-    ];
+fn fresh_dialog_fixture(fixture: &mut Fixture, agent: &str, seen: &[&str], close: u8) -> PathBuf {
+    let program = fixture.base.join(agent);
+    let editor = fixture.base.join("owned-dialog.py");
+    let screen = fixture.base.join("owned-dialog.txt");
     fs::write(&screen, seen.join("\r\n")).unwrap();
     fs::write(
         &editor,
@@ -1466,28 +1450,124 @@ with open("guard-bytes","ab",buffering=0) as log:
         key=os.read(0,1)
         if not key:break
         log.write(key)
-        if key==b"\r":break
+        if key==bytes([int(sys.argv[2])]):break
 "#,
     )
     .unwrap();
     std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
     let launch = format!(
-        "'{}' '{}' '{}'",
+        "'{}' '{}' '{}' {close}",
         program.display(),
         editor.display(),
         screen.display()
     );
     fixture.start_with("left", &format!("{launch}; {launch}; "));
+    fixture.base.join("left/guard-generation")
+}
+
+fn prepare_fresh_dialog(fixture: &Fixture, original: &mut Peer, agent: &str) -> Value {
+    original.preparation += 1;
+    fixture.api("left","lazysh.guard.prepare",json!({"boot":original.ownership["boot"],"ownership":original.ownership["ownership"],"preparation":original.preparation,"source":SOURCE,"dialog_agent":agent}))
+}
+
+fn wait_replacement(generation: &PathBuf) {
+    let deadline = Instant::now() + BOUND;
+    while fs::read(generation).unwrap().len() != 2 {
+        assert!(
+            Instant::now() < deadline,
+            "second owned agent did not start"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn commit_fresh_dialog(
+    fixture: &Fixture,
+    original: &mut Peer,
+    binding: &Value,
+    choice: Value,
+) -> Value {
+    let pending = fixture.request("left", "lazysh.guard.input", answer(binding, 1, choice));
+    let challenge = original.next_control("lazysh.guard.challenge.v1");
+    original.commit(&challenge);
+    Fixture::answer(pending)
+}
+
+#[test]
+fn fresh_codex_update_skip_sends_only_one_escape_to_its_original_process() {
+    let mut fixture = Fixture::new();
+    let captured = include_str!("fixtures/codex-0.174.0-update-narrow.txt");
+    let seen: Vec<&str> = captured.trim_matches('\n').lines().collect();
+    let generation = fresh_dialog_fixture(&mut fixture, "codex", &seen, 27);
     let mut original = Peer::attach(&fixture, "left", &"11".repeat(32));
-    let prepare = |original: &mut Peer, agent: &str| {
-        original.preparation += 1;
-        fixture.api("left","lazysh.guard.prepare",json!({"boot":original.ownership["boot"],"ownership":original.ownership["ownership"],"preparation":original.preparation,"source":SOURCE,"dialog_agent":agent}))
-    };
+    let probe = fixture.api(
+        "left",
+        "lazysh.guard.fresh_codex_update_skip_capability",
+        json!({"boot":original.ownership["boot"],"ownership":original.ownership["ownership"]}),
+    );
     assert_eq!(
-        prepare(&mut original, "codex")["error"]["code"],
+        probe["result"],
+        json!({"type":"guard_fresh_codex_update_skip_capability","supported":true})
+    );
+    let prepared = prepare_fresh_dialog(&fixture, &mut original, "codex");
+    assert!(
+        prepared.get("error").is_none(),
+        "fresh Codex update preparation: {prepared}"
+    );
+    let binding = prepared["result"]["guard"].clone();
+
+    let dismiss = json!({"kind":"dismiss","seen":seen});
+    let clipped = json!({"kind":"dismiss","seen":&seen[1..]});
+    let install = json!({"kind":"pick","rows":0,"enter":true,"seen":seen});
+    for refused in [clipped, install] {
+        let reply = fixture.api("left", "lazysh.guard.input", answer(&binding, 1, refused));
+        assert_eq!(reply["error"]["code"], "guard_invalid");
+        assert_eq!(fixture.bytes("left"), b"");
+    }
+
+    let changed: Vec<String> = seen
+        .iter()
+        .map(|row| row.replace("0.175.0", "0.176.0"))
+        .collect();
+    let stale = json!({"kind":"dismiss","seen":changed});
+    let result = commit_fresh_dialog(&fixture, &mut original, &binding, stale);
+    assert_eq!(result["error"]["code"], "guard_stale");
+    assert_eq!(fixture.bytes("left"), b"");
+
+    let binding = prepare_fresh_dialog(&fixture, &mut original, "codex")["result"]["guard"].clone();
+    let result = commit_fresh_dialog(&fixture, &mut original, &binding, dismiss.clone());
+    assert!(result.get("error").is_none(), "update skip: {result}");
+    wait_bytes(&fixture, "left", b"\x1b");
+    wait_replacement(&generation);
+    let stale = fixture.api("left", "lazysh.guard.input", answer(&binding, 2, dismiss));
+    assert_eq!(stale["error"]["code"], "guard_stale");
+    assert_eq!(fixture.bytes("left"), b"\x1b");
+}
+
+/// A named foreground process in an owned pane emits the same trust dialog twice, as a user
+/// declining one new process and starting another can. No provider or real folder trust changes.
+#[test]
+fn fresh_trust_receipt_expires_when_the_foreground_agent_changes_but_the_screen_does_not() {
+    let mut fixture = Fixture::new();
+    let seen = [
+        "Accessing workspace:",
+        "",
+        "/owned",
+        "",
+        "Quick safety check: Is this a project you trust?",
+        "",
+        "❯ No, exit",
+        "  Yes, I trust this folder",
+        "",
+        "Enter to confirm · Esc to cancel",
+    ];
+    let generation = fresh_dialog_fixture(&mut fixture, "claude", &seen, 13);
+    let mut original = Peer::attach(&fixture, "left", &"11".repeat(32));
+    assert_eq!(
+        prepare_fresh_dialog(&fixture, &mut original, "codex")["error"]["code"],
         "guard_stale"
     );
-    let prepared = prepare(&mut original, "claude");
+    let prepared = prepare_fresh_dialog(&fixture, &mut original, "claude");
     assert!(prepared.get("error").is_none(), "fresh dialog preparation");
     let binding = prepared["result"]["guard"].clone();
     assert_eq!(binding["target"]["dialog_process"][0], "claude");
@@ -1516,29 +1596,18 @@ with open("guard-bytes","ab",buffering=0) as log:
     assert_eq!(bad["error"]["code"], "guard_invalid");
     // The first, safe decline is chosen explicitly. There is no automatic answer.
     let choice = json!({"kind":"pick","rows":0,"enter":true,"seen":seen});
-    let pending = fixture.request(
-        "left",
-        "lazysh.guard.input",
-        answer(&binding, 1, choice.clone()),
+    assert!(
+        commit_fresh_dialog(&fixture, &mut original, &binding, choice.clone())
+            .get("error")
+            .is_none()
     );
-    let challenge = original.next_control("lazysh.guard.challenge.v1");
-    original.commit(&challenge);
-    assert!(Fixture::answer(pending).get("error").is_none());
     wait_bytes(&fixture, "left", b"\r");
-    let generation = fixture.base.join("left/guard-generation");
-    let deadline = Instant::now() + BOUND;
-    while fs::read(&generation).unwrap().len() != 2 {
-        assert!(
-            Instant::now() < deadline,
-            "second owned agent did not start"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_replacement(&generation);
     // Identical rows, pane, PTY generation and agent label do not prove the original process.
     let stale = fixture.api("left", "lazysh.guard.input", answer(&binding, 2, choice));
     assert_eq!(stale["error"]["code"], "guard_stale");
     assert_eq!(fixture.bytes("left"), b"\r");
-    let replacement = prepare(&mut original, "claude");
+    let replacement = prepare_fresh_dialog(&fixture, &mut original, "claude");
     assert!(replacement.get("error").is_none());
     let target = &replacement["result"]["guard"]["target"];
     assert_eq!(

@@ -13,7 +13,7 @@ const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
+type Host={freshCodexUpdateSkip?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
@@ -28,7 +28,7 @@ function herdr(host:Partial<Host>={}) {
     if(command==='agent_approvals')return {schemaVersion:1,requests:state.requests};
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
     // The guard is the same one the composer binds to; a stock host has none.
-    if(command==='herdr_chat'){if(state.guard&&(args as {action:{kind:string}}).action.kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
+    if(command==='herdr_chat'){if(state.guard&&(args as {action:{kind:string}}).action.kind==='fresh_codex_update_skip_capability'){if(!state.freshCodexUpdateSkip)throw new Error('Unknown guard capability');return {kind:'fresh_codex_update_skip_capability',supported:true};}if(state.guard&&(args as {action:{kind:string}}).action.kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
       if(state.guard && reply.kind==='delivered')state.press?.((args as {action:{input:{kind:string}}}).action.input);
       return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply;}
     if(command==='herdr_agent_screen'||command==='herdr_fresh_agent_screen')return state.screen;
@@ -44,6 +44,26 @@ describe('folder trust before a Herdr transcript exists',()=>{
   const actions=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;source?:object;input?:object}}).action);
   const inputs=()=>actions().filter(action=>action.kind==='input');
   const dock=()=>screen.getByRole('region',{name:'Dialog in the terminal'});
+  it.each([true,false])('only a capable fresh Codex guard can skip its update dialog (%s)',async(freshCodexUpdateSkip)=>{
+    const rows=dialogScreen('codex-0.174.0-update-narrow');
+    const host=herdr({guard:true,agent:'codex',session:undefined,screen:rows,freshCodexUpdateSkip});
+    host.press=input=>{if(input.kind==='dismiss'){host.screen=[];host.session=SESSION;}};
+    await mount();await advance(3400);await advance(400);
+    expect(calls('agent_herdr_conversation')).toEqual([]);
+    const card=within(dock());
+    const skip=card.getByRole('button',{name:'Skip'});
+    expect(actions().map(action=>action.kind)).toContain('fresh_codex_update_skip_capability');
+    expect(skip).toHaveProperty('disabled',!freshCodexUpdateSkip);
+    expect(card.getByRole('button',{name:/^Update now/})).toHaveProperty('disabled',true);
+    expect(card.getByRole('button',{name:'Skip until next version'})).toHaveProperty('disabled',true);
+    expect(card.queryByRole('button',{name:'Show terminal'})).toBeNull();
+    expect(inputs()).toEqual([]);
+    await act(async()=>{fireEvent.click(skip);await vi.advanceTimersByTimeAsync(3400);});
+    expect(inputs().map(action=>withoutSeen(action.input!))).toEqual(freshCodexUpdateSkip?[{kind:'dismiss'}]:[]);
+    expect(keys()).toEqual([]);
+    if(freshCodexUpdateSkip)expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+  });
+
   it('shows the Claude trust card, confirms the hook risk and transitions to the real conversation',async()=>{
     const rows=dialogScreen('claude-2.1.326-firstrun-trust-hooks');
     const host=herdr({guard:true,session:undefined,messages:[],screen:rows});

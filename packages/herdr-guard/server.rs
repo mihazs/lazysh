@@ -257,6 +257,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardAsyncOtherCapability(_)
         );
+        let fresh_update_skip_probe = matches!(
+            &message.request.method,
+            Method::GuardFreshCodexUpdateSkipCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -284,7 +288,8 @@ impl HeadlessServer {
             Method::GuardCapabilities(params)
             | Method::GuardBlockingQuestionCapability(params)
             | Method::GuardBlockingQuestionPagesCapability(params)
-            | Method::GuardAsyncOtherCapability(params) => self
+            | Method::GuardAsyncOtherCapability(params)
+            | Method::GuardFreshCodexUpdateSkipCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -292,7 +297,9 @@ impl HeadlessServer {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
                 .map(|_| {
-                    if async_other_probe {
+                    if fresh_update_skip_probe {
+                        ResponseResult::GuardFreshCodexUpdateSkipCapability { supported: true }
+                    } else if async_other_probe {
                         ResponseResult::GuardAsyncOtherCapability { supported: true }
                     } else if blocking_pages_probe {
                         ResponseResult::GuardBlockingQuestionPagesCapability { supported: true }

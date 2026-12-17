@@ -294,16 +294,19 @@ fn status_tab_move(seen: &[String], rows: i8) -> bool {
 }
 
 impl Input {
+    /// A fresh receipt can dismiss the exact Codex startup update or answer folder trust.
+    pub(crate) fn fresh_dialog_action(&self, agent: DialogAgent) -> bool {
+        (agent == DialogAgent::Codex
+            && matches!(self, Self::Dismiss { seen } if fresh_codex_update(seen)))
+            || self.fresh_trust_action(agent)
+    }
+
     /// A fresh dialog receipt can only move between or activate the two recorded trust choices.
     pub(crate) fn fresh_trust_action(&self, agent: DialogAgent) -> bool {
         let Some(seen) = self.seen() else {
             return false;
         };
-        let rows = seen
-            .iter()
-            .map(|row| row.trim())
-            .filter(|row| !row.is_empty())
-            .collect::<Vec<_>>();
+        let rows = dialog_content_rows(seen);
         let [title, body @ .., first, second, footer] = rows.as_slice() else {
             return false;
         };
@@ -543,6 +546,71 @@ pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
     };
     matches.next().is_none()
         && blocking_question_tail_complete(seen, rows[start + seen.len()..].iter().copied())
+}
+
+fn dialog_content_rows(seen: &[String]) -> Vec<&str> {
+    seen.iter()
+        .map(|row| row.trim())
+        .filter(|row| !row.is_empty())
+        .collect()
+}
+
+fn fresh_codex_update(seen: &[String]) -> bool {
+    const RELEASE_NOTES: &str = "https://github.com/openai/codex/releases/latest";
+    const INSTALL: &str = "1. Update now (runs `npm install -g @openai/codex`)";
+    let rows = dialog_content_rows(seen);
+    let [title, notes, body @ .., skip, defer, "enter continue · esc skip"] = rows.as_slice()
+    else {
+        return false;
+    };
+    let Some((current, available)) = title
+        .strip_prefix("Update available · ")
+        .and_then(|title| title.split_once(" → "))
+    else {
+        return false;
+    };
+    let version = |value: &str| {
+        let parts = value.split('.').collect::<Vec<_>>();
+        parts.len() == 3
+            && parts.iter().all(|part| {
+                (1..=10).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit())
+            })
+    };
+    let Some(notes) = notes.strip_prefix("Release notes:") else {
+        return false;
+    };
+    let Some(index) = body
+        .iter()
+        .position(|row| unmark_codex_update_choice(row).starts_with("1. Update now "))
+    else {
+        return false;
+    };
+    let (release, install) = body.split_at(index);
+    let [first, continuation @ ..] = install else {
+        return false;
+    };
+    version(current)
+        && version(available)
+        && std::iter::once(notes.trim())
+            .chain(release.iter().copied())
+            .collect::<String>()
+            == RELEASE_NOTES
+        && std::iter::once(unmark_codex_update_choice(first))
+            .chain(continuation.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ")
+            == INSTALL
+        && unmark_codex_update_choice(skip) == "2. Skip"
+        && unmark_codex_update_choice(defer) == "3. Skip until next version"
+        && [first, skip, defer]
+            .iter()
+            .filter(|row| row.starts_with('›'))
+            .count()
+            == 1
+}
+
+fn unmark_codex_update_choice(row: &str) -> &str {
+    row.strip_prefix('›').unwrap_or(row).trim_start()
 }
 
 /// A live dialog must end the visible screen, below any previous output.
@@ -815,6 +883,27 @@ mod tests {
         let mut blank = seen;
         blank[4] = "  Type your answer".into();
         assert!(!Input::ClearAsyncQuestion { seen: blank }.valid());
+    }
+
+    #[test]
+    fn fresh_codex_skip_accepts_the_recorded_update_and_rejects_lookalikes() {
+        let captured = include_str!("fixtures/codex-0.174.0-update.txt");
+        let seen = captured
+            .trim_matches('\n')
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let dismiss = |seen| Input::Dismiss { seen };
+        assert!(dismiss(seen.clone()).fresh_dialog_action(DialogAgent::Codex));
+        assert!(!dismiss(seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        for (from, to) in [
+            ("https://github.com/openai/codex", "https://example.test"),
+            ("› 1.", "  1."),
+            ("enter continue · esc skip", "enter continue"),
+        ] {
+            let altered = seen.iter().map(|row| row.replace(from, to)).collect();
+            assert!(!dismiss(altered).fresh_dialog_action(DialogAgent::Codex));
+        }
     }
 
     #[test]
@@ -1300,6 +1389,7 @@ macro_rules! guard_methods {
             | Method::GuardBlockingQuestionCapability(_)
             | Method::GuardBlockingQuestionPagesCapability(_)
             | Method::GuardAsyncOtherCapability(_)
+            | Method::GuardFreshCodexUpdateSkipCapability(_)
             | Method::GuardObserveAsyncOther(_)
             | Method::GuardScrollHistory(_)
     };

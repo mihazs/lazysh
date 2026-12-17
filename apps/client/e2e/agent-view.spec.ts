@@ -1507,7 +1507,7 @@ test('a secret prompt stays native read-only and sends nothing',async({page})=>{
 for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','Update available · 0.174.0 → 0.175.0',/^Skip until next version$/],['syntax theme list','codex-0.174.0-theme','Select Syntax Theme',/^catppuccin-latte$/]] as const)
   test(`shows Codex's ${name} as a card of options that fits the screen and types nothing until one is tapped`,async({page},info)=>{
     const narrow=info.project.name==='phone';
-    const recorded=readFileSync(new URL(`../src/test/agentDialogs/${file}${narrow&&file.endsWith('update')?'-narrow':''}.txt`,import.meta.url),'utf8').split('\n').filter(row=>row.trim());
+    const recorded=dialogScreen(`${file}${narrow&&file.endsWith('update')?'-narrow':''}`).filter(row=>row.trim());
     await freshPane(page,'codex',narrow?recorded.map(row=>row.replace(/(?<=\S) {3,}\S.*$/,'')):recorded);
     await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
     const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
