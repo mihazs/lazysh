@@ -40,34 +40,45 @@ for(const size of ['past the old character ceiling','past the localStorage quota
   await field.press('Control+V');
   await expect.poll(async()=> (await field.inputValue()).length,{timeout:15000}).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
-  await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeDisabled();
-  await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Your draft is kept here.')).toBeVisible();
+  await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeDisabled({timeout:15000});
+  await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Your draft is kept here.')).toBeVisible({timeout:15000});
   await expect.poll(()=>storedDraft(page,text),{timeout:10000}).toBe(true);
   // Wait past the input mirror debounce: the oversize draft is never partly written to the editor.
   await page.waitForTimeout(700);
   expect(await page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input'))).toEqual([]);
   await page.reload();
   await reopenAgentView(page);
-  await expect.poll(async()=> (await field.inputValue()).length).toBe(text.length);
+  await expect.poll(async()=> (await field.inputValue()).length,{timeout:15000}).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
 });
 
-test('recovers a large native paste followed immediately by a reload',async({page})=>{
+// The second run never lets the page see the database's answer to a read, as when a loaded device unloads the page first.
+for(const unanswered of [false,true])test(`recovers a large native paste followed immediately by a reload${unanswered?' before the database answers a read':''}`,async({page})=>{
   test.setTimeout(90000);
+  await page.addInitScript(()=>{
+    const get=IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get=function(...args) {
+      const request=get.apply(this,args);
+      if(sessionStorage.getItem('owned-silent-database-reads'))request.addEventListener('success',event=>event.stopImmediatePropagation(),true);
+      return request;
+    };
+  });
   const view=await openAgentView(page,{messages:[],box:''});
   const field=view.getByRole('textbox',{name:'Draft for this terminal'});
   await page.context().grantPermissions(['clipboard-read','clipboard-write']);
-  await page.evaluate(async value=>{
+  await page.evaluate(async([value,unanswered])=>{
     await navigator.clipboard.writeText(value);
+    if(unanswered)sessionStorage.setItem('owned-silent-database-reads','1');
     document.addEventListener('input',event=>{
       if(!(event.target instanceof HTMLTextAreaElement) || event.target.value!==value)return;
       setTimeout(()=>{
         const sent=window.agentViewDesign.inputs.filter(action=>action.kind==='input').length;
         sessionStorage.setItem('owned-immediate-paste-sends',String(sent));
+        sessionStorage.removeItem('owned-silent-database-reads');
         location.reload();
       },0);
     },{once:true});
-  },largePaste);
+  },[largePaste,unanswered] as const);
   const navigated=page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()});
   await field.press('Control+V');await navigated;await reopenAgentView(page);
   expect(await page.evaluate(()=>sessionStorage.getItem('owned-immediate-paste-sends'))).toBe('0');

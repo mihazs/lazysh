@@ -69,23 +69,43 @@ function load():Record<string,Stored> {
 
 const openDatabase=()=>openObjectStore(databaseName,storeName,'Draft database blocked');
 
-/** A successful put request may still be rolled back, so wait for the transaction. */
-function updateDatabase(db:IDBDatabase,update:(saved:unknown)=>Record<string,Stored>):Promise<Record<string,Stored>> {
+type Staged=ReadonlyMap<string,Stored|null>;
+const stagedPrefix='staged:';
+/** What was last staged per draft, so a repeated flush does not copy a large draft again. */
+const staging=new Map<string,Stored|null>();
+const stagedRange=()=>IDBKeyRange.bound(stagedPrefix,stagedPrefix+'\uffff');
+
+/** Reads the saved state and every staged write, lets `update` build the next state, and removes what it merged. */
+function updateDatabase(db:IDBDatabase,update:(saved:unknown,staged:Staged)=>Record<string,Stored>):Promise<Record<string,Stored>> {
   return new Promise((resolve,reject)=>{
-    const transaction=db.transaction(storeName,'readwrite'),store=transaction.objectStore(storeName),request=store.get('state');
+    const transaction=db.transaction(storeName,'readwrite'),store=transaction.objectStore(storeName),rows=store.getAll(stagedRange()),request=store.get('state');
     let next:Record<string,Stored>;
     transaction.onabort=()=>reject(transaction.error??new Error('Draft database transaction aborted'));
     transaction.onerror=()=>reject(transaction.error);
     transaction.oncomplete=()=>resolve(next);
     request.onsuccess=()=>{
       try {
-        next=update(request.result);store.put(next,'state');
+        const staged=new Map<string,Stored|null>();
+        for(const {key,row} of rows.result as {key:string;row:unknown}[]){const saved=row===null?null:entry(row);if(saved!==undefined)staged.set(key,saved);}
+        next=update(request.result,staged);store.put(next,'state');
+        for(const key of staged.keys())store.delete(stagedPrefix+key);
         // Initiate commit while this page can still process requests.
         transaction.commit?.();
       }
       catch {transaction.abort();}
     };
   });
+}
+
+/** The page may unload before the read above is answered, so the writes are put at once; the next read of the state merges them. */
+function stage(db:IDBDatabase,changes:Staged) {
+  const fresh=[...changes].filter(([key,row])=>staging.get(key)!==row);
+  if(!fresh.length)return;
+  try {
+    const transaction=db.transaction(storeName,'readwrite'),store=transaction.objectStore(storeName);
+    for(const [key,row] of fresh){store.put({key,row},stagedPrefix+key);staging.set(key,row);}
+    transaction.commit?.();
+  }catch {/* The write below still runs. */}
 }
 
 export function hydrateDrafts() {
@@ -95,7 +115,7 @@ export function hydrateDrafts() {
     let db:IDBDatabase|undefined;
     try {
       db=await openDatabase();
-      memory=await updateDatabase(db,saved=>saved===undefined?legacy(localStorage.getItem(storageKey)):validated(saved));
+      memory=await updateDatabase(db,(saved,staged)=>merged(saved===undefined?legacy(localStorage.getItem(storageKey)):validated(saved),staged));
       database=db;hydration='ready';
       // Keep the legacy copy until the migrated contents are durable.
       try {localStorage.removeItem(storageKey);} catch {/* Further reads use the database. */}
@@ -160,10 +180,11 @@ export function flushDrafts() {
   if(!pending.size||hydration!=='ready')return;
   if(database){
     const db=database;
+    stage(db,pending);
     writing=writing.then(async()=>{
       if(!pending.size)return;
       const changes=new Map(pending);
-      try {memory=await updateDatabase(db,saved=>merged(validated(saved),changes));}
+      try {memory=await updateDatabase(db,(saved,staged)=>merged(validated(saved),new Map([...staged,...changes])));}
       catch {setStorageFailed(true);return;}
       for(const [key,row] of changes)if(pending.get(key)===row)pending.delete(key);
       setStorageFailed(false);
