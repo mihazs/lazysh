@@ -1757,6 +1757,7 @@ impl Drop for OwnedChannel {
 }
 pub(crate) enum ChannelRequest {
     Session,
+    HerdrPrepare,
     DirectTcp { host: String, port: u32 },
 }
 impl ChannelRequest {
@@ -1765,7 +1766,7 @@ impl ChannelRequest {
         transport: &client::Handle<HostVerifier>,
     ) -> std::result::Result<russh::Channel<client::Msg>, russh::Error> {
         match self {
-            Self::Session => transport.channel_open_session().await,
+            Self::Session | Self::HerdrPrepare => transport.channel_open_session().await,
             Self::DirectTcp { host, port } => {
                 transport
                     .channel_open_direct_tcpip(host, port, "127.0.0.1", 0)
@@ -1783,6 +1784,26 @@ pub(crate) async fn open_owned_channel(
     deadline: tokio::time::Instant,
 ) -> Result<OwnedChannel> {
     open_owned(handle, lease, deadline, ChannelRequest::Session).await
+}
+/// An explicit peer refusal means no exec or guard request was sent. Allow
+/// brief session pressure to settle without extending Prepare's deadline.
+pub(crate) async fn open_herdr_prepare_channel(
+    handle: &SshHandle,
+    lease: &AccessLease,
+    deadline: tokio::time::Instant,
+) -> Result<OwnedChannel> {
+    const RETRY_DELAY: Duration = Duration::from_millis(250);
+    let open = || open_owned(handle, lease, deadline, ChannelRequest::HerdrPrepare);
+    match open().await {
+        Err(error)
+            if error.kind == "ssh_prepare_open_refused"
+                && tokio::time::Instant::now() + RETRY_DELAY < deadline =>
+        {
+            tokio::time::sleep(RETRY_DELAY).await;
+            open().await
+        }
+        result => result,
+    }
 }
 pub(crate) async fn open_owned_channel_retained(
     handle: &SshHandle,
@@ -1856,13 +1877,18 @@ async fn open_owned_retained(
         {
             return;
         }
+        let prepare = matches!(request, ChannelRequest::HerdrPrepare);
         let result = tokio::select! {biased;
             _=owner_gone.changed()=>return,
             result=request.open(&transport)=>result.map(|channel| {
                 let mut channel=OwnedChannel::from(channel);
                 if let Some(retained)=retained.take() { channel.retain(retained); }
                 channel
-            }).map_err(SshError::from),
+            }).map_err(|error| match error {
+                russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::ConnectFailed) if prepare =>
+                    SshError::new("ssh_prepare_open_refused", "The SSH peer refused the Prepare channel"),
+                error => SshError::from(error),
+            }),
         };
         // A rejected/stale/late result drops its already-close-owned channel here.
         let _ = original.with_current(|| {
@@ -5452,6 +5478,9 @@ mod tests {
         held_opens: Arc<StdMutex<Vec<(ChannelId, server::ChannelOpenHandle)>>>,
         open_started: Arc<tokio::sync::Notify>,
         opening_channel: Arc<StdMutex<Option<ChannelId>>>,
+        open_refusals: Arc<StdMutex<Vec<russh::ChannelOpenFailure>>>,
+        session_opens: Arc<AtomicUsize>,
+        guard_response: Arc<StdMutex<Option<Vec<u8>>>>,
     }
     impl server::Server for TestServer {
         type Handler = Self;
@@ -5507,7 +5536,11 @@ mod tests {
             _: &mut server::Session,
         ) -> std::result::Result<(), Self::Error> {
             *self.opening_channel.lock().unwrap() = Some(channel.id());
-            if self.hold_opens.load(Ordering::SeqCst) {
+            self.session_opens.fetch_add(1, Ordering::SeqCst);
+            let refusal = self.open_refusals.lock().unwrap().pop();
+            if let Some(refusal) = refusal {
+                reply.reject(refusal).await;
+            } else if self.hold_opens.load(Ordering::SeqCst) {
                 self.held_opens.lock().unwrap().push((channel.id(), reply));
                 self.open_started.notify_one();
             } else {
@@ -5572,7 +5605,9 @@ mod tests {
             session: &mut server::Session,
         ) -> std::result::Result<(), Self::Error> {
             self.input_data.lock().unwrap().extend_from_slice(data);
-            if self.clipboard_mode.load(Ordering::SeqCst) == 0 {
+            if self.clipboard_mode.load(Ordering::SeqCst) == 0
+                && self.guard_response.lock().unwrap().is_none()
+            {
                 session.data(channel, data.to_vec())?;
             }
             Ok(())
@@ -5582,6 +5617,12 @@ mod tests {
             channel: ChannelId,
             session: &mut server::Session,
         ) -> std::result::Result<(), Self::Error> {
+            if let Some(response) = self.guard_response.lock().unwrap().as_ref() {
+                session.data(channel, response.clone())?;
+                session.exit_status_request(channel, 0)?;
+                session.close(channel)?;
+                return Ok(());
+            }
             let mode = self.clipboard_mode.load(Ordering::SeqCst);
             if mode > 0 {
                 self.clipboard_eof.notify_one();
@@ -5628,6 +5669,9 @@ mod tests {
                 session.extended_data(channel, 1, b"owned launcher diagnostic\n".to_vec())?;
                 session.data(channel, b"owned-nonce\t123\t/dev/pts/7\n".to_vec())?;
                 session.close(channel)?;
+                return Ok(());
+            }
+            if self.guard_response.lock().unwrap().is_some() {
                 return Ok(());
             }
             let scripted = self.scripted_exec.lock().unwrap().clone();
@@ -5806,6 +5850,21 @@ mod tests {
         pub(crate) fn respond_to_commands(&self, response: &[u8]) {
             *self.server.scripted_exec.lock().unwrap() =
                 Some((vec![response.to_vec()], Vec::new(), 0));
+        }
+        pub(crate) fn refuse_guard_opens(
+            &self,
+            refusals: &[russh::ChannelOpenFailure],
+            response: &[u8],
+        ) {
+            *self.server.open_refusals.lock().unwrap() = refusals.iter().rev().cloned().collect();
+            *self.server.guard_response.lock().unwrap() = Some(response.to_vec());
+        }
+        pub(crate) fn guard_exchange_receipt(&self) -> (usize, usize, Vec<u8>) {
+            (
+                self.server.session_opens.load(Ordering::SeqCst),
+                self.private_execs(),
+                self.server.input_data.lock().unwrap().clone(),
+            )
         }
         pub(crate) fn hold(&self) {
             self.server.hold_opens.store(true, Ordering::SeqCst);
@@ -6035,6 +6094,9 @@ mod tests {
             held_opens: Arc::new(StdMutex::new(Vec::new())),
             open_started: Arc::new(tokio::sync::Notify::new()),
             opening_channel: Arc::new(StdMutex::new(None)),
+            open_refusals: Arc::new(StdMutex::new(Vec::new())),
+            session_opens: Arc::new(AtomicUsize::new(0)),
+            guard_response: Arc::new(StdMutex::new(None)),
         };
         let mut runner = test_server.clone();
         let task = tokio::spawn(async move {
