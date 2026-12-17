@@ -6,8 +6,13 @@ Parakeet TDT 0.6B v3 INT8 on the CPU. Other platforms and the F-Droid build repo
 it unavailable. Standalone runtime builds do not establish product support.
 Language detection is automatic: this runtime has no forced-language option.
 
-Select Parakeet and explicitly download its model. Viewing status or selecting
-the engine never downloads weights. The sole archive is 488,251,891 bytes, from
+Open **Preferences → Dictation models** (also reachable from Voice with **Manage
+models in Preferences**; no terminal session is required) and explicitly download
+the Parakeet model; select Parakeet in Voice to record. Viewing status or selecting
+the engine never downloads weights. The page owns only the install and remove
+requests it starts: closing it cancels those, never a transcription, and its
+controls stay disabled while Voice records or transcribes or cancelled native work
+is still finishing. The sole archive is 488,251,891 bytes, from
 the sherpa-onnx publisher, with the runtime's fixed SHA-256. No caller-selected
 URL, filesystem path, ONNX file, or checksum is accepted. Archive verification
 and extraction validate the pinned files before publishing without replacement.

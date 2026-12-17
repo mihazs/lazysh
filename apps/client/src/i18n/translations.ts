@@ -2068,6 +2068,7 @@ const translations = {
   voiceLanguage: ["Idioma", "Idioma"],
   voiceDetectLanguage: ["Detectar idioma", "Detectar idioma"],
   voiceParakeetHint: ["Parakeet TDT v3 é executado neste dispositivo. O áudio permanece neste dispositivo.", "Parakeet TDT v3 se ejecuta en este dispositivo. El audio permanece en este dispositivo."],
+  voiceParakeetSettingsTitle: ["Modelo Parakeet", "Modelo Parakeet"],
   voiceParakeetAbout: ["Sobre o Parakeet", "Acerca de Parakeet"],
   voiceParakeetDetails: ["O idioma é detectado automaticamente. Não há seleção forçada de idioma nem alternativa pela nuvem.", "El idioma se detecta automáticamente. No hay selección forzada de idioma ni alternativa en la nube."],
   voiceParakeetWarning: ["O download contata o publicador do modelo: {{bytes}} bytes ({{mib}} MiB). Reserve {{diskBytes}} bytes ({{gib}} GiB) de espaço de pico em disco e bastante memória. O modelo permanece carregado para reutilização; cancelar a entrega pode deixar o trabalho nativo em finalização.", "La descarga contacta con el publicador del modelo: {{bytes}} bytes ({{mib}} MiB). Reserva {{diskBytes}} bytes ({{gib}} GiB) de espacio máximo en disco y bastante memoria. El modelo permanece cargado para reutilizarlo; cancelar la entrega puede dejar el trabajo nativo en proceso de finalización."],
