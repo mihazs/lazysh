@@ -294,6 +294,74 @@ fn startup_rejects_a_large_chunk_before_extending_and_preserves_coalesced_credit
 }
 
 #[tokio::test]
+async fn guard_prepare_reopens_only_after_an_explicit_peer_session_refusal() {
+    use crate::ssh::test_support::{ready_lease, unlocked_access};
+    use russh::ChannelOpenFailure::{AdministrativelyProhibited, ConnectFailed};
+    let access = unlocked_access();
+    let lease = ready_lease(&access);
+    let prepare = "lazysh.guard.prepare";
+    for (method, refusals, opens, expected) in [
+        (prepare, &[ConnectFailed][..], 2, None),
+        (
+            prepare,
+            &[ConnectFailed, ConnectFailed][..],
+            2,
+            Some(Fault::Unavailable),
+        ),
+        (
+            prepare,
+            &[AdministrativelyProhibited][..],
+            1,
+            Some(Fault::Unavailable),
+        ),
+        (
+            "lazysh.guard.input",
+            &[ConnectFailed][..],
+            1,
+            Some(Fault::Unavailable),
+        ),
+        (prepare, &[][..], 1, Some(Fault::Protocol)),
+    ] {
+        let fixture = ssh::guard_admission_fixture(lease.clone()).await;
+        let valid_reply = br#"{"id":"guard","result":{"type":"ok"}}"#;
+        let reply: &[u8] = if expected == Some(Fault::Protocol) {
+            b"malformed response after exec"
+        } else {
+            valid_reply
+        };
+        fixture.refuse_guard_opens(refusals, reply);
+        let mut cancel = fixture.session.cancel.subscribe();
+        let params = json!({"owned":true});
+        let outcome = rpc(
+            &Route::Ssh(fixture.session.handle.clone()),
+            "original",
+            &lease,
+            &mut cancel,
+            method,
+            &params,
+            &mut None,
+        )
+        .await;
+        let (actual_opens, execs, body) = fixture.guard_exchange_receipt();
+        assert_eq!(actual_opens, opens, "{method}: {refusals:?}");
+        match expected {
+            None => assert!(matches!(outcome, Ok(WireResult::Ok {}))),
+            Some(fault) => assert!(matches!(outcome, Err(actual) if actual == fault)),
+        }
+        if expected == Some(Fault::Unavailable) {
+            assert_eq!(execs, 0);
+            assert!(body.is_empty());
+        } else {
+            assert_eq!(execs, 1);
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                json!({"id":"guard","method":method,"params":params})
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lease() {
     use crate::ssh::test_support::{ready_lease, unlocked_access};
     let original = unlocked_access();
