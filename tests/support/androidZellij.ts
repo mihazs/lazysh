@@ -3,10 +3,11 @@ import {open,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {SshFixture,companionFixtureBudget} from './sshFixture';
-import type {OwnedProcess} from './ownedProcess';
+import {OUTPUT_LIMIT,type OwnedProcess} from './ownedProcess';
 
 type ActiveTab=0|1|null;
 const tabNames=['alpha','beta'] as const;
+const restoreViewport=['dump-screen','--pane-id','terminal_1'];
 
 /** The active tab of one bounded `list-tabs --json` readback; null while no client is attached. Anything but the owned two tabs is a changed topology. */
 export function zellijActiveTab(text:string):ActiveTab {
@@ -91,6 +92,47 @@ async function ownedZellijLog(directory:string) {
         slowClients:lines.filter(line=>/^WARN +\|zellij_server::os_input_o\|.+: client \d+ is processing server messages too slow *$/.test(line)).length};
     } finally {await file.close();}
   } catch {return unavailable;}
+}
+
+function restoreMarkerState(sample:PromiseSettledResult<string>,marker:string) {
+  if(sample.status==='rejected')return 'unavailable';
+  if(sample.value.includes(marker))return 'present';
+  if(sample.value.length>=OUTPUT_LIMIT)return 'bounded';
+  return sample.value.trim()?'missing':'empty';
+}
+
+function restorePaneMapping(sample:PromiseSettledResult<string>) {
+  if(sample.status==='rejected' || sample.value.length>=OUTPUT_LIMIT)return 'unavailable';
+  try {
+    const rows:unknown=JSON.parse(sample.value);
+    if(!Array.isArray(rows) || rows.some(row=>!row || typeof row.is_plugin!=='boolean'))return 'unavailable';
+    const terminals=rows.filter(row=>!row.is_plugin);
+    return terminals.length===tabNames.length && tabNames.every((name,id)=>
+      terminals.some(row=>row.id===id && row.tab_position===id && row.tab_name===name))?'expected':'changed';
+  } catch {return 'unavailable';}
+}
+
+type DetachedMarkerReceipt={
+  viewport:ReturnType<typeof restoreMarkerState>;
+  scrollback:ReturnType<typeof restoreMarkerState>;
+  mapping:ReturnType<typeof restorePaneMapping>;
+};
+
+/** Keep the first detached viewport verdict. Supplemental reads only classify a failure. */
+export async function zellijDetachedMarker(
+  read:(args:string[])=>Promise<string>,marker:string,report:(receipt:DetachedMarkerReceipt)=>void,
+) {
+  const [viewport]=await Promise.allSettled([read(restoreViewport)]);
+  const state=restoreMarkerState(viewport,marker);
+  if(state==='present')return true;
+  const [scrollback,panes]=await Promise.allSettled([
+    read([...restoreViewport,'--full']),read(['list-panes','--tab','--json']),
+  ]);
+  try {
+    report({viewport:state,scrollback:restoreMarkerState(scrollback,marker),mapping:restorePaneMapping(panes)});
+  } catch {/* A diagnostic failure must leave the first viewport verdict intact. */}
+  if(viewport.status==='rejected')throw viewport.reason;
+  return false;
 }
 
 // The session is created through the fixture's own sshd, so its server lives in sshd's
@@ -184,7 +226,10 @@ export class ZellijFixture {
     return {active,alphaPresent:screen.includes(this.markers.alpha)};
   }
   /** Whether the second tab's pane (`terminal_1`, the one the restore cases type into) still shows `text`. */
-  async paneHolds(text:string) {return (await this.ssh.zellij(['--session',this.name,'action','dump-screen','--pane-id','terminal_1'])).includes(text);}
+  async paneHolds(text:string) {return (await this.ssh.zellij(['--session',this.name,'action',...restoreViewport])).includes(text);}
+  detachedPaneHolds(text:string,report:(receipt:DetachedMarkerReceipt)=>void) {
+    return zellijDetachedMarker(args=>this.ssh.zellij(['--session',this.name,'action',...args]),text,report);
+  }
   metadata() {return {name:this.name,tabs:tabNames.map((name,position)=>({position,name,marker:this.markers[name]}))};}
   private stopping:Promise<void>|undefined;
   /** Idempotent: every caller observes the one teardown's result. */

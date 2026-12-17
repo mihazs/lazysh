@@ -45,7 +45,7 @@ export const restoreControl=(host:{observe():Promise<{clients:number}&Record<str
 });
 
 /** What the case needs from the fixture of one multiplexer: its SSH host, the closed fixture metadata, one host sample, and whether the typed bytes survived. */
-type RestoreHost={ssh:SshFixture;token:string;fixture:Record<string,unknown>;observe():Promise<{clients:number}&Record<string,unknown>>;initialDiagnostic?():Promise<Record<string,unknown>>;survives():Promise<boolean>;stop():Promise<void>};
+type RestoreHost={ssh:SshFixture;token:string;fixture:Record<string,unknown>;observe():Promise<{clients:number}&Record<string,unknown>>;initialDiagnostic?():Promise<Record<string,unknown>>;survives(detached:boolean):Promise<boolean>;stop():Promise<void>};
 const restoreToken=(ssh:SshFixture)=>`RESTORE_${ssh.nonce}`;
 const restoreHosts:Record<RestoreKind,()=>Promise<RestoreHost>>={
   // The pane runs a plain `sleep`, so its tty echoes what the app types and tmux keeps it on screen.
@@ -61,7 +61,8 @@ const restoreHosts:Record<RestoreKind,()=>Promise<RestoreHost>>={
   // The saved host names its default session before the fixture exists, so the session has a fixed name. The case jumps to the second tab and types there.
   async zellij() {
     const owned=await ZellijFixture.start(undefined,'owned-zellij'),token=restoreToken(owned.ssh);
-    return {ssh:owned.ssh,token,fixture:{zellij:owned.metadata()},observe:()=>owned.observeRestore(),initialDiagnostic:()=>owned.initialRestoreDiagnostic(),survives:()=>owned.paneHolds(token),stop:()=>owned.stop()};
+    return {ssh:owned.ssh,token,fixture:{zellij:owned.metadata()},observe:()=>owned.observeRestore(),initialDiagnostic:()=>owned.initialRestoreDiagnostic(),
+      survives:detached=>detached?owned.detachedPaneHolds(token,receipt=>console.log(`Owned Zellij restore marker after detach: ${JSON.stringify(receipt)}`)):owned.paneHolds(token),stop:()=>owned.stop()};
   },
 };
 
@@ -99,7 +100,7 @@ export async function androidForceStopRestoreAcceptance(kind:RestoreKind='tmux',
     await instrument(cases.before,'before-force-stop');
     if(kind==='zellij') {
       // Compare the same host-side probe on both sides of detach without exposing the pane contents.
-      const before=await owned.survives().then(present=>present?'present':'missing',()=>'unavailable');
+      const before=await owned.survives(false).then(present=>present?'present':'missing',()=>'unavailable');
       console.log(`Owned Zellij restore marker before force-stop: ${before}`);
     }
 
@@ -111,7 +112,7 @@ export async function androidForceStopRestoreAcceptance(kind:RestoreKind='tmux',
       if(performance.now()>=deadline)throw new Error(`Force-stopped application left its ${kind} client attached`);
       await delay(100);
     }
-    if(!await owned.survives())throw new Error(`Owned ${kind} pane lost the bytes typed before the force-stop`);
+    if(!await owned.survives(true))throw new Error(`Owned ${kind} pane lost the bytes typed before the force-stop`);
 
     await instrument(cases.after,'after-force-stop');
     await owned.observe();
