@@ -869,7 +869,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     if(tmuxCopy)console.error('Owned tmux reporting agent copy evidence '+JSON.stringify(tmuxCopy));
     const tmuxPromptReceipt=await tmux?.reportingAgentDiagnostic().catch(()=>({state:'unavailable'}));
     if(tmuxPromptReceipt)console.error('Owned tmux failure prompt receipt '+JSON.stringify(tmuxPromptReceipt));
-    const zellijHistory=zellij?.diagnostic();
+    const zellijHistory=await zellij?.failureDiagnostic();
     if(zellijHistory)console.error('Owned Zellij failure history '+JSON.stringify(zellijHistory));
     if(zellij) {
       const routes=await zellij.failureClientRoutes().catch(()=>({scope:'post-instrumentation-failure',state:'unavailable'}));

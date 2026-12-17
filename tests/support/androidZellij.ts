@@ -1,4 +1,5 @@
-import {readFile,writeFile} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {open,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {SshFixture,companionFixtureBudget} from './sshFixture';
@@ -70,6 +71,28 @@ export function zellijTabHistoryVerified(history:readonly ActiveTab[]) {
   return history.length===expected.length && expected.every((tab,index)=>history[index]===tab);
 }
 
+/** Count only known messages in the owned Zellij 0.45.1 log. PTY I/O errors also occur during successful detach. */
+async function ownedZellijLog(directory:string) {
+  const unavailable={state:'unavailable'} as const;
+  try {
+    const file=await open(join(directory,'tmp',`zellij-${process.getuid?.()}`,'zellij-log','zellij.log'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    try {
+      const info=await file.stat();
+      if(!info.isFile() || info.uid!==process.getuid?.())return unavailable;
+      const buffer=Buffer.alloc(8192);
+      const position=Math.max(0,info.size-buffer.length);
+      const {bytesRead}=await file.read(buffer,0,buffer.length,position);
+      const lines=buffer.toString('utf8',0,bytesRead).split('\n').slice(position?1:0);
+      return {state:'available' as const,truncated:position>0,
+        serverStarts:lines.filter(line=>/^INFO +\|zellij_server +\|.+: Starting Zellij server! *$/.test(line)).length,
+        clientStarts:lines.filter(line=>/^INFO +\|zellij_client +\|.+: Starting Zellij client! *$/.test(line)).length,
+        clientExits:lines.filter(line=>/^INFO +\|zellij_client +\|.+: Bye from Zellij! *$/.test(line)).length,
+        clientDisconnects:lines.filter(line=>/^ERROR +\|zellij_client +\|.+: Lost connection to the Zellij server *$/.test(line)).length,
+        slowClients:lines.filter(line=>/^WARN +\|zellij_server::os_input_o\|.+: client \d+ is processing server messages too slow *$/.test(line)).length};
+    } finally {await file.close();}
+  } catch {return unavailable;}
+}
+
 // The session is created through the fixture's own sshd, so its server lives in sshd's
 // private PID namespace and retiring SSH retires it with every pane it started.
 export class ZellijFixture {
@@ -130,6 +153,7 @@ export class ZellijFixture {
     ]);
     return {schemaVersion:1,scope:'post-instrumentation-failure',fixture,ssh};
   }
+  async failureDiagnostic() {return {...this.diagnostic(),schemaVersion:2,log:await ownedZellijLog(this.ssh.directory)};}
   async verifyDetachedAndReattached() {
     const deadline=performance.now()+5000;
     while(true) {
