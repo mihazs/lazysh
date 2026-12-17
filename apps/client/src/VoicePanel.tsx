@@ -1,10 +1,10 @@
 import {t, useUi, formatNumber} from './i18n/core';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
-import { captureAccess, useProtectedCallback, useProtectedInvoke } from './access';
+import { captureAccess, useProtectedInvoke } from './access';
 import { useEffect, useRef, useState } from "react";
-import { Channel } from "@tauri-apps/api/core";
 import { MAX_VOICE_SECONDS, mono16k } from "./voice";
 import { ModelOptions } from './VoiceModelSettingsPanel';
+import { PARAKEET_BYTES, parakeetStatus, type ParakeetStatus } from './voiceParakeet';
 import { validateModels, type Model } from './voiceModels';
 import { useDictationHistory } from './voiceHistory';
 import VoiceHistoryPanel from './VoiceHistoryPanel';
@@ -13,22 +13,6 @@ import type { DirectDictation } from './voiceDelivery';
 import CloudVoiceSettingsPanel from './CloudVoiceSettingsPanel';
 import { CLOUD_LANGUAGES, useCloudConfiguration, validateCloudQuota, type CloudSnapshot, type CloudQuota } from './cloudVoice';
 
-type ParakeetStatus = {
-  available: boolean; reason: string; installed: boolean; ready: boolean; busy: boolean;
-  stage: 'idle'|'downloading'|'preparing'|'loading'|'transcribing'|'removing'|'finishing';
-  requestId: string|null; received: number; total: number;
-};
-const PARAKEET_BYTES = 488251891;
-function parakeetStatus(value: unknown): ParakeetStatus {
-  const status = value as ParakeetStatus;
-  if (!status || typeof status.available !== 'boolean' || typeof status.reason !== 'string' || status.reason.length > 1024
-    || ['installed','ready','busy'].some(key => typeof status[key as 'installed'|'ready'|'busy'] !== 'boolean')
-    || !['idle','downloading','preparing','loading','transcribing','removing','finishing'].includes(status.stage)
-    || (status.requestId !== null && (typeof status.requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(status.requestId)))
-    || !Number.isSafeInteger(status.received) || status.received < 0 || status.total !== PARAKEET_BYTES || status.received > status.total)
-    throw new LocalUiError('voiceInvalidParakeet');
-  return status;
-}
 type AppleCapability = {
   available: boolean;
   reason: string;
@@ -50,7 +34,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
   const appleReceived = useRef(false);
   const parakeetReceived = useRef(false);
   const invoke = useProtectedInvoke();
-  const guardCallback = useProtectedCallback();
   const access = useRef(captureAccess()).current;
   const [models, setModels] = useState<Model[]>([]);
   const [model, setModel] = useState("");
@@ -232,27 +215,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         }).catch(() => {});
     };
   }, []);
-  async function parakeetAsset(remove: boolean) {
-    if (!canPublish() || working || recording || !parakeet.available) return;
-    const current = ++generation.current;
-    const requestId = crypto.randomUUID();
-    beginParakeet(requestId, remove ? 'removing' : 'downloading');
-    setBusy(true); setError(''); setProgress(null);
-    try {
-      const events = new Channel<ParakeetStatus>();
-      events.onmessage = guardCallback(event => {
-        if (!canPublish() || current !== generation.current || parakeetRequest.current !== requestId || event?.requestId !== requestId) return;
-        try { applyParakeet(parakeetStatus(event),true); } catch (e) { setError(e); }
-      });
-      await invoke(remove ? 'voice_parakeet_remove' : 'voice_parakeet_install', remove ? {requestId} : {requestId, events});
-    } catch (e) { if (canPublish() && current === generation.current) setError(e); }
-    finally {
-      if (canPublish() && parakeetRequest.current === requestId) {
-        parakeetRequest.current = ''; setBusy(false);
-        await refreshParakeet().catch(e => { if (canPublish()) setError(e); });
-      }
-    }
-  }
   async function transcribe(blob: Blob, current: number, historyCapture: ReturnType<typeof history.capture>, delivery: {direct:boolean;autoSend:boolean;claimed:boolean}) {
     if (current !== generation.current) return;
     if (!canPublish()) { releaseMicrophone(); return; }
@@ -542,12 +504,9 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         <>
           <p>{t('voiceParakeetHint')}</p>
           <ToolHelp label={t('voiceParakeetAbout')}>{t('voiceParakeetDetails')}</ToolHelp>
-          <p>{t('voiceParakeetWarning',{bytes:formatNumber(PARAKEET_BYTES),mib:formatNumber(PARAKEET_BYTES/1024/1024,{minimumFractionDigits:1,maximumFractionDigits:1}),diskBytes:formatNumber(1644999670),gib:formatNumber(1644999670/1024/1024/1024,{minimumFractionDigits:2,maximumFractionDigits:2})})}</p>
           <p>{parakeetReceived.current?parakeet.reason:t('voiceParakeetInitial')}</p>
           <p>{parakeet.installed ? (parakeet.ready ? t('voiceParakeetReady') : t('voiceParakeetInstalled')) : t('voiceParakeetNeedsModel')}</p>
-          <button disabled={working || recording || !parakeet.available || parakeet.installed} onClick={() => void parakeetAsset(false)}>{t('voiceDownloadParakeet')}</button>
-          <button disabled={working || recording || !parakeet.installed} onClick={() => void parakeetAsset(true)}>{t('voiceRemoveParakeet')}</button>
-          {parakeet.stage === 'downloading' && <progress aria-label={t('voiceParakeetDownloadLabel')} value={parakeet.received} max={PARAKEET_BYTES}/>}
+          {onOpenModelSettings && <button type="button" disabled={working || recording} onClick={onOpenModelSettings}>{t('voiceManageModels')}</button>}
         </>
       ) : engine === 'cloud' ? (
         <>

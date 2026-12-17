@@ -4,6 +4,7 @@ import { captureAccess, useProtectedCallback, useProtectedInvoke } from './acces
 import { formatNumber, t, useUi } from './i18n/core';
 import { captureUiError, LocalUiError, uiErrorText, type UiErrorCause } from './i18n/localError';
 import ToolHelp from './ToolHelp';
+import ParakeetModelSettings from './ParakeetModelSettings';
 import { validModelFile } from './voice';
 import { MAX_MODELS, validateCatalog, validateModels, type CatalogModel, type DownloadProgress, type Model } from './voiceModels';
 
@@ -125,7 +126,8 @@ export default function VoiceModelSettingsPanel({ disabled, onBusy }: { disabled
     }).catch(e => { if (downloadRequest.current === requestId) { setCancellingDownload(false); fail(e); } });
   }
   const full = models.length >= MAX_MODELS;
-  return <section className="tool-panel voice-panel" aria-label={t('voiceModelSettingsTitle')}>
+  return <>
+  <section className="tool-panel voice-panel" aria-label={t('voiceModelSettingsTitle')}>
     <h3>{t('voiceModelSettingsTitle')}</h3>
     <p>{t('voiceWhisperHint')}</p>
     <ToolHelp label={t('voiceWhisperAbout')}>{t('voiceWhisperDetails')}</ToolHelp>
@@ -145,5 +147,7 @@ export default function VoiceModelSettingsPanel({ disabled, onBusy }: { disabled
     <button disabled={!model || locked} onClick={() => { void invoke('voice_remove_model', { id: model }).then(refresh).catch(fail); }}>{t('voiceRemoveSelected')}</button>
     {busy && <button disabled={cancellingDownload} onClick={cancel}>{downloading ? (cancellingDownload ? t('voiceCancellingDownload') : t('voiceCancelDownload')) : t('voiceCancel')}</button>}
     {progress && <p role="status">{'percent' in progress ? t(progress.key, { percent: formatNumber(progress.percent) }) : t(progress.key)}</p>}
-  </section>;
+  </section>
+  <ParakeetModelSettings disabled={disabled} />
+  </>;
 }

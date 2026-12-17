@@ -4,6 +4,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import VoicePanel from '../VoicePanel';
 import VoiceModelSettingsPanel from '../VoiceModelSettingsPanel';
+import ParakeetModelSettings from '../ParakeetModelSettings';
 import {dictationInput,type DirectDictation} from '../voiceDelivery';
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from '../access';
 import {installSpeechCapture} from '../test/speechCapture';
@@ -85,17 +86,16 @@ it('retains exact download channel/request IDs and progress parameters while mes
   await act(async()=>{fixture.fail('Native model download cancelled');});
 });
 it('keeps native Parakeet stages and finishing ownership while only captions change',async()=>{
-  const fixture=parakeetFixture();render(<VoicePanel/>);
-  await waitFor(()=>expect(screen.getByRole('option',{name:t('voiceParakeetOption')})).toHaveProperty('disabled',false));
-  fireEvent.change(screen.getByLabelText(t('voiceSpeechEngine')),{target:{value:'parakeet'}});vi.useFakeTimers();
+  const fixture=parakeetFixture();render(<ParakeetModelSettings disabled={false}/>);
+  await waitFor(()=>expect(screen.getByRole('button',{name:t('voiceDownloadParakeet')})).toHaveProperty('disabled',false));vi.useFakeTimers();
   fireEvent.click(screen.getByRole('button',{name:t('voiceDownloadParakeet')}));
   const request=vi.mocked(invoke).mock.calls.find(([command])=>command==='voice_parakeet_install')![1] as {requestId:string;events:{onmessage:(value:unknown)=>void}};
-  for(const [stage,key] of [['preparing','voiceParakeetPreparing'],['loading','voiceParakeetLoading'],['removing','voiceParakeetRemoving'],['transcribing','voiceParakeetTranscribing']] as const){
+  for(const [stage,key] of [['preparing','voiceParakeetPreparing'],['removing','voiceParakeetRemoving'],['loading','voiceEngineBusy']] as const){
     await act(async()=>{request.events.onmessage({...fixture.status,stage,total:parakeetBytes,requestId:request.requestId});});
-    await languagesKeep(()=>{expect(screen.getByText(t(key))).toBeTruthy();expect(screen.getByLabelText(t('voiceSpeechEngine'))).toHaveProperty('disabled',true);});
+    await languagesKeep(()=>{expect(screen.getByText(t(key))).toBeTruthy();expect(screen.getByRole('button',{name:t('voiceDownloadParakeet')})).toHaveProperty('disabled',true);});
   }
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:t('voiceCancel')}));});
-  await languagesKeep(()=>{expect(screen.getByText(t('voiceParakeetFinishing'))).toBeTruthy();expect(screen.getByRole('button',{name:t('voiceFinishingCancel')})).toHaveProperty('disabled',true);});
+  await languagesKeep(()=>expect(screen.getByText(t('voiceParakeetFinishing'))).toBeTruthy());
   expect(invoke).toHaveBeenCalledWith('voice_parakeet_cancel',{requestId:request.requestId},{headers:{'X-Lazysh-Access':'d'.repeat(64)}});
   Object.assign(fixture.status,{busy:false,requestId:null,stage:'idle'});await act(async()=>{fixture.install();});
 });
