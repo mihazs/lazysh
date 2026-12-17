@@ -830,6 +830,14 @@ test('the owned tmux receipt distinguishes a missing first key from a substitute
   expect(JSON.stringify(receipt)).not.toContain('abX2cd34');
 });
 
+test('the whole-session receipt distinguishes a missing answer from a received or wrong choice',()=>{
+  const prefix='READY\nASKING';
+  const receipt=(suffix:string)=>reportingAgentReceipt(prefix+suffix,'','',agentSessionPrompts,true).answer;
+  expect(receipt('')).toEqual({asked:1,selected:0,other:0});
+  expect(receipt('\nANSWER 2')).toEqual({asked:1,selected:1,other:0});
+  expect(receipt('\nANSWER 1\nANSWER 2\nANSWER 2')).toEqual({asked:1,selected:2,other:1});
+});
+
 // The real stand-in agent reports to the real companion from a real tmux pane, as it will for the packaged app.
 test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !process.env.LAZYSH_TEST_AGENT_BIN).each(['report','opencode'] as const)('owned tmux reporting agent readback accepts the three deliveries once and refuses a stray key (%s)',async(flavour)=>{
   const owned=await TmuxFixture.start(undefined,process.env.LAZYSH_TEST_AGENT_BIN,'tmux',flavour);
