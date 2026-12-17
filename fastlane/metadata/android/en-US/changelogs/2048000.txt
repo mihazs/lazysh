@@ -1,0 +1,8 @@
+- browse hidden Claude release-note versions in Agent view
+- browse Codex Session status tabs in Agent view
+- send ordinary messages from Agent view on verified 0.11 displays
+- open Agents from local toolbar shortcuts and gestures
+- explain when Managed Herdr is unavailable on the host
+- keep blank touches from opening host files
+- keep draft edits unsent when a pending retry reconnects
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.48.0

@@ -10,6 +10,25 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.48.0] - 2026-12-17
+
+### New
+
+- **agents:** browse hidden Claude release-note versions in Agent view ([#4742](https://github.com/mihazs/lazysh/pull/4742))
+- **agents:** browse Codex Session status tabs in Agent view ([#4720](https://github.com/mihazs/lazysh/pull/4720))
+- **rmux:** send ordinary messages from Agent view on verified 0.11 displays ([#4626](https://github.com/mihazs/lazysh/pull/4626))
+
+### Fixed
+
+- **terminal:** open Agents from local toolbar shortcuts and gestures ([#4870](https://github.com/mihazs/lazysh/pull/4870))
+- **herdr:** explain when Managed Herdr is unavailable on the host ([#4829](https://github.com/mihazs/lazysh/pull/4829))
+- **terminal:** keep blank touches from opening host files ([#4984](https://github.com/mihazs/lazysh/pull/4984))
+- **agents:** keep draft edits unsent when a pending retry reconnects ([#4852](https://github.com/mihazs/lazysh/pull/4852))
+- **agents:** retry an attachment prompt without replacing the attachment with its host path ([#4848](https://github.com/mihazs/lazysh/pull/4848))
+- **agents:** mirror long Claude Code drafts without pasted-text tokens ([#4531](https://github.com/mihazs/lazysh/pull/4531))
+- **agents:** recover guarded Herdr binding during brief SSH session pressure ([#4950](https://github.com/mihazs/lazysh/pull/4950))
+- **agents:** submit Codex free-text answers that match the placeholder ([#4896](https://github.com/mihazs/lazysh/pull/4896))
+
 ## [2.47.2] - 2026-12-16
 
 ### Fixed
