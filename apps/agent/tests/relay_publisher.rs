@@ -336,27 +336,34 @@ impl Fixture {
         self.wait_status_until(field, expected, Duration::from_secs(6))
             .await;
     }
+    /// `budget` is how long the status may sit unchanged, not the total: a loaded runner sends
+    /// slowly but steadily, while a sender that stopped leaves the counts frozen and fails here.
     async fn wait_status_until(&self, field: &str, expected: u64, budget: Duration) {
         // A timeout names the last status it read, so a slow runner is told apart from a count that stopped short.
         let mut last = Value::Null;
-        let waited = tokio::time::timeout(budget, async {
-            loop {
-                last = self.status().await;
-                if last[field] == expected {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
+        let start = tokio::time::Instant::now();
+        let mut changed = start;
+        let (total, stalled) = loop {
+            let status = self.status().await;
+            if status[field] == expected {
+                return;
             }
-        })
-        .await;
-        if waited.is_err() {
-            let count = |key: &str| last[key].as_u64();
-            panic!(
-                "`{field}` did not reach {expected} within {budget:?}; last={:?}, pending={:?}, recorded={:?}, blocked={:?}, unknown={:?}, capacity failures={:?}; {}",
-                count(field), count("pending"), count("retainedRecorded"), count("retainedBlocked"),
-                count("retainedUnknown"), count("capacityFailures"), self.delivery_progress()
-            );
-        }
+            let now = tokio::time::Instant::now();
+            if status != last {
+                last = status;
+                changed = now;
+            }
+            if now - changed >= budget || now - start >= budget * 5 {
+                break (now - start, now - changed);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        let count = |key: &str| last[key].as_u64();
+        panic!(
+            "`{field}` did not reach {expected} after {:?}, the status unchanged for {:?}; last={:?}, pending={:?}, recorded={:?}, blocked={:?}, unknown={:?}, capacity failures={:?}; {}",
+            total, stalled, count(field), count("pending"), count("retainedRecorded"), count("retainedBlocked"),
+            count("retainedUnknown"), count("capacityFailures"), self.delivery_progress()
+        );
     }
     async fn sender(&self, revision: &str) -> tokio::process::Child {
         let mut child = self
@@ -431,16 +438,20 @@ impl Fixture {
         format!("relay POSTs={posts:?}, destination receipts={receipts:?}")
     }
 
+    /// `budget` is how long each next receipt may take, so a slow runner that keeps delivering passes.
     async fn delivery_within(&self, count: u32, budget: Duration) -> Result<(), String> {
-        let permit = tokio::time::timeout(budget, self.delivery.received.acquire_many(count))
-            .await
-            .map_err(|_| {
-                format!(
-                    "{count} destination receipts not observed within {budget:?}; {}",
-                    self.delivery_progress()
-                )
-            })?;
-        permit.unwrap().forget();
+        for received in 0..count {
+            let permit = tokio::time::timeout(budget, self.delivery.received.acquire())
+                .await
+                .map_err(|_| {
+                    format!(
+                        "destination receipt {} of {count} not observed within {budget:?}; {}",
+                        received + 1,
+                        self.delivery_progress()
+                    )
+                })?;
+            permit.unwrap().forget();
+        }
         Ok(())
     }
 }
