@@ -330,6 +330,8 @@ fn main() {
         "rollback_companion",
         "install_managed_herdr",
         "remove_managed_herdr",
+        "managed_herdr_offer",
+        "install_setup_managed_herdr",
         "companion_version",
         "companion_hooks",
         "companion_hook_discovery",

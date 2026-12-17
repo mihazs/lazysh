@@ -61,6 +61,8 @@ When you connect to a host (native app, SSH sessions), a card **Set up lazysh on
 - **Not now** hides the card for this connection only; it comes back on the next one.
 - **Never** is remembered for the host on this device and the host is not read again. Take it back under **Agents → Setup → Setting up this host**.
 
+On a Linux or macOS host with no Herdr or saved default multiplexer, if the verified release lists a managed build, the card also shows an unchecked box to install the managed Herdr and open it when you connect; ticking it before **Always** installs it after the companion and the shim and sets it as the host's default multiplexer (see [Managed Herdr in the card](../companion.md#managed-herdr-in-the-card)). Leaving it off changes nothing.
+
 The answer lives on this device, per host. A host whose shim is already enabled, or that cannot have it, shows no card. **Preferences → Sign-in on hosts** shows the shim as Enabled, Not enabled or needing the companion, with **Enable**, **Repair** or **Set up this host** to do it from the app. No step needs a command on the host. The remaining slices (below) add hooks for detected agents, repair and removal. Design: [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). The steps below are still planned; until each slice lands, the commands above stay correct for them.
 
 - Choose which detected agents get hooks ([#3941](https://github.com/mihazs/lazysh/issues/3941)).

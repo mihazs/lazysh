@@ -398,21 +398,74 @@ pub(super) async fn verify(
     };
     let owned = Owned::new(&candidate, version);
 
+    // A preview checks release metadata and the connected host without writing the managed binary.
+    if !live {
+        super::companion_fixture::settled(&session).await;
+        assert!(owned.offer(session.clone(), &lease).await.unwrap());
+        assert!(!binary.exists());
+        assert_eq!(owned.downloads(), 0);
+        let stock_on_path = directory.join(".local/bin/herdr");
+        fs::create_dir_all(stock_on_path.parent().unwrap()).unwrap();
+        fs::copy(&candidate, &stock_on_path).unwrap();
+        fs::set_permissions(&stock_on_path, fs::Permissions::from_mode(0o700)).unwrap();
+        super::companion_fixture::settled(&session).await;
+        assert!(!owned.offer(session.clone(), &lease).await.unwrap());
+        super::companion_fixture::settled(&session).await;
+        let state = app.state::<AppState>();
+        let error = owned
+            .setup_managed_herdr(&state, session.clone(), &lease)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), "herdr_setup_target_changed");
+        assert_eq!(owned.downloads(), 0);
+        assert!(!binary.exists());
+        assert!(state
+            .host(&session.handle.origin().unwrap().id)
+            .unwrap()
+            .default_multiplexer
+            .is_none());
+        fs::remove_file(stock_on_path).unwrap();
+    }
     // A host with nothing installed: the verified file is uploaded, checked on the host and published by one rename.
     super::companion_fixture::settled(&session).await;
-    let first = serde_json::to_value(
-        owned
-            .install(session.clone(), &lease, install::Route::Herdr)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let first = if live {
+        serde_json::to_value(
+            owned
+                .install(session.clone(), &lease, install::Route::Herdr)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    } else {
+        let state = app.state::<AppState>();
+        let origin = session.handle.origin().unwrap();
+        assert!(state
+            .host(&origin.id)
+            .unwrap()
+            .default_multiplexer
+            .is_none());
+        let result = serde_json::to_value(
+            owned
+                .setup_managed_herdr(&state, session.clone(), &lease)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(result["selected"], true);
+        assert_eq!(
+            serde_json::to_value(state.host(&origin.id).unwrap().default_multiplexer).unwrap(),
+            serde_json::json!({"kind":"herdr","name":"main","backend":"managed"})
+        );
+        result["install"].clone()
+    };
     assert_eq!(
         (first["status"].as_str(), first["cleanup"].as_str()),
         (Some("installed"), Some("complete"))
     );
     assert_eq!(first["path"], binary.to_str().unwrap());
     assert_eq!(fs::read(&binary).unwrap(), fs::read(&candidate).unwrap());
+    super::companion_fixture::settled(&session).await;
+    assert!(!owned.offer(session.clone(), &lease).await.unwrap());
     let lookup = || {
         crate::herdr_path::managed_with_path(
             "command -v herdr",

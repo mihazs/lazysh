@@ -361,6 +361,98 @@ pub async fn install_managed_herdr(
     )
     .await
 }
+#[derive(Debug, Serialize)]
+pub struct SetupManagedHerdr {
+    install: Installed,
+    selected: bool,
+}
+
+/// The explicit setup opt-in installs on the original session and then selects its managed backend.
+#[tauri::command]
+pub async fn install_setup_managed_herdr(
+    state: State<'_, AppState>,
+    session_id: String,
+    progress: Channel<Progress>,
+    access: AccessLease,
+) -> std::result::Result<Guarded<SetupManagedHerdr>, GuardedError<InstallFailure>> {
+    access
+        .run(async {
+            let session = state.session(&session_id).await?;
+            run_setup_managed_herdr(
+                &state,
+                session,
+                &access,
+                progress,
+                &release::Publisher::new()?,
+            )
+            .await
+        })
+        .await
+}
+
+async fn run_setup_managed_herdr(
+    state: &AppState,
+    session: Arc<Session>,
+    access: &AccessLease,
+    progress: Channel<Progress>,
+    publisher: &release::Publisher,
+) -> std::result::Result<SetupManagedHerdr, InstallFailure> {
+    let handle = session.control_handle()?;
+    let origin = handle.origin().ok_or_else(setup_target_changed)?;
+    if !ssh::can_select_setup_default(state, &session)?
+        || !install::herdr_offer(session.clone(), access, publisher).await?
+    {
+        return Err(setup_target_changed().into());
+    }
+    let install =
+        install::run_with(session.clone(), access, progress, publisher, Route::Herdr).await?;
+    let selected = if matches!(install.status, "installed" | "reused") && !*session.cancel.borrow()
+    {
+        access
+            .with_current(|| ssh::set_setup_managed_herdr(state, origin))
+            .map_err(SshError::from)??
+    } else {
+        false
+    };
+    Ok(SetupManagedHerdr { install, selected })
+}
+
+fn setup_target_changed() -> SshError {
+    SshError::new(
+        "herdr_setup_target_changed",
+        "The host setup choice changed",
+    )
+}
+
+/// What the setup card may offer for the managed Herdr on this host. Reads only; `offered` is false on any doubt.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HerdrOffer {
+    offered: bool,
+}
+/// Whether the host has no Herdr and the verified release lists the managed file for it (see `install::herdr_offer`).
+#[tauri::command]
+pub async fn managed_herdr_offer(
+    state: State<'_, AppState>,
+    session_id: String,
+    access: AccessLease,
+) -> std::result::Result<Guarded<HerdrOffer>, GuardedError<SshError>> {
+    access
+        .run(async {
+            let session = state.session(&session_id).await?;
+            if !ssh::can_select_setup_default(&state, &session)? {
+                return Ok(HerdrOffer { offered: false });
+            }
+            let offered = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                install::herdr_offer(session, &access, &release::Publisher::new()?),
+            )
+            .await
+            .is_ok_and(|result| result.unwrap_or_default());
+            Ok(HerdrOffer { offered })
+        })
+        .await
+}
 /// Removes the managed Herdr binary only: never a server, a session, a configuration or the system Herdr.
 #[tauri::command]
 pub async fn remove_managed_herdr(
@@ -471,6 +563,18 @@ impl Owned {
         lease: &AccessLease,
     ) -> Result<install::Checked> {
         install::check(session, lease, &self.0).await
+    }
+    pub(crate) async fn setup_managed_herdr(
+        &self,
+        state: &AppState,
+        session: Arc<Session>,
+        lease: &AccessLease,
+    ) -> std::result::Result<SetupManagedHerdr, InstallFailure> {
+        run_setup_managed_herdr(state, session, lease, Channel::new(|_| Ok(())), &self.0).await
+    }
+    /// Whether this fixture's release and the host allow the setup card to offer the managed Herdr.
+    pub(crate) async fn offer(&self, session: Arc<Session>, lease: &AccessLease) -> Result<bool> {
+        install::herdr_offer(session, lease, &self.0).await
     }
 }
 #[cfg(test)]

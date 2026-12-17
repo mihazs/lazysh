@@ -912,7 +912,7 @@ mod tests {
                     return true;
                 }
                 let handler: fn(tauri::ipc::Invoke<tauri::test::MockRuntime>) -> bool =
-                    tauri::generate_handler![crate::ssh::list_hosts, crate::companion_settings::get_companion_settings, crate::companion_settings::update_companion_settings, crate::companion_settings::get_host_browser_settings, crate::companion_settings::update_host_browser_settings, crate::companion_settings::host_browser_clear_data, crate::companion::install_companion, crate::companion::install_companion_from_device, crate::companion::install_managed_herdr, crate::companion::remove_managed_herdr, crate::companion::check_companion_update, crate::companion::rollback_companion, crate::companion::hooks::companion_hooks, crate::companion::hooks::companion_hook_discovery, crate::companion::setup::companion_setup, crate::acp_sessions::acp_open, crate::acp_sessions::acp_resume];
+                    tauri::generate_handler![crate::ssh::list_hosts, crate::companion_settings::get_companion_settings, crate::companion_settings::update_companion_settings, crate::companion_settings::get_host_browser_settings, crate::companion_settings::update_host_browser_settings, crate::companion_settings::host_browser_clear_data, crate::companion::install_companion, crate::companion::install_companion_from_device, crate::companion::install_managed_herdr, crate::companion::remove_managed_herdr, crate::companion::managed_herdr_offer, crate::companion::install_setup_managed_herdr, crate::companion::check_companion_update, crate::companion::rollback_companion, crate::companion::hooks::companion_hooks, crate::companion::hooks::companion_hook_discovery, crate::companion::setup::companion_setup, crate::acp_sessions::acp_open, crate::acp_sessions::acp_resume];
                 handler(invoke)
             })
             .build(tauri::generate_context!(test = true))
@@ -984,6 +984,12 @@ mod tests {
             let mut removal = request(nonce);
             removal.cmd = "remove_managed_herdr".into();
             removal.body = check.body.clone();
+            let mut offer = request(nonce);
+            offer.cmd = "managed_herdr_offer".into();
+            offer.body = check.body.clone();
+            let mut selection = request(nonce);
+            selection.cmd = "install_setup_managed_herdr".into();
+            selection.body = installer.body.clone();
             let mut hooks = request(nonce);
             hooks.cmd = "companion_hooks".into();
             hooks.body = tauri::ipc::InvokeBody::Json(
@@ -1016,6 +1022,8 @@ mod tests {
                 rollback,
                 managed,
                 removal,
+                offer,
+                selection,
                 hooks,
                 discovery,
                 setup,
