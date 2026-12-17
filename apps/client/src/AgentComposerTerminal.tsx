@@ -3,7 +3,7 @@ import {LoaderCircle,Play} from 'lucide-react';
 import type {AccessLease,bindProtectedInvoke} from './access';
 import {captureUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
 import {formatNumber,t,useUi} from './i18n/core';
-import {commandProblem,COMMAND_LIMIT,quickTerminalRequest,tabName,validFolder,type CommandProblem,type QuickTerminalOutcome,type QuickTerminalTarget} from './quickTerminal';
+import {commandProblem,COMMAND_LIMIT,quickTerminalRequest,tabName,validFolder,type CommandProblem,type QuickTerminalLaunch,type QuickTerminalOutcome,type QuickTerminalTarget} from './quickTerminal';
 
 type Invoke=ReturnType<typeof bindProtectedInvoke>;
 const problemKeys={control:'agentTerminalInvalidControl',long:'agentTerminalInvalidLong',dash:'agentTerminalInvalidDash'} as const;
@@ -12,16 +12,17 @@ const folderName=(directory:string)=>directory.split('/').filter(Boolean).pop() 
 /** The panel above the composer: one command, run in a new tab of the multiplexer the terminal is attached to. The message draft is never read or written here. */
 export default function AgentComposerTerminal({sessionId,invoke,access,cwd,target,onStarted,onClose}:{
   sessionId:string;invoke:Invoke;access:AccessLease;cwd?:string;target:QuickTerminalTarget;
-  onStarted:(started:{name:string;tab?:string})=>void;onClose:()=>void;
+  onStarted:(started:QuickTerminalLaunch)=>void;onClose:()=>void;
 }) {
   useUi();
   const [command,setCommand]=useState('');
   const [directory,setDirectory]=useState(cwd ?? '');
   const [running,setRunning]=useState(false);
   const [failure,setFailure]=useState<{cause:UiErrorCause;created:boolean}>();
-  const busy=useRef(false);
+  const busy=useRef(false),mounted=useRef(false);
   const field=useRef<HTMLInputElement>(null);
   useEffect(()=>{field.current?.focus({preventScroll:true});},[]);
+  useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const problem:CommandProblem|undefined=command ? commandProblem(command) : undefined;
   const folderOk=validFolder(directory);
   const ready=!!command.trim() && !problem && folderOk && !running;
@@ -31,10 +32,15 @@ export default function AgentComposerTerminal({sessionId,invoke,access,cwd,targe
     try {
       const request=quickTerminalRequest(command,directory,target.workspace);
       const outcome=await invoke<QuickTerminalOutcome>('terminal_tab_run',{sessionId,multiplexer:target.multiplexer,request});
+      if(!mounted.current||!access.current())return;
       if(outcome.failure)setFailure({cause:outcome.failure.message,created:true});
-      else onStarted({name:request.name,tab:outcome.tab});
-    } catch(error){setFailure({cause:captureUiError(error),created:false});}
-    finally{busy.current=false;setRunning(false);}
+      else {
+        const receipt=outcome.outputReceipt;
+        const outputReceipt=typeof receipt==='string'&&/^[\x21-\x7e]{1,128}$/.test(receipt)?receipt:undefined;
+        onStarted({name:request.name,tab:outcome.tab,...outputReceipt&&{outputReceipt}});
+      }
+    } catch(error){if(mounted.current&&access.current())setFailure({cause:captureUiError(error),created:false});}
+    finally{busy.current=false;if(mounted.current&&access.current())setRunning(false);}
   }
   return <form className="agent-composer-terminal" role="group" aria-label={t('agentTerminalOpen')} onSubmit={event=>{event.preventDefault();void run();}}
     onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onClose();}}}>

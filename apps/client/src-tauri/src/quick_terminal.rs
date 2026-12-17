@@ -11,7 +11,9 @@ use crate::herdr_create::{
 };
 use crate::local::LocalState;
 use crate::multiplexer::{tmux_word, Entry, MultiplexerKind};
-use crate::ssh::{AppState, Result, SshError};
+use crate::quick_terminal_output::{Receipt, Target, IDENTITY};
+use crate::ssh::{AppState, Result, Session, SshError};
+use crate::tmux_server::Binary;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::State;
@@ -47,6 +49,10 @@ pub struct Outcome {
     tab: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     failure: Option<Failure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_receipt: Option<String>,
+    #[serde(skip)]
+    output_target: Option<Target>,
 }
 
 fn validate(host: &Host, request: &RunRequest) -> Result<()> {
@@ -76,16 +82,21 @@ fn validate(host: &Host, request: &RunRequest) -> Result<()> {
 }
 
 /// The step that creates the tab, and the one that starts the command in it.
-fn create_argv(host: &Host, request: &RunRequest) -> Vec<String> {
+fn create_argv(host: &Host, request: &RunRequest, stamp: Option<&str>) -> Vec<String> {
     match host {
         Host::Tmux(session, server) => {
+            let script = stamp.map(|stamp| format!(": {stamp} ; {SHELL_SCRIPT}"));
             let mut argv = server.argv();
             argv.extend(args(&[
                 "new-window",
                 "-d",
                 "-P",
                 "-F",
-                "#{window_id}",
+                if stamp.is_some() {
+                    IDENTITY
+                } else {
+                    "#{window_id}"
+                },
                 "-t",
                 &tmux_word(&format!("={session}:")),
                 "-n",
@@ -95,7 +106,7 @@ fn create_argv(host: &Host, request: &RunRequest) -> Vec<String> {
                 "--",
                 "sh",
                 "-c",
-                SHELL_SCRIPT,
+                script.as_deref().unwrap_or(SHELL_SCRIPT),
                 "sh",
                 &tmux_word(&request.command),
             ]));
@@ -157,7 +168,8 @@ fn tmux_window(value: &str) -> bool {
 fn created(host: &Host, reply: &str) -> Option<(Option<String>, String)> {
     match host {
         Host::Tmux(..) => {
-            let window = reply.trim();
+            let reply = reply.trim();
+            let window = reply.split('|').nth(1).unwrap_or(reply);
             tmux_window(window).then(|| (Some(window.to_owned()), String::new()))
         }
         Host::Terminal => None,
@@ -192,8 +204,14 @@ pub(crate) async fn execute(
     request: &RunRequest,
 ) -> Result<Outcome> {
     validate(host, request)?;
+    let stamp = match host {
+        Host::Tmux(_, server) if server.binary() == Binary::Tmux => {
+            Some(format!("lazysh-{}", uuid::Uuid::new_v4().simple()))
+        }
+        _ => None,
+    };
     let reply = remote
-        .run(&create_argv(host, request), STEP_TIMEOUT)
+        .run(&create_argv(host, request, stamp.as_deref()), STEP_TIMEOUT)
         .await?;
     if reply.status != 0 {
         return Err(SshError::new("remote_command_failed", failed(&reply)));
@@ -216,9 +234,18 @@ pub(crate) async fn execute(
                 stage: "run",
                 message: problem,
             }),
+            ..Outcome::default()
         });
     }
-    Ok(Outcome { tab, failure: None })
+    let output_target = match (host, stamp) {
+        (Host::Tmux(_, server), Some(stamp)) => Target::from_launch(server, stamp, &reply.text),
+        _ => None,
+    };
+    Ok(Outcome {
+        tab,
+        output_target,
+        ..Outcome::default()
+    })
 }
 
 /// Selects the tab [`execute`] created. Zellij already focused it when it was created.
@@ -252,7 +279,7 @@ async fn on_session<T>(
     session_id: &str,
     multiplexer: &Entry,
     access: &AccessLease,
-    act: impl AsyncFnOnce(&mut OnHost<'_>, &Host<'_>) -> Result<T>,
+    act: impl AsyncFnOnce(&mut OnHost<'_>, &Host<'_>, Option<&Session>) -> Result<T>,
 ) -> Result<T> {
     let (session, device) = if matches!(multiplexer.kind, MultiplexerKind::Herdr) {
         (
@@ -270,6 +297,7 @@ async fn on_session<T>(
             access,
         },
         &host,
+        session.as_deref(),
     )
     .await
 }
@@ -291,7 +319,23 @@ pub async fn terminal_tab_run(
             &session_id,
             &multiplexer,
             &access,
-            async |remote, host| execute(remote, host, &request).await,
+            async |remote, host, session| {
+                let mut outcome = execute(remote, host, &request).await?;
+                if let Some(session) = session {
+                    access.with_current(|| {
+                        if let Ok(mut slot) = session.bindings.quick_output.lock() {
+                            *slot = outcome.output_target.take().map(|target| {
+                                outcome.output_receipt = Some(target.token.clone());
+                                Receipt {
+                                    target,
+                                    generation: access.generation(),
+                                }
+                            });
+                        }
+                    })?;
+                }
+                Ok(outcome)
+            },
         ))
         .await
 }
@@ -312,7 +356,7 @@ pub async fn terminal_tab_focus(
             &session_id,
             &multiplexer,
             &access,
-            async |remote, host| focus(remote, host, &tab).await,
+            async |remote, host, _| focus(remote, host, &tab).await,
         ))
         .await
 }
