@@ -98,6 +98,10 @@
 .agent-composer-terminal > details > summary { min-height: 36px; display: flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
 .agent-composer-terminal > .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; }
 .agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: agent-composer-spin 1s linear infinite; }
+.agent-command-output { display: grid; gap: 4px; min-width: 0; }
+.agent-command-output-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline: 8px; }
+.agent-command-output-actions button { min-height: 44px; }
+.agent-command-output .mux-history { max-height: min(24vh, 12rem); margin: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: none; } }
 /* The full-screen editor: the same composer, lifted over the viewport. The field fills it, the text scrolls inside the field and the button row stays under it,
  * above a keyboard that covers the page (--composer-keyboard, set from the visual viewport). It uses the page's theme tokens and no animation. */

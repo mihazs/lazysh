@@ -19,5 +19,6 @@ export function tabName(command:string,directory:string):string {
   return word || directory.split('/').filter(Boolean).pop()?.replace(/\\/g,'') || 'terminal';
 }
 export type QuickTerminalTarget={multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};/** Herdr: the workspace that receives the tab. */workspace?:string};
-export type QuickTerminalOutcome={tab?:string;failure?:{stage:string;message:string}};
+export type QuickTerminalOutcome={tab?:string;outputReceipt?:string;failure?:{stage:string;message:string}};
+export type QuickTerminalLaunch={name:string;tab?:string;outputReceipt?:string};
 export const quickTerminalRequest=(command:string,directory:string,workspace?:string)=>({name:tabName(command,directory),directory,command,...(workspace?{workspace}:{})});
