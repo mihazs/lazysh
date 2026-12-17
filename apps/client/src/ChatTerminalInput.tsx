@@ -11,7 +11,8 @@ import {readScreenBox} from './agentInputLift';
 export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';inlineImages:boolean} & (
   {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
   | {agent:'hermes'|'opencode';transcriptSessionId:string}
-) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}>;
+) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}
+  | {agent:'claude';path:string;view:'conversation';inlineImages:false;startup:true;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux, Zellij, and Herdr with its pane target): Ctrl+U for each of `lines` lines (Ctrl+E first with `end`), and one bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
@@ -62,7 +63,7 @@ export function parseAsyncOtherEditor(value:unknown):AsyncOtherEditor|undefined 
   if(typeof editor.value!=='string'||editor.value==='Other (write an answer)'||(!editor.value&&editor.atEnd!==true)||editor.value.trim()!==editor.value||!wellFormed(editor.value)||/[\p{Cc}\u2028\u2029]/u.test(editor.value)||utf8(editor.value)>2000||typeof editor.atEnd!=='boolean')throw invalid();
   return {value:editor.value,atEnd:editor.atEnd};
 }
-function destination(value:unknown):Destination {
+export function parseTmuxDestination(value:unknown):Destination {
   const row=record(value,['generation','sessionId','windowId','paneId']);
   if(!uuid(row.generation) || typeof row.sessionId!=='string' || !/^\$\d{1,22}$/.test(row.sessionId) || typeof row.windowId!=='string' || !/^@\d{1,22}$/.test(row.windowId) || typeof row.paneId!=='string' || !/^%\d{1,22}$/.test(row.paneId))throw invalid();
   return Object.freeze({generation:row.generation,sessionId:row.sessionId,windowId:row.windowId,paneId:row.paneId});
@@ -111,6 +112,8 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
   if(!value || typeof value!=='object' || Array.isArray(value))return false;
   const source=value as Record<string,unknown>;
   if(typeof source.agent!=='string' || !Object.hasOwn(transcriptAgents,source.agent))return false;
+  if(Object.hasOwn(source,'startup'))return Object.keys(source).length===5 && source.startup===true &&
+    source.agent==='claude' && source.view==='conversation' && source.inlineImages===false && uuid(source.path);
   // A pane with no transcript yet: the host takes only a guarded dialog pick or dismiss for it.
   if(source.view==='dialog')return Object.keys(value).length===4 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex');
   const database=source.agent==='hermes'||source.agent==='opencode';
@@ -139,11 +142,11 @@ export function parseTerminalSnapshot(value:unknown):Snapshot {
   const command=row.paneCommand;
   if(row.kind!=='destination' || !uint32(row.paneIndex) || (command!==undefined && (typeof command!=='string' || !wellFormed(command) || utf8(command)>256 || /[\x00-\x1f\x7f-\x9f]/.test(command)))
     || [row.sessionName,row.windowName].some(label=>typeof label!=='string' || !wellFormed(label) || utf8(label)>1024 || /[\x00-\x1f\x7f-\x9f]/.test(label)))throw invalid();
-  return Object.freeze({kind:'destination',destination:destination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{})});
+  return Object.freeze({kind:'destination',destination:parseTmuxDestination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{})});
 }
 export function parseTerminalBinding(value:unknown,expected:Destination|HerdrDestination):Binding {
   const row=record(value,['kind','receipt','destination','nextOperation']);
-  const target='runtimeGeneration' in expected?herdrDestination(row.destination):destination(row.destination);
+  const target='runtimeGeneration' in expected?herdrDestination(row.destination):parseTmuxDestination(row.destination);
   if(row.kind!=='bound' || !uuid(row.receipt) || row.nextOperation!==1 || JSON.stringify(target)!==JSON.stringify(expected))throw invalid();
   return Object.freeze({receipt:row.receipt,destination:target,nextOperation:1});
 }
@@ -228,6 +231,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const [uncertain,setUncertain]=useState<''|'keys'|'paste'>('');
   const [status,setStatus]=useState<''|'chatTerminalSent'|'chatTerminalStopRequested'|'chatHerdrSent'|'chatHerdrStopRequested'>('');
   const sourceValid=validTerminalSource(source);
+  const startup='startup' in source;
   const current=(original:string)=>alive.current && latest.current.context===original && access.current();
   function beginFlight() {
     const token=Symbol();
@@ -379,7 +383,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const advancedAsyncQuestions=asyncQuestions&&(labels.backend==='tmux'||binding?.managedFeatures?.advancedAsyncQuestions===true);
   const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend==='tmux'||binding?.managedFeatures?.asyncOther===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
-  const memoryFocus=ready&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
+  const memoryFocus=ready&&!startup&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
   const secretText=source.agent==='claude'&&source.view!=='records'&&labels.backend==='tmux'&&!binding?.stock;
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
@@ -387,7 +391,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const freshTheme=binding?.managedFeatures?.freshTheme===true;
   const claudeRewind=ready&&source.view==='conversation'&&source.agent==='claude'&&labels.backend==='tmux'&&!binding?.stock;
   const draftEmpty=draft.length===0;
-  useEffect(()=>{onControl?.({ready,busy,destination:binding?.destination,discardRejectedCodexInput:ready&&source.view==='conversation'&&source.agent==='codex'&&!binding?.stock&&labels.backend==='tmux',discardClaudeInput:ready&&source.view==='conversation'&&source.agent==='claude'&&!binding?.stock&&labels.backend==='tmux',asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:source.view!=='dialog',secretText:ready&&secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,claudeSettingsTabs:source.agent==='claude'&&labels.backend==='tmux'&&!binding?.stock,...freshTheme&&{freshTheme},claudeRewind,draftEmpty,failed:refused,problem,cancelStream:streaming?()=>{streamCancelled.current=true;}:undefined,send:mirrored=>void latestInput.current(mirrored?{kind:mirrored.stream?'stream_prompt':'submit_mirrored_prompt',text:mirrored.text,seen:mirrored.seen}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,streaming,refused,problemKey,binding?.stock,binding?.destination,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,freshTheme,claudeRewind,draftEmpty]);
+  useEffect(()=>{onControl?.({ready,busy,destination:binding?.destination,discardRejectedCodexInput:ready&&source.view==='conversation'&&source.agent==='codex'&&!binding?.stock&&labels.backend==='tmux',discardClaudeInput:ready&&source.view==='conversation'&&source.agent==='claude'&&!binding?.stock&&labels.backend==='tmux',asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:!startup&&source.view!=='dialog',secretText:ready&&secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,claudeSettingsTabs:source.agent==='claude'&&labels.backend==='tmux'&&!binding?.stock,...freshTheme&&{freshTheme},claudeRewind,draftEmpty,failed:refused,problem,cancelStream:streaming?()=>{streamCancelled.current=true;}:undefined,send:mirrored=>void latestInput.current(mirrored?{kind:mirrored.stream?'stream_prompt':'submit_mirrored_prompt',text:mirrored.text,seen:mirrored.seen}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,streaming,refused,problemKey,binding?.stock,binding?.destination,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,freshTheme,claudeRewind,draftEmpty]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});
@@ -418,6 +422,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(body.kind==='discard_claude_input_step'&&(labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock))return false;
     if(body.kind==='discard_rejected_codex_input'&&(labels.backend!=='tmux'||source.agent!=='codex'||source.view!=='conversation'||permission.stock))return false;
     if(body.kind==='claude_rewind'&&(!claudeRewind||permission.stock||!draftEmpty))return false;
+    if(startup&&(labels.backend!=='tmux'||kind!=='send'))return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;

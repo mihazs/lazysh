@@ -33,7 +33,7 @@ import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
-import {conversationAgents, conversationSource, recordsAgents} from './agentConversationSource';
+import {conversationAgents, conversationSource, recordsAgents, startupConversationSource} from './agentConversationSource';
 import {parseHerdrObserved, parseTerminalSnapshot, type TerminalInputLabels, type ZellijTarget} from './ChatTerminalInput';
 import {herdrPaneIdentity,onServer,zellijPane} from './agentPaneIdentity';
 import {StatusRing, herdrTones, reportedTones} from './AgentStatus';
@@ -67,11 +67,13 @@ function herdrSelection(row:LinkedAgent,server:string,extra:Partial<Selection>):
 /** `partial` is an agent the view names but cannot follow as a conversation; `records` is what a records-only adapter wrote for that session, shown read-only. */
 type TmuxEvidence = Readonly<{scope: string; observed: string}>;
 type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords}
+  | {kind:'startup';conversation:BoundConversation;tmuxEvidence:TmuxEvidence;checking?:true}
   | {kind: 'bound' | 'rechecking'; row: AgentSession; conversation: BoundConversation; tmuxEvidence?: TmuxEvidence};
 
 function recheckDraft(binding: Binding, scope: string | undefined, observed?: string): Binding {
-  if ((binding.kind !== 'bound' && binding.kind !== 'rechecking') || !binding.tmuxEvidence || binding.tmuxEvidence.scope !== scope
+  if ((binding.kind !== 'bound' && binding.kind !== 'rechecking' && binding.kind!=='startup') || !binding.tmuxEvidence || binding.tmuxEvidence.scope !== scope
     || (observed !== undefined && binding.tmuxEvidence.observed !== observed)) return {kind:'none'};
+  if(binding.kind==='startup')return binding.checking?binding:{...binding,checking:true};
   return binding.kind === 'rechecking' ? binding : {...binding, kind:'rechecking'};
 }
 /** The program a tmux pane runs while its agent has not reported yet (`#{pane_current_command}`, as the host reads it), by the agent whose dialogs the card reads. */
@@ -192,7 +194,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         const agent = row && conversationAgents[row.agent as keyof typeof conversationAgents];
         const recordsAgent = row && recordsAgents[row.agent as keyof typeof recordsAgents];
         let conversation:BoundConversation | undefined, records:BoundRecords | undefined;
-        let sourceUnavailable = false;
+        let startup:BoundConversation|undefined;
+        let sourceUnavailable = false, startupUnavailable=false;
         if (row && (agent || recordsAgent)) {
           try {
             const found = await conversationSource(invoke, sessionId, (agent ?? recordsAgent)!, row.sessionId);
@@ -203,8 +206,29 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
             }
           } catch {sourceUnavailable = true;}
         }
-        if (!alive || !access.current()) return;
-        if (conversation && retained.current && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
+        const prior=retained.current?.conversation;
+        const promotion=conversation && prior?.startup && prior.report?.sessionId===conversation.report?.sessionId
+          ? {before:prior,after:conversation,proof:prior.startup} : undefined;
+        let verifiedPromotion=false;
+        // A wrapper can own the pane PID. The native lookup checks the actual foreground Claude process.
+        if(directScope && destination && pane && (matching.length===0 || promotion)){
+          const witness=await startupConversationSource(invoke,sessionId).catch(()=>{startupUnavailable=true;});
+          if(!alive||!access.current())return;
+          if(witness && witness.paneId===pane && JSON.stringify(witness.destination)===JSON.stringify(destination.destination)){
+            if(promotion){
+              verifiedPromotion=sameSource(promotion.before,promotion.after) && witness.sessionId===promotion.before.report?.sessionId
+                && witness.reference===promotion.before.path && witness.reportedAt===promotion.proof.reportedAt
+                && JSON.stringify(witness.destination)===JSON.stringify(promotion.proof.destination);
+            }else if(!reports.some(report=>report.sessionId===witness.sessionId)){
+              startup=Object.freeze({agent:'claude',path:witness.reference,reference:true,
+                report:{sessionId:witness.sessionId,agent:'Claude Code',paneId:pane,paneServer},
+                startup:{destination:witness.destination,reportedAt:witness.reportedAt}});
+            }
+          }
+        }
+        if(!alive||!access.current())return;
+        if(promotion && !verifiedPromotion){conversation=undefined;sourceUnavailable=true;}
+        if (conversation && retained.current && !retained.current.conversation.startup && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
         if (conversation && row) rememberBinding(sessionId, {id: row.sessionId, conversation}); else forgetBinding(sessionId);
         // The launch's unique pane identity owns this draft. Leave a pre-existing conversation draft intact.
         if (alive && access.current() && launchDraft?.text && !launchDraft.preserve && launchedTerminal && conversation?.report?.paneId===`lazysh:${launchedTerminal}`) {
@@ -218,6 +242,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         setPaneCommand(destination?.paneCommand);
         setPaneId(destination?.destination.paneId);
         setBinding(previous => {
+          if(startup && directScope && observed)return {kind:'startup',tmuxEvidence:{scope:directScope,observed},
+            conversation:previous.kind==='startup'&&!previous.checking&&previous.tmuxEvidence.observed===observed
+              && previous.conversation.startup?.reportedAt===startup.startup?.reportedAt&&sameSource(previous.conversation,startup)?previous.conversation:startup};
+          if(previous.kind==='startup'&&(startupUnavailable||row?.sessionId===previous.conversation.report?.sessionId&&row?.agent==='Claude Code'&&!conversation))
+            return recheckDraft(previous,directScope,observed);
           if (!row) return {kind:'none'};
           if (records) return {kind:'partial',row,records:previous.kind==='partial' && sameSource(previous.records,records) ? previous.records : records};
           if (conversation) return {
@@ -270,13 +299,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // A Herdr pane whose Claude Code or Codex has not reported a session yet has an empty chat to wait in, not the list of agents.
   const pending=!!herdrSession && !selected && !choosing && !!focus?.agent && !focus.agent.agent_session && (focus.agent.agent==='claude' || focus.agent.agent==='codex');
   const row = selected ? selected.row : (binding.kind === 'bound' || binding.kind === 'partial' ? binding.row : undefined);
-  const conversation=selected?.conversation ?? (binding.kind==='bound'?binding.conversation:undefined);
+  const startup=!selected&&binding.kind==='startup'&&binding.tmuxEvidence.scope===directScope?binding:undefined;
+  const conversation=selected?.conversation ?? (binding.kind==='bound'?binding.conversation:startup&&!startup.checking?startup.conversation:undefined);
   const reader=!!conversation;
   // Only a link verified by this view can keep its editor during a failed focus read.
   const recheckingHerdr=!!herdrSession && !selected && !fresh && !choosing && !!linkedKept?.linked
     && navigation.failure?.host===sessionId && lastFocus.current?.sessionId===sessionId
     && lastFocus.current.server===herdrSession && access.current();
-  const rechecking=recheckingHerdr || (!selected && binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope && access.current());
+  const rechecking=recheckingHerdr || (!selected && access.current() && (!!startup?.checking
+    || binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope));
   // Before the first check of a remembered binding its conversation is shown (and read), nothing else.
   const remembered=!reader && !selected && (herdrSession ? unchecked.current && !!linkedKept : binding.kind==='finding' && !!retained.current);
   // A records-only adapter's records stay read-only: no composer, no dock and no header tools, which are for a conversation the view follows.
@@ -340,6 +371,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     return herdrAgent && rows.length === 1 ? rows[0] : undefined;
   }, [herdrReports, herdrAgent]);
   if (!selected && binding.kind==='bound') retained.current={id:binding.row.sessionId,conversation:binding.conversation};
+  if (startup&&!startup.checking&&startup.conversation.report)retained.current={id:startup.conversation.report.sessionId,conversation:startup.conversation};
   // The list may sit over a followed conversation without losing its reading position or draft.
   // A reader that goes unknown for a moment (view hidden, Herdr unreachable) keeps its position and draft but stays hidden.
   const held=manual ?? linkedKept;
@@ -362,7 +394,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     return names[reportKey({agent, sessionId: ref.value})] ?? (own.length === 1 ? own[0].title : undefined);
   };
   const liveSelected = selected?.conversation.herdr ? liveName({agent: selected.conversation.agent, value: selected.conversation.path}) : undefined;
-  const title = liveSelected ?? selected?.title ?? named ?? place ?? t('agentViewTitle');
+  const title = liveSelected ?? selected?.title ?? named ?? place ?? (startup?agentNames.claude:t('agentViewTitle'));
   const where = liveSelected ? selected?.title : named && !selected?.title ? place : undefined;
   // A report that waits for the user says what for; Herdr's blocked status is the same wait with no known kind.
   // Ordinary dialog and mirror reads wait until the agent stops or its exact report names a question.
@@ -400,11 +432,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const zellij = zellijSession ? zellijPane(row?.paneId) : undefined;
   // OpenCode takes its prompt as a paste and its Stop as two Escapes, and only through tmux: nothing else has been checked against it.
   const guarded = !!kept && (!rmux || (!selected && paneAgents[paneCommand ?? '']===row?.agent && (kept.agent === 'claude' || kept.agent === 'codex'))) && (kept.agent !== 'opencode' || (tmux && terminalInput?.backend === 'tmux'));
-  const proof:ComposerProof|undefined = !guarded ? undefined : followsTmuxPane && !selected && row?.paneId ? {kind:rmux?'rmux':'tmux',paneId:row.paneId,...row.paneServerInstance&&{serverInstance:row.paneServerInstance}}
+  const startupDestination=!startup?.checking?startup?.conversation.startup?.destination:undefined;
+  const proof:ComposerProof|undefined = !guarded ? undefined : startupDestination&&terminalInput?.backend==='tmux'
+    ? {kind:'tmux',paneId:startupDestination.paneId,destination:startupDestination}
+    : followsTmuxPane && !selected && row?.paneId ? {kind:rmux?'rmux':'tmux',paneId:row.paneId,...row.paneServerInstance&&{serverInstance:row.paneServerInstance}}
     : zellij && zellij.session === zellijSession && sessions.filter(session => session.paneId === row?.paneId).length === 1 ? {kind:'zellij',session:zellij.session,pane:zellij.pane}
     : isLinked && selected?.conversation.herdr ? {kind:'herdr',pane:selected.conversation.herdr.paneId,terminal:selected.conversation.herdr.terminalId} : undefined;
   // A picked conversation has no destination to confirm under Herdr; under Zellij it takes input only through its own report's pane.
-  const composerLabels = !guarded ? undefined : rmux ? (proof?.kind==='rmux' ? terminalInput : undefined) : terminalInput?.backend==='zellij' ? (proof?.kind==='zellij' ? terminalInput : undefined)
+  const composerLabels = !guarded || startup&&proof?.kind!=='tmux' ? undefined : rmux ? (proof?.kind==='rmux' ? terminalInput : undefined) : terminalInput?.backend==='zellij' ? (proof?.kind==='zellij' ? terminalInput : undefined)
     : selected && !isLinked && terminalInput?.backend!=='tmux' ? undefined : terminalInput;
   // The followed agent of a Zellij pane: the agent's own report names the pane, the host proves the pane still runs the agent before every key,
   // and the pane's own viewport (not Zellij's composite screen) is what the dialog card reads.
@@ -423,7 +458,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && modelPane ? {sessionId, agent: modelKind, ...modelPane} : undefined});
   // The `/model` send is only for a companion too old to switch models itself.
-  const modelFallback = !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
+  const modelFallback = !startup && !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
   const zellijReport = useCallback(async () => {
     if (!zellijAgent || !row?.paneId || !shown || !access.current()) return undefined;
@@ -492,7 +527,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // Resume uses a reviewed new pane or a new child session, never the current pane.
   const resumable=!!launch && !!selected?.history && !!selected.resume && !!selected.cwd && validAbsolutePath(selected.cwd);
   // A launched agent shows as starting until the view follows an agent in another pane than the one it followed at the launch.
-  const followedPane=herdrSession ? focus?.key : binding.kind==='bound' || binding.kind==='partial' ? binding.row.paneId ?? undefined : undefined;
+  const followedPane=herdrSession ? focus?.key : binding.kind==='bound' || binding.kind==='partial' ? binding.row.paneId ?? undefined : startup?.conversation.report?.paneId;
   const seenPane=herdrSession ? focus?.agent ? focus.key : undefined : followedPane;
   useEffect(()=>{if(starting && startingDone(starting.before,seenPane))setStarting(undefined);},[starting,seenPane]);
   useEffect(()=>{if(picked)setStarting(undefined);},[picked]);
@@ -509,7 +544,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const enter=selected?.enter && onEnterHerdr;
   const unlinked=!!herdrSession && !!selected && !selected.linked && !selected.history;
   // The folder whose earlier sessions can be listed: where the conversation on screen works.
-  const paneHasAgent=binding.kind==='bound' || binding.kind==='partial' || !!focus?.agent;
+  const paneHasAgent=binding.kind==='bound' || binding.kind==='partial' || !!startup || !!focus?.agent;
   const focusedFolder=herdrSession ? navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.cwd ?? undefined : undefined;
   const viewFolder=selected ? selected.cwd ?? selected.row?.project : row?.project ?? focusedFolder;
   const listing=!!herdrSession && !selected && !pending && !remembered && (!reader || choosing);
@@ -640,6 +675,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {!childOpen && freshBound && freshName && tmuxFreshTarget && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} target={tmuxFreshTarget} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?reason=>setBinding(previous=>{
+        if(previous.kind==='startup'&&previous.conversation===kept)
+          return reason==='changed'?{kind:'none'}:recheckDraft(previous,directScope);
         if ((previous.kind!=='bound'&&previous.kind!=='rechecking') || previous.conversation!==kept) return previous;
         if (reason==='unavailable') {
           const draft = recheckDraft(previous,directScope);
@@ -664,7 +701,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
       onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
       cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={rmuxFamily ? undefined : onShowTerminal}
-      quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking ? undefined : paneScreen} />}
+      quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking || startup ? undefined : paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}
     <div className="agent-view-status" ref={setStatusSlot} hidden={childOpen}/>
   </section>;

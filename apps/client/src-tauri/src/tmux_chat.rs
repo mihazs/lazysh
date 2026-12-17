@@ -32,6 +32,8 @@ pub struct Source {
     path: String,
     view: View,
     inline_images: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    startup: bool,
     #[serde(
         default,
         deserialize_with = "present_selector",
@@ -107,6 +109,18 @@ impl Source {
         self.agent == Agent::Codex
     }
     pub(crate) fn validate(&self) -> Result<()> {
+        if self.startup {
+            return if self.agent == Agent::Claude
+                && self.view == View::Conversation
+                && !self.inline_images
+                && self.transcript_session_id.is_none()
+                && ssh::check_reference(&self.path).is_ok()
+            {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
+        }
         if self.view == View::Dialog {
             // No transcript: nothing but the agent names what the pane runs.
             return if self.path.is_empty()
@@ -147,6 +161,7 @@ impl Source {
 /// the original display. S resets inherited window/pane to this session's CURRENT context. L then matches the original
 /// client, including its actual session name against that same live session (names are unique within one server).
 /// User labels are format values, never embedded into format syntax.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn input_guard(
     identity: &Identity,
     session: &str,
@@ -155,6 +170,7 @@ pub(crate) fn input_guard(
     bracketed: bool,
     editor_cursor: Option<EditorCursor>,
     program: Option<&str>,
+    pane_pid: Option<u32>,
 ) -> String {
     input_guard_for(
         identity,
@@ -169,8 +185,10 @@ pub(crate) fn input_guard(
             height: c.height,
         }),
         program,
+        pane_pid,
     )
 }
+#[allow(clippy::too_many_arguments)]
 fn input_guard_for(
     identity: &Identity,
     session: &str,
@@ -179,6 +197,7 @@ fn input_guard_for(
     bracketed: bool,
     caret: Option<VirtualCaret>,
     program: Option<&str>,
+    pane_pid: Option<u32>,
 ) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
@@ -195,6 +214,9 @@ fn input_guard_for(
         "#{==:#{pane_in_mode},0}".into(),
         "#{==:#{synchronize-panes},0}".into(),
     ];
+    if let Some(pid) = pane_pid {
+        pane_checks.push(format!("#{{==:#{{pane_pid}},{pid}}}"));
+    }
     if bracketed {
         pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
     }
@@ -244,6 +266,36 @@ impl Destination {
         Ok(())
     }
 }
+/// Socket and server process metadata read through the live attachment's actor.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StartupScope {
+    destination: Destination,
+    server_pid: u32,
+    socket: String,
+}
+impl StartupScope {
+    fn new(destination: Destination, rows: &[String]) -> Option<Self> {
+        let [row] = rows else { return None };
+        let (pid, socket) = row.split_once('|')?;
+        let server_pid = pid.parse().ok().filter(|pid| *pid > 0)?;
+        if !socket.starts_with('/') || socket.len() > 4096 || socket.chars().any(char::is_control) {
+            return None;
+        }
+        Some(Self {
+            destination,
+            server_pid,
+            socket: socket.into(),
+        })
+    }
+    fn args(&self, prefix: &str) -> String {
+        format!(
+            " --{prefix}tmux-socket={} --{prefix}tmux-server-pid={} --{prefix}tmux-pane={}",
+            ssh::quote(&self.socket),
+            self.server_pid,
+            self.destination.pane_id
+        )
+    }
+}
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
@@ -269,6 +321,14 @@ pub enum Action {
     /// The opaque identity of the live server this control is bound to; Rust-only, never read from the renderer.
     #[serde(skip)]
     ServerInstance,
+    #[serde(skip)]
+    StartupTarget,
+    #[serde(skip)]
+    BindStartup {
+        scope: StartupScope,
+        source: Source,
+        proof: StartupProof,
+    },
     #[cfg(test)]
     #[serde(skip)]
     Gate {
@@ -285,7 +345,10 @@ impl Action {
         match self {
             Self::Snapshot | Self::Release { .. } | Self::ServerInstance => true,
             Self::Bind { source, .. } => conversation(source),
-            Self::ObserveAsyncOther { .. } => false,
+            // A reported startup is a tmux-only proof: Rmux never offers it.
+            Self::StartupTarget | Self::BindStartup { .. } | Self::ObserveAsyncOther { .. } => {
+                false
+            }
             Self::Input { source, input, .. } => {
                 conversation(source) && matches!(input, Input::Send { .. } | Input::SendLong { .. })
             }
@@ -297,10 +360,15 @@ impl Action {
         match self {
             #[cfg(test)]
             Self::Gate { .. } => Ok(()),
-            Self::Snapshot | Self::ServerInstance => Ok(()),
+            Self::Snapshot | Self::ServerInstance | Self::StartupTarget => Ok(()),
             Self::Bind {
                 destination,
                 source,
+            }
+            | Self::BindStartup {
+                scope: StartupScope { destination, .. },
+                source,
+                ..
             } => {
                 destination.validate()?;
                 source.validate()
@@ -1015,6 +1083,9 @@ impl Input {
         {
             return Err(invalid());
         }
+        if source.startup && !matches!(self, Self::Send { .. } | Self::SendLong { .. }) {
+            return Err(invalid());
+        }
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
             return Err(invalid());
         }
@@ -1418,6 +1489,10 @@ pub enum Reply {
     ServerInstance {
         instance: Option<String>,
     },
+    #[serde(skip)]
+    StartupTarget {
+        scope: StartupScope,
+    },
     Delivered {
         next_operation: u32,
         /// Only for `cycle_mode`: the permission mode the status line showed afterwards.
@@ -1484,6 +1559,22 @@ pub(super) struct Receipt {
     owner: AccessLease,
     next: u32,
     staged: Option<StagedPrompt>,
+    startup: Option<StartupProof>,
+}
+pub struct StartupProof {
+    pane_pid: u32,
+    claim: String,
+}
+impl StartupProof {
+    /// The nested command verifies the attachment again after the native helper
+    /// claims the exact process and idle editor on this same tmux host.
+    fn dispatch(&self, guard: &str, action: &str, gone: &str) -> Result<String> {
+        let command = octal(Binary::Tmux.literal_directory(&self.claim).as_bytes());
+        bounded(format!(
+            r#"if-shell -F {} {{ if-shell "{command}" {{ {action} }} {{ {gone} }} }} {{ {gone} }}"#,
+            ssh::quote(guard),
+        ))
+    }
 }
 pub(super) struct Permit(Arc<AtomicBool>);
 #[cfg(test)]
@@ -1526,9 +1617,12 @@ impl Control {
         let retire = match action {
             #[cfg(test)]
             Action::Gate { .. } => false,
-            Action::Input { .. } | Action::Bind { .. } => true,
+            Action::Input { .. } | Action::Bind { .. } | Action::BindStartup { .. } => true,
             Action::Release { receipt } => self.chat.as_ref().is_some_and(|r| r.token == *receipt),
-            Action::Snapshot | Action::ObserveAsyncOther { .. } | Action::ServerInstance => false,
+            Action::Snapshot
+            | Action::ObserveAsyncOther { .. }
+            | Action::ServerInstance
+            | Action::StartupTarget => false,
         };
         if retire {
             self.retire_chat(lease, budget).await?;
@@ -1664,14 +1758,65 @@ impl Control {
         }
         result
     }
+    async fn startup_scope(&mut self, budget: &mut usize) -> Result<StartupScope> {
+        if self.binary != Binary::Tmux {
+            return Err(unavailable());
+        }
+        let destination = self.chat_destination(budget).await?;
+        let rows = self
+            .command("display-message -p '#{pid}|#{socket_path}'", budget)
+            .await?;
+        let scope = StartupScope::new(destination, &rows).ok_or_else(protocol)?;
+        self.chat_ready(&scope.destination, budget).await?;
+        Ok(scope)
+    }
+    async fn chat_bind(
+        &mut self,
+        lease: &AccessLease,
+        destination: Destination,
+        source: Source,
+        proof: Option<StartupProof>,
+        budget: &mut usize,
+    ) -> Result<Reply> {
+        self.retire_chat(lease, budget).await?;
+        source.validate()?;
+        if source.startup != proof.is_some() {
+            return Err(stale());
+        }
+        destination.validate()?;
+        self.chat_ready(&destination, budget).await?;
+        if self.binary == Binary::Rmux
+            && self.pane_program(&destination.pane_id, budget).await?
+                != source.agent.pane_program().unwrap_or_default()
+        {
+            return Err(stale());
+        }
+        lease.check()?;
+        let token = uuid::Uuid::new_v4().to_string();
+        self.chat = Some(Receipt {
+            token: token.clone(),
+            destination: destination.clone(),
+            source,
+            owner: lease.clone(),
+            next: 1,
+            staged: None,
+            startup: proof,
+        });
+        Ok(Reply::Bound {
+            receipt: token,
+            destination,
+            next_operation: 1,
+        })
+    }
     async fn chat_dispatch(
         &mut self,
-        target: &Destination,
-        agent: &Agent,
+        bound: &Receipt,
         input: &Input,
         editor_cursor: Option<EditorCursor>,
         budget: &mut usize,
     ) -> Result<()> {
+        let target = &bound.destination;
+        let proof = bound.startup.as_ref();
         let guard = input_guard(
             &self.identity,
             &target.session_id,
@@ -1685,18 +1830,21 @@ impl Control {
                 || input.rewind_cancel()
                 || matches!(input, Input::ClaudeRewind { .. })
             {
-                agent.pane_program()
+                bound.source.agent.pane_program()
             } else {
                 None
             },
+            proof.map(|startup| startup.pane_pid),
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
         let delivered = if let Input::Insert { text } = input {
-            self.paste_long(&guard, &target.pane_id, text, false, budget)
+            self.paste_long(&guard, &target.pane_id, text, false, None, budget)
                 .await
-        } else if let Some(text) = pasted(agent, input) {
-            self.paste_long(&guard, &target.pane_id, text, true, budget)
+        } else if let Some(text) =
+            pasted(&bound.source.agent, input).or_else(|| proof.and_then(|_| input.paste_text()))
+        {
+            self.paste_long(&guard, &target.pane_id, text, true, proof, budget)
                 .await
         } else if let Some(text) = input.paste_text() {
             let buffer = format!("lazysh-{}", uuid::Uuid::new_v4().simple());
@@ -1704,8 +1852,14 @@ impl Control {
             // Partial/error/cancelled streams still retire; never resync to clean a buffer.
             self.marked_dispatch(&command, &marker, budget).await
         } else {
-            self.marked_command(&guard, &input.keys(&target.pane_id)?, &marker, budget)
-                .await
+            let keys = input.keys(&target.pane_id)?;
+            if let Some(proof) = proof {
+                let action = guarded_command(&guard, &keys, &marker);
+                let command = proof.dispatch(&guard, &action, &report(&marker, "gone"))?;
+                self.marked_dispatch(&command, &marker, budget).await
+            } else {
+                self.marked_command(&guard, &keys, &marker, budget).await
+            }
         };
         delivered?.then_some(()).ok_or_else(stale)
     }
@@ -1717,9 +1871,18 @@ impl Control {
         pane: &str,
         text: &str,
         submit: bool,
+        proof: Option<&StartupProof>,
         budget: &mut usize,
     ) -> Result<bool> {
         let buffer = format!("lazysh-{}", uuid::Uuid::new_v4().simple());
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let stage = paste_stage(guard, pane, &buffer, &marker, submit);
+        let command = if let Some(proof) = proof {
+            let gone = format!("delete-buffer -b {buffer}; {}", report(&marker, "gone"));
+            proof.dispatch(guard, &stage, &gone)?
+        } else {
+            bounded(stage)?
+        };
         for (index, chunk) in text.as_bytes().chunks(CHUNK).enumerate() {
             let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
             let command = append_command(guard, &buffer, chunk, &marker, index > 0)?;
@@ -1727,8 +1890,6 @@ impl Control {
                 return Ok(false);
             }
         }
-        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
-        let command = bounded(paste_stage(guard, pane, &buffer, &marker, submit))?;
         self.marked_dispatch(&command, &marker, budget).await
     }
     /// Read the permission mode back off the pane once the TUI had time to repaint.
@@ -1954,6 +2115,7 @@ impl Control {
             false,
             Some(caret),
             agent.pane_program(),
+            None,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let key = format!("send-keys -t {} {key}", target.pane_id);
@@ -2169,6 +2331,7 @@ impl Control {
             false,
             None,
             bound.source.agent.pane_program(),
+            None,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let command = append_command(&guard, &buffer, text.as_bytes(), &marker, !start)?;
@@ -2201,6 +2364,7 @@ impl Control {
                 true,
                 caret,
                 bound.source.agent.pane_program(),
+                None,
             )
         };
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
@@ -2310,35 +2474,27 @@ impl Control {
             }
             Action::Snapshot => self.chat_snapshot(budget).await,
             Action::ServerInstance => self.chat_server_instance(budget).await,
+            Action::StartupTarget => Ok(Reply::StartupTarget {
+                scope: self.startup_scope(budget).await?,
+            }),
             Action::Bind {
                 destination,
                 source,
             } => {
+                self.chat_bind(lease, destination, source, None, budget)
+                    .await
+            }
+            Action::BindStartup {
+                scope,
+                source,
+                proof,
+            } => {
                 self.retire_chat(lease, budget).await?;
-                source.validate()?;
-                destination.validate()?;
-                self.chat_ready(&destination, budget).await?;
-                if self.binary == Binary::Rmux
-                    && self.pane_program(&destination.pane_id, budget).await?
-                        != source.agent.pane_program().unwrap_or_default()
-                {
+                if self.startup_scope(budget).await? != scope {
                     return Err(stale());
                 }
-                lease.check()?;
-                let token = uuid::Uuid::new_v4().to_string();
-                self.chat = Some(Receipt {
-                    token: token.clone(),
-                    destination: destination.clone(),
-                    source,
-                    owner: lease.clone(),
-                    next: 1,
-                    staged: None,
-                });
-                Ok(Reply::Bound {
-                    receipt: token,
-                    destination,
-                    next_operation: 1,
-                })
+                self.chat_bind(lease, scope.destination, source, Some(proof), budget)
+                    .await
             }
             Action::Release { receipt } => {
                 if self.chat.as_ref().is_some_and(|r| r.token == receipt) {
@@ -2616,14 +2772,8 @@ impl Control {
                     }
                     _ => {
                         // Dispatch cutoff: after this write begins, cancellation cannot recall bytes.
-                        self.chat_dispatch(
-                            &bound.destination,
-                            &bound.source.agent,
-                            &input,
-                            editor_cursor,
-                            budget,
-                        )
-                        .await?;
+                        self.chat_dispatch(&bound, &input, editor_cursor, budget)
+                            .await?;
                     }
                 }
                 bound.next = next_operation;
@@ -2636,7 +2786,9 @@ impl Control {
                 };
                 bound.owner.check()?;
                 let next_operation = bound.next;
-                self.chat = Some(bound);
+                if bound.startup.is_none() {
+                    self.chat = Some(bound);
+                }
                 Ok(Reply::Delivered {
                     next_operation,
                     mode,
@@ -2648,6 +2800,29 @@ impl Control {
     }
 }
 impl Binding {
+    #[cfg(test)]
+    pub(crate) async fn fixture_startup_bind(
+        &self,
+        lease: &AccessLease,
+        mut cancel: watch::Receiver<bool>,
+        source: serde_json::Value,
+        pane_pid: u32,
+        claim: String,
+    ) -> Result<serde_json::Value> {
+        let scope = self.startup_target(lease, &mut cancel).await?;
+        let reply = self
+            .chat_call(
+                lease,
+                &mut cancel,
+                Action::BindStartup {
+                    scope,
+                    source: serde_json::from_value(source)?,
+                    proof: StartupProof { pane_pid, claim },
+                },
+            )
+            .await?;
+        Ok(serde_json::to_value(reply)?)
+    }
     #[cfg(test)]
     pub(crate) async fn fixture_held_input(
         &self,
@@ -2795,6 +2970,129 @@ fn retain_instance(snapshot: &mut serde_json::Value, live: Option<&str>) {
     });
 }
 
+#[derive(Deserialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum StartupReport {
+    Missing {
+        schema_version: u8,
+    },
+    Available {
+        schema_version: u8,
+        session_id: String,
+        reference: String,
+        pane_id: String,
+        reported_at: String,
+        witness: String,
+        pane_pid: u32,
+    },
+}
+impl StartupReport {
+    fn valid(&self, target: &Destination) -> bool {
+        match self {
+            Self::Missing { schema_version } => *schema_version == 1,
+            Self::Available {
+                schema_version,
+                session_id,
+                reference,
+                pane_id,
+                reported_at,
+                witness,
+                pane_pid,
+            } => {
+                *schema_version == 1
+                    && !session_id.is_empty()
+                    && session_id.len() <= 1024
+                    && !session_id.chars().any(char::is_control)
+                    && ssh::check_reference(reference).is_ok()
+                    && pane_id == &target.pane_id
+                    && chrono::DateTime::parse_from_rfc3339(reported_at).is_ok()
+                    && *pane_pid > 0
+                    && witness.len() == 64
+                    && witness
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }
+        }
+    }
+}
+impl Binding {
+    async fn startup_target(
+        &self,
+        lease: &AccessLease,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> Result<StartupScope> {
+        match self.chat_call(lease, cancel, Action::StartupTarget).await? {
+            Reply::StartupTarget { scope } => Ok(scope),
+            _ => Err(protocol()),
+        }
+    }
+}
+async fn startup_report(
+    host: &crate::host::Host,
+    lease: &AccessLease,
+    scope: &StartupScope,
+) -> Result<StartupReport> {
+    let command = format!("lazysh-agent reported-startup{}", scope.args(""));
+    let reply = serde_json::from_str::<StartupReport>(&host.companion(lease, command).await?)?;
+    reply
+        .valid(&scope.destination)
+        .then_some(reply)
+        .ok_or_else(protocol)
+}
+
+#[tauri::command]
+pub async fn agent_reported_startup(
+    lease: AccessLease,
+    state: State<'_, AppState>,
+    local: State<'_, crate::local::LocalState>,
+    session_id: String,
+) -> AccessResult<serde_json::Value> {
+    lease.run(async {
+        let (binding, mut cancel) = super::resolve_binding(&lease, &state, &local, &session_id).await?;
+        let scope = binding.startup_target(&lease, &mut cancel).await?;
+        let host = crate::host::Host::resolve(&state, &local, &session_id, &lease).await?;
+        let report = startup_report(&host, &lease, &scope).await?;
+        if binding.startup_target(&lease, &mut cancel).await? != scope {
+            return Err(stale());
+        }
+        use serde_json::json;
+        Ok(match report {
+            StartupReport::Missing { .. } => json!({"schemaVersion": 1, "status": "missing"}),
+            StartupReport::Available { session_id, reference, pane_id, reported_at, .. } => json!({
+                "schemaVersion": 1, "status": "available", "sessionId": session_id, "reference": reference,
+                "paneId": pane_id, "reportedAt": reported_at, "destination": scope.destination,
+            }),
+        })
+    }).await
+}
+
+/// Read through the live attachment, including an opaque reference after its first records appear.
+pub(crate) async fn read_startup(
+    session_id: &str,
+    command: String,
+    lease: &AccessLease,
+    state: &AppState,
+    local: &crate::local::LocalState,
+) -> Result<serde_json::Value> {
+    let (binding, mut cancel) = super::resolve_binding(lease, state, local, session_id).await?;
+    let scope = binding.startup_target(lease, &mut cancel).await?;
+    let host = crate::host::Host::resolve(state, local, session_id, lease).await?;
+    let value = serde_json::from_str(
+        &host
+            .companion(lease, format!("{command}{}", scope.args("startup-")))
+            .await?,
+    )?;
+    if binding.startup_target(lease, &mut cancel).await? != scope {
+        return Err(stale());
+    }
+    Ok(value)
+}
+
 pub(crate) async fn request(
     session_id: &str,
     action: Action,
@@ -2805,6 +3103,41 @@ pub(crate) async fn request(
     lease.check()?;
     action.validate()?;
     let (binding, mut cancel) = super::resolve_binding(lease, state, local, session_id).await?;
+    let action = match action {
+        Action::Bind {
+            destination,
+            source,
+        } if source.startup => {
+            let scope = binding.startup_target(lease, &mut cancel).await?;
+            if destination != scope.destination {
+                return Err(stale());
+            }
+            let host = crate::host::Host::resolve(state, local, session_id, lease).await?;
+            let StartupReport::Available {
+                reference,
+                witness,
+                pane_pid,
+                ..
+            } = startup_report(&host, lease, &scope).await?
+            else {
+                return Err(stale());
+            };
+            if reference != source.path {
+                return Err(stale());
+            }
+            let line = format!(
+                "lazysh-agent reported-startup{} --expect-witness={witness}",
+                scope.args("")
+            );
+            let claim = host.tmux_startup_claim(lease, &line).await?;
+            Action::BindStartup {
+                scope,
+                source,
+                proof: StartupProof { pane_pid, claim },
+            }
+        }
+        action => action,
+    };
     binding.chat_call(lease, &mut cancel, action).await
 }
 
@@ -2862,6 +3195,41 @@ mod tests {
         assert!(parse(String::new()).validate().is_err());
     }
     #[test]
+    fn startup_source_can_only_submit_a_claude_prompt_to_an_opaque_reference() {
+        let path = uuid::Uuid::new_v4().to_string();
+        let value = serde_json::json!({
+            "agent": "claude", "path": path, "view": "conversation",
+            "inlineImages": false, "startup": true,
+        });
+        let source: Source = serde_json::from_value(value.clone()).unwrap();
+        assert!(source.validate().is_ok());
+        assert!(Input::Send { text: "hi".into() }
+            .validate_for(&source)
+            .is_ok());
+        assert!(Input::SendLong {
+            text: "x".repeat(SEND_MAX + 1)
+        }
+        .validate_for(&source)
+        .is_ok());
+        assert!(Input::Insert { text: "hi".into() }
+            .validate_for(&source)
+            .is_err());
+        for (key, wrong) in [
+            ("agent", serde_json::json!("codex")),
+            ("path", serde_json::json!("/host/history.jsonl")),
+            ("view", serde_json::json!("dialog")),
+            ("inlineImages", serde_json::json!(true)),
+        ] {
+            let mut invalid = value.clone();
+            invalid[key] = wrong;
+            assert!(serde_json::from_value::<Source>(invalid)
+                .unwrap()
+                .validate()
+                .is_err());
+        }
+    }
+
+    #[test]
     fn only_reports_of_the_live_tmux_server_survive() {
         let live = "a".repeat(64);
         let rows = || {
@@ -2918,6 +3286,7 @@ mod tests {
             path: "/owned".into(),
             view: View::Records,
             inline_images: false,
+            startup: false,
             transcript_session_id: None,
         }
     }
@@ -2927,6 +3296,7 @@ mod tests {
             path: String::new(),
             view: View::Dialog,
             inline_images: false,
+            startup: false,
             transcript_session_id: None,
         }
     }
@@ -4354,7 +4724,7 @@ mod tests {
     #[test]
     fn input_guard_names_the_program_only_when_asked_and_a_mirrored_prompt_never_does() {
         let identity = Identity::from_pty(4242, std::path::Path::new("/dev/pts/7")).unwrap();
-        let guard = |program| input_guard(&identity, "$1", "@2", "%3", false, None, program);
+        let guard = |program| input_guard(&identity, "$1", "@2", "%3", false, None, program, None);
         assert!(guard(Some("codex")).contains("#{==:#{pane_current_command},codex}"));
         assert!(!guard(None).contains("pane_current_command"));
         let caret = VirtualCaret {
@@ -4371,6 +4741,7 @@ mod tests {
             false,
             Some(caret),
             Some("claude"),
+            None,
         );
         assert_eq!(mirrored.matches("pane_current_command").count(), 1);
         assert!(mirrored.contains("#{==:#{pane_current_command},claude}"));

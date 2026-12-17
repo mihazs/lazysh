@@ -43,14 +43,14 @@ import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
-export type ComposerProof={kind:'tmux'|'rmux';paneId:string;serverInstance?:string}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
+export type ComposerProof={kind:'tmux'|'rmux';paneId:string;serverInstance?:string;destination?:Extract<TerminalDestination,{paneId:string}>}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
 /** Legacy staging targets the separately bounded terminal draft, not this composer. */
 const LIMIT=65536;
 /** The height of the field, in px, past which the draft is more than one line. */
 const TALL=56;
 // A Zellij pane is named by the report itself: there is no destination of the terminal to compare it with.
 const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' ? true : 'paneId' in proof
-  ? 'paneId' in destination && destination.paneId===proof.paneId
+  ? 'paneId' in destination && destination.paneId===proof.paneId && (!proof.destination||JSON.stringify(destination)===JSON.stringify(proof.destination))
   : 'pane' in destination && destination.pane===proof.pane && destination.terminal===proof.terminal;
 
 function streamIdentity(source:TerminalSource|undefined,reference:boolean,proof:ComposerProof|undefined,destination:TerminalDestination|undefined):StreamIdentity|undefined {
@@ -102,6 +102,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const key=JSON.stringify([sessionId,conversation.agent,conversation.report?.sessionId??conversation.path]);
   // The stored draft is named without the live session, so it survives a reload and a reconnect.
   const stored=draftKey(hostId,conversation.agent,conversation.report?.sessionId??conversation.path);
+  const startup=!!conversation.startup;
+  const startupKey=startup?JSON.stringify([key,conversation.path,conversation.startup]):undefined;
+  const [firstAttempt,setFirstAttempt]=useState<string>();
   const [draft,setDraft]=useState(()=>readDraft(stored)?.text??'');
   const storageFailed=useDraftStorageFailure();
   const [savedStream,setSavedStream]=useState<{key:string;receipt?:StoredStreamReceipt}>(()=>({key:stored,receipt:readDraft(stored)?.streamReceipt}));
@@ -165,9 +168,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
   const source=useMemo<TerminalSource|undefined>(()=>{
-    const value={agent:conversation.agent,path:conversation.path,view:'conversation' as const,inlineImages:false,...(conversation.transcriptSessionId?{transcriptSessionId:conversation.transcriptSessionId}:{})};
+    const value={agent:conversation.agent,path:conversation.path,view:'conversation' as const,inlineImages:false,...(conversation.transcriptSessionId?{transcriptSessionId:conversation.transcriptSessionId}:{}),...(startup?{startup:true}:{})};
     return validTerminalSource(value)?Object.freeze(value):undefined;
-  },[conversation.agent,conversation.path,conversation.transcriptSessionId]);
+  },[conversation.agent,conversation.path,conversation.transcriptSessionId,startup]);
   // The Herdr and Zellij commands know Claude Code and Codex only; any other agent never reaches them.
   const guarded=conversation.agent==='claude'||conversation.agent==='codex' ? conversation.agent : undefined;
   const automatic=!!proof && !!labels && proof.kind===labels.backend;
@@ -196,9 +199,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // Agent to TUI goes through the guarded keys and paste of tmux, or the pane-checked commands of Zellij and of Herdr's own agent input, for the text the agent
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
-  const boxWriter=useMemo(()=>answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
+  const boxWriter=useMemo(()=>!startup && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
-    [answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
+    [startup,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const [recovered,setRecovered]=useState(false);
   const [discardConfirmation,setDiscardConfirmation]=useState<{target:string;id:string;input:RejectedCodexInput}>();
   const [discardAttempt,setDiscardAttempt]=useState<string>();
@@ -261,12 +264,12 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const retryDraftChanged=()=>!!receipt && (receipt.revision!==revision.current || receipt.text!==text);
   const canRetryCurrentDraft=()=>!blocked && !uncertainDraft && !retryDraftChanged();
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
-  const sendable=ready && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
-  const stoppable=ready && backend!=='rmux' && agent!=='grok-acp';
+  const stoppable=ready && backend!=='rmux' && !startup && agent!=='grok-acp';
   // Stop shows on positive evidence of a running turn only; it hands focus to the message box when it goes while it has focus.
   // The grace never outlives the terminal binding or a dialog: those hide it at once.
   const showStop=useStopVisible(stopWanted({stoppable,running,dialog:holdSend})) && stoppable && !holdSend;
@@ -281,7 +284,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(!showStop && stopHadFocus.current){stopHadFocus.current=false;field.current?.focus({preventScroll:true});}
   },[running,showStop]);
   // Shift+Tab has a verified key profile for Claude Code on tmux only; every other terminal hides the button.
-  const modeSwitch=useModeSwitch(control,labels?.backend==='tmux' && agent==='claude',key);
+  const modeSwitch=useModeSwitch(control,!startup && labels?.backend==='tmux' && agent==='claude',key);
   // Skills and custom commands are Claude Code's: its session roster and its .claude folders. Nothing else is read for another agent.
   const folders=useAgentCommandFolders({sessionId,invoke,cwd,wanted:agent==='claude' && draft.startsWith('/')});
   const extra=useMemo<SlashCommand[]>(()=>agent==='claude' ? [...(roster?.skills??[]).filter(slashName).map(name=>({name,kind:'skill' as const})),...folders] : [],[agent,roster,folders]);
@@ -446,21 +449,22 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
       const reading=screen && readScreenBox(screen,agentNames[agent]),box=reading?.box;
-      const mirrored=box?.kind==='text'||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen);
+      const mirrored=!startup&&(box?.kind==='text'||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
       const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':'Codex');
-      const streamed=canStream&&(recovered||!validTerminalDraft(text,LONG_SEND_BYTES)||agent==='claude'&&!!candidateEmpty&&(mirrored||retainedMirror));
+      const streamed=!startup&&canStream&&(recovered||!validTerminalDraft(text,LONG_SEND_BYTES)||agent==='claude'&&!!candidateEmpty&&(mirrored||retainedMirror));
       const emptySeen=streamed&&candidateEmpty;
       if(streamed&&!emptySeen||!emptySeen&&(mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
       setMirrorBlocked(false);setStreamSaveFailed(false);streamDispatch.current=undefined;
+      if(startupKey)setFirstAttempt(startupKey);
       startReceipt(!!seen,!!emptySeen);
       control!.send(emptySeen?{text,seen:emptySeen,stream:true}:seen?{text,seen}:undefined);return;
     }
   }
   // Compare what reaches the host so an unchanged attachment token can retry without being replaced by its path. One explicit second try authorizes only the revision that failed.
   function retry() {
-    if(!control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
+    if(startup || !control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
     if(receipt && text!==receipt.text){edit(receipt.text);return;}
     if(canStream&&!validTerminalDraft(text,LONG_SEND_BYTES)||retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
       if(control.ready)submit();else control.rebind?.();
@@ -556,7 +560,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       </div>
       {(automatic || stage) && <button type="submit" className="primary-button agent-composer-send" disabled={!sendable || !access.current()} aria-label={t('agentComposerSend')} title={t('agentComposerSend')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>
-    {live && labels && source && <ChatTerminalInput sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
+    {live && labels && source && <ChatTerminalInput key={startup?'startup':'conversation'} sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition} screen={screen}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onCommitStarted={beginCommit}
@@ -582,7 +586,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       ? <QuickTerminalOutput key={currentLaunch.outputReceipt} sessionId={sessionId} invoke={invoke} access={access} started={currentLaunch}/>
       : <QuickTerminalStarted key={quickScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={currentLaunch} onOpenTerminal={onOpenTerminal}/>)}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
-    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
+    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!startup&&canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
       onDismiss={()=>setDismissed(problem)}/>}
     {heldStream && <p role="status" className="agent-composer-note">{runtimeLimit!==undefined?t('agentRuntimePromptLimit',{limit:formatNumber(runtimeLimit)}):t(committingStream?'agentReceiptSending':stream?.phase==='accepted'?'agentStreamReceiptAwaited':'agentStreamReceiptUnknown')}</p>}
     {(canDiscard || canDiscardClaude) && !discardConfirmation && !claudeConfirmation && <button type="button" className="subtle-button" onClick={canDiscard?armDiscard:armClaudeDiscard}>{t('agentDiscardCurrentInput')}</button>}
@@ -596,7 +600,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     {heldStream && control?.failed && reconnect && <button type="button" className="subtle-button" disabled={control.busy} onClick={reconnect}>{t('agentStreamReceiptReconnect')}</button>}
     {streamSaveFailed && <p role="status" className="agent-composer-note">{t('agentStreamReceiptStorageFailed')}</p>}
     {!heldStream && state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
-      {canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
+      {!startup && canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
     {control?.cancelStream && <button type="button" className="subtle-button" onClick={control.cancelStream}>{t('agentPromptCancelStream')}</button>}
     {modeSwitch.note}
     {attach.cancelled && <p role="status" className="agent-composer-note">{t('uploadCancelledWarning')}</p>}

@@ -50,6 +50,7 @@ mod private_json;
 pub mod rejected_dialog;
 pub mod relay;
 pub mod reported_history;
+pub mod reported_startup;
 pub mod review;
 mod session_model;
 mod session_title;
@@ -1360,13 +1361,7 @@ impl Store {
             .query_row(
                 "SELECT pid,start_time,uid FROM session_process WHERE agent=?1 AND session_id=?2",
                 params![agent, session_id],
-                |row| {
-                    Ok(live_agents::ProcessIdentity {
-                        pid: row.get(0)?,
-                        start_time: row.get::<_, i64>(1)? as u64,
-                        uid: row.get(2)?,
-                    })
-                },
+                live_agents::ProcessIdentity::from_store,
             )
             .optional()?)
     }
