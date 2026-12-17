@@ -987,7 +987,9 @@ export function ConnectDialog({
         if (problem) setFailure({id: ++failureSequence.current, problem, detail: sensitive ? '' : raw.slice(0, 4096),
           ...(typeof detail.fingerprint === 'string' ? {fingerprint: detail.fingerprint.slice(0, 256)} : {}),
           ...(typeof detail.hostId === 'string' ? {hostId: detail.hostId} : {})});
-        setError(detail?.kind === "host_key_changed" ? t("appHostKeyChanged") : !problem && sensitive && !(e instanceof LocalUiError) ? t("connectionUnknownTitle") : captureUiError(e));
+        const uiError = captureUiError(e);
+        const detailsHidden = !problem && sensitive && !(uiError instanceof LocalUiError);
+        setError(detail?.kind === "host_key_changed" ? t("appHostKeyChanged") : detailsHidden ? t("connectionUnknownTitle") : uiError);
       }
     } finally {
       connectingSessions.current.clear();
