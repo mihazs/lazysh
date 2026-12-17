@@ -6,6 +6,7 @@ import {announceAuthHint, onAuthHint, type AuthHint} from './authHints';
 import {signIn} from './authSignIn';
 import {AuthSignInSettings} from './AuthSignInSettings';
 import {setHostAuthChoice,useAuthPolicy} from './authPolicy';
+import {hostsChangedEvent} from './hostHerdr';
 import {browserWatches} from './browserWatch';
 import {SideMenuChoices} from './SideMenuChoices';
 import {useSideMenuGestures} from './useSideMenuGestures';
@@ -2197,6 +2198,9 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   }
   useEffect(() => {
     void loadHosts();
+    const reread = () => void loadHosts();
+    window.addEventListener(hostsChangedEvent, reread);
+    return () => window.removeEventListener(hostsChangedEvent, reread);
   }, []);
   useEffect(() => {
     const rerender = () => setSessions((previous) => [...previous]);

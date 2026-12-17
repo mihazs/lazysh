@@ -499,6 +499,8 @@ pub fn run() {
                 companion::rollback_companion,
                 companion::install_managed_herdr,
                 companion::remove_managed_herdr,
+                companion::managed_herdr_offer,
+                companion::install_setup_managed_herdr,
                 companion::companion_version,
                 companion::hooks::companion_hooks,
                 companion::hooks::companion_hook_discovery,

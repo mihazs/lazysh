@@ -5,7 +5,9 @@ import {invoke} from '@tauri-apps/api/core';
 const setup=vi.hoisted(()=>vi.fn());
 const install=vi.hoisted(()=>vi.fn());
 const device=vi.hoisted(()=>vi.fn());
-vi.mock('./bridge',()=>({api:{companionSetup:setup,installCompanion:install,installCompanionFromDevice:device}}));
+const offer=vi.hoisted(()=>vi.fn());
+const herdrInstall=vi.hoisted(()=>vi.fn());
+vi.mock('./bridge',()=>({api:{companionSetup:setup,installCompanion:install,installCompanionFromDevice:device,managedHerdrOffer:offer,installSetupManagedHerdr:herdrInstall}}));
 vi.mock('@tauri-apps/api/core',async original=>(await import('./test/nativeCoreMock')).mockNativeCore(original));
 import HostSetupCard from './HostSetupCard';
 import CompanionUpdateConsent,{CompanionConsentSetting} from './CompanionUpdateConsent';
@@ -16,7 +18,7 @@ import {uiI18n} from './i18n/core';
 
 let generation=3000;
 beforeEach(async()=>{
-  setup.mockReset();install.mockReset();device.mockReset();vi.mocked(invoke).mockReset();localStorage.clear();await uiI18n.changeLanguage('en');
+  setup.mockReset();install.mockReset();device.mockReset();offer.mockReset().mockResolvedValue(false);herdrInstall.mockReset();vi.mocked(invoke).mockReset();localStorage.clear();await uiI18n.changeLanguage('en');
   applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++generation),nonce:'a'.repeat(64)});
 });
 afterEach(()=>cleanup());
@@ -136,5 +138,68 @@ describe('the companion update question',()=>{
     setup.mockResolvedValue(report('check','installed'));vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version:'0.0.1',unix:true});
     render(<><HostSetupCard sessionId="s1" host="host-a" label="Build box" visible/><CompanionUpdateConsent sessionId="s1" host="host-a" ready companionReplied={false} onInstalled={vi.fn()}/></>);
     expect(await screen.findByRole('heading',{name:'Update the host companion to match this app?'})).toBeTruthy();
+  });
+});
+
+describe('the managed Herdr offer',()=>{
+  const herdrFile={...installed,path:'/home/me/.local/share/lazysh/herdr/herdr'};
+  const box=()=>screen.getByRole('checkbox',{name:/Herdr/}) as HTMLInputElement;
+  it('is a box that is off by default, and Always without ticking it installs and selects no Herdr',async()=>{
+    offer.mockResolvedValue(true);setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed'));
+    mount();await title();
+    expect(box().checked).toBe(false);expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button',{name:'Always'}));
+    await screen.findByText(/is set up/);
+    expect(herdrInstall).not.toHaveBeenCalled();expect(screen.queryByText(/Herdr opens/)).toBeNull();
+  });
+  it('when ticked installs it after the setup and makes it the host default multiplexer',async()=>{
+    offer.mockResolvedValue(true);setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed'));
+    herdrInstall.mockResolvedValue({install:herdrFile,selected:true});
+    const changed=vi.fn();window.addEventListener('lazysh-hosts-changed',changed);
+    mount();await title();fireEvent.click(box());fireEvent.click(screen.getByRole('button',{name:'Always'}));
+    expect(await screen.findByText('Herdr opens the next time you connect to Build box.')).toBeTruthy();
+    expect(herdrInstall).toHaveBeenCalledExactlyOnceWith('s1',expect.any(Function));
+    expect(changed).toHaveBeenCalledOnce();window.removeEventListener('lazysh-hosts-changed',changed);
+  });
+  it('keeps ordinary setup available when native denies the offer or the check fails',async()=>{
+    setup.mockResolvedValue(report('check','absent'));
+    for(const answer of [false,new Error('offline')] as const) {
+      cleanup();offer.mockReset();answer instanceof Error?offer.mockRejectedValue(answer):offer.mockResolvedValue(answer);
+      mount();await title();expect(screen.queryByRole('checkbox')).toBeNull();
+    }
+  });
+  it('never installs it on its own for a host that already said Always, even when it is offered',async()=>{
+    setupConsent.write('host-a','always');offer.mockResolvedValue(true);
+    setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed'));
+    mount();await screen.findByText(/is set up/);
+    expect(herdrInstall).not.toHaveBeenCalled();
+  });
+  it('reports installation without promising next-connect selection after another setting wins',async()=>{
+    offer.mockResolvedValue(true);
+    setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed'));
+    herdrInstall.mockResolvedValue({install:herdrFile,selected:false});
+    mount();await title();fireEvent.click(box());fireEvent.click(screen.getByRole('button',{name:'Always'}));
+    expect(await screen.findByText('Herdr was installed. Your saved multiplexer choice was left as is.')).toBeTruthy();
+    expect(screen.queryByText(/Herdr opens/)).toBeNull();
+  });
+  it('retains completed setup and only retries Herdr after the optional install fails',async()=>{
+    offer.mockResolvedValue(true);
+    setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed'));
+    herdrInstall.mockRejectedValueOnce({kind:'herdr_setup_target_changed'}).mockResolvedValueOnce({install:herdrFile,selected:true});
+    mount();await title();fireEvent.click(box());fireEvent.click(screen.getByRole('button',{name:'Always'}));
+    const failure=await screen.findByRole('alert');
+    expect(failure.textContent).toContain('Build box is set up');
+    expect(failure.textContent).toContain('The host changed before Herdr setup could start.');
+    expect(herdrInstall).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button',{name:'Try again'}));
+    expect(await screen.findByText(/Herdr opens/)).toBeTruthy();
+    expect(setup).toHaveBeenCalledTimes(2);
+    expect(herdrInstall).toHaveBeenCalledTimes(2);
+  });
+  it('does not select a Herdr whose install could not be confirmed, and says so',async()=>{
+    offer.mockResolvedValue(true);setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed'));
+    herdrInstall.mockResolvedValue({install:{...herdrFile,status:'uncertain',reason:'commitResponseLost'},selected:false});
+    mount();await title();fireEvent.click(box());fireEvent.click(screen.getByRole('button',{name:'Always'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be confirmed');
   });
 });

@@ -5,6 +5,14 @@ mod host;
 pub(crate) mod wsl;
 pub(crate) use herdr::remove as remove_herdr;
 pub(crate) use host::Checked;
+/// Whether the setup card may offer the managed Herdr on this host: reads only (see `herdr::offer`).
+pub(super) async fn herdr_offer(
+    session: Arc<Session>,
+    lease: &AccessLease,
+    publisher: &release::Publisher,
+) -> Result<bool> {
+    herdr::offer(session, lease, publisher).await
+}
 /// How an install reaches the host: the host downloads the companion (the default), this device downloads and uploads
 /// it (the labelled offline fallback), or this device uploads the managed Herdr, which only that route can place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

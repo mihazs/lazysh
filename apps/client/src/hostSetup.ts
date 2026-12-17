@@ -61,7 +61,9 @@ export function parseHostSetup(value:unknown):HostSetupOutcome {
 export const setupConsent=consentStore('lazysh.host-setup-consent.v1','lazysh-host-setup-consent');
 
 /** What the card would write: the companion (absent or too old to have `setup`) and the browser shim. Hooks of detected agents come with #3941. */
-export type SetupPlan={companion:boolean;shim:boolean};
+export type SetupPlan={companion:boolean;shim:boolean;
+  /** The managed Herdr (#3943): only offered, never part of Always. */
+  herdr?:boolean};
 /** `undefined` when there is nothing to offer: the shim is already enabled, or this host cannot have it. */
 export function planHostSetup(outcome:HostSetupOutcome):SetupPlan|undefined {
   if(outcome.status==='companionTooOld')return {companion:true,shim:true};

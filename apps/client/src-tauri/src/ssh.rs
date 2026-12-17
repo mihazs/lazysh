@@ -510,6 +510,43 @@ impl AppState {
 pub fn list_hosts(lease: AccessLease, state: State<'_, AppState>) -> AccessResult<Vec<Host>> {
     lease.run_sync(|| Ok(state.config()?.hosts.clone()))
 }
+// Only offer or select a setup default for the saved host this connection used.
+fn setup_host<'a>(hosts: &'a mut [Host], origin: &Host) -> Option<&'a mut Host> {
+    hosts.iter_mut().find(|host| {
+        host.id == origin.id
+            && host.identity() == origin.identity()
+            && host.username == origin.username
+            && host.jump_host_id == origin.jump_host_id
+            && host.fingerprint == origin.fingerprint
+            && host.default_multiplexer.is_none()
+            && host.default_multiplexer_next.is_none()
+    })
+}
+
+pub(crate) fn can_select_setup_default(state: &AppState, session: &Session) -> Result<bool> {
+    let handle = session.control_handle()?;
+    let Some(origin) = handle.origin() else {
+        return Ok(false);
+    };
+    Ok(setup_host(&mut state.config()?.hosts, origin).is_some())
+}
+
+pub(crate) fn set_setup_managed_herdr(state: &AppState, origin: &Host) -> Result<bool> {
+    let mut config = state.config()?;
+    let mut hosts = config.hosts.clone();
+    let Some(host) = setup_host(&mut hosts, origin) else {
+        return Ok(false);
+    };
+    host.default_multiplexer = Some(DefaultMultiplexer {
+        kind: crate::multiplexer::MultiplexerKind::Herdr,
+        name: "main".to_owned(),
+        backend: Some(crate::herdr_backend::HerdrBackend::Managed),
+    });
+    config.persist(&hosts)?;
+    config.hosts = hosts;
+    Ok(true)
+}
+
 #[tauri::command]
 pub async fn save_host(
     lease: AccessLease,
@@ -4757,6 +4794,39 @@ mod tests {
             biometric_unlock: false,
         }
     }
+    #[test]
+    fn managed_herdr_setup_updates_only_the_matching_hosts_empty_default() {
+        let (_directory, state) = fixture_state();
+        let origin = metadata_host("setup-target", "Original label");
+        let mut updated = origin.clone();
+        updated.name = "Edited label".into();
+        let saved_default = DefaultMultiplexer {
+            kind: crate::multiplexer::MultiplexerKind::Tmux,
+            name: "existing".into(),
+            backend: None,
+        };
+        updated.default_multiplexer_next = Some(saved_default.clone());
+        save_host_inner(&state, updated.clone()).unwrap();
+        assert!(!set_setup_managed_herdr(&state, &origin).unwrap());
+
+        updated.default_multiplexer_next = None;
+        updated.default_multiplexer = Some(saved_default);
+        save_host_inner(&state, updated.clone()).unwrap();
+        assert!(!set_setup_managed_herdr(&state, &origin).unwrap());
+
+        updated.default_multiplexer = None;
+        save_host_inner(&state, updated.clone()).unwrap();
+        let mut other_route = origin.clone();
+        other_route.port = 2222;
+        assert!(!set_setup_managed_herdr(&state, &other_route).unwrap());
+        assert!(set_setup_managed_herdr(&state, &origin).unwrap());
+        let actual = serde_json::to_value(state.host(&origin.id).unwrap()).unwrap();
+        let mut expected = serde_json::to_value(updated).unwrap();
+        expected["defaultMultiplexer"] = serde_json::json!({
+            "kind":"herdr","name":"main","backend":"managed",
+        });
+        assert_eq!(actual, expected);
+    }
     fn access_lease() -> crate::app_lock::AccessLease {
         crate::app_lock::AccessState::disabled()
             .lease(None)
@@ -8376,6 +8446,8 @@ mod tests {
             "check_companion_update",
             "rollback_companion",
             "install_managed_herdr",
+            "managed_herdr_offer",
+            "install_setup_managed_herdr",
             "remove_managed_herdr",
             "restore_file_transfer",
             "restore_host_tools",
