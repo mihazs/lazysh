@@ -1,5 +1,79 @@
 # @lazysh/client
 
+## 2.48.0
+
+### Minor Changes
+
+- feat(agents): browse hidden Claude release-note versions in Agent view ([#4742](https://github.com/mihazs/lazysh/pull/4742))
+
+  <details><summary>Details</summary>
+
+  Use the native list controls to reach versions above or below the current
+  window, then select a version to open its notes.
+
+  </details>
+- feat(agents): browse Codex Session status tabs in Agent view ([#4720](https://github.com/mihazs/lazysh/pull/4720))
+
+  <details><summary>Details</summary>
+
+  On tmux and Managed Herdr, send /status from the composer, browse Overview, Configuration and Session, then close the dialog to return to the composer.
+
+  </details>
+- feat(rmux): send ordinary messages from Agent view on verified 0.11 displays ([#4626](https://github.com/mihazs/lazysh/pull/4626))
+
+  <details><summary>Details</summary>
+
+  Claude Code and Codex on a bound rmux 0.11 remote display can receive ordinary native messages using a confirmed pane receipt. Multiline and long (up to 64 KiB) messages require bracketed paste. Older or unbound rmux displays and advanced Agent actions remain limited; a waiting request holds Send without redirecting to Terminal.
+
+  </details>
+
+### Patch Changes
+
+- fix(terminal): open Agents from local toolbar shortcuts and gestures ([#4870](https://github.com/mihazs/lazysh/pull/4870))
+
+  <details><summary>Details</summary>
+
+  Local terminals with a companion now support the configured Agents toolbar key and gestures. The default two-finger upward swipe in a plain terminal now opens Agents on supported local targets as it does on remote hosts.
+
+  </details>
+- fix(herdr): explain when Managed Herdr is unavailable on the host ([#4829](https://github.com/mihazs/lazysh/pull/4829))
+
+  <details><summary>Details</summary>
+
+  Saved Managed Herdr connections now identify a missing or unusable managed installation, including when using saved credentials.
+
+  </details>
+- fix(terminal): keep blank touches from opening host files ([#4984](https://github.com/mihazs/lazysh/pull/4984))
+
+  <details><summary>Details</summary>
+
+  Tapping the gap below the terminal’s last printed row keeps the file sheet closed, even if the terminal resizes during the tap.
+
+  </details>
+- fix(agents): keep draft edits unsent when a pending retry reconnects ([#4852](https://github.com/mihazs/lazysh/pull/4852))
+- fix(agents): retry an attachment prompt without replacing the attachment with its host path ([#4848](https://github.com/mihazs/lazysh/pull/4848))
+- fix(agents): mirror long Claude Code drafts without pasted-text tokens ([#4531](https://github.com/mihazs/lazysh/pull/4531))
+
+  <details><summary>Details</summary>
+
+  Mirror multi-line and long visible Claude drafts in bounded literal chunks, reading each exact prefix back before writing the next. Respect the editor's measured soft-wrap margin and keep larger clipped or unverifiable drafts native without starting a partial paste; Send is held during mirroring.
+
+  </details>
+- fix(agents): recover guarded Herdr binding during brief SSH session pressure ([#4950](https://github.com/mihazs/lazysh/pull/4950))
+
+  <details><summary>Details</summary>
+
+  Agent view can finish binding to the verified Herdr display when the SSH peer briefly refuses a channel for preparation. The composer keeps its draft and still requires an explicit Send.
+
+  </details>
+- fix(agents): submit Codex free-text answers that match the placeholder ([#4896](https://github.com/mihazs/lazysh/pull/4896))
+
+  <details><summary>Details</summary>
+
+  Agent view verifies the live editor style and caret before writing or submitting the literal answer “Type your answer”. A missing proof leaves the draft available in Agent view. Updated managed Herdr and tmux both verify the exact editor before sending Enter.
+
+  </details>
+
 ## 2.47.2
 
 ### Patch Changes
