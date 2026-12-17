@@ -206,7 +206,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   useUi();
   const accessState=useAccessSnapshot();
   const context=JSON.stringify([sessionId,source,labels,stock,zellij]);
-  const latest=useRef(context);latest.current=context;
+  const latest=useRef({context,draftRevision});latest.current={context,draftRevision};
+  const retrying=useRef<typeof latest.current|undefined>(undefined);
   const alive=useRef(false),flight=useRef<symbol|undefined>(undefined);
   const owned=useRef<Binding|undefined>(undefined);
   const [binding,setBinding]=useState<Binding>();
@@ -217,7 +218,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const [uncertain,setUncertain]=useState<''|'keys'|'paste'>('');
   const [status,setStatus]=useState<''|'chatTerminalSent'|'chatTerminalStopRequested'|'chatHerdrSent'|'chatHerdrStopRequested'>('');
   const sourceValid=validTerminalSource(source);
-  const current=(original:string)=>alive.current && latest.current===original && access.current();
+  const current=(original:string)=>alive.current && latest.current.context===original && access.current();
   function beginFlight() {
     const token=Symbol();
     flight.current=token;setBusy(true);
@@ -244,7 +245,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   }
   useLayoutEffect(()=>{
     alive.current=true;setBinding(undefined);setSnapshot(undefined);setError(undefined);setUncertain('');setStatus('');setBusy(false);
-    return()=>{alive.current=false;flight.current=undefined;retire();};
+    return()=>{alive.current=false;flight.current=undefined;retrying.current=undefined;retire();};
   },[context,access,invoke,accessState.epoch]);
   function failed(error:unknown,original:string,afterInput=false,pasted=false,stocked=false) {
     if(current(original)) {
@@ -337,10 +338,19 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const latestInput=useRef<(kind:'send'|'request_stop'|DialogAnswer|ComposerSend)=>Promise<boolean>>(async()=>false);
   const latestInspect=useRef<(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>>(async()=>undefined);
   const landed=useRef<PermissionMode|undefined>(undefined);
-  // Retry is one explicit request: bind again, and send the draft once as soon as that binding exists.
-  const retrying=useRef(false);
-  useEffect(()=>{if(retrying.current && binding && !busy){retrying.current=false;if(validTerminalDraft(draft,draftLimit(labels.backend,long)))void input('send');}});
-  useEffect(()=>{if(retrying.current && error)retrying.current=false;},[error]);
+  // A retry authorizes only the draft revision that was visible when it began.
+  useEffect(()=>{
+    const retry = retrying.current;
+    if (!retry || !current(retry.context)) return;
+    if (error || retry.draftRevision !== draftRevision) {
+      retrying.current = undefined;
+      onFailed?.('refused');
+    } else if (binding && !busy) {
+      retrying.current = undefined;
+      if (validTerminalDraft(draft,draftLimit(labels.backend,long))) void input('send');
+      else onFailed?.('refused');
+    }
+  });
   const ready=!!binding,mismatch=auto && !!snapshot && !proven && !binding,refused=!binding && !busy && (!!error || mismatch);
   const problem:TerminalProblem|undefined=error?{key:'key' in error?error.key:'chatHerdrRejected',raw:error.raw,uncertain}:mismatch?{key:'agentComposerWrongPane',uncertain:''}:undefined;
   const problemKey=problem&&JSON.stringify(problem);
@@ -352,7 +362,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const memoryFocus=ready&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
-  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:mirrored=>void latestInput.current(mirrored?{kind:'submit_mirrored_prompt',...mirrored}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,blockingNotes,blockingPages]);
+  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:mirrored=>void latestInput.current(mirrored?{kind:'submit_mirrored_prompt',...mirrored}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,blockingNotes,blockingPages]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});

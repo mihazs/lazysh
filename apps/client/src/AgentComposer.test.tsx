@@ -344,6 +344,31 @@ it('retries a refused stock send once on request, then clears the notice and the
   expect((agentInputs()[1] as {input:{text:string}}).input.text).toBe('second chance');
 });
 
+it('keeps an edited draft unsent when a pending Retry finishes reconnecting',async()=>{
+  let refused=true;
+  stockHerdr(()=>{if(refused)throw {kind:'disconnected',message:'Session closed'};return null;});
+  mountStock();await sendTyped('original draft');
+  await screen.findByRole('alert');
+  refused=false;
+  let release:()=>void=()=>{};
+  const recheck=new Promise(resolve=>{release=()=>resolve({kind:'status',available:false});});
+  const reply=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,args,options)=>
+    command==='herdr_chat' && (args as {action:{kind:string}}).action.kind==='status' ? recheck : reply(command,args,options));
+
+  await clickNoticeRetry();
+  await waitFor(()=>expect(actions().filter(action=>action.kind==='status')).toHaveLength(2));
+  type('edited during reconnect');
+  await act(async()=>release());
+  expect(agentInputs()).toHaveLength(1);
+  expect(box().value).toBe('edited during reconnect');
+  expect(screen.getByText(t('agentReceiptNotSent'))).toBeTruthy();
+
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+  await waitFor(()=>expect(agentInputs()).toHaveLength(2));
+  expect(agentInputs()[1]).toMatchObject({input:{kind:'send',text:'edited during reconnect'}});
+});
+
 it('dismisses the notice without losing the draft, and the receipt line takes over',async()=>{
   stockHerdr(()=>{throw {kind:'herdr_chat_blocked',message:'blocked'};});mountStock();
   await sendTyped('still here');
