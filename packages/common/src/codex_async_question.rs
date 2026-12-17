@@ -24,8 +24,13 @@ pub fn async_queue_seen(seen: &[String]) -> bool {
         })
         && matches!(hint.trim(), "shift+← to answer" | "⇧← to answer")
 }
+pub const ASYNC_TEXT_PLACEHOLDER: &str = "Type your answer";
+
 pub fn async_text_seen(seen: &[String]) -> bool {
-    let Some(placeholder) = seen.iter().position(|row| row.trim() == "Type your answer") else {
+    let Some(placeholder) = seen
+        .iter()
+        .position(|row| row.trim() == ASYNC_TEXT_PLACEHOLDER)
+    else {
         return async_other_seen(seen);
     };
     if placeholder < 2
@@ -136,6 +141,33 @@ pub fn async_edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
     async_other_row(seen).filter(|(_, _, value)| *value != "Other (write an answer)")
 }
 
+/// The multiplexers share the same proof for the final Other editor and a
+/// free-text row whose plain value is indistinguishable from its placeholder.
+pub fn async_editable_editor(seen: &[String]) -> Option<(usize, usize, &str)> {
+    async_edited_other(seen).or_else(|| {
+        let (row, value) = async_text_field(seen)?;
+        (value == ASYNC_TEXT_PLACEHOLDER).then_some((row, 2, value))
+    })
+}
+
+pub fn async_editor_accepts_edit(seen: &[String], submit: bool) -> bool {
+    async_edited_other(seen).is_some() || (submit && async_editable_editor(seen).is_some())
+}
+
+pub fn async_editor_text_requires_proof(seen: &[String], text: &str) -> bool {
+    text == ASYNC_TEXT_PLACEHOLDER || async_other_seen(seen)
+}
+
+pub fn async_editor_text_fits(seen: &[String], text: &str, width: usize) -> bool {
+    if async_other_seen(seen) {
+        return async_other_text_fits(seen, text, width);
+    }
+    text == ASYNC_TEXT_PLACEHOLDER
+        && async_editable_editor(seen).is_some_and(|(_, prefix, value)| {
+            value == ASYNC_TEXT_PLACEHOLDER && prefix + value.len() < width
+        })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AsyncOtherCaret {
     pub x: usize,
@@ -153,7 +185,7 @@ pub fn async_other_editor<'a>(
     seen: &'a [String],
     caret: AsyncOtherCaret,
 ) -> Option<(&'a str, bool)> {
-    let (row, prefix, value) = async_edited_other(seen)?;
+    let (row, prefix, value) = async_editable_editor(seen)?;
     let end = prefix + other_cell_width(value)?;
     if !caret.visible
         || caret.x >= caret.width
@@ -177,14 +209,17 @@ pub fn async_other_editor<'a>(
         .get(caret.y)?
         .as_bytes()
         .get(prefix..prefix + value.chars().count())?;
-    if value == "Other" && style.iter().all(|&cell| cell == b'f') {
+    let ink_matches = |ink| {
+        style
+            .iter()
+            .zip(value.chars())
+            .all(|(&cell, character)| cell == if character == ' ' { b' ' } else { ink })
+    };
+    let literal_text = prefix == 2 && value == ASYNC_TEXT_PLACEHOLDER;
+    if (value == "Other" || literal_text) && ink_matches(b'f') {
         return (caret.x == prefix).then_some(("", true));
     }
-    style
-        .iter()
-        .zip(value.chars())
-        .all(|(&cell, character)| cell == if character == ' ' { b' ' } else { b't' })
-        .then_some((value, caret.x == end))
+    (ink_matches(b't') && (!literal_text || caret.x == end)).then_some((value, caret.x == end))
 }
 
 fn normalized_footer(rows: &[String]) -> String {
@@ -237,25 +272,24 @@ pub fn async_navigation_seen(seen: &[String], next: bool) -> bool {
 
 /// A clear key belongs to a single visible, already edited free-text field, never a choice.
 pub fn async_text_draft_seen(seen: &[String]) -> bool {
+    async_text_field(seen).is_some_and(|(_, value)| value != ASYNC_TEXT_PLACEHOLDER)
+}
+
+fn async_text_field(seen: &[String]) -> Option<(usize, &str)> {
     if !async_navigation_seen(seen, false) {
-        return false;
+        return None;
     }
-    let Some(foot) = seen
+    let foot = seen
         .iter()
-        .position(|row| row.starts_with("  enter submit"))
-    else {
-        return false;
-    };
-    let Some(field) = seen[..foot].iter().rposition(|row| !row.trim().is_empty()) else {
-        return false;
-    };
-    field > 3
+        .position(|row| row.starts_with("  enter submit"))?;
+    let field = seen[..foot]
+        .iter()
+        .rposition(|row| !row.trim().is_empty())?;
+    let value = seen[field].strip_prefix("  ")?;
+    (field > 3
         && seen[field - 1].trim().is_empty()
-        && seen[field].strip_prefix("  ").is_some_and(|value| {
-            !value.starts_with(char::is_whitespace)
-                && !value.is_empty()
-                && value != "Type your answer"
-        })
+        && !value.starts_with(char::is_whitespace)
+        && !value.is_empty()
         && seen[1..field - 1].iter().any(|row| !row.trim().is_empty())
         && seen[1..field].iter().all(|row| {
             !row.trim_start().starts_with("› ")
@@ -263,7 +297,8 @@ pub fn async_text_draft_seen(seen: &[String]) -> bool {
                     .strip_prefix("    ")
                     .and_then(|tail| tail.split_once(". "))
                     .is_none_or(|(number, _)| number.parse::<u8>().is_err())
-        })
+        }))
+    .then_some((field, value))
 }
 
 #[cfg(test)]
@@ -288,6 +323,70 @@ mod tests {
         ] {
             assert!(!async_queue_seen(&rows(&invalid)));
         }
+    }
+
+    #[test]
+    fn literal_text_needs_normal_ink_and_a_visible_caret_at_its_end() {
+        // Same frame as apps/client/src/test/agentDialogs/codex-0.175.0-async-text.txt, inline so this
+        // file builds from the trimmed herdr-native copy, which has no apps/client.
+        let form = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt";
+        let seen = rows(form);
+        let row = seen
+            .iter()
+            .position(|row| row == "  Type your answer")
+            .unwrap();
+        let classify = |output: &str, x, y, visible| {
+            let screen = super::super::terminal_ink::HostScreen::parse(output);
+            async_other_editor(
+                &screen.rows,
+                &screen.ink,
+                &seen,
+                AsyncOtherCaret {
+                    x,
+                    y,
+                    width: 42,
+                    height: seen.len(),
+                    visible,
+                },
+            )
+        };
+        let faint = form.replace("Type your answer", "\x1b[2mType your answer\x1b[0m");
+        assert_eq!(classify(&faint, 2, row, true), Some(("", true)));
+        assert_eq!(
+            classify(form, 18, row, true),
+            Some(("Type your answer", true))
+        );
+        assert_eq!(classify(form, 2, row, true), None);
+        assert_eq!(classify(&faint, 18, row, true), None);
+        assert_eq!(classify(form, 18, row - 1, true), None);
+        assert_eq!(classify(form, 18, row, false), None);
+        assert_eq!(
+            classify(
+                &form.replace("What name should we use?", "Replaced question"),
+                18,
+                row,
+                true
+            ),
+            None
+        );
+        assert!(async_editor_text_requires_proof(
+            &seen,
+            ASYNC_TEXT_PLACEHOLDER
+        ));
+        assert!(async_editor_accepts_edit(&seen, true));
+        assert!(!async_editor_accepts_edit(&seen, false));
+    }
+
+    #[test]
+    fn a_literal_unsupported_screen_cannot_fall_back_to_ordinary_typing() {
+        let form = "• Queued follow-up inputs\n\n  What name should we use?\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt";
+        let seen = rows(form);
+        assert!(async_text_seen(&seen));
+        assert!(async_editor_text_requires_proof(
+            &seen,
+            ASYNC_TEXT_PLACEHOLDER
+        ));
+        assert!(!async_editor_text_fits(&seen, ASYNC_TEXT_PLACEHOLDER, 42));
     }
 
     fn selected_other() -> [String; 10] {

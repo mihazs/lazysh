@@ -380,11 +380,12 @@ it('does not navigate an async question whose guarded readback changed',async()=
   expect(answer).not.toHaveBeenCalled();
 });
 
-async function submitText(){
+async function submitText(value='Mosaic'){
   const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
   await waitFor(()=>expect(field.disabled).toBe(false));
-  fireEvent.change(field,{target:{value:'Mosaic'}});
+  fireEvent.change(field,{target:{value}});
   fireEvent.click(button('Submit answer'));
+  return field;
 }
 
 it('clears an existing exact text draft in place and accepts a replacement only after readback',async()=>{
@@ -432,6 +433,52 @@ it('recovers native controls if an acknowledged text submit leaves the exact que
   expect(button('Submit answer').disabled).toBe(false);
   expect(answer.mock.calls.map(([input])=>input.kind)).toEqual(['type_async_question','pick']);
 },9000);
+
+it.each([false,true])('submits a verified literal free-text answer already typed=%s without replaying input',async(alreadyTyped)=>{
+  const literal='Type your answer';
+  const mounted=mountPicker(text,{agent:'Codex',asyncOnly:true});
+  let editor=alreadyTyped?literal:'';
+  const inspect=vi.fn(async()=>({value:editor,atEnd:true}));
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question')editor=body.text;
+    if(body.kind==='edit_async_other'&&body.key==='submit')mounted.screenOf.set(['› Ask Codex to do anything']);
+    return true;
+  });
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspect}));
+  await submitText(literal);
+  await waitFor(()=>expect(answer.mock.calls.map(([input])=>input.kind)).toEqual(alreadyTyped?['edit_async_other']:['type_async_question','edit_async_other']),{timeout:4000});
+  await waitFor(()=>expect(screen.queryByText('What name should we use?')).toBeNull());
+  expect(inspect.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it.each(['faint','changed page'] as const)('refuses Enter after literal typing when editor proof is %s',async(failure)=>{
+  const mounted=mountPicker(text,{agent:'Codex',asyncOnly:true});
+  const literal='Type your answer';
+  let typed=false;
+  const inspect=vi.fn(async()=>{
+    if(!typed || failure==='faint')return {value:'',atEnd:true};
+    mounted.screenOf.set(dialogScreen('codex-0.175.0-async-next-unanswered'));
+    return {value:literal,atEnd:true};
+  });
+  const answer=vi.fn(async(_input:DialogAnswer)=>{typed=true;return true;});
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspect}));
+  await submitText(literal);
+  if(failure==='faint')await waitFor(()=>expect(screen.getByRole('alert')).toBeTruthy(),{timeout:6500});
+  else await screen.findByText('2 of 2',undefined,{timeout:4000});
+  expect(answer.mock.calls.map(([input])=>input.kind)).toEqual(['type_async_question']);
+},9000);
+
+it('retains a literal free-text answer natively when the host has no editor proof',async()=>{
+  mountPicker(text,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  const field=await submitText('Type your answer');
+  await waitFor(()=>expect(screen.getByRole('alert')).toBeTruthy());
+  expect(answer).not.toHaveBeenCalled();
+  expect(field).toHaveProperty('value','Type your answer');
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
 
 it('never treats an unverified edited final Other row as an ordinary selectable option',async()=>{
   mountPicker(dialogScreen('codex-0.175.0-async-other-typed'),{agent:'Codex'});
