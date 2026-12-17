@@ -2756,6 +2756,27 @@ async fn chat_fixture_bind(
     .await
     .unwrap()
 }
+
+/// A pane command that puts the tty in raw mode and records everything `program` receives into `output`.
+fn raw_command(program: &std::path::Path, output: &std::path::Path) -> String {
+    format!(
+        "stty raw -echo; exec {} > {}",
+        quote(program.to_str().unwrap()),
+        quote(output.to_str().unwrap())
+    )
+}
+
+/// Releases a held input after its pane was replaced and checks it was refused without reaching the replacement.
+async fn release_refused_input<T>(
+    release: tokio::sync::oneshot::Sender<()>,
+    pending: tokio::task::JoinHandle<Result<T>>,
+    replacement: &std::path::Path,
+) {
+    release.send(()).unwrap();
+    assert!(pending.await.unwrap().is_err());
+    assert!(fs::read(replacement).unwrap().is_empty());
+}
+
 async fn chat_fixture_bytes(path: &std::path::Path, expected: &[u8]) {
     timeout(BOUND, async {
         loop {
@@ -2817,13 +2838,6 @@ async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
     let program = f.dir.path().join("codex");
     let output = f.dir.path().join("cancel-input");
     fs::copy("/usr/bin/cat", &program).unwrap();
-    let command = |program: &std::path::Path, output: &std::path::Path| {
-        format!(
-            "stty raw -echo; exec {} > {}",
-            quote(program.to_str().unwrap()),
-            quote(output.to_str().unwrap())
-        )
-    };
     assert_eq!(
         servers.direct(
             "chat-a",
@@ -2835,7 +2849,7 @@ async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
                 "-P",
                 "-F",
                 "#{pane_id}",
-                &command(&program, &output)
+                &raw_command(&program, &output)
             ]
         ),
         "%0"
@@ -2915,7 +2929,7 @@ async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
             "-k",
             "-t",
             "%0",
-            &command(std::path::Path::new("/usr/bin/cat"), &replacement),
+            &raw_command(std::path::Path::new("/usr/bin/cat"), &replacement),
         ],
     );
     timeout(BOUND, async {
@@ -2936,9 +2950,7 @@ async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
     })
     .await
     .unwrap();
-    release.send(()).unwrap();
-    assert!(pending.await.unwrap().is_err());
-    assert!(fs::read(&replacement).unwrap().is_empty());
+    release_refused_input(release, pending, &replacement).await;
     chat_fixture_bytes(&output, b"\x1b").await;
     disconnect(app.state(), child).await.unwrap();
 }
@@ -5292,13 +5304,6 @@ async fn real_rmux_verified_agent_prompt_receipts() {
         sockets: sockets.path().to_owned(),
         label: "other prompt",
     };
-    let raw_command = |program: &std::path::Path, output: &std::path::Path| {
-        format!(
-            "stty raw -echo; exec {} > {}",
-            quote(program.to_str().unwrap()),
-            quote(output.to_str().unwrap())
-        )
-    };
     let create = |server: &RmuxServer, program: &std::path::Path, output: &std::path::Path| {
         let command = raw_command(program, output);
         let out = server
@@ -5501,9 +5506,7 @@ async fn real_rmux_verified_agent_prompt_receipts() {
     })
     .await
     .unwrap();
-    release.send(()).unwrap();
-    assert!(pending.await.unwrap().is_err());
-    assert!(fs::read(&replacement).unwrap().is_empty());
+    release_refused_input(release, pending, &replacement).await;
     assert_eq!(fs::read(&selected).unwrap(), expected);
     // Keep a currently valid receipt across replacement of the daemon, not one already retired by the previous refusal.
     let codex = f.dir.path().join("codex");
