@@ -12,6 +12,8 @@
 .agent-diff-counts { display: inline-flex; gap: 6px; flex: none; font-variant-numeric: tabular-nums; }
 .agent-diff-counts [data-kind="+"], .agent-diff-lines [data-kind="+"] { color: var(--theme-success, var(--av-add)); }
 .agent-diff-counts [data-kind="-"], .agent-diff-lines [data-kind="-"] { color: var(--danger, #c62828); }
+.agent-shell-changed > h5 { margin: 0; font-size: 0.85rem; }
+.agent-shell-changed > ul { margin: 4px 0; padding-left: 1.2em; overflow-wrap: anywhere; }
 .agent-diff-file > h5 { margin: 0; padding: 6px 10px 0; font-size: 0.85rem; overflow-wrap: anywhere; }
 .agent-diff-lines[data-wrap="false"] { white-space: pre; overflow-wrap: normal; }
 .agent-diff-lines > span { display: block; }

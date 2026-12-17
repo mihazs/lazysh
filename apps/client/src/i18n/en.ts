@@ -3097,6 +3097,7 @@ export const english = {
   agentPastedCopy: "Copy pasted text",
   agentToolCopied: "Copied",
   agentDiffCounts: "{{added}} lines added, {{removed}} removed",
+  agentShellChanged: "Files this command appears to have changed",
   agentDiffOpenFile: "Open {{path}} in Files",
   agentDiffOpenDiff: "Open {{path}} in Diff",
   agentDiffWrap: "Wrap lines",

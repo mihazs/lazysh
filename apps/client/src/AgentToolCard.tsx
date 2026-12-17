@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {Ban, Check, Copy, FileDiff, Globe, LoaderCircle, Pencil, Search, Terminal, Wrench, X, FileText} from 'lucide-react';
 import {describeTool, tail, unavailableToolOutput, type ToolKind, type ToolResult, type ToolStatus, type ToolUse} from './agentToolCall';
 import {fileChanges, type FileOp} from './agentDiff';
+import {shellChanges} from './shellChanges';
 import {t} from './i18n/core';
 import './AgentToolCard.css';
 
@@ -20,6 +21,15 @@ export function hostPath(path: string, folder?: string): string | undefined {
     if (part === '..') { if (!parts.pop()) return undefined; } else if (part && part !== '.') parts.push(part);
   }
   return `/${parts.join('/')}`;
+}
+
+/** Open a changed file in Files (unless it is gone) or its change in Diff. `target` is the file's absolute path on the host. */
+function OpenButtons({target, gone}: {target: string; gone: boolean}) {
+  const open = (event: 'lazysh-open-host-file' | 'lazysh-open-host-diff') => window.dispatchEvent(new CustomEvent(event, {detail: target}));
+  return <>
+    {!gone && <button type="button" className="subtle-button agent-diff-open" onClick={() => open('lazysh-open-host-file')}>{t('agentDiffOpenFile', {path: target})}</button>}
+    <button type="button" className="subtle-button agent-diff-open" onClick={() => open('lazysh-open-host-diff')}>{t('agentDiffOpenDiff', {path: target})}</button>
+  </>;
 }
 
 export function CopyButton({text, label}: {text: string; label: 'agentToolCopy' | 'agentDiffCopy' | 'agentPastedCopy'}) {
@@ -42,6 +52,7 @@ export default function AgentToolCard({use, result, live, resultMessage, folder}
   const unavailable=unavailableToolOutput(call.output,call.status);
   const out = unavailable || call.output === undefined ? undefined : all ? {lines: call.output, hidden: 0} : tail(call.output, TAIL);
   const diffText = files.map(file => `${file.path}\n${file.lines.map(line => `${line.kind}${line.text}`).join('\n')}`).join('\n\n');
+  const shell = call.kind === 'execute' && call.status === 'ok' ? shellChanges(String(call.input.command ?? call.input.cmd ?? '')) : [];
   const long = files.some(file => file.lines.length > DIFF_HEAD);
   return <details className="agent-tool" data-message-id={resultMessage} data-kind={files.length ? 'diff' : call.kind} data-status={shown ? call.status : 'unknown'}>
     <summary>
@@ -54,10 +65,7 @@ export default function AgentToolCard({use, result, live, resultMessage, folder}
     {files.length > 0 ? <>
       {files.map((file, index) => {const target = hostPath(file.path, folder); return <section key={index} className="agent-diff-file">
         {(files.length > 1 || file.op !== 'edit') && <h5 data-op={file.op}>{t(opText[file.op])} {file.from ? `${file.from} → ${file.path}` : file.path} <span className="agent-diff-counts">+{file.added} −{file.removed}</span></h5>}
-        {target && <>
-          {file.op !== 'delete' && <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-file', {detail: target}))}>{t('agentDiffOpenFile', {path: target})}</button>}
-          <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-diff', {detail: target}))}>{t('agentDiffOpenDiff', {path: target})}</button>
-        </>}
+        {target && <OpenButtons target={target} gone={file.op === 'delete'} />}
         <pre className="agent-diff-lines" data-wrap={wrap}>{(all ? file.lines : file.lines.slice(0, DIFF_HEAD)).map((line, row) => <span key={row} data-kind={line.kind}>{line.kind}{line.text}{'\n'}</span>)}</pre>
       </section>;})}
       <div className="agent-tool-actions">
@@ -67,6 +75,13 @@ export default function AgentToolCard({use, result, live, resultMessage, folder}
       </div>
     </> : <>
       {call.kind === 'execute' && call.summary && <pre className="agent-tool-input">{String(call.input.command ?? call.input.cmd ?? '')}</pre>}
+      {shell.length > 0 && <section className="agent-shell-changed" aria-label={t('agentShellChanged')}>
+        <h5>{t('agentShellChanged')}</h5>
+        <ul>{shell.map(change => {const target = hostPath(change.path, folder); return <li key={change.path}>
+          <code>{change.path}</code>
+          {target && <OpenButtons target={target} gone={change.gone} />}
+        </li>;})}</ul>
+      </section>}
       {call.kind !== 'execute' && Object.keys(call.input).length > 0 && <pre className="agent-tool-input">{JSON.stringify(call.input, null, 2)}</pre>}
       {unavailable && <p role="note">{t('agentContentUnavailable')}</p>}
       {out && out.lines && <pre className="agent-tool-output" aria-label={t('agentToolOutput')}>{out.lines}</pre>}
