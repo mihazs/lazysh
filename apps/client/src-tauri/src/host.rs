@@ -108,7 +108,11 @@ pub(crate) enum CommandStream {
     Local(Box<LocalStream>),
 }
 impl CommandStream {
-    async fn remote(session: &ssh::Session, lease: &AccessLease, command: String) -> Result<Self> {
+    pub(crate) async fn remote(
+        session: &ssh::Session,
+        lease: &AccessLease,
+        command: String,
+    ) -> Result<Self> {
         let channel = ssh::open_owned_channel(
             &session.handle,
             lease,
@@ -688,8 +692,12 @@ impl Host {
 /// What a local companion run answers: `marker` for the statuses the SSH wrapper maps to it
 /// (not executable, not found, usage error of an older companion), stdout on success.
 #[cfg(desktop)]
+fn companion_unavailable(status: Option<u32>) -> bool {
+    matches!(status, Some(2 | 126 | 127))
+}
+#[cfg(desktop)]
 fn companion_answer(output: ssh::ExecOutput, marker: &str) -> Result<String> {
-    if matches!(output.status, Some(2 | 126 | 127)) {
+    if companion_unavailable(output.status) {
         return Ok(marker.to_owned());
     }
     ssh::check_exit(output.status, &output.stderr)?;
@@ -751,6 +759,12 @@ impl LocalStream {
         } else {
             Chunk::Failed
         })
+    }
+    pub(crate) fn companion_unavailable(&mut self) -> Result<bool> {
+        let status = self.child.try_wait()?.and_then(|status| status.code());
+        Ok(companion_unavailable(
+            status.and_then(|code| u32::try_from(code).ok()),
+        ))
     }
     async fn close(mut self) {
         // End of stdin is how a companion learns to stop the processes it started (they are in

@@ -5,7 +5,7 @@ declare global { interface Window {
   nativeFixtureEmit: (event:string,payload:unknown)=>void;
 } }
 /** Shared synthetic native admission; each spec retains its own command behavior. */
-export async function installNativeBridge(page: Page, access = {reason:'Browser fixture', generation:'0'}, options:{nativeLocale?:boolean;nativeEvents?:boolean;clipboardAndroid?:boolean;screenReaderActive?:boolean;directoryLaunch?:{directoryReceipt:string;directoryMux:{kind:'tmux';tmuxServer:string}}}={}) {
+export async function installNativeBridge(page: Page, access = {reason:'Browser fixture', generation:'0'}, options:{nativeLocale?:boolean;nativeEvents?:boolean;clipboardAndroid?:boolean;screenReaderActive?:boolean;codexPages?:boolean;directoryLaunch?:{directoryReceipt:string;directoryMux:{kind:'tmux';tmuxServer:string}}}={}) {
   await page.addInitScript(({access,options}) => {
     let next=0;
     const callbacks=new Map<number,(value:unknown)=>void>();
@@ -27,6 +27,12 @@ export async function installNativeBridge(page: Page, access = {reason:'Browser 
         if (command === 'screen_reader_active') return options.screenReaderActive === true;
         if (command === 'app_lock_ready' || command === 'adopt_session') return;
         if (command === 'desktop_launch_read') return {directoryReceipt:null,hostReceipt:null,notice:null,...options.directoryLaunch};
+        // Older synthetic companions continue to serve their existing transcript fixtures.
+        if(!options.codexPages&&command==='agent_watch_start'&&args.page){
+          (args.events as {onmessage:(event:unknown)=>void}).onmessage({type:'unavailable',reason:'companion_required'});
+          return 'old-page-watch';
+        }
+        if(command==='agent_watch_stop'&&args.watchId==='old-page-watch')return;
         return window.nativeFixtureInvoke(command, args, invokeOptions);
       },
     }});

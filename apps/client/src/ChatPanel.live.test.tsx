@@ -59,7 +59,12 @@ beforeEach(()=>{
   Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='agent_transcript' || command==='agent_reported_conversation'){if(pollFails)throw new Error('offline');return poll;}
-    if(command==='agent_watch_start'){if(watchFails)throw new Error('no channel');starts.push(args);channel=(args as {events:Channel}).events;return `watch-${starts.length}`;}
+    if(command==='agent_watch_start'){
+      const stream=args as {page?:unknown;events:Channel};
+      if(stream.page){stream.events.onmessage({type:'unavailable',reason:'companion_required'});return 'old-page-watch';}
+      if(watchFails)throw new Error('no channel');
+      starts.push(args);channel=stream.events;return `watch-${starts.length}`;
+    }
     if(command==='agent_watch_stop'){stops.push(args);return;}
     throw new Error(`Unexpected ${command}`);
   });
