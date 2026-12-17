@@ -1071,6 +1071,37 @@ it('puts the composer caret where the terminal cursor is in the agent input box'
   expect(box().selectionStart).toBe(6);
 });
 
+it('keeps the composer empty while pre-send and sent text are still visible in the pane',async()=>{
+  let confirm=()=>{};
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const action=(args as {action?:{kind:string;input?:{kind:string}}})?.action;
+    if(action?.input?.kind==='submit_mirrored_prompt')return new Promise(resolve=>{confirm=()=>void tmuxChatReply(command,args).then(resolve);});
+    return tmuxChatReply(command,args);
+  });
+  const pane=paneScreen(claudeBox('old draft'));
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/stale-after-send.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('old draft'));
+  type('old draft with edits');
+  // A mirrored draft is submitted only once the box shows exactly it.
+  pane.show(claudeBox('old draft with edits'));await settled();
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(sendButton().disabled).toBe(true));
+  expect(inputs()).toHaveLength(1);
+  await act(async()=>{confirm();});
+  expect(screen.getByText(t('agentReceiptSubmitted'))).toBeTruthy();
+  expect(box().value).toBe('');
+
+  pane.show(claudeBox('old draft with edits'));
+  await settled();
+  expect(box().value).toBe('');
+  pane.show(claudeBox(''));
+  await settled();
+  pane.show(claudeBox('next draft typed in Claude'));
+  await waitFor(()=>expect(box().value).toBe('next draft typed in Claude'));
+  expect(inputs()).toHaveLength(1);
+});
+
 it('takes the text typed in the agent input box into the draft, caret at the end, and keeps what is typed on after it',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));mount({screen:pane.source,conversation:mirrorOf('/mirror/a.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
