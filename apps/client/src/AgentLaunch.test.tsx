@@ -3,7 +3,7 @@ import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/r
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import {captureAccess} from './access';
-import {AgentLaunch,AgentResume,resumeRequest,type AgentLaunchRequest} from './HerdrWorkspaceCreateDialog';
+import {AgentLaunch,AgentResume,resumeRequest,type AgentLaunchRequest,type OpenTerminal} from './HerdrWorkspaceCreateDialog';
 import type {HerdrTree} from './useHerdrNavigation';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -24,7 +24,7 @@ let outcome:Record<string,unknown>;
 const calls=(name:string)=>vi.mocked(invoke).mock.calls.filter(([command])=>command===name).map(([,args])=>args);
 const typing=(element:HTMLElement,value:string)=>fireEvent.change(element,{target:{value}});
 const created=vi.fn();
-const terminal=vi.fn<(request:AgentLaunchRequest)=>Promise<void>>();
+const terminal=vi.fn<OpenTerminal>();
 type Multiplexer=NonNullable<Extract<Parameters<typeof AgentLaunch>[0],{multiplexer:object}>['multiplexer']>;
 /** A session with a multiplexer, or none: then the launch opens a new terminal session. */
 async function open(multiplexer:Multiplexer|'terminal'={kind:'tmux',name:'work'},tree?:HerdrTree) {
@@ -195,6 +195,71 @@ describe('the New agent launcher',()=>{
     expect(calls('multiplexer_launch_plan')).toEqual([]);
     expect(within(dialog).getByText(/becomes the first pane of the new workspace/)).toBeTruthy();
     await confirmHerdr(dialog,'Create and start agent',request);
+  });
+});
+
+describe('the native Windows launcher',()=>{
+  const home=String.raw`C:\Users\owner`, workspace=`${home}\\work`;
+  const windowsRepository={root:'C:/Users/owner/work',main:'C:/Users/owner/work',head:'main',detached:false,worktrees:[]};
+  function windowsHost(shim:boolean) {
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command,args,options)=>{
+      switch(command) {
+        case 'herdr_agent_kinds':return Promise.resolve([{...kinds[0],nativeWindows:true,...(shim?{executable:'codex.cmd',prompt:false,shim:true}:{executable:'codex.exe'})}]);
+        case 'host_home':return Promise.resolve(home);
+        case 'list_directory':return Promise.resolve((args as {path:string}).path===home?[{name:'work',isDir:true}]:[]);
+        case 'herdr_repository':return Promise.resolve(windowsRepository);
+        default:return fallback(command,args,options);
+      }
+    });
+  }
+
+  it('browses the native home and reviews a shim launch while retaining its long prompt as an Agent view draft',async()=>{
+    windowsHost(true);
+    const dialog=await open('terminal');
+    choose(dialog);
+    expect(calls('herdr_agent_kinds')).toEqual([{sessionId:'ssh',terminalLaunch:true}]);
+    expect(within(dialog).queryByRole('textbox',{name:'Arguments (optional)'})).toBeNull();
+    const prompt='Keep this long prompt for the conversation.\n'.repeat(125);
+    typing(within(dialog).getByRole('textbox',{name:'Initial prompt (optional)'}),prompt);
+    fireEvent.click(within(dialog).getByRole('button',{name:'Browse host folders'}));
+    fireEvent.click(await within(dialog).findByRole('button',{name:'work'}));
+    expect(calls('host_home')).toEqual([{sessionId:'ssh'}]);
+    expect(calls('list_directory')).toEqual([{sessionId:'ssh',path:home},{sessionId:'ssh',path:workspace}]);
+    expect(within(dialog).getByRole('textbox',{name:'Host folder'})).toHaveProperty('value',workspace);
+    fireEvent.click(within(dialog).getByRole('button',{name:'Parent folder'}));
+    expect(within(dialog).getByRole('textbox',{name:'Host folder'})).toHaveProperty('value',home);
+    fireEvent.click(await within(dialog).findByRole('button',{name:'work'}));
+    await review(dialog);
+    const request={target:{type:'directory',label:'work',directory:workspace},agent:{kind:'codex',name},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)};
+    expect(calls('terminal_launch_plan')).toEqual([{sessionId:'ssh',request}]);
+    expect(calls('terminal_launch_prepare')).toEqual([]);
+    expect(terminal).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
+    await waitFor(()=>expect(terminal).toHaveBeenCalledWith(request,prompt));
+    expect(calls('terminal_launch_prepare')).toEqual([{sessionId:'ssh',request}]);
+  });
+
+  it('rejects relative Windows folders and reviews a native Git worktree with the executable prompt',async()=>{
+    windowsHost(false);
+    const dialog=await open('terminal');
+    choose(dialog);where(dialog,'A new Git worktree');
+    const read=within(dialog).getByRole('button',{name:'Read the repository'});
+    inRepository(dialog,String.raw`C:work\src`);
+    fireEvent.click(read);
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/absolute drive path/);
+    expect(calls('herdr_repository')).toEqual([]);
+    inRepository(dialog,'C:/Users/owner/work/src');
+    fireEvent.click(read);
+    typing(await within(dialog).findByRole('textbox',{name:'New branch'}),'feat/launcher');
+    const path=String.raw`C:\Users\owner\work-worktrees\feat-launcher`;
+    expect(within(dialog).getByRole('textbox',{name:'Worktree path'})).toHaveProperty('value',path);
+    typing(within(dialog).getByRole('textbox',{name:'Initial prompt (optional)'}),'Explain this checkout');
+    await review(dialog);
+    expect(calls('terminal_launch_plan')).toEqual([{sessionId:'ssh',request:{
+      target:{type:'worktree',repository:windowsRepository.root,branch:'feat/launcher',base:'main',path},
+      agent:{kind:'codex',name,prompt:'Explain this checkout'},terminalId:expect.any(String),
+    }}]);
   });
 });
 
