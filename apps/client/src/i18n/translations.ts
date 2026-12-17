@@ -323,6 +323,7 @@ const translations = {
   managedHerdrAlreadyRunning: ["Já há uma instalação ou remoção em andamento nesta conexão ou neste servidor.", "Ya hay una instalación o eliminación en curso en esta conexión o servidor."],
   managedHerdrUnsupported: ["O Herdr gerenciado não está disponível para o sistema ou a CPU deste servidor.", "El Herdr gestionado no está disponible para el sistema o la CPU de este servidor."],
   managedHerdrUnavailable: ["A versão atual ainda não tem um Herdr gerenciado verificado para este servidor.", "La versión actual aún no tiene un Herdr gestionado verificado para este servidor."],
+  managedHerdrExecutableUnavailable: ["O Herdr gerenciado não está instalado ou não pode ser usado neste servidor.", "El Herdr gestionado no está instalado o no se puede usar en este servidor."],
   managedHerdrUnsafe: ["O local do Herdr gerenciado neste servidor não é seguro, então nada foi alterado.", "La ubicación del Herdr gestionado en este servidor no es segura, así que no se cambió nada."],
   managedHerdrVerification: ["O arquivo não passou nas verificações no servidor, então nada foi instalado.", "El archivo no superó las comprobaciones en el servidor, así que no se instaló nada."],
   managedHerdrStale: ["O servidor mudou durante o planejamento da instalação, então nada foi instalado. Tente novamente.", "El servidor cambió mientras se planificaba la instalación, así que no se instaló nada. Inténtalo de nuevo."],
