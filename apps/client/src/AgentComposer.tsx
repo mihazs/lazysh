@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
+import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ComponentProps,type DragEvent} from 'react';
 import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Maximize2,Minimize2,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
 import {publishComposerControl,takeRefocus,useDialogOpen,useDocked,useQuestionCard} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
@@ -12,7 +12,7 @@ import AgentComposerNotice from './AgentComposerNotice';
 import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTerminal';
 import type {QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {clearDraft,draftKey,readDraft,saveDraft,useDraftStorageFailure} from './agentDrafts';
+import {clearDraft,draftKey,flushDrafts,hydrateDrafts,readDraft,saveDraft,useDraftHydration,useDraftStorageFailure} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -53,7 +53,16 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Unverified sessions retain a native draft without writing input. */
-export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+export default function AgentComposer(props:ComponentProps<typeof ReadyAgentComposer>) {
+  const hydration=useDraftHydration();
+  useUi();
+  if(hydration==='ready')return <ReadyAgentComposer {...props}/>;
+  return <p role="status" className="agent-composer-note">{t(hydration==='failed'?'agentDraftLoadFailed':'agentDraftLoading')}
+    {hydration==='failed'&&<button type="button" className="subtle-button" onClick={()=>void hydrateDrafts()}>{t('connectionRetry')}</button>}
+  </p>;
+}
+
+function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
   hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
@@ -349,7 +358,11 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <div className="agent-composer-field">
       <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} value={draft} aria-label={t('chatDraftLabel')} placeholder={suggestion??t('agentComposerLabel')} data-suggestion={suggestion?'':undefined}
-        onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
+        onChange={event=>{
+          setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);
+          // A paste can exceed Web Storage, so start its durable write before a reload.
+          if(!composing.current && (event.nativeEvent as InputEvent).inputType==='insertFromPaste')flushDrafts();
+        }}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);saveDraft(storedKey.current,{text:event.currentTarget.value});attach.compose.end(event.currentTarget.value);}}
         onPaste={event=>{const files=[...event.clipboardData?.files ?? []];if(files.length){event.preventDefault();void attach.upload(files);}}}
