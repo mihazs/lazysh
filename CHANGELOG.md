@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.47.2] - 2026-12-16
+
+### Fixed
+
+- **agents:** wait for the next native question page ([#5004](https://github.com/mihazs/lazysh/pull/5004))
+- **agents:** disable composer Stop as soon as a turn ends ([#5002](https://github.com/mihazs/lazysh/pull/5002))
+- **agents:** refresh the live prompt queue while reading older messages ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+- **agents:** keep historical questions out of the live composer ([#4996](https://github.com/mihazs/lazysh/pull/4996))
+- **agents:** keep background work current while reading older messages ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+- **agents:** keep live turn status current while reading older messages ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+- **agents:** keep Codex question cards on valid pages ([#5006](https://github.com/mihazs/lazysh/pull/5006))
+- **android:** preserve reset preferences across an immediate restart ([#4857](https://github.com/mihazs/lazysh/pull/4857))
+- **agents:** withdraw stale Stop controls when the live watch reconnects ([#4997](https://github.com/mihazs/lazysh/pull/4997))
+
 ## [2.47.1] - 2026-12-16
 
 ### Improved
