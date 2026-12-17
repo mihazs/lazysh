@@ -114,6 +114,7 @@ pub(crate) fn attach_command(kind: MultiplexerKind, value: &str) -> Result<Strin
 
 /// Exit status of the entry preflight when the tool works but the named tmux-family session is gone.
 const SESSION_MISSING_STATUS: u32 = 66;
+const MANAGED_HERDR_UNAVAILABLE_STATUS: u32 = 67;
 
 /// A connection intention, never a renderer-provided executable or shell command.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -267,15 +268,20 @@ impl Entry {
                 ));
             }
         }
-        Ok(
-            if matches!(self.kind, MultiplexerKind::Herdr)
-                && (positive_unix || !backend.is_system())
-            {
-                backend.wrap(&command, positive_unix)?
-            } else {
-                format!("sh -c {}", quote(&command))
-            },
-        )
+        if matches!(self.kind, MultiplexerKind::Herdr) {
+            if !backend.is_system() {
+                // Only the resolver can emit the unavailable status, independent of the binary's exit code.
+                return backend.wrap_or(
+                    &format!("{command} || exit 1"),
+                    positive_unix,
+                    &format!("exit {MANAGED_HERDR_UNAVAILABLE_STATUS}"),
+                );
+            }
+            if positive_unix {
+                return backend.wrap(&command, positive_unix);
+            }
+        }
+        Ok(format!("sh -c {}", quote(&command)))
     }
     pub(crate) async fn prepare(
         &self,
@@ -303,6 +309,12 @@ impl Entry {
                 return Err(SshError::new(
                     "multiplexer_session_missing",
                     format!("The session \"{}\" is not running on this host.", self.name),
+                ))
+            }
+            Some(MANAGED_HERDR_UNAVAILABLE_STATUS) if !backend.is_system() => {
+                return Err(SshError::new(
+                    "herdr_managed_unavailable",
+                    "The managed Herdr is not installed or cannot be used on this host.",
                 ))
             }
             _ => return Err(unavailable()),
@@ -3261,6 +3273,32 @@ esac
             ("herdr\t0\n".into(), true)
         );
         assert_eq!(herdr_probe(Managed, false), "printf 'herdr\\t0\\n'");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_herdr_preflight_distinguishes_missing_from_a_broken_binary() {
+        use crate::herdr_backend::{sandbox::Sandbox, HerdrBackend::Managed};
+        use std::process::Command;
+
+        let entry: Entry =
+            serde_json::from_value(serde_json::json!({"kind":"herdr","name":"work"})).unwrap();
+        let wrapped = entry.preflight_command(Managed, true).unwrap();
+        let status = |sandbox: &Sandbox| {
+            let mut command = Command::new("/bin/sh");
+            sandbox.configure(&mut command);
+            command.args(["-c", &wrapped]).status().unwrap().code()
+        };
+        let missing = Sandbox::new(false);
+        assert_eq!(
+            status(&missing),
+            Some(MANAGED_HERDR_UNAVAILABLE_STATUS as i32)
+        );
+        assert!(missing.invocations().is_empty());
+
+        let broken = Sandbox::new(true);
+        std::fs::write(broken.managed_executable(), "#!/bin/sh\nexit 67\n").unwrap();
+        assert_eq!(status(&broken), Some(1));
     }
 
     #[test]

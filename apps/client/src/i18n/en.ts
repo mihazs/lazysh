@@ -319,6 +319,7 @@ export const english = {
   managedHerdrAlreadyRunning: "An installation or removal is already running on this connection or host.",
   managedHerdrUnsupported: "The managed Herdr is not available for this host's system or CPU.",
   managedHerdrUnavailable: "The current release has no verified managed Herdr for this host yet.",
+  managedHerdrExecutableUnavailable: "The managed Herdr is not installed or cannot be used on this host.",
   managedHerdrUnsafe: "The managed Herdr location on this host is not safe to use, so nothing was changed.",
   managedHerdrVerification: "The file did not pass its checks on the host, so nothing was installed.",
   managedHerdrStale: "The host changed while the install was being planned, so nothing was installed. Try again.",
