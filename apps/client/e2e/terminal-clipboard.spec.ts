@@ -2,7 +2,7 @@ import {expect,type Page} from '@playwright/test';
 import {test} from './fixtures/terminalBackend';
 import {nativeBinary,open,output,readClipboard,tap} from './fixtures/clipboardTerminal';
 import {pressMore} from './fixtures/toolbarMore';
-import {onAdapter,screenText,terminalCell,terminalViewport} from './fixtures/terminalState';
+import {onAdapter,screenText,terminalCell,terminalSize,terminalViewport} from './fixtures/terminalState';
 
 test.use({syntheticBackend:!!nativeBinary});
 const encode=(text:string)=>Buffer.from(text,'utf8').toString('base64');
@@ -110,6 +110,38 @@ test.describe('touch selection',()=>{
 
 test.describe('host file paths in the output',()=>{
   const log='/var/log/build.log',home='/home/fixture/notes/todo.md';
+  test('leaves the file closed when a touch starts below the terminal grid',async({page},testInfo)=>{
+    test.skip(testInfo.project.name!=='phone','Touch starts in a phone-sized xterm gutter.');
+    test.skip(!!nativeBinary,'The gutter below the grid is xterm DOM geometry; the native canvas has none.');
+    await page.setViewportSize({width:412,height:376});
+    await page.addInitScript(path=>{window.simpleShortcutFiles={[path]:'# todo'};},home);
+    await open(page);
+    await page.setViewportSize({width:412,height:381});
+    const gutter=()=>page.evaluate(()=>{
+      const terminal=document.querySelector('.terminal-canvas .xterm')!;
+      const screen=terminal.querySelector('.xterm-screen')!;
+      const bottom=screen.getBoundingClientRect().bottom;
+      const gap=terminal.getBoundingClientRect().bottom-bottom;
+      return {gap,y:bottom+gap/2};
+    });
+    await expect.poll(async()=>(await gutter()).gap).toBeGreaterThan(3);
+    const {rows}=await terminalSize(page);
+    const path='see ~/notes/todo.md';
+    await output(page,`\x1b[2J\x1b[${rows};1H${path}`);
+    await expect.poll(()=>screenText(page)).toContain(path);
+    const {x}=await terminalCell(page,rows-1,8);
+    const {y}=await gutter();
+    await page.touchscreen.tap(x,y);
+    // Let the compatibility mouse events and the fixture's resolved stat reach the view.
+    await page.evaluate(async()=>{for(let frame=0;frame<2;frame++)await new Promise(requestAnimationFrame);});
+    const file=page.getByRole('region',{name:'Host file',exact:true});
+    await expect(file).toHaveCount(0);
+
+    await output(page,`\x1b[2J\x1b[H${path}`);
+    await expect.poll(()=>screenText(page)).toContain(path);
+    await tap(page,testInfo,0,8);
+    await expect(file).toContainText(home);
+  });
   test('an existing path offers View, Download and Copy path; prose and missing files stay plain',async({page},testInfo)=>{
     await page.addInitScript(([log,home])=>{window.simpleShortcutFiles={[log]:'first line\nsecond line',[home]:'# todo'};},[log,home]);
     await open(page);

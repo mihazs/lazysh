@@ -35,19 +35,21 @@ export function installTerminalLinks(terminal: Terminal, open: (url: string) => 
     provideLinks: (line, callback) => callback(findUrls(terminal.buffer.active, terminal.cols, line)
       .map<ILink>(({text, range}) => ({text, range, activate: (event, uri) => { if (primary(event)) open(uri); }}))),
   });
+  const taps = hostPaths && openPathsTappedByFinger(terminal, hostPaths);
   // Only paths the host confirms are links, so prose and false positives stay plain text.
   const paths = hostPaths && terminal.registerLinkProvider({
     provideLinks: (line, callback) => {
       const found = findPaths(terminal.buffer.active, terminal.cols, line).slice(0, 8);
       void Promise.all(found.map(link => hostPaths.exists(link).catch(() => false))).then(ok => callback(found
         .filter((_, index) => ok[index])
-        .map<ILink>(link => ({text: link.text, range: link.range, activate: () => hostPaths.open(link)}))));
+        .map<ILink>(link => ({text: link.text, range: link.range, activate: () => {
+          if (!taps?.ownsPointer()) hostPaths.open(link);
+        }}))));
     },
   });
   terminal.options.linkHandler = {activate: (event, uri) => { if (primary(event)) open(uri); }};
-  const taps = hostPaths && openPathsTappedByFinger(terminal, hostPaths);
   const menus = menu && showMenuOnRightClick(terminal, menu);
-  return {dispose() { urls.dispose(); paths?.dispose(); taps?.(); menus?.(); terminal.options.linkHandler = null; }};
+  return {dispose() { urls.dispose(); paths?.dispose(); taps?.dispose(); menus?.(); terminal.options.linkHandler = null; }};
 }
 
 /** On the document, because the links are installed before the terminal is opened and has an element. */
@@ -77,12 +79,22 @@ function showMenuOnRightClick(terminal: Terminal, menu: LinkMenuHandler) {
  * the buffer, asks the host and opens it itself; a mouse still uses xterm's hover.
  */
 function openPathsTappedByFinger(terminal: Terminal, hostPaths: HostPaths) {
-  let touched = false;
+  let touchInTerminal = false;
+  let downInGrid = false;
   let latestTap = 0;
-  const pressed = (event: Event) => { touched = inside(terminal, event) && (event as PointerEvent).pointerType === 'touch'; };
+  const onGrid = (event: MouseEvent) => {
+    const rect = terminal.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+    return !!rect && event.clientX >= rect.left && event.clientX < rect.right
+      && event.clientY >= rect.top && event.clientY < rect.bottom;
+  };
+  const pressed = (event: PointerEvent) => {
+    touchInTerminal = event.pointerType === 'touch' && inside(terminal, event);
+    downInGrid = touchInTerminal && onGrid(event);
+  };
   const clicked = (event: MouseEvent) => {
-    if (!touched || !inside(terminal, event)) return;
-    touched = false;
+    if (!downInGrid) return;
+    downInGrid = false;
+    if (!inside(terminal, event) || !onGrid(event)) return;
     const tap = ++latestTap;
     const cell = terminalCellAt(terminal, event.clientX, event.clientY);
     if (!cell) return;
@@ -93,5 +105,9 @@ function openPathsTappedByFinger(terminal: Terminal, hostPaths: HostPaths) {
   };
   document.addEventListener('pointerdown', pressed, true);
   document.addEventListener('click', clicked, true);
-  return () => { latestTap++; document.removeEventListener('pointerdown', pressed, true); document.removeEventListener('click', clicked, true); };
+  return {
+    // The compatibility mouseup from a touch can activate the provider before click.
+    ownsPointer: () => touchInTerminal,
+    dispose() { latestTap++; document.removeEventListener('pointerdown', pressed, true); document.removeEventListener('click', clicked, true); },
+  };
 }
