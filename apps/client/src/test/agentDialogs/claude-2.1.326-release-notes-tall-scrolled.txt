@@ -1,0 +1,6 @@
+@rows claude-2.1.326-release-notes-wide-scrolled 1-29
+@rows claude-2.1.326-release-notes-tall 31-45
+   ❯ Version 2.1.288   1 item
+     ↓ 38 more
+
+   ↑/↓ to navigate · Enter to view · Esc to close

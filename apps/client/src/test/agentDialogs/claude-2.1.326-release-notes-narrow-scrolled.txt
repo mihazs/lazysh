@@ -1,0 +1,7 @@
+@rows claude-2.1.326-release-notes-narrow 1-7
+     ↑ 2 more
+@rows claude-2.1.326-release-notes-wide 9-28
+   ❯ Version 2.1.305   1 item
+     ↓ 55 more
+
+   Enter to view · Esc to close
