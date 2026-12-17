@@ -506,6 +506,7 @@ where
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri injects the lease, state and channel; the page window is the one added argument.
 pub async fn agent_watch_start(
     access: AccessLease,
     state: State<'_, AppState>,
