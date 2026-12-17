@@ -367,6 +367,21 @@ mod tests {
         assert_eq!(page.unwrap().events.len(), 1);
     }
 
+    /// Runs `operation` again while storage reports the documented busy/locked error: a slow fsync can outlast the 3 s busy budget, which the product then defers to its spool.
+    fn retry_busy<T>(mut operation: impl FnMut() -> Result<T>) -> T {
+        for _ in 0..20 {
+            match operation() {
+                Err(crate::Error::Storage(rusqlite::Error::SqliteFailure(code, _)))
+                    if matches!(
+                        code.code,
+                        rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                    ) => {}
+                other => return other.unwrap(),
+            }
+        }
+        operation().unwrap()
+    }
+
     #[test]
     fn concurrent_writers_keep_each_sessions_observations() {
         let dir = tempfile::tempdir().unwrap();
@@ -378,13 +393,13 @@ mod tests {
                     let barrier = &barrier;
                     let path = dir.path();
                     scope.spawn(move || {
-                        let mut store = Store::open(path).unwrap();
+                        let mut store = retry_busy(|| Store::open(path));
                         barrier.wait();
                         for _ in 0..3 {
                             for state in [SessionState::Working, SessionState::Done] {
                                 let mut event = report(state, None, "done");
                                 event.session_id = format!("worker-{worker}");
-                                store.ingest(&event, Utc::now()).unwrap();
+                                retry_busy(|| store.ingest(&event, Utc::now()));
                             }
                         }
                     })
