@@ -1373,8 +1373,10 @@ fn a_dialog_answer_writes_its_keys_once_and_only_while_the_screen_still_shows_th
 fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live_panel() {
     let mut fixture = Fixture::new();
     let status = include_str!("fixtures/codex-status-screen.txt");
-    assert!(!status.contains('\''));
-    fixture.start_with("status", &format!("printf '\\033[?2004h%s' '{status}'; "));
+    assert!(!status.contains(['\'', '%', '\\']));
+    // One typed line: a shell prints its continuation prompt (`> ` in dash) into the next row of a multi-line command.
+    let screen = status.replace('\n', "\\n");
+    fixture.start_with("status", &format!("printf '\\033[?2004h{screen}'; "));
     let mut display = Peer::attach(&fixture, "status", &"17".repeat(32));
     let binding = display.prepare(&fixture, "status");
     assert!(display
