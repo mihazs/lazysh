@@ -2,6 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
 import {workspaceControl} from './fixtures/workspaceControl';
 import {openLocalFromConnections} from './fixtures/localTerminal';
+import {touchscreen} from './fixtures/touchscreen';
 import {herdrFixture,remoteMuxName} from '../src/test/multiplexerFixture';
 
 type Call={command:string;args:Record<string,unknown>};
@@ -87,6 +88,35 @@ for(const companion of [false,true])test(`a local Herdr display can browse its o
   await page.getByText(remoteMuxName,{exact:true}).click();
   await expect.poll(()=>sent(page,'herdr_action')).toEqual([{command:'herdr_action',args:expect.objectContaining({sessionId:`${display}-1`,name:'dev',action:{type:'focusWorkspace',target:'w7'}})}]);
 });
+
+for(const companion of [true,false])for(const shortcut of ['toolbar','gesture'] as const) {
+  test(`local Agents ${shortcut} follows companion availability (${companion})`,async({page},testInfo)=>{
+    await installFixture(page,{...tools,herdr:true,companion},{workspace:[{local:true,attached:{kind:'herdr',name:'dev'}}]});
+    await page.addInitScript(()=>localStorage.setItem('lazysh.preferences.v1',JSON.stringify({
+      version:1,autoHideToolbar:false,toolbar:['agents'],gestures:{up:'openAgents'},
+    })));
+    await page.goto('/');
+    await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+    const canvas=page.locator('.terminal-canvas');
+    const agents=page.getByRole('navigation',{name:'Agent sections'});
+    await expect(canvas).toBeVisible();
+    await expect(agents).toBeHidden();
+    if(shortcut==='toolbar') {
+      const key=page.locator('.terminal-keys').getByRole('button',{name:'Agents',exact:true});
+      if(companion)await key.click({timeout:2500});
+      else await expect(key).toBeDisabled();
+    } else {
+      const touch=await touchscreen(page,testInfo);
+      const box=(await canvas.boundingBox())!;
+      const x=box.x+box.width/2,y=box.y+box.height/2;
+      await touch.gesture([{x:x-30,y},{x:x+30,y}],[{x:x-30,y:y-100},{x:x+30,y:y-100}]);
+    }
+    if(companion) {
+      await expect(agents.getByRole('button',{name:'Live Herdr agents'})).toBeVisible();
+      await expect(page.getByRole('group',{name:'Live Herdr agents'}).getByText('local-codex')).toBeVisible();
+    } else await expect(agents).toBeHidden();
+  });
+}
 
 test('a non-default local target does not use the default shell Herdr navigation',async({page})=>{
   const targetTools={...tools,herdr:true};
