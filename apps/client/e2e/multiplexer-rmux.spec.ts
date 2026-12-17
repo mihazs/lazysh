@@ -88,8 +88,9 @@ test('an attached limited rmux session offers no Jump To and keeps its rmux iden
 });
 
 test('a bound rmux 0.11 display offers Jump To and jumps with its actor generation and exact window',async({page})=>{
-  const panel=await openSessions(page,{...limited,version:'0.11.0',missing:['confirmedInput','history']},[{hostId:'fixture'},{hostId:'fixture',attached:{kind:'rmux',name:'work'}}],'Fixture / work');
+  const panel=await openSessions(page,{...limited,version:'0.11.0',missing:['history']},[{hostId:'fixture'},{hostId:'fixture',attached:{kind:'rmux',name:'work'}}],'Fixture / work');
   await expect(panel).toContainText('rmux 0.11.0 (Limited)');
+  await expect(panel.getByRole('note')).toContainText('ordinary native Agent messages are available');
   await (await workspaceControl(page,'Jump To')).click();
   const jump=page.getByRole('region',{name:'RMUX Jump To',exact:true});
   await expect(jump.getByRole('button',{name:'0: agent · Current'})).toHaveAttribute('aria-current','location');
