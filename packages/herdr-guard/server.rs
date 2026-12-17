@@ -257,6 +257,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardAsyncOtherCapability(_)
         );
+        let fresh_theme_probe = matches!(
+            &message.request.method,
+            Method::GuardFreshThemeCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -284,6 +288,7 @@ impl HeadlessServer {
             Method::GuardCapabilities(params)
             | Method::GuardBlockingQuestionCapability(params)
             | Method::GuardBlockingQuestionPagesCapability(params)
+            | Method::GuardFreshThemeCapability(params)
             | Method::GuardAsyncOtherCapability(params) => self
                 .guarded_input
                 .as_mut()
@@ -292,7 +297,9 @@ impl HeadlessServer {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
                 .map(|_| {
-                    if async_other_probe {
+                    if fresh_theme_probe {
+                        ResponseResult::GuardFreshThemeCapability { supported: true }
+                    } else if async_other_probe {
                         ResponseResult::GuardAsyncOtherCapability { supported: true }
                     } else if blocking_pages_probe {
                         ResponseResult::GuardBlockingQuestionPagesCapability { supported: true }

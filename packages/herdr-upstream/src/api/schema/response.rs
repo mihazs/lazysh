@@ -58,6 +58,9 @@ pub enum ResponseResult {
     GuardAsyncOtherCapability {
         supported: bool,
     },
+    GuardFreshThemeCapability {
+        supported: bool,
+    },
     GuardAsyncOtherObserved {
         editor: Option<crate::guarded_input::protocol::AsyncOtherEditor>,
     },
