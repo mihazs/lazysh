@@ -29,8 +29,9 @@ export type AgentViewOptions={
   suggestion?:string;
   /** The pane redraws this many ms after a key (a slow link), not at once. */
   slow?:number;
+  quickOutput?:{receipt:string;text:string;truncated:boolean};
 };
-declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
+declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** Quick-command calls. The run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -93,7 +94,11 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
         case 'repository_diff':return {binary:false,patch:'@@ -1 +1 @@\n-a\n+b'};
         case 'read_file':return `text of ${String(args.path)}`;
         case 'list_directory':if(args.path==='/work/src')return [{name:'app.ts',isDir:false,size:3}];return [{name:'src',isDir:true,size:0},{name:'README.md',isDir:false,size:12},{name:'package.json',isDir:false,size:80}];
-        case 'terminal_tab_run':window.agentViewDesign.tabCalls.push({command,args});await new Promise<void>(resolve=>{window.agentViewDesign.finishTab=resolve;});return {tab:'@4'};
+        case 'terminal_tab_run':window.agentViewDesign.tabCalls.push({command,args});await new Promise<void>(resolve=>{window.agentViewDesign.finishTab=resolve;});return {tab:'@4',...(options.quickOutput?{outputReceipt:options.quickOutput.receipt}:{})};
+        case 'terminal_tab_output':
+          window.agentViewDesign.tabCalls.push({command,args});
+          if(args.receipt!==options.quickOutput?.receipt||!options.quickOutput)throw new Error('Unexpected command output receipt');
+          return {text:options.quickOutput.text,truncated:options.quickOutput.truncated};
         case 'terminal_tab_focus':window.agentViewDesign.tabCalls.push({command,args});return undefined;
         case 'agent_approvals':return {schemaVersion:1,requests:[]};
         case 'agent_watch_start':{

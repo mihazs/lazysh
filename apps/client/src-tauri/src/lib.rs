@@ -62,6 +62,7 @@ mod private_keyboard;
 mod pty_foreground;
 mod push;
 mod quick_terminal;
+mod quick_terminal_output;
 mod remote_notifications;
 mod repository;
 mod routing;
@@ -445,6 +446,7 @@ pub fn run() {
                 herdr_create::herdr_repository,
                 quick_terminal::terminal_tab_run,
                 quick_terminal::terminal_tab_focus,
+                quick_terminal_output::terminal_tab_output,
                 zellij::zellij_action,
                 zellij::zellij_tabs,
                 zellij::zellij_panes,
