@@ -142,7 +142,7 @@ fn generate_agent_exit(root: &Path, out: &Path) {
     );
     adapt(out, "managed_actions.rs", |text| {
         replace(text, "//! Pure state mutations on AppState.\n//! These don't need channels, async, or PTY runtime.", "// Pure state mutations on AppState.");
-        replace(text, "            AppEvent::StateChanged {\n                pane_id,", "            AppEvent::TrackedAgentExit { pane_id, agent, process, observed_at } => self\n                .update_terminal_state(pane_id, |terminal| terminal.apply_tracked_exit(agent, process, observed_at))\n                .into_iter().collect(),\n            AppEvent::StateChanged {\n                pane_id,");
+        replace(text, "            AppEvent::StateChanged {\n                pane_id,", "            AppEvent::TrackedAgentExit { pane_id, agent, process, observed_at } => self\n                .update_terminal_state(pane_id, |terminal| terminal.apply_tracked_exit(agent, process, observed_at))\n                .into_iter().collect(),\n            AppEvent::ReportedCodexExit { pane_id, process, observed_at } => self\n                .update_terminal_state(pane_id, |terminal| terminal.apply_reported_codex_exit(process, observed_at))\n                .into_iter().collect(),\n            AppEvent::StateChanged {\n                pane_id,");
     });
     generate_module(
         root,
@@ -158,11 +158,11 @@ fn generate_agent_exit(root: &Path, out: &Path) {
             "#[path = \"metadata.rs\"]",
             &format!("#[path = {:?}]", root.join("src/terminal/metadata.rs")),
         );
-        replace(text, "    recent_agent_process_exit: Option<RecentAgentProcessExit>,", "    recent_agent_process_exit: Option<RecentAgentProcessExit>,\n    session_process: Option<ReportedSessionProcess>,");
+        replace(text, "    recent_agent_process_exit: Option<RecentAgentProcessExit>,", "    recent_agent_process_exit: Option<RecentAgentProcessExit>,\n    session_process: Option<ReportedSessionProcess>,\n    reported_codex_exit: Option<ProcessGeneration>,");
         replace(
             text,
             "            recent_agent_process_exit: None,",
-            "            recent_agent_process_exit: None,\n            session_process: None,",
+            "            recent_agent_process_exit: None,\n            session_process: None,\n            reported_codex_exit: None,",
         );
     });
     generate_session_report(root, out);
