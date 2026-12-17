@@ -948,7 +948,7 @@ it.each([true,false])('restores an rmux session on its labelled server with boun
   mocks.api.connect.mockResolvedValue({sessionId:'temporary-shell'});
   mocks.api.attachMultiplexer.mockResolvedValue({sessionId:'restored-rmux'});
   const original=mocks.invoke.getMockImplementation()!;
-  mocks.invoke.mockImplementation((command,...args)=>command==='multiplexer_tree' ? Promise.resolve({tmuxAvailable:false,herdrAvailable:false,zellijAvailable:false,rmuxAvailable:true,tools:[{kind:'rmux',version:bound?'0.11.0':'0.10.0',support:'degraded',missing:bound?['confirmedInput','history']:['jump','confirmedInput']}],sessions:[]}) : original(command,...args));
+  mocks.invoke.mockImplementation((command,...args)=>command==='multiplexer_tree' ? Promise.resolve({tmuxAvailable:false,herdrAvailable:false,zellijAvailable:false,rmuxAvailable:true,tools:[{kind:'rmux',version:bound?'0.11.0':'0.10.0',support:'degraded',missing:bound?['history']:['jump','confirmedInput']}],sessions:[]}) : original(command,...args));
   const user=userEvent.setup();render(<App/>);
   await screen.findByRole('button',{name:'Connect to Home'});
   await user.click(screen.getByRole('button',{name:'Restore previous workspace'}));
