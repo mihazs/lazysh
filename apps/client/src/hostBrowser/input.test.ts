@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrameMetadata } from './cdp';
-import { Gestures, keyMessage, noZoom, type InputMessage, type Zoom } from './input';
+import { DRAG_MOVES, Gestures, keyMessage, noZoom, type InputMessage, type Zoom } from './input';
 
 const frame: FrameMetadata = { deviceWidth: 390, deviceHeight: 700, offsetTop: 0, timestamp: 0 };
 
@@ -134,6 +134,47 @@ describe('select', () => {
       pointer('move', 100, 200), pointer('press', 100, 200, 'left', 1),
       pointer('move', 150, 220, 'left'), pointer('release', 150, 220, 'left', 1),
     ]);
+  });
+});
+
+describe('select revoked', () => {
+  const drag = () => {
+    const rigged = rig();
+    rigged.gestures.selecting = true;
+    rigged.gestures.down(1, { x: 100, y: 200 });
+    rigged.gestures.move(1, { x: 150, y: 220 });
+    return rigged;
+  };
+
+  it('sends nothing, so no button is left held on the host, when the drag is reset, cancelled or handed to a pinch', () => {
+    const reset = drag();
+    reset.gestures.reset();
+    reset.gestures.up(1, 100);
+    const cancelled = drag();
+    cancelled.gestures.up(1, 100, true);
+    const pinched = drag();
+    pinched.gestures.down(2, { x: 250, y: 200 });
+    pinched.gestures.up(2, 100);
+    pinched.gestures.up(1, 100);
+    expect([reset.sent, cancelled.sent, pinched.sent]).toEqual([[], [], []]);
+  });
+
+  it('does not carry a dropped drag into the next one', () => {
+    const { gestures, sent } = drag();
+    gestures.reset();
+    gestures.down(1, { x: 10, y: 20 });
+    gestures.up(1, 100);
+    expect(sent).toEqual([pointer('move', 10, 20), pointer('press', 10, 20, 'left', 1), pointer('release', 10, 20, 'left', 1)]);
+  });
+
+  it('keeps a long drag to a bounded burst that still ends where the finger lifts', () => {
+    const { gestures, sent } = rig();
+    gestures.selecting = true;
+    gestures.down(1, { x: 0, y: 100 });
+    for (let x = 1; x <= 200; x += 1) gestures.move(1, { x, y: 100 });
+    gestures.up(1, 100);
+    expect(sent).toHaveLength(DRAG_MOVES + 3);
+    expect(sent.at(-1)).toEqual(pointer('release', 200, 100, 'left', 1));
   });
 });
 

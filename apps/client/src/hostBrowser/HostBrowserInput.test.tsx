@@ -142,6 +142,17 @@ it('turns a drag into a mouse drag with Select on, and scrolling with it off', (
   expect(send.mock.calls.map(([message]) => message.kind)).toEqual(['move', 'press', 'move', 'release']);
 });
 
+it('sends nothing of a Select drag whose Control is turned off, even when the finger lifts later', () => {
+  const { send } = show();
+  fireEvent.click(control());
+  fireEvent.click(button('hostBrowserSelect'));
+  fireEvent.pointerDown(page(), finger(1, 100, 300));
+  fireEvent.pointerMove(page(), finger(1, 100, 200));
+  fireEvent.click(control());
+  fireEvent.pointerUp(page(), finger(1, 100, 200));
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('zooms the frame locally with two fingers, even with Control off, and commits the page zoom only with Control on', () => {
   const { send, container } = show();
   const zoomed = () => (container.querySelector('.host-browser-zoom') as HTMLElement).style.transform;

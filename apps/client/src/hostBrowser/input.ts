@@ -18,6 +18,8 @@ export const DOUBLE_TAP_MS = 300;
 export const SLOP_PX = 10;
 /** Wheel events are sent at most this often, so a drag costs one message per frame, not one per pointer event. */
 export const WHEEL_MS = 16;
+/** A Select drag sends at most this many moves, so one drag stays well inside the relay's 240 messages a second. */
+export const DRAG_MOVES = 64;
 /** The range of page scale the browser takes. */
 export const PAGE_SCALE = { min: 1, max: 5 };
 
@@ -53,7 +55,9 @@ type Mode = 'idle' | 'pending' | 'scroll' | 'pan' | 'select' | 'held' | 'pinch' 
  * - One-finger drag: wheel events coalesced to the frame rate. They carry the finger's travel in page pixels; where
  *   the page is comes from the frame's scroll offset, never from the sum of the deltas (smooth scrolling does not
  *   move 1:1).
- * - With `selecting`, a drag is a mouse drag instead.
+ * - With `selecting`, a drag is a mouse drag instead. It is held back and sent whole (move, press, moves, release) when
+ *   the finger lifts: a browser cannot cancel a pressed button without clicking the page under it, so a drag that
+ *   Control off, a pinch or a cancelled touch ends is dropped and the host never sees a button held or released.
  * - Two-finger pinch: zooms the displayed frame at once, locally. `commit` turns it into the page's scale.
  *   While zoomed in, a one-finger drag pans the zoomed frame.
  */
@@ -68,6 +72,8 @@ export class Gestures {
   private wheel = { x: 0, y: 0, anchor: { x: 0, y: 0 } };
   private lastTap?: { at: Point; time: number };
   private pinch?: { distance: number; zoom: Zoom; content: Point };
+  /** The page points of a Select drag so far; nothing of it has been sent. */
+  private drag: Point[] = [];
 
   constructor(private host: { surface(): Surface; send(message: InputMessage): void; zoomed(zoom: Zoom): void }) {}
 
@@ -100,8 +106,7 @@ export class Gestures {
     if (this.touches.size === 2) return this.startPinch();
     if (this.selecting) {
       this.mode = 'select';
-      this.mouse('move', this.page(at));
-      this.mouse('press', this.page(at), 'left', 1);
+      this.drag = [this.page(at)];
     } else {
       this.mode = 'pending';
       this.hold = setTimeout(() => this.longPress(id), LONG_PRESS_MS);
@@ -127,7 +132,8 @@ export class Gestures {
     } else if (this.mode === 'pan') {
       this.setZoom({ ...this.zoom, x: this.zoom.x + at.x - from.x, y: this.zoom.y + at.y - from.y });
     } else if (this.mode === 'select') {
-      this.mouse('move', this.page(at), 'left');
+      // Past the cap the last point keeps following the finger, so the drag still ends where it does.
+      this.drag[Math.min(this.drag.length, DRAG_MOVES)] = this.page(at);
     } else if (this.mode === 'pinch') {
       this.pinchTo();
     }
@@ -147,7 +153,16 @@ export class Gestures {
     this.mode = 'idle';
     if (mode === 'pending' && !cancelled) this.tap(touch.at, time);
     else if (mode === 'scroll') this.flushWheel();
-    else if (mode === 'select') this.mouse('release', this.page(touch.at), 'left', 1);
+    else if (mode === 'select' && !cancelled) this.sendDrag();
+    this.drag = [];
+  }
+
+  private sendDrag() {
+    const [first, ...rest] = this.drag;
+    this.mouse('move', first);
+    this.mouse('press', first, 'left', 1);
+    for (const point of rest) this.mouse('move', point, 'left');
+    this.mouse('release', rest.at(-1) ?? first, 'left', 1);
   }
 
   private tap(at: Point, time: number) {
@@ -177,12 +192,9 @@ export class Gestures {
 
   private startPinch() {
     clearTimeout(this.hold);
-    // A finger already scrolling or selecting hands over to the pinch; a drag in progress ends where it is.
+    // A finger already scrolling hands over to the pinch; a Select drag in progress is dropped.
     if (this.mode === 'scroll') this.flushWheel();
-    if (this.mode === 'select') {
-      const [first] = [...this.touches.values()];
-      this.mouse('release', this.page(first.at), 'left', 1);
-    }
+    this.drag = [];
     this.mode = 'pinch';
     const [a, b] = [...this.touches.values()];
     this.pinch = { distance: Math.max(1, distance(a.at, b.at)), zoom: this.zoom, content: unzoom(midpoint(a.at, b.at), this.zoom) };
@@ -213,6 +225,7 @@ export class Gestures {
     this.flush = undefined;
     this.touches.clear();
     this.mode = 'idle';
+    this.drag = [];
     this.wheel = { x: 0, y: 0, anchor: this.wheel.anchor };
     this.lastTap = undefined;
   }
