@@ -361,6 +361,17 @@ enum Command {
         #[arg(long)]
         reference: bool,
     },
+    /// Inspect a startup scoped to a native tmux pane on this host.
+    ReportedStartup {
+        #[arg(long)]
+        tmux_socket: std::path::PathBuf,
+        #[arg(long)]
+        tmux_server_pid: u32,
+        #[arg(long)]
+        tmux_pane: String,
+        #[arg(long)]
+        expect_witness: Option<String>,
+    },
     /// List transcript metadata from the agent's local session directory.
     Discover {
         #[arg(long, value_enum)]
@@ -408,6 +419,12 @@ enum Command {
         /// The conversation a `reported-history --reference` lookup named, read as `--view conversation`.
         #[arg(long)]
         reference: Option<String>,
+        #[arg(long, requires_all=["reference","startup_tmux_server_pid","startup_tmux_pane"])]
+        startup_tmux_socket: Option<std::path::PathBuf>,
+        #[arg(long, requires = "startup_tmux_socket")]
+        startup_tmux_server_pid: Option<u32>,
+        #[arg(long, requires = "startup_tmux_socket")]
+        startup_tmux_pane: Option<String>,
         #[arg(long)]
         checkpoint: Option<String>,
         /// Require a source-bound consistency receipt (Grok Records only).
@@ -588,7 +605,10 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
     // Hooks run inside agent turns and must not trigger the unrelated auto-updater.
     let update = (!matches!(
         cli.command,
-        Command::Ingest { .. } | Command::ApprovalRequest { .. } | Command::AutoUpdate { .. }
+        Command::Ingest { .. }
+            | Command::ApprovalRequest { .. }
+            | Command::AutoUpdate { .. }
+            | Command::ReportedStartup { .. }
     ))
     .then(lazysh_agent::auto_update::trigger)
     .flatten();
@@ -596,6 +616,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         Command::Discover { .. }
         | Command::History { .. }
         | Command::ReportedHistory { .. }
+        | Command::ReportedStartup { .. }
         | Command::Transcript {
             reference: Some(_), ..
         }
@@ -996,6 +1017,22 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 store.reported_history(&session_id, now)?
             })
         }
+        Command::ReportedStartup {
+            tmux_socket,
+            tmux_server_pid,
+            tmux_pane,
+            expect_witness,
+        } => {
+            let mut store = Store::open(&lazysh_agent::state_directory()?)?;
+            lazysh_agent::reported_startup::lookup(
+                &mut store,
+                &tmux_socket,
+                tmux_server_pid,
+                &tmux_pane,
+                expect_witness.as_deref(),
+                chrono::Utc::now(),
+            )?
+        }
         Command::Discover { agent, root, limit } => Some(
             serde_json::to_value(lazysh_agent::transcript::discover(
                 agent,
@@ -1037,6 +1074,9 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             agent,
             path,
             reference,
+            startup_tmux_socket,
+            startup_tmux_server_pid,
+            startup_tmux_pane,
             checkpoint,
             checkpointed,
             inline_images,
@@ -1070,7 +1110,22 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                         && !checkpointed
                         && session_id.is_none() =>
                 {
-                    reported_reference_path(&reference, agent)?
+                    if let Some(socket) = startup_tmux_socket {
+                        if !matches!(agent, lazysh_agent::transcript::TranscriptAgent::Claude) {
+                            return Err(Error::InvalidArgument);
+                        }
+                        let mut store = Store::open(&lazysh_agent::state_directory()?)?;
+                        lazysh_agent::reported_startup::reference_path(
+                            &mut store,
+                            &socket,
+                            startup_tmux_server_pid.ok_or(Error::InvalidArgument)?,
+                            startup_tmux_pane.as_deref().ok_or(Error::InvalidArgument)?,
+                            &reference,
+                            chrono::Utc::now(),
+                        )?
+                    } else {
+                        reported_reference_path(&reference, agent)?
+                    }
                 }
                 _ => return Err(Error::InvalidArgument),
             };
@@ -1284,7 +1339,11 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                     )?;
                     (
                         event,
-                        source.map(|source| source.with_pane_server(lazysh_agent::pane_server())),
+                        source.map(|source| {
+                            source
+                                .with_pane_server(lazysh_agent::pane_server())
+                                .observe_tmux_startup()
+                        }),
                     )
                 } else {
                     (

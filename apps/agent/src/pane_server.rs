@@ -72,13 +72,21 @@ fn label<'a>(env: &'a str, kind: &str) -> Option<&'a str> {
     let mut parts = env.rsplitn(3, ',');
     let (session, pid, path) = (parts.next()?, parts.next()?, parts.next()?);
     let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !number(session) || !number(pid) {
+        return None;
+    }
+    socket_label(path, kind)
+}
+
+pub(crate) fn socket_label<'a>(path: &'a str, kind: &str) -> Option<&'a str> {
+    let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let (directory, label) = path.rsplit_once('/')?;
     let uid = directory
         .rsplit('/')
         .next()?
         .strip_prefix(kind)?
         .strip_prefix('-')?;
-    (number(session) && number(pid) && number(uid) && valid_label(label)).then_some(label)
+    (number(uid) && valid_label(label)).then_some(label)
 }
 
 #[cfg(test)]

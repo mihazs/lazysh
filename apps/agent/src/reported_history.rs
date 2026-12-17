@@ -10,7 +10,31 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS claude_reported_hist
     session_id TEXT PRIMARY KEY, path TEXT, pane_id TEXT,
     updated_at INTEGER NOT NULL, ambiguous INTEGER NOT NULL CHECK(ambiguous IN (0,1)));
 CREATE TABLE IF NOT EXISTS reported_history_references (
-    session_id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, path TEXT NOT NULL);";
+    session_id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, path TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS claude_reported_startups (
+    session_id TEXT PRIMARY KEY, pane_id TEXT NOT NULL, pane_server TEXT NOT NULL,
+    server_instance TEXT NOT NULL, pid INTEGER NOT NULL, start_time INTEGER NOT NULL,
+    uid INTEGER NOT NULL, eligible INTEGER NOT NULL CHECK(eligible IN (0,1)), observed_at INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0 CHECK(claimed IN (0,1)));";
+
+/// Private evidence of a top-level Claude startup tied to one live tmux pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TmuxStartupScope {
+    pub(crate) pane_id: String,
+    pub(crate) pane_server: String,
+    pub(crate) server_instance: String,
+    pub(crate) process: live_agents::ProcessIdentity,
+}
+
+impl TmuxStartupScope {
+    fn valid(&self) -> bool {
+        pane_server::valid_pane(&self.pane_id)
+            && pane_server::valid(&self.pane_server)
+            && self.pane_server.starts_with("tmux:")
+            && lazysh_common::valid_sha256(&self.server_instance)
+            && self.process.pid > 1
+            && (1..=i64::MAX as u64).contains(&self.process.start_time)
+    }
+}
 
 #[derive(Debug)]
 pub struct ReportedSource {
@@ -20,6 +44,9 @@ pub struct ReportedSource {
     /// The agent the hook belongs to and the multiplexer server of its pane, which a pane id alone does not name.
     agent: &'static str,
     pane_server: Option<String>,
+    session_start: bool,
+    startup: bool,
+    startup_scope: Option<TmuxStartupScope>,
 }
 
 impl ReportedSource {
@@ -27,6 +54,34 @@ impl ReportedSource {
     pub fn with_pane_server(mut self, server: Option<String>) -> Self {
         self.pane_server = server.filter(|_| self.pane_id.is_some());
         self
+    }
+
+    /// Capture the scoped association at hook time, even when there is no lifecycle event.
+    pub fn observe_tmux_startup(mut self) -> Self {
+        if self.session_start {
+            self.startup_scope = self.scope(
+                crate::pane_server_instance(),
+                live_agents::hook_process(self.agent),
+            );
+        }
+        self
+    }
+
+    fn scope(
+        &self,
+        instance: Option<String>,
+        process: Option<live_agents::ProcessIdentity>,
+    ) -> Option<TmuxStartupScope> {
+        if !self.session_start {
+            return None;
+        }
+        let scope = TmuxStartupScope {
+            pane_id: self.pane_id.clone()?,
+            pane_server: self.pane_server.clone()?,
+            server_instance: instance?,
+            process: process?,
+        };
+        scope.valid().then_some(scope)
     }
 
     /// The agent's own title of this session, read from the transcript the hook named; none for an agent
@@ -142,6 +197,12 @@ pub fn read_hook(
                     _ => "Grok Build",
                 },
                 pane_server: None,
+                session_start: matches!(agent, Agent::Claude)
+                    && payload["hook_event_name"] == "SessionStart",
+                startup: matches!(agent, Agent::Claude)
+                    && payload["hook_event_name"] == "SessionStart"
+                    && payload["source"] == "startup",
+                startup_scope: None,
             })
     } else {
         None
@@ -156,6 +217,7 @@ pub(crate) fn retain(connection: &Connection, now: DateTime<Utc>) -> Result<()> 
     )?;
     connection.execute("DELETE FROM claude_reported_history WHERE rowid NOT IN (SELECT rowid FROM claude_reported_history ORDER BY updated_at DESC,rowid DESC LIMIT 100)", [])?;
     connection.execute("DELETE FROM reported_history_references WHERE session_id NOT IN (SELECT session_id FROM claude_reported_history)", [])?;
+    connection.execute("DELETE FROM claude_reported_startups WHERE session_id NOT IN (SELECT session_id FROM claude_reported_history)", [])?;
     Ok(())
 }
 
@@ -189,6 +251,25 @@ pub(crate) fn insert(
             }
         }
     }
+    if let Some(scope) = &source.startup_scope {
+        // First scope wins for this session id. A replay from another process
+        // cannot transfer the association or make an old reference writable.
+        transaction.execute(
+            "INSERT INTO claude_reported_startups(session_id,pane_id,pane_server,server_instance,pid,start_time,uid,eligible,observed_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+             ON CONFLICT(session_id) DO UPDATE SET eligible=0 WHERE excluded.eligible=0",
+            params![
+                source.session_id,
+                scope.pane_id,
+                scope.pane_server,
+                scope.server_instance,
+                scope.process.pid,
+                scope.process.start_time as i64,
+                scope.process.uid,
+                source.startup && source.path.is_some(),
+                now.timestamp_millis()
+            ],
+        )?;
+    }
     // A conflict stays ambiguous for its retained lifetime, even if another
     // event repeats the original path. Never choose a guessed latest source.
     transaction.execute("INSERT INTO claude_reported_history(session_id,path,pane_id,updated_at,ambiguous) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(session_id) DO UPDATE SET path=CASE WHEN ambiguous=0 AND path=excluded.path THEN path ELSE NULL END,pane_id=CASE WHEN ambiguous=0 AND path=excluded.path THEN excluded.pane_id ELSE NULL END,ambiguous=CASE WHEN ambiguous=1 OR path IS NOT excluded.path THEN 1 ELSE 0 END,updated_at=excluded.updated_at", params![source.session_id, source.path, source.pane_id, now.timestamp_millis(), source.path.is_none()])?;
@@ -214,7 +295,169 @@ fn rewound_rollout(previous: &str, next: &str, session_id: &str) -> bool {
     matches!((rollout_name(previous), rollout_name(next)), (Some((before, old, _)), Some((after, new, true))) if old == session_id && new == session_id && after >= before && previous != next)
 }
 
+fn checked_reference_path(path: Option<String>) -> Result<PathBuf> {
+    let path = path.ok_or(Error::InvalidArgument)?;
+    valid_path(&path)
+        .then(|| PathBuf::from(path))
+        .ok_or(Error::InvalidEvent)
+}
+
 impl Store {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn startup_processes(
+        &mut self,
+        pane: &str,
+        instance: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<live_agents::ProcessIdentity>> {
+        retain(&self.connection, now)?;
+        let mut query = self.connection.prepare(
+            "SELECT DISTINCT pid,start_time,uid FROM claude_reported_startups
+             WHERE pane_id=?1 AND server_instance=?2 AND eligible=1 AND observed_at>=?3 LIMIT 100",
+        )?;
+        let rows = query.query_map(
+            params![
+                pane,
+                instance,
+                now.timestamp_millis().saturating_sub(RETENTION_MILLIS)
+            ],
+            live_agents::ProcessIdentity::from_store,
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    /// Resolve one startup for a caller that has just verified the selected tmux
+    /// pane and the live foreground agent generation on the companion host.
+    fn startup_session(
+        connection: &Connection,
+        scope: &TmuxStartupScope,
+        now: DateTime<Utc>,
+    ) -> Result<Option<(String, i64)>> {
+        if !scope.valid() {
+            return Err(Error::InvalidArgument);
+        }
+        retain(connection, now)?;
+        let mut query = connection.prepare(
+            "SELECT p.session_id,p.observed_at
+               FROM claude_reported_startups p
+               JOIN claude_reported_history h USING (session_id)
+              WHERE p.pane_id=?1 AND p.pane_server=?2 AND p.server_instance=?3
+                AND p.pid=?4 AND p.start_time=?5 AND p.uid=?6
+                AND h.pane_id=p.pane_id AND h.ambiguous=0 AND p.eligible=1
+                AND NOT EXISTS (
+                    SELECT 1 FROM claude_reported_startups other
+                    WHERE other.session_id!=p.session_id AND other.pane_id=p.pane_id
+                      AND other.server_instance=p.server_instance AND other.pid=p.pid
+                      AND other.start_time=p.start_time AND other.uid=p.uid
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM sessions s
+                    LEFT JOIN session_pane_server n USING (agent,session_id)
+                    LEFT JOIN session_pane_server_instance i USING (agent,session_id)
+                    LEFT JOIN session_process x USING (agent,session_id)
+                    WHERE (s.session_id=p.session_id AND (
+                        s.agent!='Claude Code' OR s.pane_id IS NOT p.pane_id
+                        OR n.server IS NOT p.pane_server OR i.instance IS NOT p.server_instance
+                        OR x.pid IS NOT p.pid OR x.start_time IS NOT p.start_time OR x.uid IS NOT p.uid
+                    )) OR (s.session_id!=p.session_id AND s.pane_id=p.pane_id
+                        AND (i.instance=p.server_instance
+                             OR (i.instance IS NULL AND n.server IS p.pane_server)))
+                )
+              LIMIT 2",
+        )?;
+        let mut rows = query.query(params![
+            scope.pane_id,
+            scope.pane_server,
+            scope.server_instance,
+            scope.process.pid,
+            scope.process.start_time as i64,
+            scope.process.uid
+        ])?;
+        let first = rows
+            .next()?
+            .map(|row| Ok::<_, rusqlite::Error>((row.get(0)?, row.get(1)?)))
+            .transpose()?;
+        Ok(if rows.next()?.is_none() { first } else { None })
+    }
+
+    /// The scoped startup and the subsequent lifecycle report share the opaque
+    /// reference, so promotion keeps the same conversation identity.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn reported_startup_reference(
+        &mut self,
+        scope: &TmuxStartupScope,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Value>> {
+        Self::startup_session(&self.connection, scope, now)?
+            .map(|(id, observed_at)| {
+                let mut reply = self.reported_history_reference(&id, now)?;
+                if reply["status"] != "available" {
+                    return Ok(None);
+                }
+                reply["reportedAt"] = json!(DateTime::from_timestamp_millis(observed_at)
+                    .ok_or(Error::InvalidEvent)?
+                    .to_rfc3339_opts(SecondsFormat::Millis, true));
+                Ok(Some(reply))
+            })
+            .transpose()
+            .map(Option::flatten)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn claim_startup(
+        &mut self,
+        scope: &TmuxStartupScope,
+        reference: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some((id, _)) = Self::startup_session(&transaction, scope, now)? else {
+            return Ok(false);
+        };
+        // Admit one attempt across connections. A competing hook promotion or
+        // another connection's attempt prevents this write even after lookup.
+        let count = transaction.execute(
+            "UPDATE claude_reported_startups AS p SET claimed=1
+             WHERE p.session_id=?1 AND p.eligible=1 AND p.claimed=0
+               AND EXISTS (
+                   SELECT 1 FROM reported_history_references r
+                   JOIN claude_reported_history h ON h.session_id=r.session_id AND h.path=r.path
+                   WHERE r.session_id=p.session_id AND r.token=?2 AND h.ambiguous=0
+                     AND h.pane_id=p.pane_id
+               )
+               AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.session_id=p.session_id)",
+            params![id, reference],
+        )?;
+        transaction.commit()?;
+        Ok(count == 1)
+    }
+
+    /// The ordinary reference reader still requires a lifecycle row. Before that,
+    /// a startup token can only be read against the exact verified scope.
+    pub(crate) fn reported_startup_reference_path(
+        &mut self,
+        token: &str,
+        scope: &TmuxStartupScope,
+        now: DateTime<Utc>,
+    ) -> Result<PathBuf> {
+        let (id, _) =
+            Self::startup_session(&self.connection, scope, now)?.ok_or(Error::InvalidArgument)?;
+        let path: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT r.path FROM reported_history_references r
+             JOIN claude_reported_history h ON h.session_id=r.session_id AND h.path=r.path
+             WHERE r.session_id=?1 AND r.token=?2 AND h.ambiguous=0",
+                params![id, token],
+                |row| row.get(0),
+            )
+            .optional()?;
+        checked_reference_path(path)
+    }
+
     /// The reported conversation as an opaque reference instead of its host path. A report keeps its
     /// reference until its path changes, so repeated lookups return the same one.
     pub fn reported_history_reference(&mut self, id: &str, now: DateTime<Utc>) -> Result<Value> {
@@ -252,11 +495,7 @@ impl Store {
         retain(&self.connection, now)?;
         // The agent session must be unique, as the client requires before it binds one.
         let path: Option<String> = self.connection.query_row("SELECT r.path FROM reported_history_references r JOIN claude_reported_history h ON h.session_id=r.session_id AND h.path=r.path AND h.ambiguous=0 WHERE r.token=?1 AND (SELECT count(*) FROM sessions s WHERE s.session_id=r.session_id)=1 AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id=r.session_id AND s.agent=?2)", params![token, label], |row| row.get(0)).optional()?;
-        let path = path.ok_or(Error::InvalidArgument)?;
-        if !valid_path(&path) {
-            return Err(Error::InvalidEvent);
-        }
-        Ok(PathBuf::from(path))
+        checked_reference_path(path)
     }
 
     pub fn reported_history(&mut self, id: &str, now: DateTime<Utc>) -> Result<Value> {
@@ -278,6 +517,9 @@ impl Store {
                     pane_id: pane,
                     agent: "",
                     pane_server: None,
+                    session_start: false,
+                    startup: false,
+                    startup_scope: None,
                 };
                 source.validate()?;
                 response["status"] = json!("available");
@@ -513,6 +755,163 @@ mod tests {
             store.reported_history("same", later).unwrap()["path"],
             second["transcript_path"]
         );
+    }
+
+    fn scope(server: char, process_start: u64) -> TmuxStartupScope {
+        TmuxStartupScope {
+            pane_id: "%7".into(),
+            pane_server: "tmux:default".into(),
+            server_instance: server.to_string().repeat(64),
+            process: live_agents::ProcessIdentity {
+                pid: 42,
+                start_time: process_start,
+                uid: 1000,
+            },
+        }
+    }
+
+    fn ingest_scoped(
+        store: &mut Store,
+        payload: &Value,
+        at: DateTime<Utc>,
+        scope: &TmuxStartupScope,
+    ) {
+        let (mut event, source) = read_hook(
+            serde_json::to_vec(payload).unwrap().as_slice(),
+            Agent::Claude,
+            Some(&scope.pane_id),
+        )
+        .unwrap();
+        let source = source.map(|source| {
+            let mut source = source.with_pane_server(Some(scope.pane_server.clone()));
+            source.startup_scope =
+                source.scope(Some(scope.server_instance.clone()), Some(scope.process));
+            source
+        });
+        if let Some(event) = &mut event {
+            event.pane_server = Some(scope.pane_server.clone());
+            event.pane_server_instance = Some(scope.server_instance.clone());
+            event.process = Some(scope.process);
+        }
+        store
+            .ingest_with_reported_history(
+                event.as_ref(),
+                source.as_ref(),
+                at,
+                crate::notification_policy::Admission::Queue,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn fresh_claude_startup_reference_opens_the_exact_empty_conversation() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let path = directory.path().join("not-written.jsonl");
+        let now = Utc::now();
+        let scope = scope('a', 1);
+        let mut payload = hook("fresh", json!(&path));
+        payload["hook_event_name"] = json!("SessionStart");
+        payload["source"] = json!("startup");
+        ingest_scoped(&mut store, &payload, now, &scope);
+        assert!(store.snapshot(100, now).unwrap().sessions.is_empty());
+        let reference = store
+            .reported_startup_reference(&scope, now)
+            .unwrap()
+            .unwrap();
+        let token = reference["reference"].as_str().unwrap();
+        assert!(reference.get("path").is_none());
+        assert_eq!(
+            store
+                .reported_startup_reference_path(token, &scope, now)
+                .unwrap(),
+            path
+        );
+        assert!(store
+            .reported_reference_path(token, transcript::TranscriptAgent::Claude, now)
+            .is_err());
+        #[cfg(target_os = "linux")]
+        {
+            assert!(store.claim_startup(&scope, token, now).unwrap());
+            let mut second = Store::open(directory.path()).unwrap();
+            assert!(!second.claim_startup(&scope, token, now).unwrap());
+        }
+        let later = now + chrono::Duration::milliseconds(2);
+        ingest_scoped(&mut store, &hook("fresh", json!(&path)), later, &scope);
+        assert_eq!(
+            store
+                .reported_startup_reference(&scope, later)
+                .unwrap()
+                .unwrap()["reportedAt"],
+            reference["reportedAt"]
+        );
+        assert_eq!(store.snapshot(100, now).unwrap().sessions.len(), 1);
+        assert_eq!(
+            store
+                .reported_startup_reference(&scope, now)
+                .unwrap()
+                .unwrap()["reference"],
+            token
+        );
+        assert_eq!(
+            store
+                .reported_reference_path(token, transcript::TranscriptAgent::Claude, now)
+                .unwrap(),
+            path
+        );
+    }
+
+    #[test]
+    fn startup_scope_rejects_same_pane_different_server_process_replay_and_clear() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let now = Utc::now();
+        let old = scope('a', 1);
+        let replacement = scope('a', 2);
+        let foreign = scope('b', 1);
+        let startup = |id: &str, source: &str| {
+            json!({"hook_event_name":"SessionStart","source":source,
+            "session_id":id,"transcript_path":directory.path().join(format!("{id}.jsonl")),"cwd":"/owned"})
+        };
+        ingest_scoped(&mut store, &startup("a", "startup"), now, &old);
+        ingest_scoped(&mut store, &startup("b", "startup"), now, &foreign);
+        let reference = store
+            .reported_startup_reference(&old, now)
+            .unwrap()
+            .unwrap();
+        let token = reference["reference"].as_str().unwrap();
+        assert_eq!(reference["sessionId"], "a");
+        assert_eq!(
+            store
+                .reported_startup_reference(&foreign, now)
+                .unwrap()
+                .unwrap()["sessionId"],
+            "b"
+        );
+        for other in [&foreign, &replacement] {
+            assert!(store
+                .reported_startup_reference_path(token, other, now)
+                .is_err());
+        }
+        // Same path and session id replayed from a replacement process cannot transfer authority.
+        ingest_scoped(&mut store, &startup("a", "startup"), now, &replacement);
+        assert!(store
+            .reported_startup_reference(&replacement, now)
+            .unwrap()
+            .is_none());
+        ingest_scoped(&mut store, &startup("after-clear", "clear"), now, &old);
+        ingest_scoped(&mut store, &startup("a", "startup"), now, &old);
+        assert!(store
+            .reported_startup_reference(&old, now)
+            .unwrap()
+            .is_none());
+        assert!(store
+            .reported_startup_reference_path(token, &old, now)
+            .is_err());
+        assert!(store
+            .reported_startup_reference(&foreign, now + chrono::Duration::days(8))
+            .unwrap()
+            .is_none());
     }
 
     #[test]

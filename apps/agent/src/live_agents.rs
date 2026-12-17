@@ -22,6 +22,16 @@ pub struct ProcessIdentity {
     pub uid: u32,
 }
 
+impl ProcessIdentity {
+    pub(crate) fn from_store(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            pid: row.get(0)?,
+            start_time: row.get::<_, i64>(1)? as u64,
+            uid: row.get(2)?,
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveAgents {
@@ -99,9 +109,13 @@ pub(crate) mod linux {
     use super::{LiveAgent, LiveAgents, ProcessIdentity};
     use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
 
+    #[derive(Clone, Debug, PartialEq, Eq)]
     struct Stat {
         state: char,
         parent: u32,
+        pgrp: u32,
+        tty: u64,
+        foreground: i32,
         start: u64,
     }
 
@@ -110,10 +124,16 @@ pub(crate) mod linux {
         let mut fields = stat.rsplit_once(") ")?.1.split_whitespace();
         let state = fields.next()?.chars().next()?;
         let parent = fields.next()?.parse().ok()?;
-        let start = fields.nth(17)?.parse().ok()?;
+        let pgrp = fields.next()?.parse().ok()?;
+        let tty = fields.nth(1)?.parse::<i64>().ok()? as u64;
+        let foreground = fields.next()?.parse().ok()?;
+        let start = fields.nth(13)?.parse().ok()?;
         Some(Stat {
             state,
             parent,
+            pgrp,
+            tty,
+            foreground,
             start,
         })
     }
@@ -166,6 +186,56 @@ pub(crate) mod linux {
         claim.uid == uid
             && recognize(&root.join(claim.pid.to_string()), uid)
                 .is_some_and(|(label, found)| label == agent && found.start == claim.start_time)
+    }
+
+    /// Verify a live Claude hook ancestor as a foreground descendant of the
+    /// exact tmux pane root. The root can be Claude itself or an owned wrapper.
+    pub fn tmux_claude(
+        root: &Path,
+        uid: u32,
+        claim: &ProcessIdentity,
+        pane_pid: u32,
+        pane_tty: &str,
+    ) -> Option<u64> {
+        if claim.uid != uid || pane_pid <= 1 {
+            return None;
+        }
+        let chain = || {
+            let process = root.join(claim.pid.to_string());
+            let (label, agent) = recognize(&process, uid)?;
+            if label != "Claude Code"
+                || agent.start != claim.start_time
+                || matches!(agent.state, 'T' | 't')
+                || i32::try_from(agent.pgrp).ok() != Some(agent.foreground)
+                || agent.pgrp == 0
+                || lazysh_common::tty_device(agent.tty).as_deref() != Some(pane_tty)
+            {
+                return None;
+            }
+            let mut result = vec![(claim.pid, agent.start, agent.parent)];
+            let mut pid = claim.pid;
+            for _ in 0..32 {
+                if pid == pane_pid {
+                    return Some(result);
+                }
+                pid = result.last()?.2;
+                if pid <= 1 || result.iter().any(|entry| entry.0 == pid) {
+                    return None;
+                }
+                let path = root.join(pid.to_string());
+                if fs::metadata(&path).ok()?.uid() != uid {
+                    return None;
+                }
+                let next = stat(&path)?;
+                if matches!(next.state, 'Z' | 'X') {
+                    return None;
+                }
+                result.push((pid, next.start, next.parent));
+            }
+            None
+        };
+        let first = chain()?;
+        (chain()? == first).then(|| first.last().unwrap().1)
     }
 
     fn provider(command: &[u8]) -> Option<&'static str> {
@@ -611,6 +681,46 @@ pub(crate) mod tests {
         }
         let uid = fs::metadata(root.path()).unwrap().uid();
         (root, uid)
+    }
+
+    #[test]
+    fn foreground_claude_must_belong_to_the_exact_live_tmux_pane_root() {
+        use super::linux::tmux_claude;
+        let (root, uid) = proc_tree(&[
+            (10, 1, 'S', b"/bin/bash\0", 700),
+            (20, 10, 'S', b"/bin/claude\0", 800),
+            (30, 1, 'S', b"/bin/bash\0", 700),
+        ]);
+        let change = |group, foreground, start| {
+            fs::write(
+                root.path().join("20/stat"),
+                format!(
+                    "20 (x) S 10 {group} 10 34817 {foreground} {} {start}",
+                    vec!["0"; 13].join(" ")
+                ),
+            )
+            .unwrap()
+        };
+        let claim = ProcessIdentity {
+            pid: 20,
+            start_time: 800,
+            uid,
+        };
+        change(10, 10, 800);
+        assert_eq!(
+            tmux_claude(root.path(), uid, &claim, 10, "pts/1"),
+            Some(700)
+        );
+        assert_eq!(
+            tmux_claude(root.path(), uid, &claim, 20, "pts/1"),
+            Some(800)
+        );
+        assert_eq!(tmux_claude(root.path(), uid, &claim, 30, "pts/1"), None);
+        assert_eq!(tmux_claude(root.path(), uid, &claim, 10, "pts/2"), None);
+        change(10, 12, 800);
+        assert_eq!(tmux_claude(root.path(), uid, &claim, 10, "pts/1"), None);
+        change(10, 10, 801);
+        assert_eq!(tmux_claude(root.path(), uid, &claim, 10, "pts/1"), None);
     }
 
     #[test]

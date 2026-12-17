@@ -70,6 +70,13 @@ may also lag the hook event. Subagent metadata is not used for this shortcut.
 Ingest does not open a transcript, store prompts/tool arguments/content or send
 the path through lifecycle snapshots, notifications or relay publishing.
 
+On a Linux tmux host, a top-level Claude Code startup report can open an empty
+Agent view before the first prompt. The companion checks the attached tmux
+server and pane against the live foreground Claude process. This scoped report
+lets Agent view read the empty conversation while keeping startup out of the
+ordinary lifecycle snapshot. The first Send requires fresh evidence and uses
+one startup claim.
+
 Metadata lives in a separate additive table in the existing private SQLite store,
 under the existing bootstrap, transaction and filesystem admission mechanisms.
 The frozen lifecycle table and older positional writers remain compatible. At

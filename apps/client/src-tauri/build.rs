@@ -323,6 +323,7 @@ fn main() {
         "agent_reported_history",
         "agent_relay_resolve",
         "agent_reported_history_reference",
+        "agent_reported_startup",
         "agent_reported_conversation",
         "install_companion",
         "install_companion_from_device",

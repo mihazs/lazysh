@@ -38,6 +38,7 @@ name = "deep_link_manifest"
 path = "../../../packages/deep-link-vendor/tests/manifest.rs"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 lazysh-account-usage = { path = "../../../packages/account-usage" }
 tauri-plugin-lazysh-display-idle = { path = "../../../packages/display-idle" }
 lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review", "acp-form"] }

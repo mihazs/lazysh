@@ -3266,3 +3266,117 @@ it('rejects an unsolicited Antigravity resume receipt',async()=>{
   expect(screen.getByRole('alert')).toBeTruthy();
   expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
 });
+
+describe('a pane-scoped Claude startup',()=>{
+  const sessionId='55a7bd46-3b79-4e5c-88aa-12c856f17436';
+  function startupHost(){
+    const state={lifecycle:false,ordinaryReference:reference,reportOffline:false,paneCommand:'claude',destination:{...tmuxChatSnapshot.destination},witnessPane:tmuxChatSnapshot.destination.paneId,replaceDuringRead:false,refuseInput:false,noWitness:false};
+    const reportedAt='2026-11-09T10:00:00Z';
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='tmux_chat'){
+        const {action}=args as {action:{kind:string}};
+        if(action.kind==='snapshot')return {...tmuxChatSnapshot,paneCommand:state.paneCommand,destination:state.destination};
+        if(action.kind==='input'&&state.refuseInput)throw new Error('Unconfirmed write');
+        return tmuxChatReply(command,args);
+      }
+      if(command==='agent_snapshot'){
+        if(state.reportOffline)throw new Error('Report read unavailable');
+        return {schemaVersion:1,sessions:state.lifecycle?[{...row('Claude Code',state.destination.paneId,'done'),sessionId}]:[]};
+      }
+      if(command==='agent_reported_startup')return state.noWitness ? {schemaVersion:1,status:'missing'} : {schemaVersion:1,status:'available',sessionId,reference,paneId:state.witnessPane,reportedAt,
+        destination:{...state.destination,paneId:state.witnessPane}};
+      if(command==='agent_reported_history_reference')return {schemaVersion:1,status:'available',sessionId,reference:state.ordinaryReference,paneId:state.destination.paneId,reportedAt:'2026-11-09T10:05:00Z'};
+      if(command==='agent_reported_conversation'){
+        if(state.replaceDuringRead){state.destination={...state.destination,paneId:'%4'};return page('claude',turn('Old request','Old answer'));}
+        return page('claude',state.lifecycle?turn('First request','First answer'):[]);
+      }
+      if(command==='agent_approvals')return {schemaVersion:1,requests:[]};
+      throw new Error(`Unexpected ${command}`);
+    });
+    return state;
+  }
+
+  it.each(['claude','bash'])('opens and promotes the scoped Claude conversation when tmux names %s',async paneCommand=>{
+    const state=startupHost();
+    state.paneCommand=paneCommand;
+    await mountTmux();
+    expect(screen.getByText('No messages yet')).toBeTruthy();
+    expect(screen.queryByText('No agent conversation for this terminal.')).toBeNull();
+    expect(screen.queryByRole('region',{name:'Sessions'})).toBeNull();
+    expect(calls('agent_reported_startup').length).toBeGreaterThanOrEqual(3);
+    expect(calls('agent_reported_conversation')).toEqual([{sessionId:'ssh',agent:'claude',reference,startup:true,inlineImages:true}]);
+    const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    fireEvent.change(draft,{target:{value:'Keep this draft'}});
+    draft.focus();draft.setSelectionRange(2,5);
+    state.lifecycle=true;
+    await advance(5000);
+    await advance(2000);
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(calls('agent_reported_conversation').at(-1)).toEqual({sessionId:'ssh',agent:'claude',reference,inlineImages:true});
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft).toMatchObject({value:'Keep this draft',selectionStart:2,selectionEnd:5});
+    expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+  });
+
+  it.each(['snapshot outage','wrong pane','no host proof'] as const)('does not read a startup conversation from %s',async failure=>{
+    const state=startupHost();
+    if(failure==='snapshot outage')state.reportOffline=true;
+    else if(failure==='wrong pane')state.witnessPane='%4';
+    else {state.paneCommand='bash';state.noWitness=true;}
+    await mountTmux();
+    expect(transcriptReads()).toEqual([]);
+    expect(calls('agent_reported_startup')).toHaveLength(failure==='snapshot outage'?0:1);
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+  });
+
+  it('discards an owned read when the pane changed before the verified page returns',async()=>{
+    const state=startupHost();
+    state.replaceDuringRead=true;
+    await mountTmux();
+    expect(calls('agent_reported_conversation')).toHaveLength(1);
+    expect(screen.queryByText('Old answer')).toBeNull();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+  });
+
+  it.each(['different reference','retired startup proof'] as const)('holds the draft when promotion has %s',async problem=>{
+    const state=startupHost();
+    await mountTmux();
+    const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    fireEvent.change(draft,{target:{value:'Owned startup draft'}});
+    if(problem==='different reference')state.ordinaryReference=nextReference;
+    else state.noWitness=true;
+    state.lifecycle=true;
+    await advance(5000);
+    await advance(3000);
+    expect(screen.getByText('Rechecking the conversation. You can keep editing your draft.')).toBeTruthy();
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(draft);
+    expect(draft.value).toBe('Owned startup draft');
+    expect(calls('agent_reported_conversation')).not.toContainEqual(expect.objectContaining({reference:nextReference}));
+    expect(screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'}).disabled).toBe(true);
+  });
+
+  it.each(['delivered','uncertain'] as const)('permits one explicit startup prompt, with no mirror or retry when %s',async outcome=>{
+    const state=startupHost();
+    state.refuseInput=outcome==='uncertain';
+    await mountTmux();
+    const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    const send=screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'});
+    const inputs=()=>calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input');
+    fireEvent.change(draft,{target:{value:'Native first prompt'}});
+    await advance(0);
+    expect(inputs()).toEqual([]);
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await advance(0);
+    expect(inputs()).toEqual([{sessionId:'ssh',action:expect.objectContaining({
+      input:{kind:'send',text:'Native first prompt'},source:{agent:'claude',path:reference,view:'conversation',inlineImages:false,startup:true},
+    })}]);
+    if(state.refuseInput)expect(draft.value).toBe('Native first prompt');
+    fireEvent.change(draft,{target:{value:'Keep the next draft'}});
+    await advance(0);
+    expect(send.disabled).toBe(true);
+    expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+    expect(inputs()).toHaveLength(1);
+  });
+});
