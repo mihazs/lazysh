@@ -2976,6 +2976,7 @@ export const english = {
   agentMirrorFailed: "Not mirrored: the terminal did not take the text.",
   agentMirrorSubmitUnverified: "Your draft is kept here. The agent’s input cannot be verified for a safe send yet.",
   agentMirrorStuck: "Not mirrored: the terminal's message box could not be emptied.",
+  agentMirrorUnverified: "Draft kept: the complete agent input could not be verified.",
   agentMirrorRetry: "Retry",
   agentMirrorSkipped: "Not mirrored: the terminal's message box holds other text than this draft.",
   agentComposerInsert: "Insert",
