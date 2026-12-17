@@ -372,6 +372,22 @@ it('shows a selected multiplexer preflight failure and closes its bootstrap with
   expect(mocks.api.attachMultiplexer).not.toHaveBeenCalled();
 });
 
+it('identifies unavailable managed Herdr with saved credentials and hides remote error text',async()=>{
+  mocks.api.listHosts.mockResolvedValue([{...host,defaultMultiplexer:{kind:'herdr',name:'work',backend:'managed'}}]);
+  mocks.invoke.mockImplementation(async command=>command==='has_credentials');
+  mocks.api.connect.mockResolvedValue({sessionId:'managed-unavailable-parent'});
+  mocks.api.attachDefaultMultiplexer.mockRejectedValue({kind:'herdr_managed_unavailable',message:'untrusted detail'});
+  const user=userEvent.setup();render(<App/>);
+  await user.click(await screen.findByRole('button',{name:'Connect to Home'}));
+  expect(await screen.findByLabelText('Use saved credentials')).toHaveProperty('checked',true);
+  await user.click(screen.getByRole('button',{name:'Connect'}));
+  const alert=await screen.findByRole('alert');
+  expect(alert.textContent).toContain('The managed Herdr is not installed or cannot be used on this host.');
+  expect(alert.textContent).not.toContain('untrusted detail');
+  expect(mocks.api.attachDefaultMultiplexer).toHaveBeenCalledOnce();
+  expect(mocks.api.adoptSession).not.toHaveBeenCalled();
+});
+
 it('persists and removes the host default without changing the saved transport',async()=>{
   mocks.api.listHosts.mockResolvedValue([{...host,transport:'et'}]);
   mocks.api.saveHost.mockImplementation(async value=>value);
