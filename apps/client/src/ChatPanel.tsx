@@ -52,7 +52,7 @@ import {AgentSearch,CopyButton,matchingIds,messageMarkdown,type Reading} from '.
 import {stepsBack} from './agentRewind';
 import {rewindNotes, useRewind} from './useRewind';
 import DialogDock from './AgentDialogDock';
-import {readDraft} from './agentDrafts';
+import {draftIsEmpty} from './agentDrafts';
 import {cachedConversation,conversationKey,rememberConversation} from './agentConversationCache';
 
 const plainPrompt=(message:Message)=>message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n');
@@ -315,6 +315,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const [completed, setCompleted] = useState(0);
   const messageList = useRef<HTMLDivElement>(null);
   const atLatestRef = useRef(true);
+  const observedListHeight = useRef<number | undefined>(undefined);
+  const latestScrollTop = useRef<number | undefined>(undefined);
   const [atLatest, setAtLatest] = useState(true);
   const [agent, setAgent] = useState<string>(bound?.agent ?? "claude");
   const [path, setPath] = useState(bound?.path ?? initialReported?.path ?? "");
@@ -507,7 +509,11 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   }
   function scrollToLatest() {
     atLatestRef.current = true; setAtLatest(true);
-    if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
+    const list = messageList.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+      latestScrollTop.current = list.scrollTop;
+    }
   }
   // Away from the newest page (after Jump to start), the newest messages have to be read back first.
   function jumpToLatest() {if (historyRef.current.newer) {scrollTo.current = 'bottom'; void read(true);} else scrollToLatest();}
@@ -587,6 +593,20 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(scrollTo.current==='top' && list){scrollTo.current=undefined;atLatestRef.current=false;setAtLatest(false);list.scrollTop=0;}
     else if(scrollTo.current==='bottom' && list && !historyRef.current.newer){scrollTo.current=undefined;scrollToLatest();}
   },[messages,stagedCache]);
+  useLayoutEffect(()=>{
+    const list=messageList.current;
+    if(!timeline || !shown || reading?.search || !list || typeof ResizeObserver==='undefined')return;
+    // Restoring the composer can shrink the timeline without changing any messages.
+    observedListHeight.current=list.clientHeight;
+    const observer=new ResizeObserver(()=>{
+      const next=list.clientHeight;
+      if(next===observedListHeight.current)return;
+      observedListHeight.current=next;
+      if(next && atLatestRef.current && !historyRef.current.newer)scrollToLatest();
+    });
+    observer.observe(list);
+    return()=>{observer.disconnect();observedListHeight.current=undefined;};
+  },[timeline,shown,reading?.search]);
   const [updated,setUpdated] = useState(Date.now);
   const readSubmission = useRef(submission);
   useEffect(() => {
@@ -862,7 +882,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     const result=await rewind.cancel(rewindRecovery,()=>currentRecoverySource.current===recoverySource&&access.current());
     return result?.ok===true;
   };
-  const editFrom = async (message: Message,stillCurrent?:()=>boolean) => {
+  const editFrom = async (message: Message,stillCurrent?:()=>boolean|Promise<boolean>) => {
     const text = plainPrompt(message);
     const steps = stepsBack(prompts, prompts.findIndex(prompt => prompt.id === message.id));
     if (steps < 0 || !text.trim() || composing.current) return;
@@ -1122,7 +1142,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {rewindPicker && nativeInput && <RewindChooser sessionId={sessionId} picker={rewindPicker}
         available={!!pickerProof} busy={rewind.busy}
         note={rewind.note && t(rewindNotes[rewind.note])} prompts={rewindChoices} onCancel={async()=>{if(!rewind.note||await recoverRewind())rewindPicker.close();}}
-        onConfirm={async message=>{const result=await editFrom(message,()=>!!pickerProof&&currentPickerProof.current===pickerProof&&!readDraft(rewindPicker.draftKey));if(result?.ok && result.same)rewindPicker.close();}}/>}
+        onConfirm={async message=>{const result=await editFrom(message,async()=>!!pickerProof&&await draftIsEmpty(rewindPicker.draftKey)&&currentPickerProof.current===pickerProof);if(result?.ok && result.same)rewindPicker.close();}}/>}
       {!rewindPicker && rewindHolding &&
         <DialogDock sessionId={sessionId} dialog={{id:'codex-rewind-recovery',title:t('agentRewind'),allowStop:false,
           status:rewind.busy?t('agentRewinding'):undefined,alert:rewind.note&&t(rewindNotes[rewind.note]),
@@ -1154,7 +1174,15 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {timeline && reading?.search && onReading && <AgentSearch messages={searchable} query={reading.query} list={messageList} onQuery={query => onReading({...reading, query})} onClose={() => onReading({...reading, search: false, query: ''})} />}
       <div ref={messageList} className={`chat-messages${followable ? ' chat-conversation-messages' : ''}`} role={followable ? 'region' : undefined} aria-label={followable ? t(recorded ? 'chatRecordedRegion' : 'chatConversation') : undefined} tabIndex={followable ? 0 : undefined} onScroll={() => {
         const element = messageList.current;
-        if (element) {const latest = element.scrollHeight - element.clientHeight - element.scrollTop <= 24; atLatestRef.current = latest; setAtLatest(latest);}
+        const jumpedTo = latestScrollTop.current;
+        latestScrollTop.current = undefined;
+        // A queued event from our own jump can arrive after the composer has resized the list.
+        // A resize can clamp the scroll position before the observer sees the new height.
+        const resizing = observedListHeight.current !== undefined && element?.clientHeight !== observedListHeight.current;
+        if (element && element.scrollTop !== jumpedTo && !(resizing && atLatestRef.current)) {
+          const latest = element.scrollHeight - element.clientHeight - element.scrollTop <= 24;
+          atLatestRef.current = latest; setAtLatest(latest);
+        }
       }}>
         {opened?.view === 'conversation' && <ChatHistoryEdge edge="top" root={messageList} more={history.older} first={messages.length > 0} busy={busy} loading={edges.loading === 'older'} paused={selecting} error={edges.older} revision={completed} onMore={loadOlder} />}
         {timeline ? renderedTurns.map((turn, index) => <section key={turn.key} data-anchor={turn.key} data-running={turnRunning && index === renderedTurns.length - 1 || undefined} className="agent-turn" aria-label={t('agentViewTurn')}>
@@ -1223,12 +1251,16 @@ function RewindChooser({sessionId,picker,available,busy,note,prompts,onConfirm,o
   const [choice,setChoice]=useState<{id:string;steps:number;text:string}>();
   const [draftHeld,setDraftHeld]=useState(false);
   const chosen=prompts.find(prompt=>prompt.message.id===choice?.id&&prompt.steps===choice.steps&&prompt.text===choice.text);
-  const hasDraft=()=>!!readDraft(picker.draftKey);
-  const blocked=!available||busy||!!note;
-  const confirm=()=>{
+  const [checking,setChecking]=useState(false);
+  const blocked=!available||busy||!!note||checking;
+  const confirm=async()=>{
     if(blocked||!chosen?.text.trim())return;
-    if(hasDraft()){setDraftHeld(true);return;}
-    setDraftHeld(false);void onConfirm(chosen.message);
+    setChecking(true);
+    try {
+      const empty=await draftIsEmpty(picker.draftKey);
+      setDraftHeld(!empty);
+      if(empty)await onConfirm(chosen.message);
+    } finally {setChecking(false);}
   };
   return <DialogDock sessionId={sessionId} dialog={{
     id:'codex-rewind-chooser',title:t('agentRewind'),allowStop:false,
@@ -1236,6 +1268,6 @@ function RewindChooser({sessionId,picker,available,busy,note,prompts,onConfirm,o
     options:prompts.filter(prompt=>prompt.text.trim()).map(({message,text,steps})=>({label:text,current:chosen?.message.id===message.id,disabled:blocked,onSelect:()=>{setChoice({id:message.id,steps,text});setDraftHeld(false);}})),
     status:busy?t('agentRewinding'):!available?t('agentRewindUnavailable'):undefined,
     alert:draftHeld?t('agentRewindDraft'):note,
-    actions:[{id:'cancel',label:t('appCancel'),disabled:busy,onClick:()=>void onCancel()},{id:'rewind',label:t('agentRewindEdit'),tone:'primary',disabled:blocked||!chosen?.text.trim(),onClick:confirm}]
+    actions:[{id:'cancel',label:t('appCancel'),disabled:busy||checking,onClick:()=>void onCancel()},{id:'rewind',label:t('agentRewindEdit'),tone:'primary',disabled:blocked||!chosen?.text.trim(),onClick:()=>void confirm()}]
   }}/>;
 }
