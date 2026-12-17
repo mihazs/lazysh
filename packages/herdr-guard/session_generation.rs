@@ -6,6 +6,67 @@ pub(crate) struct ProcessGeneration {
     pub(crate) start: u64,
 }
 
+#[derive(Debug)]
+pub(crate) struct SessionExitWatch(tokio::task::AbortHandle);
+
+impl Drop for SessionExitWatch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl SessionExitWatch {
+    pub(crate) fn start(
+        shell: u32,
+        process: ProcessGeneration,
+        pane_id: crate::layout::PaneId,
+        events: tokio::sync::mpsc::Sender<crate::events::AppEvent>,
+    ) -> Option<Self> {
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let task = runtime.spawn(async move {
+            process.wait_for_exit(shell).await;
+            let _ = events
+                .send(crate::events::AppEvent::ReportedCodexExit {
+                    pane_id,
+                    process,
+                    observed_at: std::time::Instant::now(),
+                })
+                .await;
+        });
+        Some(Self(task.abort_handle()))
+    }
+}
+
+impl ProcessGeneration {
+    #[cfg(target_os = "linux")]
+    fn exit_descriptor(self) -> Option<tokio::io::unix::AsyncFd<std::os::fd::OwnedFd>> {
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, self.pid, 0) };
+        if fd < 0 {
+            return None;
+        }
+        // Recheck the recorded generation after opening the kernel handle.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+        if crate::platform::process_start_token(self.pid) != Some(self.start) {
+            return None;
+        }
+        tokio::io::unix::AsyncFd::new(fd).ok()
+    }
+
+    async fn wait_for_exit(self, shell: u32) {
+        #[cfg(target_os = "linux")]
+        if let Some(fd) = self.exit_descriptor() {
+            if fd.readable().await.is_ok() {
+                return;
+            }
+        }
+        while crate::platform::live_pane_process_group(shell, self.pid, self.start).is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
+}
+
 pub(crate) fn foreground_generation(
     shell: u32,
     expected: crate::detect::Agent,

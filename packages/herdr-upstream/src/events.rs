@@ -108,6 +108,11 @@ pub enum AppEvent {
         process: crate::guarded_input::session_generation::ProcessGeneration,
         observed_at: Instant,
     },
+    ReportedCodexExit {
+        pane_id: PaneId,
+        process: crate::guarded_input::session_generation::ProcessGeneration,
+        observed_at: Instant,
+    },
     /// Hook-authoritative agent state was reported for a pane.
     HookStateReported {
         pane_id: PaneId,
