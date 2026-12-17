@@ -46,6 +46,8 @@ const withDanger = (agent: DialogAgent, screen: readonly string[], styled: reado
   return {kind: 'dialog', dialog: {...dialog, id: model.id, options: dialog.options.map((option, index) => model.options[index].danger === 'none' ? option : {...option, danger: model.options[index].danger as 'caution' | 'dangerous', ...model.id === 'update' && {installs: true as const}})}};
 };
 const same = (a: Lift, b: Lift) => a.kind === b.kind && (a.kind !== 'dialog' || b.kind !== 'dialog' || JSON.stringify(a.dialog) === JSON.stringify(b.dialog));
+// Both guarded backends limit a single pick to 30 arrow keys.
+const pickStep = 30;
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 type ScreenLift = {lift: Lift; rows: readonly string[]; source?: ScreenSource; agent?: string; sessionId?: string; readFailed?: true};
@@ -411,11 +413,28 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       return;
     }
     if (page && JSON.stringify(tapped.rows) !== JSON.stringify(before.rows)) {finish('stale'); return;}
-    // Paging stops at the first unseen row; choosing a model is a separate action.
-    const rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
-    if (rows !== 0) {
-      if (!await bound.answer({kind: 'pick', rows, enter: false, ...tapped.across ? {across: true} : {}, seen: tapped.rows})) {refused(); return;}
-      if (!await settles(page ? () => !onScreen() : () => highlightsChosen() || replaced)) {finish('notMoved'); return;}
+    // Paging stops at the first unseen row; selecting a row is a separate action.
+    let rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
+    const movedWindow = () => {const next = readLift(screen, agent); return next.kind === 'dialog' && next.dialog.title === before.title && !!next.dialog.listScroll && next.dialog.signature !== before.signature;};
+    while (rows !== 0) {
+      const step = Math.max(-pickStep, Math.min(pickStep, rows));
+      if (!await bound.answer({kind: 'pick', rows: step, enter: false, ...tapped.across ? {across: true} : {}, seen: tapped.rows})) {refused(); return;}
+      rows -= step;
+      if (rows === 0) {
+        if (!await settles(page ? movedWindow : () => highlightsChosen() || replaced)) {finish('notMoved'); return;}
+        break;
+      }
+      // A tall picker can require more than one guarded move. The intermediate highlight must still be in the original list.
+      const intermediate: number = tapped.highlighted + step;
+      const readIntermediate = (): LiftedDialog | undefined => {
+        const read = readLift(screen, agent);
+        return read.kind === 'dialog' && read.dialog.signature === before.signature && read.dialog.highlighted === intermediate ? read.dialog : undefined;
+      };
+      if (!await settles(() => !!readIntermediate())) {finish('notMoved'); return;}
+      if (!current() || !await guard()) {finish('stale'); return;}
+      tapped = readIntermediate();
+      if (!current() || !tapped) {finish('stale'); return;}
+      confirmed = tapped;
     }
     if (page || (tapped.statusTabs && target !== undefined)) {finish('idle'); return;}
     if (replaced) {finish('stale'); return;}
@@ -482,6 +501,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const unavailableNotes=!!blockingScreen&&!blockingSupported&&!blockingScreen.notes&&blockingScreen.confirmation===undefined;
   const hookEvents=dialog?.id==='claude-hook-events';
   const [listAbove, listBelow] = hookEvents ? ['agentPickerHookEventsAbove', 'agentPickerHookEventsBelow'] as const
+    : dialog?.id === 'release-notes' ? ['agentPickerVersionAbove', 'agentPickerVersionBelow'] as const
     : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
     : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
   const actions = [

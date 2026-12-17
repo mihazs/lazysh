@@ -1,0 +1,11 @@
+ scroll wheel is sending arrow keys … ▔
+   Release notes
+
+   Select a version to view its
+   notes.
+
+
+@rows claude-2.1.326-release-notes-wide 7-28
+     ↓ 56 more
+
+   Enter to view · Esc to close
