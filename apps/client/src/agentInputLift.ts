@@ -19,7 +19,7 @@ const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly
 /** Rows the agent may draw below the box: its mode line, a status line of the host, a warning. */
 const belowBox = 3;
 /** The row length (columns) of a printable-ASCII/Latin row is its string length; anything else could take two columns. */
-const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+|\[Pasted ~\d+ lines\]/;
+const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+|\[Pasted ~\d+ lines\]|\[Pasted Content \d+ chars\]/;
 /** The top rule while a history entry is recalled with Up (`─── History 2/2 ───…`), and the hint Claude Code draws for a long box. */
 const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
 const editorHint = /\s*ctrl\+g to edit in\b.*$/;
@@ -137,4 +137,70 @@ export function claudeBoxViewport(screen:ScreenSource):{columns:number;rows:numb
   const {length,rows}=screen.viewport();
   const found=ruledBox((screen.readRows?.(length-rows,rows)??[]).map(row=>row.trimEnd()));
   return found?.width?{columns:found.width,rows:Math.min(20,Math.max(0,rows-4))}:undefined;
+}
+
+/** Candidate normal empty editor; the host checks style, cursor, program and the exact block again before committing a streamed prompt. */
+export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|'Codex'): readonly string[]|undefined {
+  const {length,rows}=screen.viewport(), start=length-rows;
+  const raw=screen.readRows?.(start,rows)??[];
+  const profile=profiles[agent], columns=screen.size?.().columns;
+  if(readInputBox(agent,raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),columns).box.kind!=='empty')return;
+  const lines=raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd());
+  const ruled=ruledBox(lines), found=ruled??(profile.bare?bareBox(lines,profile.mark,columns):undefined);
+  if(!found||found.history||found.rows.length!==1)return;
+  // The terminal display can include its own status bar; the host captures only pane rows.
+  const footer=raw[found.below]?.trim();
+  if(!footer)return;
+  let end=found.below+1;
+  if(agent==='Codex'){
+    const shortcuts=(row:string|undefined)=>row==='? for shortcuts'||row==='← for agents · ? for shortcuts';
+    if(!shortcuts(footer)){
+      if(!/^.+ · .+/.test(footer))return;
+      if(shortcuts(raw[end]?.trim()))end++;
+    }
+  }
+  return raw.slice(ruled?found.first-1:found.first,end);
+}
+
+
+/** The full visible current rejection editor; the character count is not hidden-text identity. */
+export type RejectedCodexInput=Readonly<{seen:readonly string[];provided:number;x:number;y:number;width:number}>;
+/** A real Codex rejection, not the app imposing a guessed size cap. Show only a matching visible count. */
+export function codexPromptLengthRefusal(screen:ScreenSource,provided:number):number|undefined{
+  const {length,rows}=screen.viewport(),raw=screen.readRows?.(length-rows,rows)??[];
+  const lines=raw.map(row=>row.trimEnd()),ruled=ruledBox(lines),columns=screen.size?.().columns;
+  return refusalLimit(lines,provided,ruled,ruled?.width)??refusalLimit(lines,provided,bareBox(lines,profiles.Codex.mark),columns,true);
+}
+function refusalLimit(lines:readonly string[],provided:number,box:Found|undefined,columns?:number,bare=false):number|undefined{
+  if(!box||box.history||box.rows.length!==1||box.rows[0]!==`› [Pasted Content ${provided} chars]`)return;
+  const before=lines.slice(0,box.first-(bare?0:1));
+  let last=before.length-1;
+  while(last>=0&&!before[last].trim())last--;
+  const warning=/^■ Message exceeds the maximum length of (\d+) characters \((\d+) provided\)\.$/;
+  const matches=before.flatMap((row,start)=>{
+    if(!row.trimStart().startsWith('■ '))return [];
+    let parts=[row.trim()];
+    for(let end=start;end<=last&&end-start<4;end++){
+      const match=parts.map(part=>warning.exec(part)).find(Boolean);
+      if(match)return [{match,end}];
+      const next=before[end+1]?.trim();
+      if(!next||next.startsWith('■ '))break;
+      // Only a full physical row can split a word; a shorter row always leaves a space.
+      parts=parts.flatMap(part=>[part+' '+next,...(columns===[...before[end]].length?[part+next]:[])]);
+    }
+    return [];
+  });
+  if(matches.length!==1||Number(matches[0].match[2])!==provided||bare&&matches[0].end!==last)return;
+  const limit=Number(matches[0].match[1]);
+  return Number.isSafeInteger(limit)&&limit>0&&limit<provided?limit:undefined;
+}
+/** Full physical viewport and caret for the user's explicit discard. The host independently verifies styles and current target.
+ * The visible token cannot identify its hidden text, even when its character count matches the earlier prompt. */
+export function rejectedCodexInput(screen:ScreenSource,provided:number):RejectedCodexInput|undefined{
+  const {length,rows}=screen.viewport(),size=screen.size?.(),cursor=screen.cursor?.();
+  if(!size||!cursor||size.rows!==rows||rows>100||size.columns>400)return;
+  const seen=screen.readRows?.(length-rows,rows).map(row=>row.trimEnd())??[];
+  const box=ruledBox(seen);
+  if(seen.length!==rows||!box||!refusalLimit(seen,provided,box)||cursor.y!==box.first||cursor.x<2||cursor.x>box.rows[0].length)return;
+  return {seen,provided,x:cursor.x,y:cursor.y,width:size.columns};
 }

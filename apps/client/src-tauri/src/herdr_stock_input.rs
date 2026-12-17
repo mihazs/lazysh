@@ -108,7 +108,11 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::NavigateBlockingQuestion { .. }
         | Input::ToggleBlockingNotes { .. }
         | Input::TypeBlockingNotes { .. }
-        | Input::SubmitMirroredPrompt { .. } => return None,
+        | Input::SubmitMirroredPrompt { .. }
+        | Input::StagePrompt { .. }
+        | Input::CommitPrompt { .. }
+        | Input::DiscardRejectedCodex { .. }
+        | Input::CancelPrompt {} => return None,
     };
     Some(format!(
         "herdr --session {} {rest}",

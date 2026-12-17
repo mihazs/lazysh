@@ -13,9 +13,9 @@ import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTermina
 import QuickTerminalOutput from './QuickTerminalOutput';
 import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {clearDraft,draftKey,flushDrafts,hydrateDrafts,readDraft,saveDraft,useDraftHydration,useDraftStorageFailure} from './agentDrafts';
+import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
-import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
+import ChatTerminalInput,{draftLimit,LONG_SEND_BYTES,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
 import type {AccessLease,bindProtectedInvoke} from './access';
 import {formatNumber,t,useUi} from './i18n/core';
@@ -29,10 +29,12 @@ import type {AgentRoster} from './agentSession';
 import {mentionAt,mentionText} from './agentFileMention';
 import {useAgentFileSuggestions} from './useAgentFileSuggestions';
 import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendReceipt';
+import {streamReceipt as makeStreamReceipt,streamRuntimeMatches,streamSettled,type StoredStreamReceipt,type StreamIdentity} from './agentStreamReceipt';
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
-import {mirrorMayContainDraft,settleMirror,useInputMirror} from './useInputMirror';
-import {claudeMirroredPromptSeen,readScreenBox} from './agentInputLift';
+import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,useInputMirror} from './useInputMirror';
+import {claudeMirroredPromptSeen,codexPromptLengthRefusal,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
+import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import {useComposerExpand} from './useComposerExpand';
 import {stopWanted,useStopVisible} from './useStopVisible';
 import {usePromptSuggestion} from './usePromptSuggestion';
@@ -41,7 +43,7 @@ import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
-export type ComposerProof={kind:'tmux'|'rmux';paneId:string}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
+export type ComposerProof={kind:'tmux'|'rmux';paneId:string;serverInstance?:string}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
 /** Legacy staging targets the separately bounded terminal draft, not this composer. */
 const LIMIT=65536;
 /** The height of the field, in px, past which the draft is more than one line. */
@@ -50,6 +52,11 @@ const TALL=56;
 const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' ? true : 'paneId' in proof
   ? 'paneId' in destination && destination.paneId===proof.paneId
   : 'pane' in destination && destination.pane===proof.pane && destination.terminal===proof.terminal;
+
+function streamIdentity(source:TerminalSource|undefined,reference:boolean,proof:ComposerProof|undefined,destination:TerminalDestination|undefined):StreamIdentity|undefined {
+  if(!source || (source.agent!=='claude'&&source.agent!=='codex') || proof?.kind!=='tmux' || !destination || !('generation' in destination) || destination.paneId!==proof.paneId)return;
+  return {agent:source.agent,path:source.path,reference,...destination,serverInstance:proof.serverInstance??null};
+}
 
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
@@ -63,7 +70,7 @@ export default function AgentComposer(props:ComponentProps<typeof ReadyAgentComp
   </p>;
 }
 
-function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
   hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
@@ -73,6 +80,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
   prompts?:readonly string[];
   queuedPrompts?:readonly string[];
+  promptDigests?:PromptDigests;
   onSubmitted?:()=>void;
   /** The agent has a dialog open (an approval, a question, a plan or a menu): Enter would answer it, so nothing is typed into it. */
   holdSend?:boolean;
@@ -96,6 +104,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const stored=draftKey(hostId,conversation.agent,conversation.report?.sessionId??conversation.path);
   const [draft,setDraft]=useState(()=>readDraft(stored)?.text??'');
   const storageFailed=useDraftStorageFailure();
+  const [savedStream,setSavedStream]=useState<{key:string;receipt?:StoredStreamReceipt}>(()=>({key:stored,receipt:readDraft(stored)?.streamReceipt}));
+  const stream=savedStream.key===stored?savedStream.receipt:readDraft(stored)?.streamReceipt;
+  const streamDispatch=useRef<{key:string;id:string}|undefined>(undefined);
+  const [streamSaveFailed,setStreamSaveFailed]=useState(false);
+  const streamRevision=useRef(0);
   const revision=useRef(0),composing=useRef(false),current=useRef(key),storedKey=useRef(stored);
   const [compositionActive,setCompositionActive]=useState(false);
   const [attachmentOpen,setAttachmentOpen]=useState(false);
@@ -129,11 +142,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const wantCaret=useRef<number|undefined>(undefined);
   // Where the terminal's caret was in the text the mirror took: put once the draft shows that text (the draft changes a render later).
   const mirroredCaret=useRef<{text:string;at:number}|undefined>(undefined);
-  const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number;mirrored?:boolean;revision:number}>();
+  const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number;mirrored?:boolean;streamed?:boolean;revision:number}>();
   const [stopArmed,setStopArmed]=useState(false);
   // A recalled prompt is shown, not kept: the stored draft stays until the person edits.
   const edit=useCallback((next:string,keep=true)=>{
-    revision.current++;setDraft(next);setMirrorBlocked(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
+    revision.current++;setDraft(next);setStreamSaveFailed(false);setMirrorBlocked(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
     if(!next)clearDraft(storedKey.current);else if(keep && !composing.current)saveDraft(storedKey.current,{text:next});
   },[]);
   useEffect(()=>{
@@ -142,9 +155,10 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     return ()=>clearTimeout(timer);
   },[stopArmed]);
   useEffect(()=>{
-    current.current=key;storedKey.current=stored;revision.current++;composing.current=false;
-    setCompositionActive(false);setMirrorBlocked(false);setAttachmentOpen(false);setAttachmentOptions(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
-  },[key]);
+    current.current=key;storedKey.current=stored;revision.current++;streamRevision.current=revision.current;composing.current=false;
+    const saved=readDraft(stored);
+    setCompositionActive(false);setMirrorBlocked(false);setAttachmentOpen(false);setAttachmentOptions(false);setDraft(saved?.text??'');setReceipt(undefined);setSavedStream({key:stored,receipt:saved?.streamReceipt});setStreamSaveFailed(false);streamDispatch.current=undefined;setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
+  },[key,stored]);
   const attach=useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
@@ -183,8 +197,45 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const boxWriter=useMemo(()=>answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
-  const retainedMirror=receipt?.mirrored && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy || !!retainedMirror || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
+  const [recovered,setRecovered]=useState(false);
+  const [discardConfirmation,setDiscardConfirmation]=useState<{target:string;id:string;input:RejectedCodexInput}>();
+  const [discardAttempt,setDiscardAttempt]=useState<string>();
+  const discardFlight=useRef(false);
+  useEffect(()=>{setRecovered(false);setDiscardConfirmation(undefined);setDiscardAttempt(undefined);},[key,stored]);
+  const heldStream=!!stream;
+  useEffect(()=>{if(stream)markMirrorDraftRisk(key);},[stream,key]);
+  const commitContext=useRef({key,stored,source,reference:conversation.reference===true,proof,draft,text,promptDigests,queueCount:queuedPrompts.length});commitContext.current={key,stored,source,reference:conversation.reference===true,proof,draft,text,promptDigests,queueCount:queuedPrompts.length};
+  const canReadRuntime=shown&&!!control?.ready&&access.current();
+  const runtime=useMemo(()=>streamIdentity(source,conversation.reference===true,proof,canReadRuntime?control?.destination:undefined),[source,conversation.reference,proofKey,canReadRuntime,control?.destination]);
+  async function beginCommit(digest:string,destination?:TerminalDestination):Promise<boolean> {
+    const sameBinding=()=>{
+      const context=commitContext.current;
+      return context.key===key&&context.stored===stored&&JSON.stringify(context.proof)===proofKey&&context.source===source&&context.reference===(conversation.reference===true);
+    };
+    const next=commitContext.current;
+    if(!sameBinding())return false;
+    const identity=streamIdentity(next.source,next.reference,next.proof,destination);
+    let provided=0;for(const _ of next.text)provided++;
+    const pending=identity&&makeStreamReceipt(identity,digest,provided,next.promptDigests,next.queueCount);
+    if(!pending || !next.promptDigests.latest){setMirrorBlocked(true);return false;}
+    const sentRevision=revision.current;
+    const persisted=await beginStreamReceipt(stored,next.draft,pending);
+    if(!sameBinding()||current.current!==key||storedKey.current!==stored||revision.current!==sentRevision){
+      // This callback has not dispatched commit. Only its exact receipt may be cleared, even if a report moved it.
+      finishStreamReceipt(stored,pending.id);
+      if(storedKey.current!==stored)finishStreamReceipt(storedKey.current,pending.id);
+      setSavedStream(previous=>previous.receipt?.phase!=='unverified'&&previous.receipt?.id===pending.id?{key:previous.key}:previous);
+      if(current.current===key)setReceipt(previous=>previous?.streamed&&previous.phase==='pending'&&previous.text===next.text?{...previous,phase:'refused'}:previous);
+      return false;
+    }
+    if(!persisted){setStreamSaveFailed(true);return false;}
+    streamDispatch.current={key:stored,id:pending.id};streamRevision.current=sentRevision;
+    setSavedStream({key:stored,receipt:pending});markMirrorDraftRisk(key);return true;
+  }
+  const committingStream=heldStream&&!!streamDispatch.current&&receipt?.phase==='pending'&&!!control?.busy;
+  const retainedSend=(receipt?.mirrored||receipt?.streamed) && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
+  const retainedMirror=retainedSend && receipt?.mirrored;
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -193,14 +244,15 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const live=shown && !rechecking && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
-  const bytes=draftLimit(labels?.backend??'tmux',true);
+  const canStream=backend==='tmux'&&(conversation.agent==='claude'||conversation.agent==='codex');
+  const bytes=canStream?Infinity:draftLimit(labels?.backend??'tmux',true);
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
-  const blocked=problem?.key==='chatHerdrBlocked';
+  const blocked=problem?.key==='chatHerdrBlocked'||problem?.key==='chatTerminalStreamUnavailable';
   const retryDraftChanged=()=>!!receipt && (receipt.revision!==revision.current || receipt.text!==text);
   const canRetryCurrentDraft=()=>!blocked && !uncertainDraft && !retryDraftChanged();
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
-  const sendable=ready && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
@@ -282,12 +334,59 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const chips:PromptHistoryChips={open:historyOpen,canOlder:!(walking && walk.current.index===0),canNewer:walking,
     onList:()=>{setHistoryOpen(open=>!open);setSlashIndex(0);},onOlder:()=>move('older'),onNewer:()=>move('newer')};
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
-  const now=useNow(1000,receipt?.phase==='accepted');
-  const state=receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
+  const now=useNow(1000,receipt?.phase==='accepted'&&!heldStream);
+  const state=heldStream?undefined:receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
+  // A new exact digest after the captured frontier can settle even if the final host acknowledgement was lost.
+  useEffect(()=>{
+    // A composition's latest text is saved on compositionend. Do not unlock the old stored draft first.
+    if(composing.current || discardFlight.current || !stream || stream.phase==='unverified' || discardAttempt===stream.id || !streamSettled(stream,runtime,promptDigests,queuedPrompts.length))return;
+    const unchangedView=revision.current===streamRevision.current;
+    const cleared=finishStreamReceipt(stored,stream.id,true);
+    if(cleared===undefined)return;
+    if(receipt?.streamed)rememberPrompt(key,receipt.text);
+    if(cleared&&unchangedView){edit('');editor.dismiss();}
+    setReceipt(undefined);setSavedStream({key:stored});setRecovered(false);
+  },[stream,runtime,promptDigests,queuedPrompts.length,stored,key,receipt,edit,editor,compositionActive,discardAttempt]);
+  const [runtimeLimit,setRuntimeLimit]=useState<number>();
+  const [rejection,setRejection]=useState<RejectedCodexInput>();
+  useEffect(()=>{
+    if(!screen || agent!=='codex' || !stream || stream.phase==='unverified' || !streamRuntimeMatches(stream,runtime)){setRuntimeLimit(undefined);setRejection(undefined);return;}
+    const read=()=>{setRuntimeLimit(codexPromptLengthRefusal(screen,stream.provided));setRejection(rejectedCodexInput(screen,stream.provided));};
+    read();const sub=screen.subscribe(read,['output']);return()=>sub.dispose();
+  },[screen,agent,stream,runtime]);
   // A touch keyboard can keep the last word as an open composition that neither Send nor a compositionend ends: leaving the
   // field ends it, as a tap elsewhere does (#1840). Send then waits for the render that holds the committed draft.
   const submitAfterComposition=useRef<string|undefined>(undefined);
   const submissionTarget=JSON.stringify([key,proofKey,stock,zellij,source,labels?.backend]);
+  // The stable server instance must agree exactly if supplied; across generations streamRuntimeMatches
+  // also requires a positive instance. A connection-local generation suffices only when both omit it.
+  const recoveryTarget=JSON.stringify([submissionTarget,stored,runtime,stream?.phase==='accepted'?stream.id:null]);
+  const recoveryContext=useRef(recoveryTarget);recoveryContext.current=recoveryTarget;
+  useEffect(()=>setDiscardConfirmation(undefined),[recoveryTarget]);
+  const canDiscard=stream?.phase==='accepted'&&!!runtime&&streamRuntimeMatches(stream,runtime)&&stream.identity.serverInstance===runtime.serverInstance&&!!rejection&&!!control?.discardRejectedCodexInput&&!control.busy&&!holdSend&&discardAttempt!==stream.id;
+  function armDiscard(){
+    if(canDiscard&&stream?.phase==='accepted'&&rejection)setDiscardConfirmation({target:recoveryTarget,id:stream.id,input:rejection});
+  }
+  async function confirmDiscard(){
+    const confirmation=discardConfirmation;
+    setDiscardConfirmation(undefined);
+    if(!confirmation||!canDiscard||!screen||!control||!runtime||stream?.phase!=='accepted'||stream.id!==confirmation.id||confirmation.target!==recoveryTarget||discardFlight.current||composing.current)return;
+    discardFlight.current=true;setDiscardAttempt(confirmation.id);
+    const sameMarker=()=>{
+      const current=readDraft(stored)?.streamReceipt;
+      return current?.phase==='accepted'&&current.id===confirmation.id&&current.sha256===stream.sha256&&current.provided===stream.provided&&JSON.stringify(current.identity)===JSON.stringify(stream.identity)&&streamRuntimeMatches(current,runtime)&&current.identity.serverInstance===runtime.serverInstance;
+    };
+    try {
+      await screen.readAgain?.();
+      const fresh=rejectedCodexInput(screen,confirmation.input.provided);
+      if(recoveryContext.current!==confirmation.target||!sameMarker()||JSON.stringify(fresh)!==JSON.stringify(confirmation.input))return;
+      if(await control.answer({kind:'discard_rejected_codex_input',...confirmation.input})&&recoveryContext.current===confirmation.target&&sameMarker()){
+        // Remove only this durable hold, retaining the native draft and its attachments irrespective of edits.
+        if(finishStreamReceipt(stored,confirmation.id,false)===undefined)return;
+        streamDispatch.current=undefined;setRecovered(true);setReceipt(undefined);setSavedStream({key:stored});
+      }
+    } catch { /* unverified: keep the native draft held; never retry */ } finally {discardFlight.current=false;}
+  }
   function endComposition() {
     return finishComposition(field.current,composing,draft,value=>{setCompositionActive(false);saveDraft(storedKey.current,{text:value});attach.compose.end(value);});
   }
@@ -296,41 +395,44 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(pending && (!shown || pending!==submissionTarget || !access.current())){submitAfterComposition.current=undefined;return;}
     if(pending && !composing.current){submitAfterComposition.current=undefined;submit();}
   });
-  function startReceipt(mirrored?:boolean) {
-    setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text),mirrored,revision:revision.current});
+  function startReceipt(mirrored?:boolean,streamed?:boolean) {
+    setReceipt({text,phase:'pending',at:Date.now(),before:streamed?0:promptsLike(prompts,text),beforeQueued:streamed?0:promptsLike(queuedPrompts,text),mirrored,streamed,revision:revision.current});
   }
   function submit() {
+    const unresolved=readDraft(stored)?.streamReceipt;if(unresolved){setSavedStream({key:stored,receipt:unresolved});return;}
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
       const box=screen && readScreenBox(screen,agentNames[agent]).box;
-      const mirrored=box?.kind==='text'||mirrorMayContainDraft(key);
+      const mirrored=box?.kind==='text'||!recovered&&mirrorMayContainDraft(key);
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
-      if((mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
-      setMirrorBlocked(false);
-      startReceipt(!!seen);
-      control!.send(seen?{text,seen}:undefined);return;
+      const streamed=canStream&&(recovered||!validTerminalDraft(text,LONG_SEND_BYTES));
+      const emptySeen=streamed&&promptDigests.latest&&!mirrored&&!retainedMirror&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':'Codex');
+      if(streamed&&!emptySeen||((mirrored || retainedMirror) && !seen)){setMirrorBlocked(true);return;}
+      setMirrorBlocked(false);setStreamSaveFailed(false);streamDispatch.current=undefined;
+      startReceipt(!!seen,!!emptySeen);
+      control!.send(emptySeen?{text,seen:emptySeen,stream:true}:seen?{text,seen}:undefined);return;
     }
   }
   // Compare what reaches the host so an unchanged attachment token can retry without being replaced by its path. One explicit second try authorizes only the revision that failed.
   function retry() {
-    if(!control || holdSend || !canRetryCurrentDraft() || !validTerminalDraft(text,bytes))return;
+    if(!control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
     if(receipt && text!==receipt.text){edit(receipt.text);return;}
-    if(retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
+    if(canStream&&!validTerminalDraft(text,LONG_SEND_BYTES)||retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
       if(control.ready)submit();else control.rebind?.();
       return;
     }
     startReceipt();
     control.retry();
   }
-  const notice=!!problem && dismissed!==problem;
+  const notice=!!problem && !heldStream && dismissed!==problem;
   // Rebinding is a read-only recovery. Do not mirror the retained draft into the freshly bound pane.
   const reconnect=control?.rebind?()=>{setReconnectDraft({key,draft});control.rebind!();}:undefined;
   const receiptAction=reconnectEditedDraft?reconnect:control && canRetryCurrentDraft()?retry:undefined;
   const coarse=()=>!!window.matchMedia?.('(pointer: coarse)').matches;
   // Preserve the draft even when the current transport has no verified write path.
   // A history conversation has no live composer.
-  if(!labels && !stage)return null;
+  if(!labels && !stage && !heldStream)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
   return <section ref={box} className="agent-composer" hidden={!shown || docked || undefined} data-expanded={editor.expanded || undefined} role={editor.expanded?'dialog':undefined} aria-modal={editor.expanded || undefined} onKeyDown={editor.onKeyDown} data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
     onDragOver={event=>{if(dropping(event))event.preventDefault();}} onDrop={event=>{if(!dropping(event))return;event.preventDefault();void attach.upload([...event.dataTransfer.files]);}}>
@@ -370,8 +472,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} value={draft} aria-label={t('chatDraftLabel')} placeholder={suggestion??t('agentComposerLabel')} data-suggestion={suggestion?'':undefined}
         onChange={event=>{
           setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);
-          // A paste can exceed Web Storage, so start its durable write before a reload.
-          if(!composing.current && (event.nativeEvent as InputEvent).inputType==='insertFromPaste')flushDrafts();
+          // A paste can exceed the synchronous recovery journal; start its durable write before navigation.
+          if(!composing.current&&(event.nativeEvent as InputEvent).inputType==='insertFromPaste')void flushDrafts();
         }}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);saveDraft(storedKey.current,{text:event.currentTarget.value});attach.compose.end(event.currentTarget.value);}}
@@ -413,22 +515,44 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     {live && labels && source && <ChatTerminalInput sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition} screen={screen}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
-      onSent={(text,sentRevision)=>{
-        rememberPrompt(key,text);settleMirror(key,text);setReconnectDraft(undefined);walk.current={index:null,text:''};
-        setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
-        if(revision.current===sentRevision)edit('');
-        editor.dismiss();
+      onCommitStarted={beginCommit}
+      onSent={(text,sentRevision,streamedDigest)=>{
+        if(!streamedDigest)rememberPrompt(key,text);settleMirror(key,text);setReconnectDraft(undefined);walk.current={index:null,text:''};
+        if(streamedDigest){
+          const transfer=streamDispatch.current;
+          const accepted=transfer?.key===stored?acknowledgeStreamReceipt(stored,transfer.id,streamedDigest):undefined;
+          setSavedStream({key:stored,receipt:accepted});
+          setReceipt(previous=>previous?.streamed?(accepted?{...previous,phase:'accepted',at:Date.now()}:undefined):previous);
+        }else{
+          setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
+          if(revision.current===sentRevision)edit('');editor.dismiss();
+        }
         onSubmitted?.();
       }}
-      onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
+      onFailed={kind=>{
+        const transfer=streamDispatch.current;
+        if(kind==='refused'&&transfer?.key===stored&&finishStreamReceipt(stored,transfer.id)!==undefined)setSavedStream({key:stored});
+        setReceipt(previous=>previous?{...previous,phase:kind}:previous);
+      }}/>}
     {!docked && currentLaunch && quickTerminal && (quickTerminal.multiplexer.kind==='tmux'
       ? <QuickTerminalOutput key={currentLaunch.outputReceipt} sessionId={sessionId} invoke={invoke} access={access} started={currentLaunch}/>
       : <QuickTerminalStarted key={quickScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={currentLaunch} onOpenTerminal={onOpenTerminal}/>)}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
       onDismiss={()=>setDismissed(problem)}/>}
-    {state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
+    {heldStream && <p role="status" className="agent-composer-note">{runtimeLimit!==undefined?t('agentRuntimePromptLimit',{limit:formatNumber(runtimeLimit)}):t(committingStream?'agentReceiptSending':stream?.phase==='accepted'?'agentStreamReceiptAwaited':'agentStreamReceiptUnknown')}</p>}
+    {canDiscard && !discardConfirmation && <button type="button" className="subtle-button" onClick={armDiscard}>{t('agentDiscardCurrentInput')}</button>}
+    {stream?.phase==='accepted' && discardConfirmation?.id===stream.id && <div role="group" aria-label={t('agentDiscardCurrentInput')} className="agent-composer-note">
+      <p>{t('agentDiscardCurrentInputWarning',{provided:formatNumber(discardConfirmation.input.provided)})}</p>
+      <button type="button" disabled={!canDiscard} onClick={()=>void confirmDiscard()}>{t('agentDiscardCurrentInputConfirm')}</button>
+      <button type="button" onClick={()=>setDiscardConfirmation(undefined)}>{t('agentDiscardCurrentInputCancel')}</button>
+    </div>}
+    {stream?.phase==='accepted' && discardAttempt===stream.id && <p role="status" className="agent-composer-note">{t('agentDiscardCurrentInputUnverified')}</p>}
+    {heldStream && control?.failed && reconnect && <button type="button" className="subtle-button" disabled={control.busy} onClick={reconnect}>{t('agentStreamReceiptReconnect')}</button>}
+    {streamSaveFailed && <p role="status" className="agent-composer-note">{t('agentStreamReceiptStorageFailed')}</p>}
+    {!heldStream && state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
       {canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
+    {control?.cancelStream && <button type="button" className="subtle-button" onClick={control.cancelStream}>{t('agentPromptCancelStream')}</button>}
     {modeSwitch.note}
     {attach.cancelled && <p role="status" className="agent-composer-note">{t('uploadCancelledWarning')}</p>}
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
@@ -440,6 +564,6 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
     {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}
-    {!labels && stage && <p className="agent-composer-note">{t('agentViewStageOnly')}</p>}
+    {!labels && stage && !heldStream && <p className="agent-composer-note">{t('agentViewStageOnly')}</p>}
   </section>;
 }

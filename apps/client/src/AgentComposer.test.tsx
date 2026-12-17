@@ -11,7 +11,8 @@ import {tmuxChatBound,tmuxChatMode,tmuxChatReceipt,tmuxChatReply,tmuxChatSnapsho
 import {herdrChatReply,herdrTarget} from './test/herdrChat';
 import {attachmentFile,attachmentPngHeader} from './test/attachmentData';
 import {dialogScreen} from './test/agentDialogScreens';
-import {flushDrafts} from './agentDrafts';
+import {draftKey,flushDrafts,readDraft,saveDraft} from './agentDrafts';
+import * as drafts from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 // The guarded input settles over several awaited native calls; a loaded CI machine needs more than the default second.
@@ -907,7 +908,7 @@ it('keeps an uploaded attachment token after a large draft, beyond the former ch
   expect(box().value===text+'[Image #1] ').toBe(true);
   expect(sent).toEqual(['large.png']);
   flushDrafts();expect(Object.values(stored()).some(row=>row.text===box().value && row.attachments[0]?.path===uploaded('large.png'))).toBe(true);
-  expect(sendButton().disabled).toBe(true);expect(inputs()).toEqual([]);
+  expect(sendButton().disabled).toBe(false);expect(inputs()).toEqual([]);
 });
 
 it('sends a prompt whose paths push it past 4 KiB as one long send with the paths in place',async()=>{
@@ -938,15 +939,15 @@ it('sends a prompt over 4 KiB to tmux as one long send, intact, and still sends 
   await waitFor(()=>expect(box().value).toBe(''));
 });
 
-it('refuses a prompt past the bound with the limit, and sends nothing',async()=>{
+it('retains a large tmux draft without starting a transfer until the empty editor can be verified',async()=>{
   await bound();
-  type('x'.repeat(65536)+'');
-  await waitFor(()=>expect(sendButton().disabled).toBe(false));
-  type('é'.repeat(32769));
-  expect(await screen.findByText(t('agentComposerTooLong',{limit:'65,536'}))).toBeTruthy();
-  expect(sendButton().disabled).toBe(true);
+  const draft='é'.repeat(32769);
+  type(draft);
+  expect(sendButton().disabled).toBe(false);
   fireEvent.keyDown(box(),{key:'Enter'});
+  expect(await screen.findByText(t('agentMirrorSubmitUnverified'))).toBeTruthy();
   expect(inputs()).toHaveLength(0);
+  expect(box().value).toBe(draft);
 });
 
 it('explains unsupported draft characters without claiming it is too long or discarding them',async()=>{
@@ -1062,9 +1063,9 @@ it('does not send a composing draft when its confirmed pane changes',async()=>{
 
 // The agent's own input box, read from the pane screen, is mirrored into the draft (TUI to Agent).
 const claudeBox=(text:string)=>['','─'.repeat(100),`❯ ${text}`,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];
-function paneScreen(initial:readonly string[],initialFaint?:readonly number[],cursor?:{x:number;y:number}) {
+function paneScreen(initial:readonly string[],initialFaint?:readonly number[],cursor?:{x:number;y:number},columns?:number) {
   let rows=initial,faint=initialFaint;const listeners=new Set<()=>void>();
-  const source={cursor:cursor && (()=>cursor),...faint&&{readFaintRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>!!faint?.includes(first+index))},readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
+  const source={cursor:cursor && (()=>cursor),size:columns&&(()=>({rows:rows.length,columns})),...faint&&{readFaintRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>!!faint?.includes(first+index))},readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
     subscribe:(listener:(event:{type:'output'})=>void)=>{const notify=()=>listener({type:'output'});listeners.add(notify);return {dispose:()=>void listeners.delete(notify)};}};
   return {source:source as unknown as NonNullable<Parameters<typeof AgentComposer>[0]['screen']>,show:(next:readonly string[],nextFaint?:readonly number[])=>{rows=next;faint=nextFaint;listeners.forEach(notify=>notify());}};
 }
@@ -1103,6 +1104,226 @@ it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed past
   expect(inputs().map(action=>action.input)).toEqual(action==='Retry'?[sent,sent]:[sent]);
 });
 
+function streamReply(digest:string,commit?:()=>Promise<unknown>,generation?:string) {
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const action=(args as {action:{kind:string;operation?:number;input?:{kind:string;last?:boolean}}}).action;
+    if(action.input?.kind==='commit_prompt'&&commit)return commit();
+    const field=action.input?.kind==='commit_prompt'?'promptSha256':action.input?.kind==='stage_prompt'&&action.input.last?'stagedSha256':undefined;
+    if(field)return Promise.resolve({kind:'delivered',nextOperation:action.operation!+1,[field]:digest});
+    if(generation && (action.kind==='snapshot'||action.kind==='bind')){
+      const response=action.kind==='snapshot'?tmuxChatSnapshot:tmuxChatBound;
+      return Promise.resolve({...response,destination:{...response.destination,generation}});
+    }
+    return tmuxChatReply(command,args);
+  });
+}
+
+it('keeps a transferred large draft until its exact digest is after the verified conversation frontier',async()=>{
+  const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/frontier.jsonl');
+  const digest='a'.repeat(64),other='b'.repeat(64),draft='x'.repeat(70000);
+  const baseline={latest:true,prompts:[],messageIds:['frontier'],queued:[]};
+  streamReply(digest);
+  const {view,access,invoke:protectedInvoke}=mount({screen:pane.source,conversation:target,promptDigests:baseline});
+  const update=(promptDigests:NonNullable<Parameters<typeof AgentComposer>[0]['promptDigests']>)=>view.rerender(<AgentComposer {...props()} conversation={target} access={access} invoke={protectedInvoke} screen={pane.source} promptDigests={promptDigests}/>);
+  await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptAwaited'));
+  expect(box().value).toBe(draft);expect(sendButton().disabled).toBe(true);
+  update({...baseline,prompts:[{id:'old',sha256:digest}],messageIds:['old','frontier']});
+  expect(box().value).toBe(draft);
+  update({...baseline,prompts:[{id:'new',sha256:other}],messageIds:['frontier','new']});
+  expect(box().value).toBe(draft);
+  update({...baseline,latest:false,prompts:[{id:'new',sha256:digest}],messageIds:['frontier','new']});
+  expect(box().value).toBe(draft);
+  update({...baseline,prompts:[{id:'new',sha256:digest}],messageIds:['new']});
+  expect(box().value).toBe(draft);
+  update({...baseline,prompts:[{id:'new',sha256:digest}],messageIds:['frontier','new']});
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect(inputs().filter(action=>(action.input as {kind:string}).kind==='commit_prompt')).toHaveLength(1);
+});
+
+it('retains a transferred large draft and its blocked Send after the composer reconnects',async()=>{
+  const pane=paneScreen(claudeBox('')),conversation=mirrorOf('/stream/reconnect.jsonl');
+  const digest='a'.repeat(64),draft='owned stream\n'.repeat(6000);
+  const promptDigests={latest:true,prompts:[],messageIds:['frontier'],queued:[]};
+  streamReply(digest);
+  const options={screen:pane.source,conversation,promptDigests};
+  mount(options);await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptAwaited'));
+  expect(box().value).toBe(draft);act(flushDrafts);cleanup();
+  mount({...options,sessionId:'reconnected-ssh'});
+  expect(box().value).toBe(draft);
+  await screen.findByText(t('agentStreamReceiptAwaited'));
+  await waitFor(()=>expect(sendButton().disabled).toBe(true));
+  expect(inputs().filter(action=>(action.input as {kind:string}).kind==='commit_prompt')).toHaveLength(1);
+});
+
+it('persists unknown before dispatch, retains edited text across reconnect, and settles only the same runtime and source',async()=>{
+  const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/unknown.jsonl');
+  const key=draftKey('host-a','claude',target.report.sessionId),digest='a'.repeat(64),draft='unknown stream\n'.repeat(5000);
+  const baseline={latest:true,prompts:[],messageIds:['frontier'],queued:[digest]};
+  const proof={kind:'tmux' as const,paneId:'%3',serverInstance:'c'.repeat(64)};
+  let atCommit:ReturnType<typeof readDraft>,persistedAtCommit:unknown;
+  streamReply(digest,()=>{
+    // Capture outside the assertion: a thrown assertion in invoke would itself look like a lost reply.
+    atCommit=readDraft(key);
+    persistedAtCommit=JSON.parse(localStorage.getItem('lazysh.agentDrafts.v1')??'{}')[key]?.streamReceipt;
+    return Promise.reject({kind:'disconnected',message:'Final response lost'});
+  });
+  const options={screen:pane.source,conversation:target,promptDigests:baseline,queuedPrompts:['old queued'],proof};
+  mount(options);await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptUnknown'));
+  expect(atCommit?.text===draft).toBe(true);
+  expect(atCommit?.streamReceipt).toMatchObject({phase:'unknown',sha256:digest,frontier:'frontier',beforeQueued:1});
+  expect(persistedAtCommit).toEqual(atCommit?.streamReceipt);
+  type('keep my next edit');act(flushDrafts);cleanup();
+  streamReply(digest,undefined,'32345678-1234-4234-8234-123456789abc');
+  const reconnected={...options,sessionId:'new-ssh'};
+  const matching={...baseline,prompts:[{id:'new',sha256:digest}],messageIds:['frontier','new']};
+  const {view,access,invoke:protectedInvoke}=mount({...reconnected,proof:{...proof,serverInstance:'d'.repeat(64)},promptDigests:matching});
+  expect(box().value).toBe('keep my next edit');
+  await screen.findByText(t('agentStreamReceiptUnknown'));
+  const update=(conversation:typeof target,proofValue:typeof proof,promptDigests:typeof matching)=>view.rerender(<AgentComposer {...props()} {...reconnected} conversation={conversation} proof={proofValue} promptDigests={promptDigests} access={access} invoke={protectedInvoke}/>);
+  update({...target,path:'/different-source.jsonl'},proof,matching);
+  await settled();expect(sendButton().disabled).toBe(true);
+  update(target,proof,{...baseline,prompts:[{id:'old',sha256:digest}],messageIds:['old','frontier']});
+  await settled();expect(sendButton().disabled).toBe(true);
+  update(target,proof,matching);
+  await waitFor(()=>expect(readDraft(key)?.streamReceipt).toBeUndefined());
+  expect(box().value).toBe('keep my next edit');expect(inputs().filter(action=>(action.input as {kind:string}).kind==='commit_prompt')).toHaveLength(1);
+});
+
+it('never unlocks the old saved draft while a newer unsaved IME edit is still composing',async()=>{
+  const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/composition.jsonl'),digest='a'.repeat(64);
+  const key=draftKey('host-a','claude',target.report.sessionId),draft='retained stream\n'.repeat(5000);
+  const baseline={latest:true,prompts:[],messageIds:['frontier'],queued:[]};
+  streamReply(digest);
+  const options={screen:pane.source,conversation:target,promptDigests:baseline};
+  const {view,access,invoke:protectedInvoke}=mount(options);
+  await sendTyped(draft);await screen.findByText(t('agentStreamReceiptAwaited'));
+  fireEvent.compositionStart(box());type('new composition');
+  const matching={...baseline,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]};
+  view.rerender(<AgentComposer {...props()} {...options} access={access} invoke={protectedInvoke} promptDigests={matching}/>);
+  expect(readDraft(key)?.streamReceipt?.phase).toBe('accepted');
+  expect(readDraft(key)?.text===draft).toBe(true);
+  expect(sendButton().disabled).toBe(true);
+  fireEvent.compositionEnd(box());
+  await waitFor(()=>expect(readDraft(key)?.streamReceipt).toBeUndefined());
+  expect(box().value).toBe('new composition');expect(readDraft(key)?.text).toBe('new composition');
+});
+
+it('removes only an undispatched receipt if the conversation binding changes while it is being persisted',async()=>{
+  const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/old-binding.jsonl');
+  const key=draftKey('host-a','claude',target.report.sessionId),draft='owned draft\n'.repeat(6000);
+  const persist=drafts.beginStreamReceipt;
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  vi.spyOn(drafts,'beginStreamReceipt').mockImplementation(async(...args)=>{
+    const saved=await persist(...args);await held;return saved;
+  });
+  streamReply('a'.repeat(64));
+  const options={screen:pane.source,conversation:target,promptDigests:{latest:true,prompts:[],messageIds:[],queued:[]}};
+  const {view,access,invoke:protectedInvoke}=mount(options);
+  await sendTyped(draft);
+  await waitFor(()=>expect(readDraft(key)?.streamReceipt?.phase).toBe('unknown'));
+  view.rerender(<AgentComposer {...props()} {...options} conversation={{...target,path:'/stream/new-binding.jsonl'}} access={access} invoke={protectedInvoke}/>);
+  await act(async()=>release());
+  await waitFor(()=>expect(readDraft(key)?.streamReceipt).toBeUndefined());
+  expect(box().value===draft).toBe(true);
+  expect(inputs().some(action=>(action.input as {kind:string}).kind==='commit_prompt')).toBe(false);
+});
+
+it('cancels staging before any commit if the transfer receipt cannot be persisted',async()=>{
+  const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/storage-quota.jsonl'),draft='large owned draft\n'.repeat(5000);
+  const key=draftKey('host-a','claude',target.report.sessionId);
+  streamReply('a'.repeat(64));mount({screen:pane.source,conversation:target,promptDigests:{latest:true,prompts:[],messageIds:[],queued:[]}});
+  type(draft);const failed=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+  try{
+    await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+    await screen.findByText(t('agentStreamReceiptStorageFailed'));
+    await waitFor(()=>expect(inputs().at(-1)?.input).toEqual({kind:'cancel_prompt'}));
+    expect(inputs().some(action=>(action.input as {kind:string}).kind==='commit_prompt')).toBe(false);
+    expect(box().value===draft).toBe(true);expect(readDraft(key)?.streamReceipt).toBeUndefined();
+  }finally{failed.mockRestore();act(flushDrafts);}
+});
+
+it('retains and blocks a draft whose persisted transfer metadata is malformed',async()=>{
+  const target=mirrorOf('/stream/malformed.jsonl'),key=draftKey('host-a','claude',target.report.sessionId);
+  localStorage.setItem('lazysh.agentDrafts.v1',JSON.stringify({[key]:{text:'do not replay',attachments:[],at:Date.now(),streamReceipt:{phase:'accepted',sha256:'invalid'}}}));
+  mount({conversation:target});
+  await waitFor(()=>expect(actions().some(action=>action.kind==='bind')).toBe(true));
+  expect(box().value).toBe('do not replay');expect(sendButton().disabled).toBe(true);
+  expect(screen.getByText(t('agentStreamReceiptUnknown'))).toBeTruthy();
+  fireEvent.keyDown(box(),{key:'Enter'});
+  expect(inputs()).toEqual([]);
+});
+
+it.each(['discard','reconnected','changed destination','changed instance','unknown commit','stale marker'] as const)('holds the durable native draft after a Codex refusal: %s',async(outcome)=>{
+  const path='/stream/rejected-input.jsonl',target:Parameters<typeof AgentComposer>[0]['conversation']={agent:'codex',path,report:{sessionId:path,agent:'Codex',paneId:'%3'}};
+  const key=draftKey('host-a','codex',path),rule='─'.repeat(100),draft='x'.repeat(70000)+' [File #1]',digest='e'.repeat(64);
+  const attachment={kind:'file' as const,number:1,name:'owned.txt',path:'/owned/owned.txt'};
+  saveDraft(key,{text:draft,attachments:[attachment]});flushDrafts();
+  const proof={kind:'tmux' as const,paneId:'%3',serverInstance:'a'.repeat(64)};
+  const promptDigests={latest:true,prompts:[],messageIds:[],queued:[]};
+  const empty=['',rule,'› Ask Codex to do anything',rule,'  gpt-5.4 default · /owned'];
+  const pane=paneScreen(empty,[2],{x:2,y:2},100);
+  streamReply(digest,outcome==='unknown commit'?()=>Promise.reject(new Error('fixture lost delivery')):undefined);
+  const baseline=vi.mocked(invoke).getMockImplementation()!;
+  const newerId='42345678-1234-4234-8234-123456789abc';
+  let reconnected=false;
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const action=(args as {action:{kind:string;input?:{kind:string}}}).action;
+    if(reconnected&&(action.kind==='snapshot'||action.kind==='bind')){
+      const response=action.kind==='snapshot'?tmuxChatSnapshot:tmuxChatBound;
+      return Promise.resolve({...response,destination:{...response.destination,generation:'32345678-1234-4234-8234-123456789abc'}});
+    }
+    if(action.input?.kind==='discard_rejected_codex_input'){
+      if(outcome==='stale marker'){
+        const old=readDraft(key)?.streamReceipt;
+        if(old?.phase==='accepted'){saveDraft(key,{streamReceipt:{...old,id:newerId}});flushDrafts();}
+      }
+      pane.show(empty,[2]);
+    }
+    return baseline(command,args);
+  });
+  const options={screen:pane.source,conversation:target,promptDigests,proof};
+  const {view,access,invoke:protectedInvoke}=mount(options);
+  await sendTyped(draft);
+  await screen.findByText(t(outcome==='unknown commit'?'agentStreamReceiptUnknown':'agentStreamReceiptAwaited'));
+  const marker=readDraft(key)?.streamReceipt;
+  if(!marker||marker.phase==='unverified')throw new Error('Fixture did not persist its stream');
+  const refusal=[`■ Message exceeds the maximum length of 65536 characters (${marker.provided} provided).`,rule,`› [Pasted Content ${marker.provided} chars]`,rule,empty[4]];
+  act(()=>pane.show(refusal));
+  const discard=()=>screen.queryByRole('button',{name:t('agentDiscardCurrentInput')});
+  if(outcome==='unknown commit'){
+    expect(discard()).toBeNull();expect(sendButton().disabled).toBe(true);expect(box().value).toBe(draft);return;
+  }
+  if(outcome==='reconnected'){
+    reconnected=true;
+    view.rerender(<AgentComposer {...props()} {...options} sessionId="new-ssh" access={access} invoke={protectedInvoke}/>);
+  }
+  await waitFor(()=>expect(discard()).toBeTruthy());
+  fireEvent.click(discard()!);
+  if(outcome==='changed destination'||outcome==='changed instance'){
+    view.rerender(<AgentComposer {...props()} {...options} access={access} invoke={protectedInvoke} proof={outcome==='changed destination'?{...proof,paneId:'%4'}:{...proof,serverInstance:'b'.repeat(64)}}/>);
+    expect(screen.queryByRole('button',{name:t('agentDiscardCurrentInputConfirm')})).toBeNull();
+    expect(readDraft(key)?.streamReceipt).toEqual(marker);
+  }else{
+    type('edited draft [File #1]');
+    fireEvent.click(screen.getByRole('button',{name:t('agentDiscardCurrentInputConfirm')}));
+    if(outcome==='stale marker'){
+      await screen.findByText(t('agentDiscardCurrentInputUnverified'));
+      expect(sendButton().disabled).toBe(true);
+      expect(readDraft(key)?.streamReceipt).toMatchObject({id:newerId,phase:'accepted'});
+    }else{
+      await waitFor(()=>expect(sendButton().disabled).toBe(false));
+      expect(readDraft(key)?.streamReceipt).toBeUndefined();
+    }
+    expect(box().value).toBe('edited draft [File #1]');
+    expect(readDraft(key)?.text).toBe('edited draft [File #1]');
+    expect(readDraft(key)?.attachments).toEqual([attachment]);
+  }
+  expect(inputs().filter(action=>(action.input as {kind:string}).kind==='discard_rejected_codex_input')).toHaveLength(outcome==='discard'||outcome==='reconnected'||outcome==='stale marker'?1:0);
+});
 
 it('puts the composer caret where the terminal cursor is in the agent input box',async()=>{
   const pane=paneScreen(claudeBox('hello wor'),undefined,{x:8,y:2});mount({screen:pane.source,conversation:mirrorOf('/mirror/caret.jsonl')});

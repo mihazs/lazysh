@@ -2716,7 +2716,7 @@ test('a pasted or picked file becomes a token chip that survives edits and reach
   expect((await fixture(page)).uploads).toEqual(['before.png','notes.txt']);
 });
 
-test('a prompt over 4 KiB is sent whole as one long send, and one past the bound is refused with its limit',async({page})=>{
+test('a prompt over 4 KiB is sent whole and one past the old bound remains eligible for native streaming',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
   const draft=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
@@ -2728,9 +2728,8 @@ test('a prompt over 4 KiB is sent whole as one long send, and one past the bound
   expect(sent.map(input=>(input as {input:{kind:string;text:string}}).input)).toEqual([{kind:'send_long',text:long}]);
   const oversized='é'.repeat(32769);
   await draft.fill(oversized);
-  await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Your draft is kept here.',{exact:true})).toBeVisible();
   await expect(draft).toHaveValue(oversized);
-  await expect(agent.getByRole('button',{name:'Send to the agent',exact:true})).toBeDisabled();
+  await expect(agent.getByRole('button',{name:'Send to the agent',exact:true})).toBeEnabled();
   expect((await fixture(page)).inputs.filter(input=>['send','send_long'].includes((input as {input?:{kind:string}}).input?.kind ?? ''))).toEqual(sent);
 });
 

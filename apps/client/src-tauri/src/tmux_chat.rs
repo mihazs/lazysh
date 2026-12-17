@@ -1,5 +1,7 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
+#[path = "tmux_rejected_codex_input.rs"]
+mod rejected_codex_input;
 use lazysh_common::claude_mirrored_prompt::VirtualCaret;
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
@@ -11,7 +13,9 @@ use lazysh_common::codex_blocking_question::{
     blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
     BlockingQuestion,
 };
+use rejected_codex_input::{rejected_end, same_visible_rows};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -151,16 +155,11 @@ pub(crate) fn input_guard(
         window,
         pane,
         bracketed,
-        editor_cursor.map(|c| {
-            (
-                VirtualCaret {
-                    x: c.x,
-                    y: c.y,
-                    width: c.width,
-                    height: c.height,
-                },
-                true,
-            )
+        editor_cursor.map(|c| VirtualCaret {
+            x: c.x,
+            y: c.y,
+            width: c.width,
+            height: c.height,
         }),
         program,
     )
@@ -171,7 +170,7 @@ fn input_guard_for(
     window: &str,
     pane: &str,
     bracketed: bool,
-    caret: Option<(VirtualCaret, bool)>,
+    caret: Option<VirtualCaret>,
     program: Option<&str>,
 ) -> String {
     let client_checks = [
@@ -192,20 +191,20 @@ fn input_guard_for(
     if bracketed {
         pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
     }
-    if let Some((caret, visible)) = caret {
-        if !visible {
-            pane_checks.push("#{==:#{pane_current_command},claude}".into());
-        }
+    if let Some(program) = program {
+        pane_checks.push(format!("#{{==:#{{pane_current_command}},{program}}}"));
+    }
+    if let Some(caret) = caret {
         pane_checks.extend([
-            format!("#{{==:#{{cursor_flag}},{}}}", u8::from(visible)),
+            format!(
+                "#{{==:#{{cursor_flag}},{}}}",
+                if program == Some("claude") { 0 } else { 1 }
+            ),
             format!("#{{==:#{{cursor_x}},{}}}", caret.x),
             format!("#{{==:#{{cursor_y}},{}}}", caret.y),
             format!("#{{==:#{{pane_width}},{}}}", caret.width),
             format!("#{{==:#{{pane_height}},{}}}", caret.height),
         ]);
-    }
-    if let Some(program) = program {
-        pane_checks.push(format!("#{{==:#{{pane_current_command}},{program}}}"));
     }
     let all = |checks: Vec<String>| {
         checks
@@ -336,6 +335,27 @@ pub enum Input {
         text: String,
         seen: Vec<String>,
     },
+    /// One bounded part of a long prompt. Nothing is written into the editor.
+    StagePrompt {
+        text: String,
+        start: bool,
+        last: bool,
+    },
+    /// Final paste and Enter into the exact empty editor seen by the native composer.
+    CommitPrompt {
+        seen: Vec<String>,
+    },
+    /// Explicitly discard the current opaque Codex editor, not the native draft.
+    #[serde(rename = "discard_rejected_codex_input")]
+    DiscardRejectedCodex {
+        seen: Vec<String>,
+        provided: usize,
+        x: usize,
+        y: usize,
+        width: usize,
+    },
+    /// Discard the owned staged buffer, not the editor.
+    CancelPrompt {},
     /// Paste a draft into the bound pane without submitting it.
     Insert {
         text: String,
@@ -533,16 +553,18 @@ const SEEN_BYTES: usize = 64 * 1024;
 const SEEN_TEXT_ROWS: usize = 3;
 
 /// A dialog block a screen can be compared with: bounded, printable, starting and ending on text.
-fn seen_valid(seen: &[String]) -> bool {
-    let text = |row: &String| !row.trim().is_empty();
+fn seen_valid_trimmed(seen: &[String]) -> bool {
     seen.len() <= SEEN_ROWS
         && seen.iter().map(String::len).sum::<usize>() <= SEEN_BYTES
         && seen
             .iter()
             .all(|row| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control))
-        && seen.first().is_some_and(text)
-        && seen.last().is_some_and(text)
-        && seen.iter().filter(|row| text(row)).count() >= SEEN_TEXT_ROWS
+        && seen.iter().filter(|row| !row.trim().is_empty()).count() >= SEEN_TEXT_ROWS
+}
+fn seen_valid(seen: &[String]) -> bool {
+    seen_valid_trimmed(seen)
+        && seen.first().is_some_and(|row| !row.trim().is_empty())
+        && seen.last().is_some_and(|row| !row.trim().is_empty())
 }
 
 pub(crate) fn validate_async_other_observation(source: &Source, seen: &[String]) -> Result<()> {
@@ -686,9 +708,13 @@ fn rewind_cancel_screen(screen: &[String], seen: &[String]) -> bool {
 }
 impl Input {
     pub(crate) fn validate(&self) -> Result<()> {
-        if let Self::Send { text } | Self::SendLong { text } | Self::Insert { text } = self {
+        if let Self::Send { text }
+        | Self::SendLong { text }
+        | Self::Insert { text }
+        | Self::StagePrompt { text, .. } = self
+        {
             let range = match self {
-                Self::Send { .. } => 1..=SEND_MAX,
+                Self::Send { .. } | Self::StagePrompt { .. } => 1..=SEND_MAX,
                 Self::Insert { .. } => 1..=LONG_MAX,
                 _ => SEND_MAX + 1..=LONG_MAX,
             };
@@ -718,6 +744,28 @@ impl Input {
                 || text.trim() != text
                 || !text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
                 || !seen_valid(seen)
+            {
+                return Err(invalid());
+            }
+        }
+        if let Self::CommitPrompt { seen } = self {
+            if !seen_valid(seen) {
+                return Err(invalid());
+            }
+        }
+        if let Self::DiscardRejectedCodex {
+            seen,
+            provided,
+            x,
+            y,
+            width,
+        } = self
+        {
+            if *y >= seen.len()
+                || *x >= *width
+                || !(24..=lazysh_common::terminal_ink::SCREEN_COLUMNS).contains(width)
+                || *provided == 0
+                || !seen_valid_trimmed(seen)
             {
                 return Err(invalid());
             }
@@ -821,6 +869,16 @@ impl Input {
         {
             return Err(invalid());
         }
+        if matches!(self, Self::DiscardRejectedCodex { .. })
+            && (source.agent != Agent::Codex || source.view != View::Conversation)
+        {
+            return Err(invalid());
+        }
+        if self.prompt_stage()
+            && (source.view != View::Conversation || source.agent.pane_program().is_none())
+        {
+            return Err(invalid());
+        }
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
             return Err(invalid());
         }
@@ -883,6 +941,12 @@ impl Input {
                 key: RewindKey::Cancel,
                 ..
             }
+        )
+    }
+    fn prompt_stage(&self) -> bool {
+        matches!(
+            self,
+            Self::StagePrompt { .. } | Self::CommitPrompt { .. } | Self::CancelPrompt {}
         )
     }
     /// How many times Ctrl+U clears the box: once for the text of each line and once for each break, and once more for the line the caret is on.
@@ -975,9 +1039,13 @@ impl Input {
                 ..
             } => format!("send-keys -t {pane} Escape"),
             Self::Select { option, .. } => format!("send-keys -t {pane} -H {:02x}", b'0' + option),
-            Self::SendLong { .. } | Self::Insert { .. } | Self::Type { .. } => {
-                return Err(invalid())
-            }
+            Self::SendLong { .. }
+            | Self::Insert { .. }
+            | Self::Type { .. }
+            | Self::StagePrompt { .. }
+            | Self::CommitPrompt { .. }
+            | Self::DiscardRejectedCodex { .. }
+            | Self::CancelPrompt {} => return Err(invalid()),
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
             Self::Clear { lines, end } => format!(
                 "send-keys -t {pane} {}{}",
@@ -1077,10 +1145,24 @@ fn bounded(command: String) -> Result<String> {
 }
 /// Recheck the target before pasting and again before Enter when submitting.
 fn paste_stage(guard: &str, pane: &str, buffer: &str, marker: &str, submit: bool) -> String {
-    let (guard, pane) = (ssh::quote(guard), ssh::quote(pane));
+    paste_stage_with_finish(guard, guard, pane, buffer, marker, submit)
+}
+fn paste_stage_with_finish(
+    guard: &str,
+    finish_guard: &str,
+    pane: &str,
+    buffer: &str,
+    marker: &str,
+    submit: bool,
+) -> String {
+    let (guard, finish_guard, pane) = (
+        ssh::quote(guard),
+        ssh::quote(finish_guard),
+        ssh::quote(pane),
+    );
     let finish = if submit {
         format!(
-            "if-shell -F {guard} {{ send-keys -t {pane} -H 0d; {} }} {{ {} }}",
+            "if-shell -F {finish_guard} {{ send-keys -t {pane} -H 0d; {} }} {{ {} }}",
             report(marker, "ok"),
             report(marker, "partial")
         )
@@ -1162,6 +1244,12 @@ pub enum Reply {
         /// Only for `cycle_mode`: the permission mode the status line showed afterwards.
         #[serde(skip_serializing_if = "Option::is_none")]
         mode: Option<Mode>,
+        /// Exact digest of the staged input, present only after commit was delivered to the pane.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prompt_sha256: Option<String>,
+        /// A sealed complete stage's digest, before any editor mutation.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        staged_sha256: Option<String>,
     },
 }
 /// Claude Code's permission modes as its status line names them; `Unconfirmed` is any screen the profile does not recognise.
@@ -1205,12 +1293,18 @@ fn mode_on_screen(rows: &[String]) -> Mode {
     }
     found.unwrap_or(Mode::Unconfirmed)
 }
+struct StagedPrompt {
+    buffer: String,
+    digest: Sha256,
+    sealed: bool,
+}
 pub(super) struct Receipt {
     token: String,
     destination: Destination,
     source: Source,
     owner: AccessLease,
     next: u32,
+    staged: Option<StagedPrompt>,
 }
 pub(super) struct Permit(Arc<AtomicBool>);
 #[cfg(test)]
@@ -1229,6 +1323,12 @@ fn invalid() -> SshError {
 fn stale() -> SshError {
     SshError::new("tmux_chat_stale", "Confirm the terminal destination again")
 }
+fn stream_unavailable() -> SshError {
+    SshError::new(
+        "tmux_chat_stream_unavailable",
+        "This pane cannot verify bracketed paste",
+    )
+}
 /// The pane does not show the dialog the key was meant for: nothing was sent and the destination still stands.
 fn screen() -> SshError {
     SshError::new(
@@ -1238,7 +1338,12 @@ fn screen() -> SshError {
 }
 
 impl Control {
-    pub(super) fn chat_abandoned(&mut self, action: &Action) {
+    pub(super) async fn chat_abandoned(
+        &mut self,
+        action: &Action,
+        lease: &AccessLease,
+        budget: &mut usize,
+    ) -> Result<()> {
         let retire = match action {
             #[cfg(test)]
             Action::Gate { .. } => false,
@@ -1247,8 +1352,21 @@ impl Control {
             Action::Snapshot | Action::ObserveAsyncOther { .. } | Action::ServerInstance => false,
         };
         if retire {
-            self.chat = None;
+            self.retire_chat(lease, budget).await?;
         }
+        Ok(())
+    }
+    pub(super) async fn retire_chat(
+        &mut self,
+        lease: &AccessLease,
+        budget: &mut usize,
+    ) -> Result<()> {
+        if let Some(previous) = self.chat.take() {
+            if previous.owner.check().is_ok() && lease.check().is_ok() {
+                self.discard_prompt(previous.staged, budget).await?;
+            }
+        }
+        Ok(())
     }
     async fn chat_destination(&mut self, budget: &mut usize) -> Result<Destination> {
         // list-clients uses each client's session/current window, but tmux 3.4
@@ -1356,6 +1474,16 @@ impl Control {
             return Err(stale());
         }
         Ok(())
+    }
+    async fn ready_with_stage(&mut self, bound: &mut Receipt, budget: &mut usize) -> Result<()> {
+        let result = self.chat_ready(&bound.destination, budget).await;
+        if result
+            .as_ref()
+            .is_err_and(|error| error.kind() == "tmux_chat_stale")
+        {
+            self.discard_prompt(bound.staged.take(), budget).await?;
+        }
+        result
     }
     async fn chat_dispatch(
         &mut self,
@@ -1489,26 +1617,24 @@ impl Control {
         Ok((before.editor(&again, seen).as_ref() == Some(&editor)).then_some((before, editor)))
     }
     // Claude's own caret is inverse-video (cursor_flag=0), unlike Codex's physical caret.
-    async fn observe_mirrored_prompt(
+    async fn prompt_caret(
         &mut self,
         pane: &str,
-        seen: &[String],
-        text: &str,
+        agent: &Agent,
         budget: &mut usize,
-    ) -> Result<Option<(VirtualCaret, bool)>> {
-        use lazysh_common::claude_mirrored_prompt::claude_mirrored_prompt;
-        if self.pane_program(pane, budget).await? != "claude" {
-            return Ok(None);
-        }
+    ) -> Result<Option<VirtualCaret>> {
         let metadata=format!("display-message -p -t {pane} '#{{cursor_flag}}|#{{cursor_x}}|#{{cursor_y}}|#{{pane_width}}|#{{pane_height}}'");
         let parse = |rows: &[String]| {
             let [row] = rows else {
                 return None;
             };
             let parts = row.split('|').collect::<Vec<_>>();
-            let ["0", x, y, width, height] = parts.as_slice() else {
+            let [flag, x, y, width, height] = parts.as_slice() else {
                 return None;
             };
+            if *flag != if *agent == Agent::Claude { "0" } else { "1" } {
+                return None;
+            }
             let [x, y, width, height] =
                 [*x, *y, *width, *height].map(|part| part.parse::<u16>().ok().map(usize::from));
             Some(VirtualCaret {
@@ -1518,7 +1644,25 @@ impl Control {
                 height: height?,
             })
         };
-        let Some(caret) = parse(&self.command(&metadata, budget).await?) else {
+        Ok(parse(&self.command(&metadata, budget).await?))
+    }
+
+    async fn observe_mirrored_prompt(
+        &mut self,
+        pane: &str,
+        agent: &Agent,
+        seen: &[String],
+        text: &str,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, bool)>> {
+        use lazysh_common::claude_mirrored_prompt::claude_mirrored_prompt;
+        let Some(program) = agent.pane_program() else {
+            return Ok(None);
+        };
+        if self.pane_program(pane, budget).await? != program {
+            return Ok(None);
+        }
+        let Some(caret) = self.prompt_caret(pane, agent, budget).await? else {
             return Ok(None);
         };
         let capture = format!("capture-pane -ep -t {pane}");
@@ -1534,17 +1678,20 @@ impl Control {
             let mut ink = screen.ink;
             rows.resize(caret.height, String::new());
             ink.resize(caret.height, String::new());
-            claude_mirrored_prompt(
-                &rows,
-                &ink,
-                screen.inverse_cells.as_deref()?,
-                seen,
-                caret,
-                text,
-            )
+            let inverse = screen.inverse_cells.as_deref()?;
+            if *agent == Agent::Claude {
+                claude_mirrored_prompt(&rows, &ink, inverse, seen, caret, text)
+            } else if text.is_empty() {
+                lazysh_common::codex_empty_prompt::codex_empty_prompt(
+                    &rows, &ink, inverse, seen, caret,
+                )
+                .then_some(true)
+            } else {
+                None
+            }
         };
         let first = prove(&self.command(&capture, budget).await?);
-        if first.is_none() || parse(&self.command(&metadata, budget).await?) != Some(caret) {
+        if first.is_none() || self.prompt_caret(pane, agent, budget).await? != Some(caret) {
             return Ok(None);
         }
         let again = prove(&self.command(&capture, budget).await?);
@@ -1558,8 +1705,9 @@ impl Control {
     async fn mirrored_prompt_key(
         &mut self,
         target: &Destination,
+        agent: &Agent,
         caret: VirtualCaret,
-        submit: bool,
+        key: &str,
         budget: &mut usize,
     ) -> Result<()> {
         let guard = input_guard_for(
@@ -1568,18 +1716,191 @@ impl Control {
             &target.window_id,
             &target.pane_id,
             false,
-            Some((caret, false)),
-            None,
+            Some(caret),
+            agent.pane_program(),
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
-        let key = format!(
-            "send-keys -t {} {}",
-            target.pane_id,
-            if submit { "Enter" } else { "C-e" }
-        );
+        let key = format!("send-keys -t {} {key}", target.pane_id);
         self.marked_command(&guard, &key, &marker, budget)
             .await?
             .then_some(())
+            .ok_or_else(stale)
+    }
+
+    async fn observe_rejected_screen(
+        &mut self,
+        pane: &str,
+        budget: &mut usize,
+    ) -> Result<
+        Option<(
+            VirtualCaret,
+            lazysh_common::terminal_ink::HostScreen,
+            Vec<String>,
+        )>,
+    > {
+        if self.pane_program(pane, budget).await? != "codex" {
+            return Ok(None);
+        }
+        let agent = &Agent::Codex;
+        let Some(caret) = self.prompt_caret(pane, agent, budget).await? else {
+            return Ok(None);
+        };
+        let capture = format!("capture-pane -ep -t {pane}");
+        let first = self.command(&capture, budget).await?;
+        if first.len() != caret.height
+            || caret.width > lazysh_common::terminal_ink::SCREEN_COLUMNS
+            || caret.height > lazysh_common::terminal_ink::SCREEN_ROWS
+            || self.prompt_caret(pane, agent, budget).await? != Some(caret)
+            || self.command(&capture, budget).await? != first
+        {
+            return Ok(None);
+        }
+        let mut screen = lazysh_common::terminal_ink::HostScreen::parse(&first.join("\n"));
+        screen.rows.resize(caret.height, String::new());
+        screen.ink.resize(caret.height, String::new());
+        screen.colors.resize(caret.height, String::new());
+        Ok(Some((caret, screen, first)))
+    }
+
+    // After the first key any uncertainty burns this operation's binding, never retries the clear.
+    async fn discard_rejected_codex_input(
+        &mut self,
+        bound: &mut Receipt,
+        lease: &AccessLease,
+        proposed: VirtualCaret,
+        seen: &[String],
+        provided: usize,
+        budget: &mut usize,
+    ) -> Result<bool> {
+        let pane = bound.destination.pane_id.clone();
+        let Some((caret, current, styled)) = self.observe_rejected_screen(&pane, budget).await?
+        else {
+            return Ok(false);
+        };
+        let Some(end) = rejected_end(&current, caret, provided)
+            .filter(|_| caret == proposed && same_visible_rows(&current, seen))
+        else {
+            return Ok(false);
+        };
+        bound.owner.check()?;
+        lease.check()?;
+        self.mirrored_prompt_key(&bound.destination, &Agent::Codex, caret, "C-e", budget)
+            .await?;
+        self.ready_with_stage(bound, budget).await?;
+        let Some((moved, next, restyled)) = self.observe_rejected_screen(&pane, budget).await?
+        else {
+            return Err(stale());
+        };
+        if moved != (VirtualCaret { x: end, ..caret })
+            || styled != restyled
+            || rejected_end(&next, moved, provided) != Some(end)
+        {
+            return Err(stale());
+        }
+        bound.owner.check()?;
+        lease.check()?;
+        self.mirrored_prompt_key(&bound.destination, &Agent::Codex, moved, "C-u", budget)
+            .await?;
+        self.ready_with_stage(bound, budget).await?;
+        let Some((after, empty, _)) = self.observe_rejected_screen(&pane, budget).await? else {
+            return Err(stale());
+        };
+        if after != (VirtualCaret { x: 2, ..caret })
+            || !empty.inverse_cells.as_ref().is_some_and(|inverse| {
+                lazysh_common::codex_empty_prompt::codex_empty_prompt_block(
+                    &empty.rows,
+                    &empty.ink,
+                    inverse,
+                    after,
+                )
+                .is_some()
+            })
+            || current.rows[..caret.y] != empty.rows[..caret.y]
+        {
+            return Err(stale());
+        }
+        Ok(true)
+    }
+
+    async fn discard_prompt(
+        &mut self,
+        staged: Option<StagedPrompt>,
+        budget: &mut usize,
+    ) -> Result<()> {
+        if let Some(buffer) = staged {
+            self.command(&format!("delete-buffer -b {}", buffer.buffer), budget)
+                .await?;
+        }
+        Ok(())
+    }
+    async fn append_prompt(
+        &mut self,
+        bound: &mut Receipt,
+        text: &str,
+        start: bool,
+        last: bool,
+        budget: &mut usize,
+    ) -> Result<Option<String>> {
+        let buffer = bound
+            .staged
+            .as_ref()
+            .map(|stage| stage.buffer.clone())
+            .unwrap_or_else(|| format!("lazysh-{}", uuid::Uuid::new_v4().simple()));
+        let target = &bound.destination;
+        let guard = input_guard_for(
+            &self.identity,
+            &target.session_id,
+            &target.window_id,
+            &target.pane_id,
+            false,
+            None,
+            bound.source.agent.pane_program(),
+        );
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let command = append_command(&guard, &buffer, text.as_bytes(), &marker, !start)?;
+        if !self.marked_dispatch(&command, &marker, budget).await? {
+            return Err(stale());
+        }
+        let stage = bound.staged.get_or_insert_with(|| StagedPrompt {
+            buffer,
+            digest: Sha256::new(),
+            sealed: false,
+        });
+        stage.digest.update(text.as_bytes());
+        stage.sealed = last;
+        Ok(last.then(|| format!("{:x}", stage.digest.clone().finalize())))
+    }
+    async fn commit_prompt(
+        &mut self,
+        bound: &mut Receipt,
+        caret: VirtualCaret,
+        budget: &mut usize,
+    ) -> Result<String> {
+        let stage = bound.staged.take().ok_or_else(stale)?;
+        let target = &bound.destination;
+        let guard = |caret| {
+            input_guard_for(
+                &self.identity,
+                &target.session_id,
+                &target.window_id,
+                &target.pane_id,
+                true,
+                caret,
+                bound.source.agent.pane_program(),
+            )
+        };
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let command = bounded(paste_stage_with_finish(
+            &guard(Some(caret)),
+            &guard(None),
+            &target.pane_id,
+            &stage.buffer,
+            &marker,
+            true,
+        ))?;
+        self.marked_dispatch(&command, &marker, budget)
+            .await?
+            .then(|| format!("{:x}", stage.digest.finalize()))
             .ok_or_else(stale)
     }
 
@@ -1610,7 +1931,7 @@ impl Control {
                 destination,
                 source,
             } => {
-                self.chat = None;
+                self.retire_chat(lease, budget).await?;
                 source.validate()?;
                 destination.validate()?;
                 self.chat_ready(&destination, budget).await?;
@@ -1628,6 +1949,7 @@ impl Control {
                     source,
                     owner: lease.clone(),
                     next: 1,
+                    staged: None,
                 });
                 Ok(Reply::Bound {
                     receipt: token,
@@ -1637,7 +1959,7 @@ impl Control {
             }
             Action::Release { receipt } => {
                 if self.chat.as_ref().is_some_and(|r| r.token == receipt) {
-                    self.chat = None;
+                    self.retire_chat(lease, budget).await?;
                 }
                 Ok(Reply::Released)
             }
@@ -1673,11 +1995,49 @@ impl Control {
                 let mut bound = self.chat.take().ok_or_else(stale)?;
                 source.validate()?;
                 if bound.token != receipt || bound.source != source || operation != bound.next {
+                    if bound.owner.check().is_ok() && lease.check().is_ok() {
+                        self.discard_prompt(bound.staged.take(), budget).await?;
+                    }
                     return Err(stale());
                 }
                 bound.owner.check().map_err(|_| stale())?;
                 input.validate_for(&bound.source)?;
-                self.chat_ready(&bound.destination, budget).await?;
+                let stage_valid = match &input {
+                    Input::StagePrompt { start, .. } => {
+                        *start == bound.staged.is_none()
+                            && bound.staged.as_ref().is_none_or(|stage| !stage.sealed)
+                    }
+                    Input::CommitPrompt { .. } => {
+                        bound.staged.as_ref().is_some_and(|stage| stage.sealed)
+                    }
+                    Input::CancelPrompt {} => bound.staged.is_some(),
+                    _ => bound.staged.is_none(),
+                };
+                if !stage_valid {
+                    self.chat = Some(bound);
+                    return Err(stale());
+                }
+                if !matches!(input, Input::CancelPrompt {}) {
+                    self.ready_with_stage(&mut bound, budget).await?;
+                }
+                if matches!(
+                    input,
+                    Input::StagePrompt { start: true, .. } | Input::CommitPrompt { .. }
+                ) && self
+                    .command(
+                        &format!(
+                            "display-message -p -t {} '#{{bracket_paste_flag}}'",
+                            bound.destination.pane_id
+                        ),
+                        budget,
+                    )
+                    .await?
+                    != ["1"]
+                {
+                    self.discard_prompt(bound.staged.take(), budget).await?;
+                    self.chat = Some(bound);
+                    return Err(stream_unavailable());
+                }
                 if self.binary == Binary::Rmux
                     && self
                         .pane_program(&bound.destination.pane_id, budget)
@@ -1768,34 +2128,92 @@ impl Control {
                     bound.owner.check()?;
                     lease.check()?;
                 }
-                if let Input::SubmitMirroredPrompt { text, seen } = &input {
-                    // End is necessary even when the visible caret appears at the end: it can hide trailing blanks.
-                    for submit in [false, true] {
-                        self.chat_ready(&bound.destination, budget).await?;
-                        let observed = self
-                            .observe_mirrored_prompt(&bound.destination.pane_id, seen, text, budget)
-                            .await?;
-                        let Some((caret, _)) = observed.filter(|(_, at_end)| !submit || *at_end)
-                        else {
-                            self.chat = Some(bound);
-                            return Err(screen());
-                        };
-                        bound.owner.check()?;
-                        lease.check()?;
-                        self.mirrored_prompt_key(&bound.destination, caret, submit, budget)
+                let mut prompt_sha256 = None;
+                let mut staged_sha256 = None;
+                match &input {
+                    Input::StagePrompt { text, start, last } => {
+                        staged_sha256 = self
+                            .append_prompt(&mut bound, text, *start, *last, budget)
                             .await?;
                     }
-                } else {
-                    // Dispatch cutoff: after this write begins, cancellation cannot recall bytes.
-                    // A failed/partial response retires the actor.
-                    self.chat_dispatch(
-                        &bound.destination,
-                        &bound.source.agent,
-                        &input,
-                        editor_cursor,
-                        budget,
-                    )
-                    .await?;
+                    Input::CancelPrompt {} => {
+                        self.discard_prompt(bound.staged.take(), budget).await?
+                    }
+                    Input::DiscardRejectedCodex {
+                        seen,
+                        provided,
+                        x,
+                        y,
+                        width,
+                    } => {
+                        let proposed = VirtualCaret {
+                            x: *x,
+                            y: *y,
+                            width: *width,
+                            height: seen.len(),
+                        };
+                        if !self
+                            .discard_rejected_codex_input(
+                                &mut bound, lease, proposed, seen, *provided, budget,
+                            )
+                            .await?
+                        {
+                            self.chat = Some(bound);
+                            return Err(screen());
+                        }
+                    }
+                    Input::SubmitMirroredPrompt { seen, .. } | Input::CommitPrompt { seen, .. } => {
+                        let text = match &input {
+                            Input::SubmitMirroredPrompt { text, .. } => text.as_str(),
+                            _ => "",
+                        };
+                        // End is necessary even when the visible caret appears at the end: it can hide trailing blanks.
+                        for submit in [false, true] {
+                            self.ready_with_stage(&mut bound, budget).await?;
+                            let observed = self
+                                .observe_mirrored_prompt(
+                                    &bound.destination.pane_id,
+                                    &bound.source.agent,
+                                    seen,
+                                    text,
+                                    budget,
+                                )
+                                .await?;
+                            let Some((caret, _)) =
+                                observed.filter(|(_, at_end)| !submit || *at_end)
+                            else {
+                                self.discard_prompt(bound.staged.take(), budget).await?;
+                                self.chat = Some(bound);
+                                return Err(screen());
+                            };
+                            bound.owner.check()?;
+                            lease.check()?;
+                            if submit && matches!(input, Input::CommitPrompt { .. }) {
+                                prompt_sha256 =
+                                    Some(self.commit_prompt(&mut bound, caret, budget).await?);
+                            } else {
+                                self.mirrored_prompt_key(
+                                    &bound.destination,
+                                    &bound.source.agent,
+                                    caret,
+                                    if submit { "Enter" } else { "C-e" },
+                                    budget,
+                                )
+                                .await?;
+                            }
+                        }
+                    }
+                    _ => {
+                        // Dispatch cutoff: after this write begins, cancellation cannot recall bytes.
+                        self.chat_dispatch(
+                            &bound.destination,
+                            &bound.source.agent,
+                            &input,
+                            editor_cursor,
+                            budget,
+                        )
+                        .await?;
+                    }
                 }
                 bound.next = next_operation;
                 // The key has no echo of its own: the status line is the only proof of where the cycle landed.
@@ -1811,6 +2229,8 @@ impl Control {
                 Ok(Reply::Delivered {
                     next_operation,
                     mode,
+                    prompt_sha256,
+                    staged_sha256,
                 })
             }
         }
@@ -2016,6 +2436,20 @@ pub(crate) const READER_FIXTURE_IDS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_streamed_prompt_has_bounded_chunks_but_no_total_wire_ceiling() {
+        let parse = |text: String| {
+            serde_json::from_value::<Input>(serde_json::json!({
+                "kind":"stage_prompt", "text":text, "start":true,"last":true
+            }))
+            .expect("native streaming input is supported")
+        };
+        assert!(parse("界".repeat(1365)).validate().is_ok());
+        assert!(parse("界".repeat(1366)).validate().is_err());
+        assert!(parse("\u{1b}".into()).validate().is_err());
+        assert!(parse("\n\t".into()).validate().is_ok());
+        assert!(parse(String::new()).validate().is_err());
+    }
     #[test]
     fn only_reports_of_the_live_tmux_server_survive() {
         let live = "a".repeat(64);
@@ -3345,8 +3779,8 @@ mod tests {
             "@2",
             "%3",
             false,
-            Some((caret, false)),
-            None,
+            Some(caret),
+            Some("claude"),
         );
         assert_eq!(mirrored.matches("pane_current_command").count(), 1);
         assert!(mirrored.contains("#{==:#{pane_current_command},claude}"));

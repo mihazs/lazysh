@@ -1005,7 +1005,17 @@ fn spawn_actor(
             let request = tokio::select! {biased; _=cancellation.changed()=>break, request=rx.recv()=>match request {Some(r)=>r,None=>break}, line=control.line(&mut idle_budget)=>{match line {Ok(line) if control.handle_notification(&line).is_ok()=>continue,_=>break}}};
             if request.lease.check().is_err() || request.reply.is_closed() {
                 if let Action::Chat(action) = &request.action {
-                    control.chat_abandoned(action);
+                    let mut budget = LIMIT;
+                    if !matches!(
+                        tokio::time::timeout(
+                            DEADLINE,
+                            control.chat_abandoned(action, &request.lease, &mut budget)
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    ) {
+                        break;
+                    }
                 }
                 continue;
             }
@@ -1037,7 +1047,7 @@ fn spawn_actor(
                     if target.generation != control.generation || !target.valid() {
                         return Err(stale());
                     }
-                    control.chat = None;
+                    control.retire_chat(&lease, &mut budget).await?;
                     control.jump(&target, &mut budget).await?;
                 }
                 control.snapshot(&mut budget).await.map(Reply::Navigation)
@@ -1072,8 +1082,14 @@ fn spawn_actor(
                 .unwrap_or(false);
             // A waiter may close after the select completes but before reply
             // publication. Never leave newly granted/advanced authority behind.
-            if chat_request && !published {
-                control.chat = None;
+            if chat_request && !published && !failed {
+                let mut budget = LIMIT;
+                if !matches!(
+                    tokio::time::timeout(DEADLINE, control.retire_chat(&lease, &mut budget)).await,
+                    Ok(Ok(()))
+                ) {
+                    break;
+                }
             }
             if failed {
                 break;

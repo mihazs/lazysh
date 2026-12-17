@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {liftInputBox, readInputBox} from './agentInputLift';
-import {dialogScreen} from './test/agentDialogScreens';
+import {codexPromptLengthRefusal,emptyAgentPromptSeen,liftInputBox,readInputBox,rejectedCodexInput} from './agentInputLift';
+import {dialogScreen,fakeTerminal,onTmux} from './test/agentDialogScreens';
 
 /** Screens captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real 100-column tmux pane (`-s`: a session, `-h`: the start screen). */
 const claude = (name: string) => liftInputBox('Claude Code', dialogScreen(name));
@@ -12,6 +12,48 @@ describe('liftInputBox on recorded screens', () => {
   it('reads the text typed in the Claude Code and Codex boxes', () => {
     expect(claude('claude-input-typed')).toEqual({kind: 'text', text: 'hello wor'});
     expect(codex('codex-input-typed')).toEqual({kind: 'text', text: 'hello wor'});
+  });
+  it('does not treat Codex compressed paste content as a literal editable prompt',()=>{
+    const rows=dialogScreen('codex-input-typed').map(row=>row.replace('hello wor','[Pasted Content 1106477 chars]'));
+    expect(liftInputBox('Codex',rows)).toEqual({kind:'unknown'});
+  });
+  it('reports the matching runtime maximum from a current borderless Codex rejection without authorizing discard',()=>{
+    const provided=1_100_000,limit=1_048_576;
+    // Actual Codex 0.175.0 in a fresh managed Herdr pane; elide leading blank rows and right padding.
+    const warning=`■ Message exceeds the maximum length of ${limit} characters (${provided} provided).`;
+    const prompt=`› [Pasted Content ${provided} chars]`,footer='  gpt-5.4 default · ~/owned-length-case';
+    const rows=['  >_ OpenAI Codex (v0.175.0)','     ~/owned-length-case','',warning,'','','',prompt,'',footer,''];
+    const pane=fakeTerminal(rows);
+    const read=()=>codexPromptLengthRefusal(pane.terminal,provided);
+    expect(read()).toBe(limit);
+    expect(rejectedCodexInput({...pane.terminal,cursor:()=>({x:2,y:7}),size:()=>({columns:86,rows:40})},provided)).toBeUndefined();
+    for(const changed of [
+      rows.map(row=>row===prompt?'› [Pasted Content 1099999 chars]':row),
+      rows.map(row=>row===footer?'':row),
+      rows.map(row=>row===warning?'■ (1100000 provided).':row),
+      [...rows.slice(0,4), warning, ...rows.slice(5)],
+      [...rows.slice(0,5),'• Subsequent activity',...rows.slice(6)],
+    ]) {
+      pane.set(changed);
+      expect(read()).toBeUndefined();
+    }
+  });
+  it('recognizes a real 73-column Codex refusal wrapped inside a word, without guessing at clipped rows',()=>{
+    const first='■ Message exceeds the maximum length of 1048576 characters (1100000 provi', tail='ded).';
+    const rule='─'.repeat(73), prompt='› [Pasted Content 1100000 chars]', footer='  gpt-5.4 default · ~/project';
+    const rows=(warning:string[])=>[...warning,'',rule,prompt,rule,footer];
+    const pane=fakeTerminal(rows([first,tail]));
+    const read=()=>codexPromptLengthRefusal(pane.terminal,1_100_000);
+    expect(read()).toBe(1_048_576);
+    expect(rejectedCodexInput({...pane.terminal,cursor:()=>({x:32,y:4}),size:()=>({columns:73,rows:7})},1_100_000)).toBeUndefined();
+    pane.set(rows([first.slice(0,-1),'ided).']));
+    expect(read()).toBeUndefined();
+    pane.set(rows([first,'something else',tail]));
+    expect(read()).toBeUndefined();
+    pane.set(rows([first,tail,'',first,tail]));
+    expect(read()).toBeUndefined();
+    const borderless=fakeTerminal([first,tail,'',prompt,'',footer]);
+    expect(codexPromptLengthRefusal({...borderless.terminal,size:()=>({columns:73,rows:6})},1_100_000)).toBe(1_048_576);
   });
   it('joins a row the box wrapped with one space, and keeps a typed new line', () => {
     expect(claude('claude-input-wrapped')).toEqual({kind: 'text', text: wrapped});
@@ -118,4 +160,11 @@ describe('liftInputBox on recorded screens', () => {
     const wide = dialogScreen('claude-input-wrapped').map(row => row.replace('typed', '日本語'));
     expect(liftInputBox('Claude Code', wide)).toEqual({kind: 'unknown'});
   });
+});
+
+
+it.each([['Claude Code','claude-input-empty','❯'],['Codex','codex-input-empty','› Ask Codex to do anything']] as const)('takes only the %s empty editor and footer, not the tmux display status bar',(agent,file,mark)=>{
+  const rows=dialogScreen(file),screen=fakeTerminal(onTmux(rows)).terminal;
+  const first=rows.findIndex(row=>row.trim()===mark)-1;
+  expect(emptyAgentPromptSeen(screen,agent)).toEqual(rows.slice(first,first+4));
 });
