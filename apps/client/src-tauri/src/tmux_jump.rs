@@ -21,6 +21,7 @@ const LIMIT: usize = 1024 * 1024;
 const TREE: &str = "list-panes -a -F '#{session_id}|#{q;s/#{l:[[:cntrl:]]}/?/:session_name}|#{window_id}|#{window_index}|#{q;s/#{l:[[:cntrl:]]}/?/:window_name}|#{m/r:[[:cntrl:]],#{session_name}}|#{window_zoomed_flag}|#{pane_id}|#{pane_index}|#{?#{==:#{pane_title},#{host}},,#{=64;q;s/#{l:[[:cntrl:]]}/?/:pane_title}}|#{=64;q;s/#{l:[[:cntrl:]]}/?/:pane_current_command}|#{pane_active}'";
 const ROWS: usize = 4096;
 const DEADLINE: Duration = Duration::from_secs(3);
+const HANDSHAKE_LIMIT: usize = 64 * 1024;
 /// tmux before 3.8 never releases a control client whose stdout closes while
 /// output is queued (tmux/tmux#5444): the client and its server linger forever.
 /// Retirement therefore ends control mode on a still-read channel first, so
@@ -265,12 +266,35 @@ pub(crate) enum HandshakeOutput {
     PrivateReceipt,
 }
 
+#[cfg(test)]
+fn handshake_marker_shape(bytes: &[u8], marker: &str) -> &'static str {
+    let marker = marker.as_bytes();
+    let mut partial = false;
+    for line in bytes[..bytes.len().min(HANDSHAKE_LIMIT)].split_inclusive(|byte| *byte == b'\n') {
+        if line.starts_with(marker) && line.get(marker.len()) == Some(&b'\t') {
+            if line.ends_with(b"\n") {
+                return "complete-line";
+            }
+            partial = true;
+        } else if !line.is_empty() && marker.starts_with(line) {
+            partial = true;
+        }
+    }
+    if partial {
+        "partial"
+    } else {
+        "absent"
+    }
+}
+
 pub(crate) async fn handshake(
     channel: &mut russh::Channel<client::Msg>,
     bytes: &mut Vec<u8>,
     marker: &str,
     output: HandshakeOutput,
 ) -> Option<Identity> {
+    #[cfg(test)]
+    let (initial_bytes, mut stdout_bytes, mut extended_bytes) = (bytes.len(), 0, 0);
     // A handshake timeout preserves accumulated bytes and the terminal.
     // The caller's close-owned channel handles cancellation of the attachment.
     let result = tokio::time::timeout(DEADLINE, async {
@@ -279,10 +303,17 @@ pub(crate) async fn handshake(
             if let Some(found) = take_frame(bytes, marker) {
                 return Some(found);
             }
-            if bytes.len() + diagnostics >= 64 * 1024 {
+            if bytes.len() + diagnostics >= HANDSHAKE_LIMIT {
                 return None;
             }
-            match channel.wait().await {
+            let message = channel.wait().await;
+            #[cfg(test)]
+            match &message {
+                Some(ChannelMsg::Data { data }) => stdout_bytes += data.len(),
+                Some(ChannelMsg::ExtendedData { data, .. }) => extended_bytes += data.len(),
+                _ => {}
+            }
+            match message {
                 Some(ChannelMsg::ExtendedData { data, .. })
                     if matches!(output, HandshakeOutput::PrivateReceipt) =>
                 {
@@ -301,12 +332,13 @@ pub(crate) async fn handshake(
     #[cfg(test)]
     if !matches!(&result, Ok(Some(_))) {
         eprintln!(
-            "owned tmux binding stage=handshake outcome={}",
+            "owned tmux binding stage=handshake outcome={} initial_bytes={initial_bytes} stdout_bytes={stdout_bytes} extended_bytes={extended_bytes} marker={}",
             if result.is_err() {
                 "deadline"
             } else {
                 "no-identity"
-            }
+            },
+            handshake_marker_shape(bytes, marker),
         );
     }
     result.ok().flatten()
@@ -1374,6 +1406,23 @@ mod tests {
         let old = malformed.clone();
         assert!(take_frame(&mut malformed, "M").is_none());
         assert_eq!(malformed, old);
+    }
+    #[test]
+    fn handshake_receipt_distinguishes_missing_partial_and_rejected_marker_lines() {
+        let marker = "FRESH";
+        assert_eq!(handshake_marker_shape(b"banner\r\n", marker), "absent");
+        assert_eq!(handshake_marker_shape(b"banner\r\nFRE", marker), "partial");
+        assert_eq!(handshake_marker_shape(b"FRESH\t42", marker), "partial");
+        let mut rejected = b"FRESH\t0\t/dev/pts/3\r\n".to_vec();
+        assert!(take_frame(&mut rejected, marker).is_none());
+        assert_eq!(handshake_marker_shape(&rejected, marker), "complete-line");
+        assert_eq!(
+            handshake_marker_shape(b"FRESH_OTHER\t42\t/dev/pts/3\n", marker),
+            "absent"
+        );
+        let mut oversized = vec![b'\n'; HANDSHAKE_LIMIT];
+        oversized.extend_from_slice(b"FRESH\t42\t/dev/pts/3\n");
+        assert_eq!(handshake_marker_shape(&oversized, marker), "absent");
     }
     #[test]
     fn tree_quotes_do_not_create_rows_or_execute_formats() {
