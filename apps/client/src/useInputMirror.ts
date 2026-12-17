@@ -7,6 +7,7 @@ const synced = new Map<string, {text: string; sent?: string}>();
 const attempted = new Set<string>();
 /** Risk indicator only, never authority to submit the box. */
 export const mirrorMayContainDraft = (key: string) => attempted.has(key);
+export const markMirrorDraftRisk = (key:string) => {attempted.add(key);};
 /** Until the pane redraws, it can still show either the previous editor contents or what was sent. */
 export const settleMirror = (key: string, sent: string) => void synced.set(key, {text: synced.get(key)?.text ?? '', sent});
 

@@ -1,10 +1,11 @@
 import {useEffect,useSyncExternalStore} from 'react';
 import {composerTokenText,type ComposerAttachment} from './composerTokens';
 import {openObjectStore} from './indexedDbOpen';
+import {parseStreamReceipt,type StreamReceipt,type StoredStreamReceipt} from './agentStreamReceipt';
 
 /** An uploaded file a draft refers to; the preview image is not kept. */
 export type DraftAttachment=Omit<ComposerAttachment,'preview'>;
-export type Draft=Readonly<{text:string;attachments:readonly DraftAttachment[]}>;
+export type Draft=Readonly<{text:string;attachments:readonly DraftAttachment[];streamReceipt?:StoredStreamReceipt}>;
 type Stored=Draft&Readonly<{at:number}>;
 
 /** Unsent Agent composer drafts on this device, one per conversation (host, agent, the agent's own session). */
@@ -25,7 +26,7 @@ let storageFailed=false;
 let database:IDBDatabase|undefined;
 let hydration:'loading'|'ready'|'failed'=typeof indexedDB==='undefined'?'ready':'loading';
 let opening:Promise<void>|undefined;
-let writing=Promise.resolve();
+let writing:Promise<boolean>=Promise.resolve(true);
 const listeners=new Set<()=>void>();
 function subscribe(listener:()=>void) {listeners.add(listener);return ()=>{listeners.delete(listener);};}
 function setStorageFailed(failed:boolean) {
@@ -41,16 +42,24 @@ function validAttachment(value:unknown):value is DraftAttachment {
   return (row.kind==='image' || row.kind==='file') && Number.isSafeInteger(row.number) && (row.number as number)>0 && str(row.name) && str(row.path);
 }
 
+/** Expiring the private text must not grant a second send of an unresolved transfer. */
+function heldMetadata(at:number,receipt:StoredStreamReceipt|undefined):Stored|undefined {
+  if(receipt)return {text:'',attachments:[],at,streamReceipt:receipt.phase==='unverified'?receipt:{...receipt,edited:true}};
+}
+
 function entry(value:unknown):Stored|undefined {
   if(!value || typeof value!=='object')return undefined;
   const row=value as Record<string,unknown>;
-  if(typeof row.text!=='string' || typeof row.at!=='number' || !Number.isFinite(row.at) || Date.now()-row.at>maxAge)return undefined;
+  const receipt=parseStreamReceipt(row.streamReceipt);
+  const at=typeof row.at==='number'&&Number.isFinite(row.at)?row.at:0;
+  if(typeof row.text!=='string' || Date.now()-at>maxAge || at===0)return heldMetadata(at,receipt);
   const raw=Array.isArray(row.attachments)?row.attachments.slice(0,maxAttachments):null;
   const attachments=(raw??[]).filter(validAttachment).map(({kind,number,name,path})=>({kind,number,name,path}));
   // A token whose file record is lost would reach the agent as literal text, so it goes whole.
   const intact=raw!==null && attachments.length===raw.length;
   const kept=intact?row.text:row.text.replace(/\[(?:Image|File) #\d+\]/g,token=>attachments.some(attachment=>composerTokenText(attachment)===token)?token:'');
-  return kept || attachments.length ? {text:kept,attachments,at:row.at} : undefined;
+  const streamReceipt=receipt&&receipt.phase!=='unverified'&&!intact?{...receipt,edited:true}:receipt;
+  return kept || attachments.length || streamReceipt ? {text:kept,attachments,at,...streamReceipt&&{streamReceipt}} : undefined;
 }
 
 function validated(value:unknown):Record<string,Stored> {
@@ -64,7 +73,7 @@ function legacy(raw:string|null):Record<string,Stored> {
 
 function load():Record<string,Stored> {
   if(database)return memory;
-  try {return legacy(localStorage.getItem(storageKey));} catch {return {...memory};}
+  try {return legacy(localStorage.getItem(storageKey));} catch {return validated(memory);}
 }
 
 const openDatabase=()=>openObjectStore(databaseName,storeName,'Draft database blocked');
@@ -154,47 +163,97 @@ export const draftKey=(host:string,agent:string,conversation:string)=>JSON.strin
 
 export function readDraft(key:string):Draft|undefined {
   const row=current(key);
-  return row && {text:row.text,attachments:row.attachments};
+  return row && {text:row.text,attachments:row.attachments,...row.streamReceipt&&{streamReceipt:row.streamReceipt}};
 }
 
 /** Updates the given parts of a draft; storage is written shortly after, and at once when the page is hidden. */
 export function saveDraft(key:string,patch:Partial<Draft>) {
   const base=current(key);
-  const next={text:base?.text??'',attachments:base?.attachments??[],...patch};
-  pending.set(key,next.text || next.attachments.length ? {text:next.text,attachments:next.attachments.map(({kind,number,name,path})=>({kind,number,name,path})),at:Date.now()} : null);
+  const existing=base?.streamReceipt;
+  const streamReceipt=Object.hasOwn(patch,'streamReceipt')?patch.streamReceipt:existing && existing.phase!=='unverified'?{...existing,edited:true}:existing;
+  const next={text:base?.text??'',attachments:base?.attachments??[],...patch,streamReceipt};
+  pending.set(key,next.text || next.attachments.length || streamReceipt ? {text:next.text,attachments:next.attachments.map(({kind,number,name,path})=>({kind,number,name,path})),...streamReceipt&&{streamReceipt},at:Date.now()} : null);
   clearTimeout(timer);timer=setTimeout(flushDrafts,delay);
+  if(database&&existing)void flushDrafts();
 }
 
-/** A sent or emptied draft is removed from the visible snapshot and queued for immediate persistence. */
+/** An emptied draft cannot discard unresolved transfer authority. */
 export function clearDraft(key:string) {
-  pending.set(key,null);flushDrafts();
+  saveDraft(key,{text:'',attachments:[]});flushDrafts();
 }
 
+/** Persist before final dispatch. A quota refusal cancels staging instead of risking an unprotected commit. */
+export async function beginStreamReceipt(key:string,text:string,receipt:StreamReceipt):Promise<boolean> {
+  if(current(key)?.streamReceipt)return false;
+  saveDraft(key,{text,streamReceipt:receipt});
+  if(await flushDrafts()){
+    const persisted=current(key);
+    if(persisted?.text===text&&persisted.streamReceipt?.phase==='unknown'&&persisted.streamReceipt.id===receipt.id)return true;
+  }
+  const currentReceipt=current(key)?.streamReceipt;
+  if(currentReceipt?.phase!=='unverified'&&currentReceipt?.id===receipt.id){saveDraft(key,{streamReceipt:undefined});void flushDrafts();}
+  return false;
+}
+export function acknowledgeStreamReceipt(key:string,id:string,sha256:string):StoredStreamReceipt|undefined {
+  const receipt=current(key)?.streamReceipt;
+  if(!receipt || receipt.phase==='unverified' || receipt.id!==id || receipt.sha256!==sha256)return receipt;
+  const accepted={...receipt,phase:'accepted'} as const;
+  saveDraft(key,{streamReceipt:accepted});flushDrafts();
+  return accepted;
+}
+/** Clear only this receipt; text changed after commit belongs to the person, not this transfer. */
+export function finishStreamReceipt(key:string,id:string,clearUnchanged=false):boolean|undefined {
+  const receipt=current(key)?.streamReceipt;
+  if(!receipt || receipt.phase==='unverified' || receipt.id!==id)return;
+  const clear=clearUnchanged&&!receipt.edited;
+  saveDraft(key,{streamReceipt:undefined,...clear&&{text:'',attachments:[]}});
+  flushDrafts();
+  return clear;
+}
+
+function retainedDrafts(all:Record<string,Stored>) {
+  let slots=maxDrafts;
+  for(const [key,row] of Object.entries(all).sort(([,a],[,b])=>a.at-b.at).reverse()){
+    if((row.text||row.attachments.length)&&slots>0){slots--;continue;}
+    const hold=heldMetadata(row.at,row.streamReceipt);
+    if(hold)all[key]=hold;else delete all[key];
+  }
+  return all;
+}
 function merged(all:Record<string,Stored>,changes:ReadonlyMap<string,Stored|null>) {
-  for(const [key,row] of changes){if(row)all[key]=row;else delete all[key];}
-  return Object.fromEntries(Object.entries(all).sort(([,a],[,b])=>a.at-b.at).slice(-maxDrafts));
+  for(const [key,row] of changes){const kept=entry(row);if(kept)all[key]=kept;else delete all[key];}
+  return retainedDrafts(all);
 }
 
-export function flushDrafts() {
+export function flushDrafts():boolean|Promise<boolean> {
   clearTimeout(timer);
-  if(!pending.size||hydration!=='ready')return;
+  if(!pending.size)return !storageFailed;
+  if(hydration!=='ready')return false;
   if(database){
     const db=database;
     stage(db,pending);
     writing=writing.then(async()=>{
-      if(!pending.size)return;
+      if(!pending.size)return !storageFailed;
       const changes=new Map(pending);
-      try {memory=await updateDatabase(db,(saved,staged)=>merged(validated(saved),new Map([...staged,...changes])));}
-      catch {setStorageFailed(true);return;}
+      try {
+        memory=await updateDatabase(db,(saved,staged)=>{
+          const all=validated(saved);
+          // A different display may have written a receipt while we were editing. Never replace it.
+          for(const key of changes.keys()){
+            if(JSON.stringify(all[key]?.streamReceipt)!==JSON.stringify(entry(memory[key])?.streamReceipt))throw new Error('Draft receipt changed');
+          }
+          return merged(all,new Map([...staged,...changes]));
+        });
+      }catch{setStorageFailed(true);return false;}
       for(const [key,row] of changes)if(pending.get(key)===row)pending.delete(key);
-      setStorageFailed(false);
+      setStorageFailed(false);return true;
     });
-    return;
+    return writing;
   }
   memory=merged(load(),pending);
-  try { localStorage.setItem(storageKey,JSON.stringify(memory)); }
-  catch { setStorageFailed(true);return; }
-  pending.clear();setStorageFailed(false);
+  try{localStorage.setItem(storageKey,JSON.stringify(memory));}
+  catch{setStorageFailed(true);return false;}
+  pending.clear();setStorageFailed(false);return true;
 }
 
 // A mobile OS may end the app right after it goes to the background, so what was typed last is written then.

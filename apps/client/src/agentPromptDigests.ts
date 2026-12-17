@@ -1,3 +1,4 @@
+export const MAX_QUEUED_PROMPTS=20;
 /** Only the verified newest conversation window can settle an exact prompt receipt. IDs are in transcript order. */
 export type PromptDigests = Readonly<{
   latest: boolean;
