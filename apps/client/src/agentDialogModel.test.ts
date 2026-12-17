@@ -164,6 +164,20 @@ describe('Codex 0.174.0 theme and update dialogs', () => {
     expect(readDialog('Codex', rows.map(row => row.replace('Token usage:', 'Permissions:')))?.kind).toBe('unknown');
     expect(readDialog('Codex', rows.concat('another surface'))).toBeUndefined();
   });
+  it('keeps the status panel while Codex shows its copy result in the title row at both widths', () => {
+    for (const name of ['codex-0.175.0-status-overview', 'codex-0.175.0-status-overview-narrow']) {
+      const copied = `${name}-copied`;
+      const before = readDialog('Codex', dialogScreen(name))!;
+      const rows = dialogScreen(copied);
+      const after = readDialog('Codex', rows)!;
+      expect(after).toMatchObject({kind: 'tabs', selected: before.selected});
+      expect(after.body).toEqual(before.body);
+      expect(after.signature).not.toBe(before.signature);
+      expect(readDialog('Codex', rows.map(row => row.replace('Sent Whole status', 'Sent Other status')))?.kind).not.toBe('tabs');
+      expect(readDialog('Codex', rows.map(row => row.replace('Token usage:', 'Permissions:')))?.kind).toBe('unknown');
+      expect(readDialog('Codex', [...rows, '› '])?.kind).not.toBe('tabs');
+    }
+  });
   it('reads the update prompt with the command it runs, a caution on Update now and Skip a tap away, never preselected', () => {
     const found = dialog('codex-0.174.0-update');
     expect(found.options.map(option => [option.label, option.danger])).toEqual([['Update now (runs `npm install -g @openai/codex`)', 'caution'], ['Skip', 'none'], ['Skip until next version', 'none']]);
