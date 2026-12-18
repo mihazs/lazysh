@@ -23,6 +23,12 @@ export type Result = Readonly<{command: string; expect: Expect; found: Lift['kin
 export type Report = Readonly<{agent: string; version: string; /** The working directory of the pane, which the screens may name. */ cwd: string; results: readonly Result[]}>;
 export type Options = Readonly<{cwd?: string; cols?: number; rows?: number; interval?: number; maxWait?: number; env?: NodeJS.ProcessEnv}>;
 
+/** What an isolated check hands an agent: the terminal basics and nothing else, so no API key, token or provider setting of the operator reaches it. */
+const keepEnv = /^(?:PATH|TERM|COLORTERM|LANG|LC_\w+|TZ|TMPDIR)$/;
+export const isolatedEnv = (home: string, base: NodeJS.ProcessEnv = process.env, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => (
+  // checkAgent merges this over process.env: an undefined value removes the variable from the child.
+  {...Object.fromEntries(Object.keys(base).filter(key => !keepEnv.test(key)).map(key => [key, undefined])), HOME: home, ...extra});
+
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const isOk = (expect: Expect, found: Lift['kind']) => found !== 'none' && (expect === 'visible' || expect === found);
 const offersEscape = (screen: readonly string[]) => screen.join('\n').trimEnd().split('\n').slice(-6)
@@ -99,24 +105,30 @@ export function formatReport(report: Report): string {
 }
 export const failed = (reports: readonly Report[]) => reports.some(report => report.results.some(result => !result.ok));
 
-/** `--agent claude|codex` (default: every agent whose program is installed), `--record DIR` writes each screen, sanitized, as `AGENT-VERSION-COMMAND.txt`. Exit status 1 when a dialog is not as expected. */
-export async function main(argv: readonly string[], specs: readonly AgentSpec[] = agents, write: (text: string) => void = text => process.stdout.write(`${text}\n`)): Promise<number> {
+/** `--agent claude|codex` (default: every agent whose program is installed), `--record DIR` writes each screen, sanitized, as `AGENT-VERSION-COMMAND.txt`. Exit status 1 when a dialog is not as expected.
+ * Agents run with an empty home directory and no credentials, so a scheduled run cannot spend an account; `--authenticated` is the operator's explicit opt-in to the ambient home and environment.
+ * `extraEnv` is added to the isolated environment. */
+export async function main(argv: readonly string[], specs: readonly AgentSpec[] = agents, write: (text: string) => void = text => process.stdout.write(`${text}\n`), extraEnv: NodeJS.ProcessEnv = {}): Promise<number> {
   const option = (name: string) => argv[argv.indexOf(name) + 1];
   const only = argv.includes('--agent') ? option('--agent') : undefined;
   const chosen = specs.filter(spec => !only || spec.bin === only || spec.name.toLowerCase().startsWith(only.toLowerCase()));
   if (!chosen.length) {write(`no agent matches ${only}`); return 1;}
   const reports: Report[] = [];
-  for (const spec of chosen) {
-    try {execFileSync(spec.bin, ['--version'], {stdio: 'ignore'});} catch {write(`${spec.name}: ${spec.bin} is not installed, skipped`); continue;}
-    const report = await checkAgent(spec);
-    reports.push(report);
-    write(formatReport(report));
-    const record = argv.includes('--record') ? option('--record') : undefined;
-    if (record) {
-      mkdirSync(record, {recursive: true});
-      for (const result of report.results) writeFileSync(join(record, `${basename(spec.bin)}-${report.version}-${result.command.slice(1)}.txt`), `${sanitize(result.screen, report.cwd).join('\n')}\n`);
+  const authenticated = argv.includes('--authenticated');
+  const home = authenticated ? homedir() : mkdtempSync(join(tmpdir(), 'lazysh-drift-home-'));
+  try {
+    for (const spec of chosen) {
+      try {execFileSync(spec.bin, ['--version'], {stdio: 'ignore'});} catch {write(`${spec.name}: ${spec.bin} is not installed, skipped`); continue;}
+      const report = await checkAgent(spec, authenticated ? {env: extraEnv} : {env: isolatedEnv(home, process.env, extraEnv)});
+      reports.push(report);
+      write(formatReport(report));
+      const record = argv.includes('--record') ? option('--record') : undefined;
+      if (record) {
+        mkdirSync(record, {recursive: true});
+        for (const result of report.results) writeFileSync(join(record, `${basename(spec.bin)}-${report.version}-${result.command.slice(1)}.txt`), `${sanitize(result.screen, report.cwd, home).join('\n')}\n`);
+      }
     }
-  }
+  } finally {if (!authenticated) rmSync(home, {recursive: true, force: true});}
   return failed(reports) ? 1 : 0;
 }
 
