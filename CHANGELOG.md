@@ -10,6 +10,18 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.51.0] - 2026-12-18
+
+### New
+
+- **companion:** choose the hooks of detected agents in the Set up this host card ([#5114](https://github.com/mihazs/lazysh/pull/5114))
+- **agents:** type a Claude Code API key or login code in a masked field in Agent view ([#5103](https://github.com/mihazs/lazysh/pull/5103))
+
+### Fixed
+
+- **agents:** switch Codex Session status tabs in Agent view on stock Herdr and Zellij ([#5116](https://github.com/mihazs/lazysh/pull/5116))
+- **agents:** send verified multiline Claude drafts from Agent view ([#5106](https://github.com/mihazs/lazysh/pull/5106))
+
 ## [2.50.0] - 2026-12-18
 
 ### New
