@@ -218,13 +218,13 @@ fn idle_footer(rows: &[String], last: usize) -> bool {
         .next()
         .unwrap_or_default()
         .trim_end();
-    if rows[last + 1..]
+    rows[last + 1..]
         .iter()
         .filter(|row| !row.trim().is_empty())
         .count()
-        != 1
-        || footer.contains("esc to interrupt")
-        || ![
+        == 1
+        && !footer.contains("esc to interrupt")
+        && [
             "manual mode on",
             "auto mode on",
             "accept edits on",
@@ -232,10 +232,6 @@ fn idle_footer(rows: &[String], last: usize) -> bool {
             "bypass permissions on",
         ]
         .contains(&mode)
-    {
-        return false;
-    }
-    true
 }
 
 /// Recognizes the current normal, fully visible Claude editor for explicit discard only.
