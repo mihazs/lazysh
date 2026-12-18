@@ -344,6 +344,12 @@ pub(crate) async fn handshake(
     result.ok().flatten()
 }
 
+/// Reports one lost tmux server by its event UUID.
+pub(crate) type ServerLossReport = Box<dyn FnOnce(String) -> BoxFuture<'static, ()> + Send>;
+/// The only line that proves the control client lost its server. A plain `%exit` or `%exit detached` ends a clean attach.
+fn server_loss_line(line: &[u8]) -> bool {
+    line.strip_suffix(b"\r").unwrap_or(line) == b"%exit server exited unexpectedly"
+}
 /// What one read of a control stream produced.
 pub(crate) enum Read {
     Data(Vec<u8>),
@@ -409,6 +415,10 @@ pub(crate) struct Control {
     generation: String,
     chat: Option<chat::Receipt>,
     focus_changed: Option<Box<dyn Fn() + Send>>,
+    /// Told the stable event UUID of a server that tmux itself reported lost.
+    server_loss: Option<ServerLossReport>,
+    /// tmux said `%exit server exited unexpectedly`: its server connection broke, not a detach.
+    server_exited_unexpectedly: bool,
     /// A command write may have been interrupted, leaving a partial line.
     partial: bool,
     #[cfg(test)]
@@ -424,6 +434,8 @@ impl Control {
             generation: uuid::Uuid::new_v4().to_string(),
             chat: None,
             focus_changed: None,
+            server_loss: None,
+            server_exited_unexpectedly: false,
             partial: false,
             #[cfg(test)]
             chat_before_dispatch: None,
@@ -431,6 +443,11 @@ impl Control {
     }
     pub(crate) fn with_focus_changes(mut self, notify: impl Fn() + Send + 'static) -> Self {
         self.focus_changed = Some(Box::new(notify));
+        self
+    }
+    /// `report` runs once, with a fresh event UUID, when tmux reports its server exited unexpectedly.
+    pub(crate) fn with_server_loss_report(mut self, report: ServerLossReport) -> Self {
+        self.server_loss = Some(report);
         self
     }
     fn handle_notification(&self, line: &str) -> Result<()> {
@@ -449,7 +466,8 @@ impl Control {
     }
     /// End control mode before the channel closes. An empty line detaches; EOF
     /// alone ends control mode without completing an interrupted command line.
-    async fn detach(mut self) {
+    /// Whether tmux reported its server lost before the stream ended.
+    async fn detach(mut self) -> bool {
         let _ = tokio::time::timeout(DETACH, async {
             if !self.partial && self.wire.write(b"\n").await.is_err() {
                 return;
@@ -461,6 +479,7 @@ impl Control {
                 while let Some(end) = self.bytes.iter().position(|b| *b == b'\n') {
                     let line = self.bytes.drain(..=end).collect::<Vec<_>>();
                     let line = &line[..line.len() - 1];
+                    self.server_exited_unexpectedly |= server_loss_line(line);
                     let line = line.strip_suffix(b"\r").unwrap_or(line);
                     if line == b"%exit" || line.starts_with(b"%exit ") {
                         return;
@@ -478,6 +497,7 @@ impl Control {
         })
         .await;
         let _ = tokio::time::timeout(RETIREMENT - DETACH, self.wire.close()).await;
+        self.server_exited_unexpectedly
     }
     async fn line(&mut self, budget: &mut usize) -> Result<String> {
         loop {
@@ -487,6 +507,7 @@ impl Control {
                 }
                 *budget -= end + 1;
                 let line = self.bytes.drain(..=end).collect::<Vec<_>>();
+                self.server_exited_unexpectedly |= server_loss_line(&line[..line.len() - 1]);
                 return String::from_utf8(line[..line.len() - 1].to_vec()).map_err(|_| protocol());
             }
             if self.bytes.len() > 64 * 1024 {
@@ -1097,7 +1118,13 @@ fn spawn_actor(
             idle_budget = LIMIT;
         }
         // Pending callers fail when the receiver drops after detaching.
-        control.detach().await;
+        let report = control.server_loss.take();
+        if control.detach().await {
+            if let Some(report) = report {
+                // Detached from retirement: the report may retry over the surviving SSH connection.
+                tauri::async_runtime::spawn(report(uuid::Uuid::new_v4().to_string()));
+            }
+        }
         drop(rx);
     });
 }
@@ -1372,6 +1399,77 @@ pub async fn tmux_jump(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A control stream that delivers one chunk (if any) and then ends.
+    struct EndingWire(Option<Vec<u8>>);
+    impl Wire for EndingWire {
+        fn start(&mut self) -> BoxFuture<'_, Result<Vec<u8>>> {
+            Box::pin(async { Ok(vec![]) })
+        }
+        fn write<'a>(&'a mut self, _: &'a [u8]) -> BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn eof(&mut self) -> BoxFuture<'_, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn read(&mut self) -> BoxFuture<'_, Read> {
+            Box::pin(async { self.0.take().map_or(Read::End, Read::Data) })
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+    /// The event UUIDs reported after a control stream that produced `output` ended.
+    async fn reported_losses(output: Option<&str>, cancelled: bool) -> Vec<String> {
+        let control = Control::new(
+            Box::new(EndingWire(output.map(|text| text.as_bytes().to_vec()))),
+            Identity {
+                pid: 1,
+                tty: "/dev/owned".into(),
+            },
+            Binary::Tmux,
+        );
+        let reports = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = reports.clone();
+        let (_cancel, cancellation) = watch::channel(cancelled);
+        let binding = start(
+            control.with_server_loss_report(Box::new(move |id| {
+                Box::pin(async move { sink.lock().unwrap().push(id) })
+            })),
+            cancellation,
+        );
+        // The actor drops its request queue last, after it has scheduled any report.
+        tokio::time::timeout(Duration::from_secs(3), binding.requests.closed())
+            .await
+            .expect("the control actor retires");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let reported = reports.lock().unwrap().clone();
+        reported
+    }
+    #[tokio::test]
+    async fn only_an_unexpected_server_exit_reports_one_stable_event() {
+        for (output, cancelled, expected) in [
+            (Some("%exit server exited unexpectedly\n"), false, true),
+            (Some("%exit server exited unexpectedly\r\n"), false, true),
+            // tmux's own wording is the evidence, even when the display closed in the same moment.
+            (Some("%exit server exited unexpectedly\n"), true, true),
+            (Some("%exit\n"), false, false),
+            (Some("%exit detached\n"), false, false),
+            (Some("%exit\n"), true, false),
+            // A transport that ended without the tmux message is not a verified server exit.
+            (None, false, false),
+            (None, true, false),
+        ] {
+            let reported = reported_losses(output, cancelled).await;
+            assert_eq!(
+                reported.len(),
+                usize::from(expected),
+                "output={output:?} cancelled={cancelled}"
+            );
+            for id in reported {
+                assert!(uuid::Uuid::parse_str(&id).is_ok_and(|parsed| parsed.to_string() == id));
+            }
+        }
+    }
     #[test]
     fn marked_completion_does_not_misclassify_ambiguous_dispatch_as_safe_rejection() {
         let marker = "OWNED_MARKER";
