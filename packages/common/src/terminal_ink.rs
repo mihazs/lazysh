@@ -1,7 +1,7 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: GPL-3.0-or-later
 //! The visible screen of the pane an agent runs in, as Herdr (`agent read --format ansi`) and Zellij (`dump-screen --ansi`) print it,
 //! read as rows of text and where that text is faint (#4121). The Agent view tells a suggested next prompt, which Claude Code draws in
-//! faint text (SGR 2), from text somebody typed; the text alone cannot. The inverse-cell proof is consumed only by guarded editor actions.
+//! faint text (SGR 2), from text somebody typed; the text alone cannot. The inverse-cell and foreground proofs are consumed only by guarded editor actions.
 
 /// Rows and columns of the screen read: a terminal is far smaller, so more is not a screen.
 pub const SCREEN_ROWS: usize = 200;
@@ -15,13 +15,16 @@ pub struct HostScreen {
     pub ink: Vec<String>,
     // Internal strict proof only; the renderer wire wrapper omits this.
     pub inverse_cells: Option<Vec<(usize, usize)>>,
+    /// Red/cyan foreground per character, retained only for guarded editor proofs.
+    pub colors: Vec<String>,
 }
 
 impl HostScreen {
     /// The screen of `output`: text with escape sequences taken out and the faint state (SGR 2, until 0 or 22) tracked across them.
-    /// Colours, other attributes, hyperlinks and any other sequence are dropped.
+    /// Only red/cyan and inverse attributes are retained internally; other styles and hyperlinks are dropped.
     pub fn parse(output: &str) -> Self {
-        let (mut faint, mut inverse) = (false, false);
+        let (mut faint, mut inverse, mut color) = (false, false, 't');
+        let mut colors = Vec::new();
         let mut inverse_cells = Vec::new();
         let mut complete = !output.is_empty() && output.lines().count() <= SCREEN_ROWS;
         let (rows, ink) = output
@@ -30,6 +33,7 @@ impl HostScreen {
             .enumerate()
             .map(|(y, line)| {
                 let (mut text, mut ink, mut width) = (String::new(), String::new(), 0);
+                let mut colored = String::new();
                 let mut chars = line.chars().peekable();
                 while let Some(c) = chars.next() {
                     if c == '\u{1b}' {
@@ -40,7 +44,7 @@ impl HostScreen {
                                 })
                                 .collect();
                                 if chars.next() == Some('m') {
-                                    (faint, inverse) = sgr(&params, faint, inverse);
+                                    (faint, inverse, color) = sgr(&params, faint, inverse, color);
                                 } else {
                                     complete = false;
                                 }
@@ -74,6 +78,7 @@ impl HostScreen {
                     }
                     let c = if c.is_control() { ' ' } else { c };
                     text.push(c);
+                    colored.push(if c.is_whitespace() { ' ' } else { color });
                     ink.push(match (c.is_whitespace(), faint) {
                         (true, _) => ' ',
                         (false, true) => 'f',
@@ -81,6 +86,7 @@ impl HostScreen {
                     });
                 }
                 ink.truncate(ink.trim_end().len());
+                colors.push(colored.trim_end().into());
                 (text, ink)
             })
             .unzip();
@@ -88,36 +94,63 @@ impl HostScreen {
             rows,
             ink,
             inverse_cells: complete.then_some(inverse_cells),
+            colors,
         }
     }
 }
 
 /// The faint state after one SGR sequence's parameters: 2 sets it, 0 (also none) and 22 clear it, and the arguments of the extended
 /// colours (`38;5;n`, `38;2;r;g;b`, and 48, 58) are skipped so a colour number never reads as an attribute.
-fn sgr(params: &str, mut faint: bool, mut inverse: bool) -> (bool, bool) {
+fn sgr(params: &str, mut faint: bool, mut inverse: bool, mut color: char) -> (bool, bool, char) {
     let mut params = params.split(';');
     while let Some(param) = params.next() {
         match param {
             "" | "0" => {
                 faint = false;
                 inverse = false;
+                color = 't';
             }
             "22" => faint = false,
             "2" => faint = true,
             "7" => inverse = true,
             "27" => inverse = false,
+            "31" => color = 'r',
+            "36" => color = 'c',
+            "30" | "32" | "33" | "34" | "35" | "37" | "39" | "90" | "91" | "92" | "93" | "94"
+            | "95" | "96" | "97" => color = 't',
             "38" | "48" | "58" => {
                 let skip = match params.next() {
-                    Some("5") => 1,
-                    Some("2") => 3,
-                    _ => 0,
+                    Some("5") => {
+                        let value = params.next();
+                        if param == "38" {
+                            color = match value {
+                                Some("1") => 'r',
+                                Some("6") => 'c',
+                                _ => 't',
+                            };
+                        }
+                        0
+                    }
+                    Some("2") => {
+                        if param == "38" {
+                            color = 't';
+                        }
+                        3
+                    }
+                    _ => {
+                        if param == "38" {
+                            color = 't';
+                        }
+                        0
+                    }
                 };
                 params.by_ref().take(skip).for_each(drop);
             }
+            value if value.starts_with("38:") => color = 't',
             _ => {}
         }
     }
-    (faint, inverse)
+    (faint, inverse, color)
 }
 
 #[cfg(test)]

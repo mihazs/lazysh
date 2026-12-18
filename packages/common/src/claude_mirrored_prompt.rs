@@ -19,8 +19,7 @@ pub fn claude_mirrored_prompt(
     caret: VirtualCaret,
     expected: &str,
 ) -> Option<bool> {
-    if expected.is_empty()
-        || !expected.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+    if !expected.bytes().all(|byte| (b' '..=b'~').contains(&byte))
         || expected.trim() != expected
         || expected.contains("[Pasted ")
         || expected.contains("[Image ")
@@ -44,11 +43,18 @@ pub fn claude_mirrored_prompt(
         return None;
     }
     let row = rows[caret.y].trim_end().replace('\u{a0}', " ");
-    if row.strip_prefix("❯ ") != Some(expected) {
-        return None;
-    }
-    let body = ink[caret.y].as_bytes().get(2..)?;
-    if body.len() != expected.len()
+    let body = ink[caret.y].as_bytes().get(2..).unwrap_or_default();
+    if expected.is_empty() {
+        // A ghost suggestion is not a draft. Its text must be faint; a bare prompt has no ink after the mark.
+        if row != "❯"
+            && (!row.starts_with("❯ ")
+                || body.is_empty()
+                || body.iter().any(|style| !matches!(style, b'f' | b' ')))
+        {
+            return None;
+        }
+    } else if row.strip_prefix("❯ ") != Some(expected)
+        || body.len() != expected.len()
         || expected
             .bytes()
             .zip(body)
@@ -84,22 +90,32 @@ pub fn claude_mirrored_prompt(
     }
     // The exact editor and mode footer the native composer saw. Do not match scrollback,
     // clipped or repeated blocks, and do not infer a prompt from a history rule.
-    let normalize = |row: &String| row.trim_end().replace('\u{a0}', " ");
-    let captured = rows[first..=last + 1]
-        .iter()
-        .map(normalize)
-        .collect::<Vec<_>>();
-    let seen = seen.iter().map(normalize).collect::<Vec<_>>();
-    if captured != seen
-        || rows
-            .windows(seen.len())
-            .filter(|window| window.iter().map(normalize).eq(seen.iter().cloned()))
-            .count()
-            != 1
-    {
+    if !visible_block_once(rows, seen, first, last + 2) {
         return None;
     }
     Some(caret.x == expected.len() + 2)
+}
+
+pub(crate) fn visible_block_once(
+    rows: &[String],
+    seen: &[String],
+    first: usize,
+    end: usize,
+) -> bool {
+    let normalize = |row: &String| row.trim_end().replace('\u{a0}', " ");
+    if seen.is_empty() || end < first || end > rows.len() {
+        return false;
+    }
+    let seen = seen.iter().map(normalize).collect::<Vec<_>>();
+    rows[first..end]
+        .iter()
+        .map(normalize)
+        .eq(seen.iter().cloned())
+        && rows
+            .windows(seen.len())
+            .filter(|window| window.iter().map(normalize).eq(seen.iter().cloned()))
+            .count()
+            == 1
 }
 
 #[cfg(test)]

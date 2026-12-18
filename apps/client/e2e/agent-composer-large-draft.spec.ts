@@ -1,5 +1,5 @@
 import {expect,test,type Page} from '@playwright/test';
-import {openAgentView} from './fixtures/agentViewHost';
+import {openAgentView,pasteAgentDraft,persistedAgentDraft,restoreAgentView} from './fixtures/agentViewHost';
 import {designMessages} from './fixtures/agentDesignConversation';
 
 const largePaste=('z'.repeat(8190)+'🌱\n').repeat(768)+'end';
@@ -40,8 +40,6 @@ for(const size of ['past the old character ceiling','past the localStorage quota
   await field.press('Control+V');
   await expect.poll(async()=> (await field.inputValue()).length,{timeout:15000}).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
-  await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeDisabled({timeout:15000});
-  await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Your draft is kept here.')).toBeVisible({timeout:15000});
   await expect.poll(()=>storedDraft(page,text),{timeout:10000}).toBe(true);
   // Wait past the input mirror debounce: the oversize draft is never partly written to the editor.
   await page.waitForTimeout(700);
@@ -50,6 +48,33 @@ for(const size of ['past the old character ceiling','past the localStorage quota
   await reopenAgentView(page);
   await expect.poll(async()=> (await field.inputValue()).length,{timeout:15000}).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
+});
+
+test('restores and streams a native draft larger than browser localStorage quota',async({page})=>{
+  test.setTimeout(120000);
+  const view=await openAgentView(page,{messages:[],box:'',commitDelay:30000});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'});
+  const text=largePaste;
+  expect(await page.evaluate(value=>{
+    try{localStorage.setItem('owned-quota-probe',value);localStorage.removeItem('owned-quota-probe');return false;}
+    catch(error){return error instanceof DOMException&&error.name==='QuotaExceededError';}
+  },text)).toBe(true);
+  await pasteAgentDraft(page,field,text);
+  await expect.poll(async()=>!!await persistedAgentDraft(page,text),{timeout:10000}).toBe(true);
+  await expect(view.getByText(/Draft storage could not be updated/)).toHaveCount(0);
+  await page.reload();await restoreAgentView(page);
+  await expect.poll(async()=> (await field.inputValue()).length,{timeout:10000}).toBe(text.length);
+  expect(await field.inputValue()===text).toBe(true);
+  const send=view.getByRole('button',{name:'Send to the agent'});
+  await expect(send).toBeEnabled();await send.click();
+  await expect.poll(()=>page.evaluate(expected=>window.agentViewDesign.submitted.length===1&&window.agentViewDesign.submitted[0]===expected,text),{timeout:60000}).toBe(true);
+  const receipt=await persistedAgentDraft(page,text);
+  expect(receipt?.phase).toBe('unknown');
+  await page.reload();await restoreAgentView(page);
+  await expect.poll(async()=> (await field.inputValue()).length,{timeout:10000}).toBe(text.length);
+  expect(await field.inputValue()===text).toBe(true);
+  await expect(send).toBeDisabled();
+  expect(await page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input'))).toEqual([]);
 });
 
 // The second run never lets the page see the database's answer to a read, as when a loaded device unloads the page first.

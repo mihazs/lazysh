@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './access';
 import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
+import {promptChunks} from './agentPromptChunks';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
 import AgentComposerNotice from './AgentComposerNotice';
@@ -15,7 +16,7 @@ export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';i
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux, Zellij, and Herdr with its pane target): Ctrl+U for each of `lines` lines (Ctrl+E first with `end`), and one bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
  * A `rewind` is one key of Codex's rewind (Escape, Left, Enter) with the same rule; `agentRewind.ts` plans them. */
-export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;/** Ticks the row it lands on (a check list) instead of Enter. */space?:boolean;/** The options sit side by side: the rows are moves of Left and Right. */across?:true;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'open_async_question';seen:readonly string[]}|{kind:'navigate_async_question';next:boolean;seen:readonly string[]}|{kind:'skip_async_question';seen:readonly string[]}|{kind:'clear_async_question';seen:readonly string[]}|{kind:'edit_async_other';key:'end'|'clear'|'submit';seen:readonly string[]}|{kind:'type_async_question';text:string;seen:readonly string[]}|{kind:'pick_blocking_question';rows:number;enter:boolean;seen:readonly string[]}|{kind:'navigate_blocking_question';next:boolean;seen:readonly string[]}|{kind:'toggle_blocking_notes';seen:readonly string[]}|{kind:'type_blocking_notes';text:string;seen:readonly string[]}|{kind:'back';seen:readonly string[]}|{kind:'next';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm'|'cancel';seen:readonly string[]}|{kind:'request_stop'}|{kind:'clear_input';lines:number;end?:true}|{kind:'insert';text:string}>;
+export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;/** Ticks the row it lands on (a check list) instead of Enter. */space?:boolean;/** The options sit side by side: the rows are moves of Left and Right. */across?:true;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'open_async_question';seen:readonly string[]}|{kind:'navigate_async_question';next:boolean;seen:readonly string[]}|{kind:'skip_async_question';seen:readonly string[]}|{kind:'clear_async_question';seen:readonly string[]}|{kind:'edit_async_other';key:'end'|'clear'|'submit';seen:readonly string[]}|{kind:'type_async_question';text:string;seen:readonly string[]}|{kind:'pick_blocking_question';rows:number;enter:boolean;seen:readonly string[]}|{kind:'navigate_blocking_question';next:boolean;seen:readonly string[]}|{kind:'toggle_blocking_notes';seen:readonly string[]}|{kind:'type_blocking_notes';text:string;seen:readonly string[]}|{kind:'back';seen:readonly string[]}|{kind:'next';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm'|'cancel';seen:readonly string[]}|{kind:'discard_rejected_codex_input';seen:readonly string[];provided:number;x:number;y:number;width:number}|{kind:'request_stop'}|{kind:'clear_input';lines:number;end?:true}|{kind:'insert';text:string}>;
 /** Where Shift+Tab landed, as the agent's status line showed it; `unconfirmed` when the screen was not recognised. */
 export const permissionModes=['default','acceptEdits','plan','auto','bypassPermissions','unconfirmed'] as const;
 export type PermissionMode=typeof permissionModes[number];
@@ -34,13 +35,13 @@ type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
 /** The agent pane of a Zellij session: the host writes to this pane only while it still runs this agent. */
 export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'}>;
-type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline';
+type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline';
 class InputFailure extends Error {constructor(readonly key:FailureKey,readonly raw?:string){super(key);}}
 /** The host read the pane again before a `pick` and it no longer shows the dialog the pick was read from: nothing was written, and the binding stands. */
 class ScreenChanged extends Error {}
 type Problem={key:FailureKey;raw?:string}|{raw:string};
 /** Failures that prove nothing was written; after any other failure of a send, delivery is unknown. */
-const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline'];
+const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatTerminalStreamUnavailable','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline'];
 /** The dialog answers a Herdr pane leaves to Herdr's own agent input (one typed line, the composer text going in and out of its box, a Codex rewind key): the guard writes the named dialog keys itself. */
 const stockKinds:readonly string[]=['back','next','type','clear_input','insert','rewind'];
 const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh_open_busy','app_locked'];
@@ -130,7 +131,7 @@ export const DIALOG_TEXT_BYTES=1000;
 export const draftLimit=(backend:TerminalInputLabels['backend'],long:boolean)=>long && (backend==='tmux' || backend==='rmux')?LONG_SEND_BYTES:SEND_BYTES;
 export function validTerminalDraft(text:string,limit=SEND_BYTES):boolean {
   // Validate UTF-16 before TextEncoder can replace an isolated surrogate.
-  return !!text && wellFormed(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]/.test(text) && utf8(text)<=limit;
+  return !!text && wellFormed(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]/.test(text) && (limit===Infinity||utf8(text)<=limit);
 }
 export function parseTerminalSnapshot(value:unknown):Snapshot {
   const keys=['kind','destination','sessionName','windowName','paneIndex'];
@@ -150,6 +151,11 @@ export function parseTerminalDelivered(value:unknown,operation:number):number {
   const row=record(value,['kind','nextOperation']);
   if(row.kind!=='delivered' || !uint32(operation) || operation<1 || operation>=0xffffffff || row.nextOperation!==operation+1)throw invalid();
   return row.nextOperation as number;
+}
+function parseStreamDelivered(value:unknown,operation:number,field:'promptSha256'|'stagedSha256'='promptSha256'):{nextOperation:number;digest:string} {
+  const row=record(value,['kind','nextOperation',field]),digest=row[field];
+  if(typeof digest!=='string'||! /^[0-9a-f]{64}$/.test(digest))throw invalid();
+  return {nextOperation:parseTerminalDelivered({kind:row.kind,nextOperation:row.nextOperation},operation),digest};
 }
 /** The reply to `cycle_mode`: a delivery that also names the mode read back. */
 export function parseTerminalCycle(value:unknown,operation:number):{nextOperation:number;mode:PermissionMode} {
@@ -171,14 +177,15 @@ function nativeFailure(error:unknown,backend:TerminalInputLabels['backend'],stoc
     // Stock input reports a connection failure as such only before it sent anything; later ones arrive as `uncertain`.
     if(stock && typeof kind==='string' && offline.includes(kind))return new InputFailure('chatHerdrOffline',message);
   }
+  if(backend==='tmux'&&code==='stream_unavailable')return new InputFailure('chatTerminalStreamUnavailable');
   return code==='screen'?new ScreenChanged():code==='invalid'?new InputFailure('chatTerminalInvalid'):code==='stale'?new InputFailure('chatTerminalStale'):code==='busy'?new InputFailure('chatTerminalBusy'):error;
 }
 
 export type TerminalDestination=Destination|HerdrDestination;
 /** What an automatically bound input offers its caller; `send` and `stop` do nothing while `ready` is false. */
-export type MirroredPromptSend=Readonly<{text:string;seen:readonly string[]}>;
-type ComposerSend=Readonly<{kind:'submit_mirrored_prompt'}&MirroredPromptSend>;
-export type TerminalControl=Readonly<{ready:boolean;busy:boolean;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;memoryFocus?:boolean;dialogText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;freshCodexUpdateSkip?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;send:(mirrored?:MirroredPromptSend)=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
+export type MirroredPromptSend=Readonly<{text:string;seen:readonly string[];stream?:true}>;
+type ComposerSend=Readonly<({kind:'submit_mirrored_prompt'}|{kind:'stream_prompt'})&MirroredPromptSend>;
+export type TerminalControl=Readonly<{ready:boolean;busy:boolean;destination?:TerminalDestination;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;/** Explicit current opaque Codex input discard; never retries or submits. */discardRejectedCodexInput?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;memoryFocus?:boolean;dialogText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;freshCodexUpdateSkip?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;cancelStream?:()=>void;send:(mirrored?:MirroredPromptSend)=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
   /** Why the last bind or send failed, for the caller to present; `uncertain` once writing may have begun. */problem?:TerminalProblem}>;
 export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';raw?:string;uncertain:''|'keys'|'paste'}>;
 
@@ -187,14 +194,14 @@ export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';ra
  * returns true (evidence the caller already holds, such as the pane a hook report names). A destination it rejects is
  * never confirmed, and Send and Stop move to the caller through `onControl`. Without `proves` the explicit Choose and
  * Confirm steps stay. */
-export default function ChatTerminalInput({sessionId,source,labels,access,invoke,draft,draftRevision,composing,endComposition,onSent,notes=true,long=false,proves,onControl,onFailed,stock,zellij,onStockPane,screen}:{
+export default function ChatTerminalInput({sessionId,source,labels,access,invoke,draft,draftRevision,composing,endComposition,onSent,notes=true,long=false,proves,onControl,onFailed,onCommitStarted,stock,zellij,onStockPane,screen}:{
   sessionId:string;source:TerminalSource;labels:TerminalInputLabels;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;
-  draft:string;draftRevision:number;composing:RefObject<boolean>;endComposition?:()=>boolean;onSent:(text:string,revision:number)=>void;notes?:boolean;
+  draft:string;draftRevision:number;composing:RefObject<boolean>;endComposition?:()=>boolean;onSent:(text:string,revision:number,streamedDigest?:string)=>void;notes?:boolean;
   /** Let a tmux terminal take a prompt of up to 64 KiB, sent as one bounded paste past the 4 KiB `send` takes. */
   long?:boolean;
   proves?:(destination:TerminalDestination)=>boolean;onControl?:(control:TerminalControl|undefined)=>void;
   /** A send ended without delivery: `refused` when nothing was written, `unknown` once writing began. */
-  onFailed?:(kind:'refused'|'unknown')=>void;
+  onFailed?:(kind:'refused'|'unknown')=>void;onCommitStarted?:(digest:string,destination?:TerminalDestination)=>boolean|void|Promise<boolean|void>;
   /** Latest rendered editor of the followed conversation, when available. */
   screen?:ScreenSource;
   /** Without a guarded display, input goes through the host's own Herdr commands to this agent's pane instead. */
@@ -215,6 +222,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const [snapshot,setSnapshot]=useState<Snapshot|Prepared>();
   const command=labels.backend==='herdr'?'herdr_chat':'tmux_chat';
   const [busy,setBusy]=useState(false);
+  const [streaming,setStreaming]=useState(false);
+  const streamCancelled=useRef(false);
   const [error,setError]=useState<Problem>();
   const [uncertain,setUncertain]=useState<''|'keys'|'paste'>('');
   const [status,setStatus]=useState<''|'chatTerminalSent'|'chatTerminalStopRequested'|'chatHerdrSent'|'chatHerdrStopRequested'>('');
@@ -369,7 +378,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
   const freshCodexUpdateSkip=binding?.managedFeatures?.freshCodexUpdateSkip;
-  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:source.view!=='dialog',blockingNotes,blockingPages,freshCodexUpdateSkip,failed:refused,problem,send:mirrored=>void latestInput.current(mirrored?{kind:'submit_mirrored_prompt',...mirrored}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,blockingNotes,blockingPages,freshCodexUpdateSkip]);
+  useEffect(()=>{onControl?.({ready,busy,destination:binding?.destination,discardRejectedCodexInput:ready&&source.view==='conversation'&&source.agent==='codex'&&!binding?.stock&&labels.backend==='tmux',asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:source.view!=='dialog',blockingNotes,blockingPages,freshCodexUpdateSkip,failed:refused,problem,cancelStream:streaming?()=>{streamCancelled.current=true;}:undefined,send:mirrored=>void latestInput.current(mirrored?{kind:mirrored.stream?'stream_prompt':'submit_mirrored_prompt',text:mirrored.text,seen:mirrored.seen}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,streaming,refused,problemKey,binding?.stock,binding?.destination,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,blockingNotes,blockingPages,freshCodexUpdateSkip]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});
@@ -390,11 +399,14 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   async function input(kind:'send'|'request_stop'|DialogAnswer|ComposerSend):Promise<boolean> {
     const permission=owned.current,body=typeof kind==='string'?kind==='send'?{kind,text:draft}:{kind}:kind;
     if(flight.current || !permission || !current(context) || composing.current)return false;
-    const composerSend=kind==='send'||body.kind==='submit_mirrored_prompt';
+    const streamed=body.kind==='stream_prompt';
+    const composerSend=kind==='send'||body.kind==='submit_mirrored_prompt'||streamed;
+    if(streamed && (labels.backend!=='tmux'||!['claude','codex'].includes(source.agent)||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
     if(body.kind==='submit_mirrored_prompt' && (labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text)||!body.seen.length)){
       onFailed?.('refused');return false;
     }
     if(labels.backend==='rmux' && (kind!=='send' || body.kind!=='send'))return false;
+    if(body.kind==='discard_rejected_codex_input'&&(labels.backend!=='tmux'||source.agent!=='codex'||source.view!=='conversation'||permission.stock))return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
@@ -419,9 +431,9 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if((body.kind==='clear_input' || body.kind==='insert') && !(labels.backend==='tmux' ? !permission.stock : labels.backend==='zellij' ? !!zellij : !!stock))return false;
     if(body.kind==='insert' && !validTerminalDraft(body.text,draftLimit(labels.backend,true))){setError({key:'chatTerminalInvalidDraft'});return false;}
     if((body.kind==='send' || body.kind==='type') && !validTerminalDraft(body.text,body.kind==='type'?DIALOG_TEXT_BYTES:draftLimit(labels.backend,long))){setError({key:'chatTerminalInvalidDraft'});return false;}
-    const task=beginFlight(),text=body.kind==='send'||body.kind==='submit_mirrored_prompt'?body.text:'',revision=draftRevision;
+    const original=context,task=beginFlight(),text=body.kind==='send'||body.kind==='submit_mirrored_prompt'||body.kind==='stream_prompt'?body.text:'',revision=draftRevision;
     setError(undefined);setStatus('');
-    let stocked=false;
+    let stocked=false,committing=false,stagedDigest:string|undefined,streamedSent:string|undefined;
     try {
       // A guarded Herdr pane takes the dialog keys through the guard, which writes them to the verified runtime and compares the screen for `pick` and `dismiss`.
       // A typed line stays with Herdr's own agent input (one literal write of the line and its Enter, checked against the followed session).
@@ -437,29 +449,69 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
           await new Promise(resolve=>setTimeout(resolve,400));
           if(!task.active() || owned.current!==stepBinding)return false;
         }
-        const operation=stepBinding.nextOperation;
-        const reply=stocked && body.kind!=='submit_mirrored_prompt'?(await stockInput(body),undefined):await call({kind:'input',receipt:stepBinding.receipt,source,operation,input:wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire});
+        let operation=stepBinding.nextOperation;
+        const inputCall=(input:object)=>call({kind:'input',receipt:stepBinding.receipt,source,operation,input});
+        let reply:unknown;
+        if(body.kind==='stream_prompt'){
+          const ownsBinding=()=>task.active()&&owned.current?.receipt===permission.receipt;
+          const ownsDraft=()=>ownsBinding()&&latest.current.draftRevision===revision&&!streamCancelled.current;
+          streamCancelled.current=false;setStreaming(true);
+          let start=true,offset=0;
+          const cancel=async()=>{
+            if(!ownsBinding())throw new InputFailure('chatTerminalStale');
+            if(!start){
+              operation=parseTerminalDelivered(await inputCall({kind:'cancel_prompt'}),operation);
+              if(!ownsBinding())throw new InputFailure('chatTerminalStale');
+              const next=Object.freeze({...permission,nextOperation:operation});owned.current=next;setBinding(next);
+            }
+            onFailed?.('refused');return false;
+          };
+          for(const chunk of promptChunks(body.text,SEND_BYTES)){
+            if(!ownsDraft())return await cancel();
+            offset+=chunk.length;
+            const last=offset===body.text.length;
+            const reply=await inputCall({kind:'stage_prompt',text:chunk,start,last});
+            if(last){const sealed=parseStreamDelivered(reply,operation,'stagedSha256');stagedDigest=sealed.digest;operation=sealed.nextOperation;}
+            else operation=parseTerminalDelivered(reply,operation);
+            if(!ownsBinding())throw new InputFailure('chatTerminalStale');
+            owned.current=Object.freeze({...permission,nextOperation:operation});
+            start=false;
+            if(!ownsDraft())return await cancel();
+          }
+          if(!ownsDraft())return await cancel();
+          if(!stagedDigest)throw invalid();
+          if(await onCommitStarted?.(stagedDigest,permission.destination)===false || !ownsDraft())return await cancel();
+          setStreaming(false);committing=true;
+          reply=await inputCall({kind:'commit_prompt',seen:body.seen});
+          stepBinding=owned.current??stepBinding;
+        }else{
+          reply=stocked && body.kind!=='submit_mirrored_prompt'?(await stockInput(body),undefined):await inputCall(wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire);
+        }
         const cycled=body.kind==='cycle_mode' && !stocked?parseTerminalCycle(reply,operation):undefined;
-        const nextOperation=stocked?operation:cycled?cycled.nextOperation:parseTerminalDelivered(reply,operation);
+        const committed=streamed?parseStreamDelivered(reply,operation):undefined;
+        if(committed && committed.digest!==stagedDigest)throw invalid();
+        const nextOperation=stocked?operation:committed?committed.nextOperation:cycled?cycled.nextOperation:parseTerminalDelivered(reply,operation);
         if(!task.active() || owned.current!==stepBinding)return false;
         landed.current=cycled?.mode;
         if(nextOperation===0xffffffff){retire();setBinding(undefined);}
         else {stepBinding=Object.freeze({...stepBinding,nextOperation});owned.current=stepBinding;setBinding(stepBinding);}
         setStatus(labels.backend==='herdr'?(stop?'chatHerdrStopRequested':'chatHerdrSent'):(stop?'chatTerminalStopRequested':'chatTerminalSent'));
+        if(committed)streamedSent=committed.digest;
       }
-      if(composerSend)onSent(text,revision);
+      if(streamedSent)onSent(text,revision,streamedSent);else if(composerSend)onSent(text,revision);
       return true;
     } catch(error) {
       if(!task.active())return false;
       if(error instanceof ScreenChanged){
-        if(body.kind==='submit_mirrored_prompt')onFailed?.('refused');
+        if(streamed)setBinding(owned.current);
+        if(streamed||body.kind==='submit_mirrored_prompt')onFailed?.('refused');
         return false;
       }
-      failed(error,context,true,(labels.backend==='tmux' || labels.backend==='rmux') && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
-      if(composerSend)onFailed?.(error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
+      failed(error,context,!streamed||committing,(labels.backend==='tmux' || labels.backend==='rmux') && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
+      if(composerSend)onFailed?.((streamed&&!committing)||error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
       return false;
     }
-    finally {task.finish();}
+    finally {task.finish();if(current(context))setStreaming(false);}
   }
   latestInput.current=input;
   return <section aria-label={t('chatTerminalTitle')} style={{overflowWrap:'anywhere'}}>
