@@ -1,0 +1,5 @@
+- choose the hooks of detected agents in the Set up this host card
+- switch Codex Session status tabs in Agent view on stock Herdr and Zellij
+- type a Claude Code API key or login code in a masked field in Agent view
+- send verified multiline Claude drafts from Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.51.0

@@ -1,5 +1,41 @@
 # @lazysh/client
 
+## 2.51.0
+
+### Minor Changes
+
+- feat(companion): choose the hooks of detected agents in the Set up this host card ([#5114](https://github.com/mihazs/lazysh/pull/5114))
+
+  <details><summary>Details</summary>
+
+  When lazysh finds an agent with a profile folder on the host (Claude Code, Codex, Droid, Gemini CLI, Cursor CLI, OpenCode, Cline and the other agents with managed setup), the Set up this host card lists a ticked box for its lifecycle hooks, and Always installs the ticked ones with the companion and the browser shim, each against the plan the companion reports. An agent that already has hooks of its own is shown and left as it is, and a profile folder is never created. Hooks are written only after you tick and answer: with Always remembered for a host, a new agent is offered in a Set up agent hooks card instead of being set up silently, and so is a host whose companion was only just installed. Kimi and Aider keep their manual cards under Agents settings.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): switch Codex Session status tabs in Agent view on stock Herdr and Zellij ([#5116](https://github.com/mihazs/lazysh/pull/5116))
+
+  <details><summary>Details</summary>
+
+  Agent view now opens Codex `/status` on Zellij and moves between Overview, Configuration and Session with Left and Right on stock Herdr and Zellij. The pane is read again right before the arrows and nothing is written unless it still shows the same status panel once.
+
+  </details>
+- feat(agents): type a Claude Code API key or login code in a masked field in Agent view ([#5103](https://github.com/mihazs/lazysh/pull/5103))
+
+  <details><summary>Details</summary>
+
+  On a tmux host, a Claude Code page that asks for a key or a code now has a masked field and Send in the card. The value is sent once, only while the pane still shows that field, and is never kept in the draft, the conversation or storage. Codex, Herdr, Zellij and rmux keep the read-only note.
+
+  </details>
+- fix(agents): send verified multiline Claude drafts from Agent view ([#5106](https://github.com/mihazs/lazysh/pull/5106))
+
+  <details><summary>Details</summary>
+
+  Claude drafts visible in tmux can be sent from the native composer after the host checks line breaks and wrap spaces. If the editor changes before submission, the draft stays in Agent view.
+
+  </details>
+
 ## 2.50.0
 
 ### Minor Changes
