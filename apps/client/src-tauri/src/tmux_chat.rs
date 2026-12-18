@@ -5,8 +5,9 @@ mod rejected_codex_input;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
 use lazysh_common::claude_mirrored_prompt::{
-    claude_discard_editor, claude_mirrored_layout, claude_mirrored_prompt, mirrored_caret_checks,
-    EditorCell, VirtualCaret, VisibleMirrorLayout,
+    claude_discard_editor, claude_editor_window, claude_mirrored_layout, claude_mirrored_prompt,
+    mirrored_caret_checks, ClaudeClippedReadback, ClaudeEditorWindow, EditorCell,
+    MirroredCaretCheck, VirtualCaret, VisibleMirrorLayout,
 };
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
@@ -2052,14 +2053,14 @@ impl Control {
         Ok(parse(&self.command(&metadata, budget).await?))
     }
 
-    async fn observe_mirrored_prompt(
+    /// Prove the same screen twice around a second read of the pane caret. The proof alone says what the screen shows.
+    async fn observe_prompt<T: PartialEq>(
         &mut self,
         pane: &str,
         agent: &Agent,
-        seen: &[String],
-        text: &str,
         budget: &mut usize,
-    ) -> Result<Option<(VirtualCaret, bool, Option<VisibleMirrorLayout>)>> {
+        proof: impl Fn(&lazysh_common::terminal_ink::HostScreen, VirtualCaret) -> Option<T>,
+    ) -> Result<Option<(VirtualCaret, T)>> {
         let Some(program) = agent.pane_program() else {
             return Ok(None);
         };
@@ -2077,37 +2078,10 @@ impl Control {
             {
                 return None;
             }
-            let screen = lazysh_common::terminal_ink::HostScreen::parse(&styled.join("\n"));
-            let mut rows = screen.rows;
-            let mut ink = screen.ink;
-            rows.resize(caret.height, String::new());
-            ink.resize(caret.height, String::new());
-            let inverse = screen.inverse_cells.as_deref()?;
-            if *agent == Agent::Claude && !text.is_empty() {
-                // A single-row draft also needs the original exact-row proof, which bounds the caret to that row.
-                if seen.len() == 4 {
-                    claude_mirrored_prompt(&rows, &ink, inverse, seen, caret, text)?;
-                }
-                let layout = claude_mirrored_layout(&rows, &ink, inverse, seen, caret, text)?;
-                let end = layout.logical_lines.last()?.1;
-                Some((
-                    end == EditorCell {
-                        x: caret.x,
-                        y: caret.y,
-                    },
-                    Some(layout),
-                ))
-            } else if *agent == Agent::Claude {
-                claude_mirrored_prompt(&rows, &ink, inverse, seen, caret, text)
-                    .map(|at_end| (at_end, None))
-            } else if text.is_empty() {
-                lazysh_common::codex_empty_prompt::codex_empty_prompt(
-                    &rows, &ink, inverse, seen, caret,
-                )
-                .then_some((true, None))
-            } else {
-                None
-            }
+            let mut screen = lazysh_common::terminal_ink::HostScreen::parse(&styled.join("\n"));
+            screen.rows.resize(caret.height, String::new());
+            screen.ink.resize(caret.height, String::new());
+            proof(&screen, caret)
         };
         let first = prove(&self.command(&capture, budget).await?);
         if first.is_none() || self.prompt_caret(pane, agent, budget).await? != Some(caret) {
@@ -2115,10 +2089,165 @@ impl Control {
         }
         let again = prove(&self.command(&capture, budget).await?);
         Ok(if first == again {
-            first.map(|(at_end, layout)| (caret, at_end, layout))
+            first.map(|proved| (caret, proved))
         } else {
             None
         })
+    }
+
+    async fn observe_mirrored_prompt(
+        &mut self,
+        pane: &str,
+        agent: &Agent,
+        seen: &[String],
+        text: &str,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, bool, Option<VisibleMirrorLayout>)>> {
+        let observed = self
+            .observe_prompt(pane, agent, budget, |screen, caret| {
+                let (rows, ink) = (&screen.rows, &screen.ink);
+                let inverse = screen.inverse_cells.as_deref()?;
+                if *agent == Agent::Claude && !text.is_empty() {
+                    // A single-row draft also needs the original exact-row proof, which bounds the caret to that row.
+                    if seen.len() == 4 {
+                        claude_mirrored_prompt(rows, ink, inverse, seen, caret, text)?;
+                    }
+                    let layout = claude_mirrored_layout(rows, ink, inverse, seen, caret, text)?;
+                    let end = layout.logical_lines.last()?.1;
+                    Some((
+                        end == EditorCell {
+                            x: caret.x,
+                            y: caret.y,
+                        },
+                        Some(layout),
+                    ))
+                } else if *agent == Agent::Claude {
+                    claude_mirrored_prompt(rows, ink, inverse, seen, caret, text)
+                        .map(|at_end| (at_end, None))
+                } else if text.is_empty() {
+                    lazysh_common::codex_empty_prompt::codex_empty_prompt(
+                        rows, ink, inverse, seen, caret,
+                    )
+                    .then_some((true, None))
+                } else {
+                    None
+                }
+            })
+            .await?;
+        Ok(observed.map(|(caret, (at_end, layout))| (caret, at_end, layout)))
+    }
+
+    async fn observe_claude_window(
+        &mut self,
+        pane: &str,
+        seen: Option<&[String]>,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow)>> {
+        self.observe_prompt(pane, &Agent::Claude, budget, |screen, caret| {
+            claude_editor_window(
+                &screen.rows,
+                &screen.ink,
+                screen.inverse_cells.as_deref()?,
+                seen,
+                caret,
+            )
+        })
+        .await
+    }
+
+    async fn move_clipped_mirror(
+        &mut self,
+        bound: &Receipt,
+        lease: &AccessLease,
+        before: &(VirtualCaret, ClaudeEditorWindow),
+        expected: &MirroredCaretCheck,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow)>> {
+        bound.owner.check()?;
+        lease.check()?;
+        self.mirrored_prompt_key(
+            &bound.destination,
+            &bound.source.agent,
+            before.0,
+            expected.key,
+            budget,
+        )
+        .await?;
+        // Moving the caret can change the viewport. A delayed repaint permits another
+        // observation of the same move, never another Up/Down or an unproved Enter.
+        for _ in 0..4 {
+            let result = self
+                .observe_claude_window(&bound.destination.pane_id, None, budget)
+                .await?;
+            if let Some((_, frame)) = &result {
+                if frame.caret.y == expected.y && expected.x.is_none_or(|x| frame.caret.x == x) {
+                    return Ok(result);
+                }
+                if frame != &before.1 {
+                    return Ok(None);
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        }
+        Ok(None)
+    }
+
+    /// Walk a clipped editor with adjacent Up/Down moves, collecting its rows, then prove the logical
+    /// boundaries and return the caret where it started. Any change or uncertainty returns `None`.
+    async fn verify_clipped_mirror(
+        &mut self,
+        bound: &Receipt,
+        lease: &AccessLease,
+        seen: &[String],
+        text: &str,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow)>> {
+        let pane = &bound.destination.pane_id;
+        let Some(mut observation) = self.observe_claude_window(pane, Some(seen), budget).await?
+        else {
+            return Ok(None);
+        };
+        let Some(mut readback) = ClaudeClippedReadback::new(observation.1.clone()) else {
+            return Ok(None);
+        };
+        let last = observation.1.last_row();
+        let initial = observation.1.caret.y;
+        let movement = (0..initial)
+            .rev()
+            .map(|y| ("Up", y))
+            .chain((1..=last).map(|y| ("Down", y)));
+        for (key, y) in movement {
+            let check = MirroredCaretCheck { key, x: None, y };
+            let Some(next) = self
+                .move_clipped_mirror(bound, lease, &observation, &check, budget)
+                .await?
+            else {
+                return Ok(None);
+            };
+            if readback.observe(&next.1).is_none() {
+                return Ok(None);
+            }
+            observation = next;
+        }
+        let Some(checks) = readback
+            .layout(text)
+            .and_then(|layout| mirrored_caret_checks(&layout, last))
+        else {
+            return Ok(None);
+        };
+        for check in checks {
+            let Some(next) = self
+                .move_clipped_mirror(bound, lease, &observation, &check, budget)
+                .await?
+            else {
+                return Ok(None);
+            };
+            if !readback.matches(&next.1) {
+                return Ok(None);
+            }
+            observation = next;
+        }
+        Ok(Some(observation))
     }
 
     async fn mirrored_prompt_key(
@@ -2418,7 +2547,29 @@ impl Control {
             .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
             .await?
         else {
-            return Ok(false);
+            if *agent != Agent::Claude {
+                return Ok(false);
+            }
+            let Some(proved) = self
+                .verify_clipped_mirror(bound, lease, seen, text, budget)
+                .await?
+            else {
+                return Ok(false);
+            };
+            self.chat_ready(target, budget).await?;
+            if self
+                .observe_claude_window(&target.pane_id, None, budget)
+                .await?
+                .as_ref()
+                != Some(&proved)
+            {
+                return Ok(false);
+            }
+            bound.owner.check()?;
+            lease.check()?;
+            self.mirrored_prompt_key(target, agent, proved.0, "Enter", budget)
+                .await?;
+            return Ok(true);
         };
         let Some(checks) = mirrored_caret_checks(&layout, caret.y) else {
             return Ok(false);

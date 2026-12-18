@@ -122,6 +122,23 @@ test('explicitly discards a multiline Claude editor natively and sends the prese
   await send.click();await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);await expect(field).toHaveValue('');
 });
 
+test('routes a clipped Claude draft through guarded Send without pasting it again',async({page})=>{
+  const text='first answer\nsecond answer\nvisible suffix';
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  const mark='─── ↑ 2 more ';
+  const clipped=[mark+'─'.repeat(rule.length-mark.length),'  visible suffix',rule,'  ⏵⏵ auto mode on'];
+  await page.evaluate(({text,clipped})=>{
+    window.agentViewDesign.box=text;
+    window.agentViewDesign.screen(`\x1b[2J\x1b[H${clipped.join('\r\n')}`);
+  },{text,clipped});
+  await field.fill(text);
+  await agent.getByRole('button',{name:'Send to the agent'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);
+  expect(await writes(page)).toEqual(['submit_mirrored_prompt']);
+  await expect(field).toHaveValue('');
+});
+
 test('writes an edited OpenCode draft into the tmux box without Enter',async({page})=>{
   const agent=await openAgentView(page,{agent:'opencode',messages:[],box:'hello wor'});
   const field=composer(agent);

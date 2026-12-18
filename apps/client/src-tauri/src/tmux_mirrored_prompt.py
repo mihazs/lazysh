@@ -25,6 +25,13 @@ caret = 0 if rejection else min(5, len(text.split("\n")[line]))
 def repaint(*_):
     width = os.get_terminal_size().columns
     rule = "─" * width
+    top = bottom = rule
+    shift = 0
+
+    def clipped(direction, hidden):
+        marker = f"─── {direction} {hidden} more "
+        return marker + "─" * (width - len(marker))
+
     if claude_clear:
         parts = text.split("\n")
         last = parts[-1]
@@ -40,6 +47,14 @@ def repaint(*_):
         rows = [("❯ " if index == 0 else "  ") + shown for index, shown in enumerate(lines)]
         footer = "  ⏸ manual mode on"
         display = "\x1b[?25l"
+        # Claude clips its editor after seven rows and follows the caret with the visible window.
+        count = min(len(rows), 7)
+        shift = min(line, len(rows) - count)
+        if count < len(rows):
+            below_hidden = len(rows) - shift - count
+            top = clipped("↑", shift) if shift else rule
+            bottom = clipped("↓", below_hidden) if below_hidden else rule
+            rows = rows[shift:shift + count]
     else:
         rows = ["› " + (text or "\x1b[2mAsk Codex to do anything\x1b[0m")]
         footer = "  gpt-5.4 default · /owned\x1b[6;1H  ← for agents · ? for shortcuts"
@@ -51,7 +66,7 @@ def repaint(*_):
         display += ("\x1b[1;1H\x1b[38;5;1m" + error + "\x1b[0m")
     body = "".join(f"\x1b[{3 + index};1H{shown}" for index, shown in enumerate(rows))
     below = len(rows) + 3
-    screen = f"\x1b[2J{display}{bracketed}\x1b[2;1H{rule}{body}\x1b[{below};1H{rule}\x1b[{below + 1};1H{footer}\x1b[{line + 3};{caret + 3}H"
+    screen = f"\x1b[2J{display}{bracketed}\x1b[2;1H{top}{body}\x1b[{below};1H{bottom}\x1b[{below + 1};1H{footer}\x1b[{line - shift + 3};{caret + 3}H"
     os.write(1, screen.encode())
 
 
