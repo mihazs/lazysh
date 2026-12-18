@@ -3694,6 +3694,24 @@ mod tests {
         assert!(late.reason.contains("longer than 20 ms"), "{}", late.reason);
     }
 
+    #[tokio::test]
+    async fn a_failed_render_self_test_reaches_the_registry_as_the_reason_within_the_budget() {
+        let failed = within(PROBE_BUDGET, || {
+            probe(availability(true, true), || {
+                Gpu::refused("renderer unsupported: the render self-test frame came back with the wrong pixels")
+            })
+        })
+        .await;
+        assert!(!failed.available);
+        assert!(failed.adapter.is_none());
+        assert!(
+            failed.reason.contains("render self-test frame came back"),
+            "{}",
+            failed.reason
+        );
+        assert!(failed.elapsed_ms < PROBE_BUDGET.as_millis() as u64);
+    }
+
     #[test]
     fn a_kept_probe_answer_is_asked_once_and_asked_again_only_when_a_re_probe_forgets_it() {
         let slot = std::sync::Mutex::new(None);
