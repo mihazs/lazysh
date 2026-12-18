@@ -2,6 +2,8 @@
 """A stand-in Chrome for the host browser relay tests: speaks the DevTools Protocol on the pipe a browser
 started with --remote-debugging-pipe gets (commands on fd 3, replies and events on fd 4, each message ended by a
 NUL byte), records what it was started with and every command it received, and streams fake screencast frames.
+A screencast started with maxFramesInFlight keeps that many frames in flight, as Chromium does, and with sendLastFrame
+holds the newest repaint until an acknowledgement of the current capture (its sessionId) frees a slot.
 In FAKE_MODE=animate it is a page that changes every 1/60 s: frames come on that clock, every everyNthFrame-th, as
 large as the quality and the size asked for make a text page (67 KB at q60 and 412 by 915), not once per
 acknowledgement. A helper process stays alive in the browser's process group so a test can prove the whole group is stopped.
@@ -56,6 +58,9 @@ created = len(targets)
 screencast = {}
 animate = mode == "animate"
 lock = threading.Lock()
+# The capture's number, how many of its frames are unacknowledged and whether a repaint waits for a free slot.
+capture, in_flight, held = 0, 0, False
+flight = threading.Lock()
 
 
 def send(message):
@@ -86,7 +91,15 @@ def event(method, params, session=None):
 
 
 def frame():
-    global frames
+    global frames, in_flight, held
+    limit = screencast.get("maxFramesInFlight")
+    with flight:
+        if limit:
+            if in_flight >= limit:
+                held = bool(screencast.get("sendLastFrame"))
+                return
+            in_flight += 1
+            held = False
     frames += 1
     if animate:
         pixels = screencast["maxWidth"] * screencast["maxHeight"]
@@ -97,7 +110,7 @@ def frame():
     send({
         "method": "Page.screencastFrame", "sessionId": streaming,
         "params": {
-            "data": base64.b64encode(JPEG + payload).decode(), "sessionId": frames,
+            "data": base64.b64encode(JPEG + payload).decode(), "sessionId": capture if limit else frames,
             "metadata": {"deviceWidth": 412, "deviceHeight": 915, "scrollOffsetY": 7.5, "timestamp": 1700000000.5},
         },
     })
@@ -212,7 +225,10 @@ def handle(message):
     if method not in KNOWN:
         return None, after
     if method == "Page.startScreencast":
+        global capture, in_flight, held
         streaming, screencast = message["sessionId"], params
+        with flight:
+            capture, in_flight, held = capture + 1, 0, False
         if id == "T1" and targets["T1"]["url"] == "about:blank":
             fixture = "http://127.0.0.1:3000/secret-path"
             targets["T1"].update(title="Fixture page", url=fixture, history=[fixture])
@@ -222,8 +238,15 @@ def handle(message):
         after.append(frame)
     elif method == "Page.stopScreencast":
         streaming = None
-    elif method == "Page.screencastFrameAck" and streaming and not animate:
-        after.append(frame)
+    elif method == "Page.screencastFrameAck" and streaming:
+        with flight:
+            # An acknowledgement of another capture frees nothing.
+            current = params.get("sessionId") == capture if screencast.get("maxFramesInFlight") else True
+            if current and screencast.get("maxFramesInFlight"):
+                in_flight -= 1
+            resend = current and (held if animate else True)
+        if resend:
+            after.append(frame)
     return {}, after
 
 
