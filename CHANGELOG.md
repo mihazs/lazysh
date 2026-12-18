@@ -10,6 +10,17 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.53.0] - 2026-12-18
+
+### New
+
+- **agents:** flip Claude Config on/off settings from Agent view ([#5124](https://github.com/mihazs/lazysh/pull/5124))
+- **agents:** navigate Claude Settings tabs on managed Herdr ([#5126](https://github.com/mihazs/lazysh/pull/5126))
+
+### Fixed
+
+- **agents:** verify clipped Claude drafts before sending once ([#5125](https://github.com/mihazs/lazysh/pull/5125))
+
 ## [2.52.0] - 2026-12-18
 
 ### New

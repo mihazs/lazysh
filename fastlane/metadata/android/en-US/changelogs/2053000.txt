@@ -1,0 +1,4 @@
+- flip Claude Config on/off settings from Agent view
+- navigate Claude Settings tabs on managed Herdr
+- verify clipped Claude drafts before sending once
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.53.0
