@@ -2965,6 +2965,7 @@ export const english = {
   agentPickerStill: "The dialog is still open. Wait for a live update.",
   agentPickerFailed: "The answer was not confirmed. No automatic retry.",
   agentFormSecret: "This asks for a secret, such as an API key or a login code. Secure native entry is not supported yet.",
+  agentFormSecretNative: "This asks for a secret. What you type is sent once to the agent in your terminal and is never kept in a draft, the conversation or this app's storage.",
   agentFormSend: "Send",
   agentFormMcpConfirm: "Enable these MCP servers? They may execute code or access system resources.",
   agentFormChecklistUnavailable: "This running connection does not support checkbox changes yet. Update the managed host to enable them.",

@@ -1473,6 +1473,18 @@ test('ticks the project MCP servers of a check list with the arrows and Space, r
   await expect(draftOf(page)).toBeVisible();
 });
 
+/** A native text field of a dialog card: nothing is sent while it is typed in, and the whole card fits the screen; Send sends the line and the card goes. */
+async function fillAndSend(page:Page,card:Locator,field:Locator,text:string) {
+  await expect(field).toBeVisible({timeout:8000});
+  await expect(field).toBeEnabled();
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await field.fill(text);
+  expect(await typedInputs(page)).toEqual([]);
+  await dockFits(page,card);
+  await card.getByRole('button',{name:'Send',exact:true}).click();
+  await expect(card).toHaveCount(0,{timeout:8000});
+}
+
 test('types the answer of a plain text box only when it is sent',async({page})=>{
   await open(page);await asClaude(page);
   const agent=await showAgent(page);
@@ -1480,15 +1492,24 @@ test('types the answer of a plain text box only when it is sent',async({page})=>
     "if(input.kind==='send')draw(['> added','$ ']);");
   const card=formCard(agent,'Add directory to workspace');
   const field=card.getByRole('textbox',{name:'Enter the path'});
-  await expect(field).toBeVisible({timeout:8000});
-  await expect(field).toBeEnabled();
-  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
-  await field.fill('/srv/app');
-  expect(await typedInputs(page)).toEqual([]);
-  await dockFits(page,card);
-  await card.getByRole('button',{name:'Send',exact:true}).click();
-  await expect(card).toHaveCount(0,{timeout:8000});
+  await fillAndSend(page,card,field,'/srv/app');
   expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([{kind:'send',text:'/srv/app'}]);
+});
+
+test('types a Claude Code secret into a masked field and sends it once as the guarded kind',async({page})=>{
+  await open(page);await asClaude(page);
+  const agent=await showAgent(page);
+  const value='sk-test-0123456789';
+  await drawForm(page,['─'.repeat(32),'  Anthropic API key','  Paste your API key below.','  ╭'+'─'.repeat(30)+'╮','  │ Paste your API key           │','  ╰'+'─'.repeat(30)+'╯','  Enter to save · Esc to cancel'],
+    "if(input.kind==='type_secret')draw(['> saved','$ ']);");
+  const card=formCard(agent,'Anthropic API key');
+  const field=card.getByLabel('Paste your API key',{exact:true});
+  await expect(field).toHaveAttribute('type','password');
+  await expect(card.getByRole('note')).toHaveText(/never kept in a draft/);
+  await fillAndSend(page,card,field,value);
+  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([{kind:'type_secret',text:value,seen:expect.arrayContaining(['  Anthropic API key'])}]);
+  expect(await page.evaluate(()=>[document.body.innerText,JSON.stringify(Object.entries(localStorage)),JSON.stringify(Object.entries(sessionStorage))].join('\n'))).not.toContain(value);
+  await expect(draftOf(page)).toHaveValue('');
 });
 
 test('a secret prompt stays native read-only and sends nothing',async({page})=>{
