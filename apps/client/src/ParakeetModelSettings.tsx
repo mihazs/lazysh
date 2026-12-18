@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Channel } from '@tauri-apps/api/core';
-import { captureAccess, useProtectedCallback, useProtectedInvoke } from './access';
+import { useProtectedCallback } from './access';
+import { useOwnedNativeRequest } from './useOwnedNativeRequest';
 import { formatNumber, t, useUi } from './i18n/core';
-import { captureUiError, uiErrorText, type UiErrorCause } from './i18n/localError';
+import { uiErrorText } from './i18n/localError';
 import { PARAKEET_BYTES, parakeetStatus, type ParakeetStatus } from './voiceParakeet';
 
 /**
@@ -13,16 +14,10 @@ import { PARAKEET_BYTES, parakeetStatus, type ParakeetStatus } from './voicePara
 export default function ParakeetModelSettings({ disabled }: { disabled: boolean }) {
   useUi();
   const [status, setStatus] = useState<ParakeetStatus>();
-  const [error, setError] = useState<UiErrorCause>('');
-  const invoke = useProtectedInvoke();
+  const { invoke, canPublish, request, error, setError, fail } = useOwnedNativeRequest('voice_parakeet_cancel');
   const guardCallback = useProtectedCallback();
-  const access = useRef(captureAccess()).current;
-  const mounted = useRef(true);
-  const request = useRef('');
   const cancelled = useRef(false);
   const revision = useRef(0);
-  const canPublish = () => mounted.current && access.current();
-  const fail = (cause: unknown) => { if (canPublish()) setError(captureUiError(cause)); };
   async function refresh() {
     const current = ++revision.current;
     try {
@@ -30,15 +25,7 @@ export default function ParakeetModelSettings({ disabled }: { disabled: boolean 
       if (canPublish() && current === revision.current) setStatus(value);
     } catch (e) { if (current === revision.current) throw e; }
   }
-  useEffect(() => {
-    mounted.current = true;
-    void refresh().catch(fail);
-    return () => {
-      mounted.current = false;
-      const requestId = request.current; request.current = '';
-      if (requestId) void invoke('voice_parakeet_cancel', { requestId }).catch(() => {});
-    };
-  }, []);
+  useEffect(() => { void refresh().catch(fail); }, []);
   const busy = status?.busy ?? false;
   useEffect(() => {
     if (!busy) return;

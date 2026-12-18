@@ -5,6 +5,7 @@ import { formatNumber, t, useUi } from './i18n/core';
 import { captureUiError, LocalUiError, uiErrorText, type UiErrorCause } from './i18n/localError';
 import ToolHelp from './ToolHelp';
 import ParakeetModelSettings from './ParakeetModelSettings';
+import AppleSpeechModelSettings from './AppleSpeechModelSettings';
 import { validModelFile } from './voice';
 import { MAX_MODELS, validateCatalog, validateModels, type CatalogModel, type DownloadProgress, type Model } from './voiceModels';
 
@@ -149,5 +150,6 @@ export default function VoiceModelSettingsPanel({ disabled, onBusy }: { disabled
     {progress && <p role="status">{'percent' in progress ? t(progress.key, { percent: formatNumber(progress.percent) }) : t(progress.key)}</p>}
   </section>
   <ParakeetModelSettings disabled={disabled} />
+  <AppleSpeechModelSettings disabled={disabled} />
   </>;
 }
