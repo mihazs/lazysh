@@ -3133,7 +3133,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <div className="session-switcher" data-layout={sessionLayout}>
           {sessions.map(session=><button className="session-choice" key={session.id} type="button" aria-current={session.id === activeId ? "true" : undefined} onClick={()=>{setActiveId(session.id);setSwitcher(false);setView('terminal');}}><span className="session-choice-name">{session.name}</span><span className="session-choice-destination">{session.destination}</span></button>)}
           <p>{t("sessionCount", {count: sessions.length})}</p>
-          {!wideSidebar && active && <button className="session-choice" type="button" onClick={()=>{setActiveId(null);setSwitcher(false);setView('terminal');setSidebar(false);}}><span className="session-choice-name">{t('homeShowHome')}</span></button>}
+          {!wideSidebar && active && <button className="session-home-choice" type="button" onClick={()=>{setActiveId(null);setSwitcher(false);setView('terminal');setSidebar(false);}}><span>{t('homeShowHome')}</span></button>}
           {!sessions.length && <p>{t("appNoTerminalSessionsAreOpen")}</p>}
         </div>
       </Dialog>}
