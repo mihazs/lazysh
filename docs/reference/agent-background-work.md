@@ -85,7 +85,7 @@ tasks end with it.
 
 | Agent | Recorded signals | Background work the records can prove | Unavailable |
 | --- | --- | --- | --- |
-| Codex | `SubagentStart` and `SubagentStop` hooks (parent `session_id`, child `agent_id`); `SubAgentActivity` rollout items (`started`, `completed`); `agent_message` `FINAL_ANSWER` | Sub-agents, from the rollout items ([#2961](https://github.com/mihazs/lazysh/issues/2961)) | Background terminals: an item is written when the command ends, never while it runs (300 recorded sessions checked); Stop does not wait for children, and the hooks are ignored for the parent's row today |
+| Codex | `SubagentStart` and `SubagentStop` hooks (parent `session_id`, child `agent_id`); `SubAgentActivity` rollout items (`started`, `completed`); `agent_message` `FINAL_ANSWER` | Sub-agents, counted from the rollout items (see below) | Background terminals: an item is written when the command ends, never while it runs (300 recorded sessions checked); Stop does not wait for children, and the hooks are ignored for the parent's row today |
 | OpenCode | A background `task` call (`backgroundTaskId`), its `background_output` result and the `[BACKGROUND TASK COMPLETED]` user message | Background tasks, from `opencode_work.rs` | Shells and monitors (OpenCode has none); a task whose end was never recorded |
 | Grok Build | `subagent_spawned`, `subagent_finished`, `task_backgrounded` and `task_completed` in `updates.jsonl` | Sub-agents and background commands, from `grok_work.rs`, fixture-pinned to the writer source | No capture of a real session; hook events tagged with a `subagentType` are not the parent's |
 | Gemini CLI | `run_shell_command` with `is_background`; `invoke_agent` calls | Sub-agents from `invoke_agent`; shell launches | The end of a background shell under the default `backgroundCompletionBehavior: silent` |
@@ -93,7 +93,15 @@ tasks end with it.
 | Kimi CLI | `SubagentStart`/`SubagentStop`; `agent_id` on permission events; the root's `Stop` arrives before the child's work | Not established: `Stop` is not completion and nothing counts children | Launches, counts, ends |
 | Droid, Cursor, Amp, Cline, Aider | None verified | Not established | Everything |
 
-Those agents keep the state their hooks reported. Vendors move from "not established" to "provable" only
+### Codex sub-agents
+
+The snapshot counts a Codex session's open sub-agents (`started` without a later `completed`, `interrupted` or
+`FINAL_ANSWER`, read from the last 1 MiB of its rollout under `$CODEX_HOME/sessions`) and overlays `working` with
+`background: {"agents": n}` on a `done` row. A row counts only while its `liveProcess` proof holds (the agent process
+its hook recorded still revalidates), and a launch older than 24 hours is not believed. An agent that started before
+the tail is not seen, so the count is a lower bound. Background terminals stay unavailable.
+
+Other agents keep the state their hooks reported. Vendors move from "not established" to "provable" only
 with a recorded session or a pinned writer source, never by inference.
 
 ## What was checked
@@ -102,7 +110,7 @@ with a recorded session or a pinned writer source, never by inference.
   (the `procStart` of each matched `/proc/<pid>/stat`), three idle sessions holding monitors reading
   `shell` while their last `turn_duration` carried no pending agent, and the `turn_duration` counts across
   250 recorded conversations (agents up to 15, workflows up to 26).
-- The snapshot behaviour of the Claude Code evidence is [#2958](https://github.com/mihazs/lazysh/issues/2958); the other agents are [#2961](https://github.com/mihazs/lazysh/issues/2961). Until they land, the snapshot reports the hook state as before.
+- The snapshot behaviour of the Claude Code evidence is [#2958](https://github.com/mihazs/lazysh/issues/2958); the other agents are [#2961](https://github.com/mihazs/lazysh/issues/2961); of those only Codex sub-agents are read so far, and the rest report the hook state as before.
 - The footer of one live session (`4 shells, 4 monitors`) against its own files: the main file held 1 shell and 1 monitor,
   two sub-agents held 1 shell and 3 monitors that nothing had ended, and the Agent view showed `1 shell`, `1 monitor`;
   with sub-agent tasks and attachment notices read it is 2 shells and 4 monitors. Two more `waiting on 1 shell` rows of

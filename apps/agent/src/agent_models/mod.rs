@@ -9,7 +9,7 @@ use std::path::PathBuf;
 mod antigravity;
 mod claude;
 mod cline;
-mod codex;
+pub(crate) mod codex;
 mod gemini;
 mod multiplexers;
 mod opencode;

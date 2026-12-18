@@ -808,3 +808,39 @@ impl CodexAgents {
         (!work.is_empty()).then_some(work)
     }
 }
+
+/// How many Codex sub-agents the records in `bytes` (the tail of a rollout) show launched at or after `since` and not
+/// ended. An agent whose start lies before the tail is never seen, so the count is a lower bound; a line cut by the tail
+/// is skipped.
+pub(crate) fn codex_running_agents(bytes: &[u8], since: chrono::DateTime<chrono::Utc>) -> usize {
+    let mut agents = CodexAgents::default();
+    for line in String::from_utf8_lossy(bytes).lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let at = record["timestamp"].as_str();
+        match (record["type"].as_str(), record["payload"]["type"].as_str()) {
+            (Some("response_item"), Some("agent_message")) => {
+                agents.message(&record["payload"], at)
+            }
+            (Some("event_msg"), Some("item_completed"))
+                if record["payload"]["item"]["type"] == "SubAgentActivity" =>
+            {
+                agents.observe(&record["payload"]["item"], at)
+            }
+            _ => {}
+        }
+    }
+    agents
+        .into_work()
+        .into_iter()
+        .flatten()
+        .filter(|task| task["state"] == "running")
+        .filter(|task| {
+            task["startedAt"]
+                .as_str()
+                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|at| at >= since)
+        })
+        .count()
+}

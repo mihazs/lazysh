@@ -2,6 +2,8 @@
 #![cfg(target_os = "linux")]
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/reporting_agent.rs"]
+mod reporting_agent;
 use lazysh_agent::{correlate::correlate, Store};
 use std::{os::unix::fs::symlink, path::Path, process::Command};
 
@@ -58,30 +60,10 @@ fn a_hook_records_its_agent_process_unless_another_agent_sits_between() {
 
 #[test]
 fn a_recorded_process_is_correlated_while_it_lives_and_not_after_it_exits() {
-    use std::io::{BufRead, BufReader};
-    use std::process::Stdio;
     let directory = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
-    let shell = directory.path().join("claude");
-    symlink("/bin/sh", &shell).unwrap();
-    // Reports a session, prints its pid, then stays alive until its stdin closes.
-    let mut agent = Command::new(&shell)
-        .env("LAZYSH_STATE_DIR", state.path())
-        .env("AGENT", env!("CARGO_BIN_EXE_lazysh-agent"))
-        .env("PAYLOAD", PAYLOAD)
-        .args([
-            "-c",
-            r#"printf '%s' "$PAYLOAD" | "$AGENT" ingest --agent claude; echo $$; read hold"#,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(agent.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    assert_eq!(line.trim().parse::<u32>().unwrap(), agent.id());
+    let mut agent =
+        reporting_agent::spawn(directory.path(), state.path(), "claude", "claude", PAYLOAD);
 
     let store = Store::open(state.path()).unwrap();
     let live = correlate(&store).unwrap();

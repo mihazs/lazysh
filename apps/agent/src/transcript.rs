@@ -65,6 +65,7 @@ pub use database::read_database_page;
 pub use discovery::discover;
 pub use history::{history, vendor_title};
 pub(crate) use source_snapshot::SourceSnapshot;
+pub(crate) use work::codex_running_agents;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn anchored_codex(
