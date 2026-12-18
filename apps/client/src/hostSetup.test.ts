@@ -32,8 +32,14 @@ it('refuses a response that is not exactly a setup report',()=>{
 
 it('offers the companion when the host has no setup, and the shim only while it is not enabled or cannot be',()=>{
   const shim=(state:string)=>parseHostSetup(without(value=>{value.items.shim={state,reason:null};}));
-  expect(planHostSetup({status:'companionTooOld'})).toEqual({companion:true,shim:true});
-  expect(['absent','partial','failed'].map(state=>planHostSetup(shim(state)))).toEqual(Array(3).fill({companion:false,shim:true}));
+  expect(planHostSetup({status:'companionTooOld'})).toEqual({companion:true,shim:true,hooks:[],conflicts:[]});
+  expect(['absent','partial','failed'].map(state=>planHostSetup(shim(state)))).toEqual(Array(3).fill({companion:false,shim:true,hooks:[],conflicts:[]}));
   expect(['installed','unsupported'].map(state=>planHostSetup(shim(state)))).toEqual([undefined,undefined]);
   expect(planHostSetup(parseHostSetup(without(value=>{value.items.shim=null;})))).toBeUndefined();
+});
+it('offers the hooks of detected agents that have none, shows conflicts, and offers nothing for hooks that are already set',()=>{
+  const hooks=(...rows:[string,string][])=>planHostSetup(parseHostSetup(without(value=>{value.items.hooks=rows.map(([agent,state])=>({agent,state,profileRoot:'/home/me/.profile'}));})));
+  expect(hooks(['claude','absent'],['codex','prepared'],['gemini','conflict'],['droid','installed'],['cursor','configured'],['cline','unsupported']))
+    .toEqual({companion:false,shim:false,hooks:['claude','codex'],conflicts:['gemini']});
+  expect(hooks(['claude','conflict'],['droid','installed'])).toBeUndefined();
 });
