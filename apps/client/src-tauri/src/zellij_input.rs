@@ -18,7 +18,9 @@
 //! pane's own viewport (`dump-screen`) so the Agent view can show the dialog that is open and read the highlight back between
 //! keys; it grants nothing.
 use crate::agent_screen::HostScreen;
-use crate::herdr_stock_input::{agent_input_command, agent_screen_command, run_agent_input};
+use crate::herdr_stock_input::{
+    agent_input_command, agent_screen_command, run_agent_input, status_card,
+};
 use crate::ssh::{self, quote, Result, Session, SshError};
 use crate::{
     app_lock::AccessLease,
@@ -164,7 +166,10 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
         // A typed answer is one validated line: it goes in like a prompt, line and Enter.
         Input::Send { text } | Input::Type { text } => {
             // A multi-line prompt goes in as one bracketed paste, so its newlines are not Enter; a line is typed.
-            let verb = if text.contains(['\n', '\t']) {
+            // Codex 0.175 leaves literal /status keys in its editor instead of opening the panel; a paste opens it.
+            let verb = if text.contains(['\n', '\t'])
+                || (target.agent == "codex" && text.trim_end() == "/status")
+            {
                 "paste"
             } else {
                 "write-chars"
@@ -180,8 +185,8 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
             key: RewindKey::Open | RewindKey::ClaudeOpen,
             ..
         } => Some(vec![target.action(&format!("write {pane} 27"))]),
-        // Side by side options need Left and Right, which no Zellij dialog was recorded to take: they stay in the terminal.
-        Input::Pick { across: true, .. } => None,
+        // Other side by side options (OpenCode's buttons) have no recorded Zellij dialog: they stay in the terminal.
+        Input::Pick { across: true, .. } if status_card(&target.agent, input).is_none() => None,
         // Named keys, not bytes: Zellij writes an arrow as the pane's program asked for it (`ESC [ B`, or `ESC O B` in application mode).
         _ if input.is_key_answer() => Some(vec![target.action(&format!(
             "send-keys {pane} {}",
@@ -255,7 +260,14 @@ pub(crate) async fn deliver(
     let steps = steps(target, input)
         .filter(|_| target.valid() && input.validate().is_ok())
         .ok_or_else(invalid)?;
-    live(session, lease, target).await?;
+    // Left and Right go only to a pane that shows the status card they were chosen from, once, right now.
+    if let Some(seen) = status_card(&target.agent, input) {
+        if !crate::tmux_jump::chat::shows_once(&screen(session, lease, target).await?.rows, seen) {
+            return Err(stale("The Zellij pane no longer shows this status panel"));
+        }
+    } else {
+        live(session, lease, target).await?;
+    }
     for (index, step) in steps.into_iter().enumerate() {
         ssh::exec_for_access(session, step, lease)
             .await
@@ -358,15 +370,33 @@ mod tests {
                 )]
             );
         }
-        // Options side by side (OpenCode's buttons) need Left and Right, which no Zellij dialog was recorded to take.
-        let across = Input::Pick {
-            rows: 1,
-            enter: true,
+        // Options side by side (OpenCode's buttons) have no recorded Zellij dialog; Codex's status tabs are the one exception.
+        let across = |enter, rows| Input::Pick {
+            rows,
+            enter,
             space: false,
             across: true,
-            seen: vec![],
+            seen: vec!["  >_ Session status v0.175.0".into()],
         };
-        assert!(steps(&target(), &across).is_none());
+        let status = Target {
+            agent: "codex".into(),
+            ..target()
+        };
+        assert!(steps(&target(), &across(false, 1)).is_none());
+        assert!(steps(&status, &across(true, 1)).is_none());
+        assert_eq!(
+            steps(&status, &across(false, 2)).unwrap(),
+            ["zellij --session='it'\\''s' action send-keys --pane-id terminal_7 right right"]
+        );
+        // Codex 0.175 opens /status only from a paste, with or without the composer's trailing space.
+        for text in ["/status", "/status "] {
+            assert_eq!(
+                steps(&status, &Input::Send { text: text.into() }).unwrap()[0],
+                format!(
+                    "zellij --session='it'\\''s' action paste --pane-id terminal_7 -- '{text}'"
+                )
+            );
+        }
         assert_eq!(
             steps(
                 &target(),
