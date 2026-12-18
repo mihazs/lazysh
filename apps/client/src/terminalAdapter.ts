@@ -151,7 +151,7 @@ export type RuntimeTransport = {
 };
 
 /** Cells of one row that share a background colour and weight (`TerminalAdapter.readStyledRows`). */
-export type StyledRun = Readonly<{text: string; background: string; bold: boolean}>;
+export type StyledRun = Readonly<{text: string; background: string; bold: boolean; /** Reverse video, present only when set: a tab Claude Code highlights by swapping its colours. */ inverse?: true}>;
 
 export interface TerminalAdapter {
   readonly backend: TerminalBackendId;
