@@ -184,6 +184,14 @@ fn generate_session_report(root: &Path, out: &Path) {
     });
 }
 
+/// Place the owned items before a trailing top-level `mod tests`, so all-target Clippy sees no items after the test module.
+fn insert_before_tests(text: &mut String, include: &str) {
+    let at = text
+        .rfind("\n#[cfg(test)]\nmod tests {")
+        .map_or(text.len(), |at| at + 1);
+    text.insert_str(at, &format!("\n{include}\n"));
+}
+
 fn generate_module(
     root: &Path,
     out: &Path,
@@ -205,7 +213,10 @@ fn generate_module(
     }
     if let Some(extension) = extension {
         println!("cargo:rerun-if-changed=../herdr-guard/caret/{extension}");
-        text.push_str(&format!("\ninclude!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../herdr-guard/caret/{extension}\"));\n"));
+        insert_before_tests(
+            &mut text,
+            &format!("include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../herdr-guard/caret/{extension}\"));\n"),
+        );
     }
     fs::write(out.join(output), text).expect("write managed caret module");
 }
@@ -289,5 +300,21 @@ mod tests {
             })
             .is_err());
         }
+    }
+
+    #[test]
+    fn owned_items_land_before_the_trailing_test_module() {
+        let include = "include!(\"owned.rs\");\n";
+        let mut with_tests = "fn a() {}\n#[cfg(test)]\nmod tests {}\n".to_owned();
+        insert_before_tests(&mut with_tests, include);
+        let (owned, tests) = (
+            with_tests.find("owned.rs").unwrap(),
+            with_tests.find("mod tests").unwrap(),
+        );
+        assert!(owned < tests);
+        assert!(with_tests.ends_with("mod tests {}\n"));
+        let mut without_tests = "fn a() {}\n".to_owned();
+        insert_before_tests(&mut without_tests, include);
+        assert!(without_tests.ends_with("owned.rs\");\n\n"));
     }
 }

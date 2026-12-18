@@ -136,45 +136,6 @@ unsafe extern "C" fn release(context: *mut c_void) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalid_requests_decline_without_transferring_ownership() {
-        let mut out = ffi::GhosttyKittyImageFileBacking::default();
-        let mut request = ffi::GhosttyKittyImageSnapshotFileRequest {
-            size: std::mem::size_of::<ffi::GhosttyKittyImageSnapshotFileRequest>(),
-            fd: -1,
-            expected_len: 4,
-        };
-        unsafe {
-            assert!(!snapshot(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &request,
-                &mut out
-            ));
-            assert!(out.context.is_null());
-            request.size = 0;
-            assert!(!snapshot(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &request,
-                &mut out
-            ));
-            assert!(!snapshot(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null(),
-                &mut out
-            ));
-            assert!(out.context.is_null());
-            release(ptr::null_mut());
-        }
-    }
-}
-
 impl super::Terminal {
     /// Change the scrollback byte limit of a live terminal; a lower limit drops the oldest whole pages at once.
     pub fn set_max_scrollback(&mut self, bytes: usize) -> Result<(), Error> {
@@ -219,5 +180,44 @@ impl super::Terminal {
         }
         ink.truncate(ink.trim_end().len());
         Ok(ink)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_requests_decline_without_transferring_ownership() {
+        let mut out = ffi::GhosttyKittyImageFileBacking::default();
+        let mut request = ffi::GhosttyKittyImageSnapshotFileRequest {
+            size: std::mem::size_of::<ffi::GhosttyKittyImageSnapshotFileRequest>(),
+            fd: -1,
+            expected_len: 4,
+        };
+        unsafe {
+            assert!(!snapshot(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &request,
+                &mut out
+            ));
+            assert!(out.context.is_null());
+            request.size = 0;
+            assert!(!snapshot(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &request,
+                &mut out
+            ));
+            assert!(!snapshot(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+                &mut out
+            ));
+            assert!(out.context.is_null());
+            release(ptr::null_mut());
+        }
     }
 }
