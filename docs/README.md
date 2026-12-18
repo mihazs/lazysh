@@ -129,6 +129,7 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | Exact notification and relay acceptance procedures/limits | [UnifiedPush acceptance](unifiedpush-acceptance.md) · [Official Gotify Android acceptance](gotify-acceptance.md) · [Whisper relay acceptance](whisper-relay-acceptance.md) |
 | F-Droid metadata, inclusion and distribution status | [F-Droid listing](fdroid-listing.md) |
 | ET interoperability research | [ET research](et-research.md) |
+| Rex 1.0.1 server API discovery: authentication, framing, size limits, IDs and resize ownership | [Rex server API](reference/rex-server-api.md) |
 | Remaining agent-format investigation | [Agent format research](remaining-agent-format-research.md) |
 | Measured Chrome and Firefox remote-control feasibility for the host browser | [Host browser feasibility](reference/host-browser-feasibility.md) |
 | Recorded visual benchmarks and candidate-specific refinements | [Android workspace benchmark](ux/android-workspace-benchmark.md) · [Workspace redesign 1.5.1](ux/workspace-redesign-1-5-1.md) · [Connected workspace refinement 1.7.1](ux/connected-workspace-refinement-1-7-1.md) |
