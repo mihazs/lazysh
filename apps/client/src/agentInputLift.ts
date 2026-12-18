@@ -146,6 +146,26 @@ export function claudeBoxViewport(screen:ScreenSource):{columns:number;rows:numb
   return found?.width?{columns:found.width,rows:Math.min(20,Math.max(0,rows-4))}:undefined;
 }
 
+/** Current fully visible Claude editor for an explicit discard. Its rows do not prove hidden text identity. */
+export function claudeDiscardSeen(screen:ScreenSource):readonly string[]|undefined {
+  const {length,rows}=screen.viewport(),raw=screen.readRows?.(length-rows,rows)??[];
+  const lines=raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd()),found=ruledBox(lines);
+  if(!found||found.history||found.rows.length<1||found.rows.length>40||found.first<1||!/^─{24,400}$/.test(lines[found.first-1])||lines[found.first-1]!==lines[found.below-1])return;
+  const footer=lines[found.below]?.trim();
+  if(!footer||!/^([⏸⏵ ]*)(manual mode on|auto mode on|accept edits on|plan mode on|bypass permissions on)(?:$|[ (·])/.test(footer)||footer.includes('esc to interrupt'))return;
+  if(!/^❯(?: [ -~]*)?$/.test(found.rows[0])||found.rows.slice(1).some(row=>row!==''&&!/^ {2}[ -~]+$/.test(row)))return;
+  if(emptyAgentPromptSeen(screen,'Claude Code'))return;
+  if(screen.readFaintRows?.(length-rows+found.first,found.rows.length,{start:2,end:1<<20}).some(Boolean))return;
+  return lines.slice(found.first-1,found.below+1);
+}
+
+/** Only a strictly shorter visible prefix can continue a confirmed discard; final emptiness is verified separately. */
+export function claudeDiscardProgress(before:readonly string[],after:readonly string[]):boolean {
+  const body=(seen:readonly string[])=>seen.slice(1,-2).map(row=>row.slice(2)).join('\n');
+  const previous=body(before),next=body(after);
+  return before[0]===after[0]&&before.at(-1)===after.at(-1)&&next.length<previous.length&&previous.startsWith(next);
+}
+
 /** Candidate normal empty editor; the host checks style, cursor, program and the exact block again before committing a streamed prompt. */
 export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|'Codex'): readonly string[]|undefined {
   const {length,rows}=screen.viewport(), start=length-rows;

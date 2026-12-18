@@ -261,6 +261,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardFreshCodexUpdateSkipCapability(_)
         );
+        let fresh_theme_probe = matches!(
+            &message.request.method,
+            Method::GuardFreshThemeCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -289,7 +293,8 @@ impl HeadlessServer {
             | Method::GuardBlockingQuestionCapability(params)
             | Method::GuardBlockingQuestionPagesCapability(params)
             | Method::GuardAsyncOtherCapability(params)
-            | Method::GuardFreshCodexUpdateSkipCapability(params) => self
+            | Method::GuardFreshCodexUpdateSkipCapability(params)
+            | Method::GuardFreshThemeCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -299,6 +304,8 @@ impl HeadlessServer {
                 .map(|_| {
                     if fresh_update_skip_probe {
                         ResponseResult::GuardFreshCodexUpdateSkipCapability { supported: true }
+                    } else if fresh_theme_probe {
+                        ResponseResult::GuardFreshThemeCapability { supported: true }
                     } else if async_other_probe {
                         ResponseResult::GuardAsyncOtherCapability { supported: true }
                     } else if blocking_pages_probe {

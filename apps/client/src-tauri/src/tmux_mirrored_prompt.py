@@ -11,6 +11,13 @@ behavior = text.removeprefix("reject:") if rejection else ""
 if rejection:
     text = "[Pasted Content 1106477 chars]"
 error = "■ Message exceeds the maximum length of 1048576 characters (1106477 provided)."
+claude_clear = text.startswith("clear:")
+clear_behavior = ""
+if claude_clear:
+    text = text.removeprefix("clear:")
+    if text.startswith("change:"):
+        clear_behavior = "changed"
+        text = text.removeprefix("change:")
 line = text.count("\n")
 caret = 0 if rejection else min(5, len(text.split("\n")[line]))
 
@@ -18,6 +25,15 @@ caret = 0 if rejection else min(5, len(text.split("\n")[line]))
 def repaint(*_):
     width = os.get_terminal_size().columns
     rule = "─" * width
+    if claude_clear:
+        parts = text.split("\n")
+        last = parts[-1]
+        parts[-1] = last[:caret] + "\x1b[7m" + (last[caret:caret + 1] or " ") + "\x1b[27m" + last[caret + 1:]
+        lines = ["❯ " + parts[0]] + ["  " + part for part in parts[1:]]
+        height = len(lines) + 3
+        screen = f"\x1b[2J\x1b[?25l{bracketed}\x1b[2;1H{rule}\x1b[3;1H" + "\r\n".join(lines) + f"\x1b[{height};1H{rule}\x1b[{height+1};1H  ⏸ manual mode on\x1b[{height-1};{caret+3}H"
+        os.write(1, screen.encode())
+        return
     if profile == "claude":
         lines = text.split("\n")
         lines[line] = lines[line][:caret] + "\x1b[7m" + (lines[line][caret:caret + 1] or " ") + "\x1b[27m" + lines[line][caret + 1:]
@@ -58,8 +74,22 @@ with open(log, "wb", buffering=0) as delivered:
             repaint()
         if b"\x05" in key:
             caret = len(text.split("\n")[line])
+            if clear_behavior == "changed":
+                text = "other"
+                line = 0
+                caret = len(text)
             if behavior == "changed-after-end":
                 text = "[Pasted Content 1106478 chars]"
+            repaint()
+        if b"\x15" in key and claude_clear:
+            parts = text.split("\n")
+            if parts[-1]:
+                parts[-1] = ""
+            elif len(parts) > 1:
+                parts.pop()
+            text = "\n".join(parts)
+            line = len(parts) - 1
+            caret = len(parts[-1])
             repaint()
         if b"\x15" in key and rejection and behavior != "stuck":
             text = ""

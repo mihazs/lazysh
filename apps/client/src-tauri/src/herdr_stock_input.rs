@@ -131,6 +131,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::StagePrompt { .. }
         | Input::CommitPrompt { .. }
         | Input::DiscardRejectedCodex { .. }
+        | Input::DiscardClaudeInputStep { .. }
         | Input::CancelPrompt {} => return None,
     };
     Some(format!(

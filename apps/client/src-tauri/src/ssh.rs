@@ -4019,6 +4019,7 @@ pub async fn agent_reported_conversation(
     inline_images: Option<bool>,
     allow_large_history: Option<bool>,
     window: Option<TranscriptWindow>,
+    startup: Option<bool>,
 ) -> AccessResult<serde_json::Value> {
     lease
         .run(async {
@@ -4029,6 +4030,22 @@ pub async fn agent_reported_conversation(
                 allow_large_history.unwrap_or(false),
                 &window.unwrap_or_default(),
             )?;
+            if startup.unwrap_or(false) {
+                if agent != "claude" {
+                    return Err(SshError::new(
+                        "invalid_input",
+                        "Only a reported Claude startup has a live tmux route",
+                    ));
+                }
+                return crate::tmux_jump::chat::read_startup(
+                    &session_id,
+                    command,
+                    &lease,
+                    &state,
+                    &local,
+                )
+                .await;
+            }
             transcript_result(&lease, &state, &local, &session_id, command, None).await
         })
         .await

@@ -1,6 +1,9 @@
 import {parseReportedHistory} from './AgentPanel';
 import {isDiscoveredTranscript} from './transcriptSources';
 import type {bindProtectedInvoke} from './access';
+import {LocalUiError} from './i18n/localError';
+import {parseTmuxDestination} from './ChatTerminalInput';
+import {validSessionId} from './herdrCreate';
 
 type Invoke = ReturnType<typeof bindProtectedInvoke>;
 /** Where a reported agent session's conversation is read from. `paneId` is what the host recorded the session against, when it did.
@@ -16,6 +19,20 @@ export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi
 export type RecordsAgent = (typeof recordsAgents)[keyof typeof recordsAgents];
 const discoveredAgents: readonly string[] = ['opencode', ...Object.values(recordsAgents)];
 export const isRecordsAgent = (agent: string): agent is RecordsAgent => (Object.values(recordsAgents) as string[]).includes(agent);
+
+/** A pane-scoped Claude SessionStart witness. An unavailable startup is never a fleet session. */
+export async function startupConversationSource(invoke: Invoke, sessionId: string) {
+  const raw=await invoke('agent_reported_startup',{sessionId});
+  if(!raw || typeof raw!=='object')throw new LocalUiError('agentsHistoryInvalid');
+  const row=raw as Record<string,unknown>;
+  if(row.schemaVersion===1&&row.status==='missing'&&Object.keys(row).length===2)return;
+  if(row.status!=='available'||typeof row.sessionId!=='string'||!validSessionId(row.sessionId))
+    throw new LocalUiError('agentsHistoryInvalid');
+  const source=parseReportedHistory(raw,row.sessionId,'reference');
+  const destination=parseTmuxDestination(row.destination);
+  if(source.status==='available'&&source.paneId===destination.paneId)return {...source,destination};
+  throw new LocalUiError('agentsHistoryInvalid');
+}
 
 /** Claude Code, Codex, Gemini CLI and Grok Build report the transcript file with their hooks, and the companion hands this app a
  * reference to it instead of the file's path; OpenCode keeps every session in one database, so its source is that file plus the

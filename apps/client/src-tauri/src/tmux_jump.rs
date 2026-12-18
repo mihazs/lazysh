@@ -671,12 +671,7 @@ impl Control {
         marker: &str,
         budget: &mut usize,
     ) -> Result<bool> {
-        let command = format!(
-            "if-shell -F {} {{ {action}; display-message -p {} }} {{ display-message -p {} }}",
-            ssh::quote(guard),
-            ssh::quote(&format!("{marker}:ok")),
-            ssh::quote(&format!("{marker}:gone"))
-        );
+        let command = guarded_command(guard, action, marker);
         self.marked_dispatch(&command, marker, budget).await
     }
     async fn marked_dispatch(
@@ -694,6 +689,14 @@ impl Control {
         }
         Err(protocol())
     }
+}
+fn guarded_command(guard: &str, action: &str, marker: &str) -> String {
+    format!(
+        "if-shell -F {} {{ {action}; display-message -p {} }} {{ display-message -p {} }}",
+        ssh::quote(guard),
+        ssh::quote(&format!("{marker}:ok")),
+        ssh::quote(&format!("{marker}:gone"))
+    )
 }
 fn marked_rows(rows: &[String], marker: &str) -> Result<Option<bool>> {
     if rows == [format!("{marker}:ok")] {

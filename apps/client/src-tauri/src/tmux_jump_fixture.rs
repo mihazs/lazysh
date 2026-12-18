@@ -1012,7 +1012,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
         run(&[
             "display-message",
             "-p",
-            &input_guard(&identity, session, window, pane, false, None, None)
+            &input_guard(&identity, session, window, pane, false, None, None, None)
         ]),
         "1"
     );
@@ -1027,7 +1027,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
             run(&[
                 "display-message",
                 "-p",
-                &input_guard(&other, session, window, pane, false, None, None)
+                &input_guard(&other, session, window, pane, false, None, None, None)
             ]),
             "0"
         );
@@ -3222,6 +3222,68 @@ async fn chat_input_probe() {
         servers.direct("chat-a", &["list-buffers"]).is_empty(),
         "the private buffer is gone"
     );
+    eprintln!("tmux chat stage: claimed startup prompt at dispatch cutoff");
+    let source_startup = json!({
+        "agent":"claude", "path":uuid::Uuid::new_v4().to_string(), "view":"conversation",
+        "inlineImages":false, "startup":true,
+    });
+    let native = state.session(&child).await.unwrap();
+    let binding = native.bindings.tmux.lock().unwrap().clone().unwrap();
+    let sentinel = f.dir.path().join("claim #{pane_id} ' proof");
+    let claim = format!("test -f {0} && rm {0}", quote(sentinel.to_str().unwrap()),);
+    let bind = || {
+        binding.fixture_startup_bind(
+            &lease,
+            native.cancel.subscribe(),
+            source_startup.clone(),
+            original_process.parse().unwrap(),
+            claim.clone(),
+        )
+    };
+    let startup_send = |bound: &serde_json::Value, kind: &str, text: &str| {
+        json!({
+            "kind":"input", "receipt":bound["receipt"], "source":source_startup,
+            "operation":1, "input":{"kind":kind,"text":text},
+        })
+    };
+    let bound = bind().await.unwrap();
+    std::fs::write(&sentinel, b"").unwrap();
+    let (release, pending) = binding
+        .fixture_held_input(
+            &lease,
+            native.cancel.subscribe(),
+            startup_send(&bound, "send", "old process"),
+        )
+        .await;
+    std::fs::remove_file(&sentinel).unwrap();
+    release.send(()).unwrap();
+    assert!(pending.await.unwrap().is_err());
+    chat_fixture_bytes(&outputs[0], &expected).await;
+
+    let bound = bind().await.unwrap();
+    std::fs::write(&sentinel, b"").unwrap();
+    let startup_long = "long first line\n世界 ".repeat(400);
+    let action = startup_send(&bound, "send_long", &startup_long);
+    let delivered = chat_fixture_call(&app, &lease, &child, action.clone())
+        .await
+        .unwrap();
+    assert_eq!(delivered, json!({"kind":"delivered","nextOperation":2}));
+    expected.extend_from_slice(format!("{startup_long}\r").as_bytes());
+    chat_fixture_bytes(&outputs[0], &expected).await;
+    assert!(!sentinel.exists());
+    chat_fixture_rejected(&app, &lease, &child, action, &outputs[0], &expected).await;
+    let rebound = bind().await.unwrap();
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &child,
+        startup_send(&rebound, "send", "duplicate"),
+        &outputs[0],
+        &expected,
+    )
+    .await;
+    assert!(servers.direct("chat-a", &["list-buffers"]).is_empty());
+
     // The mode cycle is one Shift+Tab, and its reply carries the mode the status line shows afterwards. The workload
     // draws nothing itself, so the screen is written to the pane's terminal; words above the status line count for nothing.
     eprintln!("tmux chat stage: mode cycle and read-back");

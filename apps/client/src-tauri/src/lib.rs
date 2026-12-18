@@ -496,6 +496,7 @@ pub fn run() {
                 ssh::agent_reported_history,
                 ssh::agent_relay_resolve,
                 ssh::agent_reported_history_reference,
+                tmux_jump::chat::agent_reported_startup,
                 ssh::agent_reported_conversation,
                 companion::install_companion,
                 companion::install_companion_from_device,
