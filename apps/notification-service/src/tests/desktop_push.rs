@@ -11,7 +11,8 @@ use lazysh_notification_client::{
 };
 use std::sync::Mutex as StdMutex;
 
-const DESKTOP_ENROLLMENT: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+pub(super) const DESKTOP_ENROLLMENT: &str =
+    "1111111111111111111111111111111111111111111111111111111111111111";
 
 /// What ntfy serves for a UnifiedPush topic: the pushed bytes as base64 lines of its JSON stream.
 type Topic = Arc<StdMutex<Vec<String>>>;
@@ -39,12 +40,12 @@ fn publish(topic: &Topic, wire: &[u8]) {
     );
 }
 
-struct Desktop {
+pub(super) struct Desktop {
     client: reqwest::Client,
     relay: String,
     ntfy: String,
     endpoint: String,
-    _servers: [support::Server; 2],
+    _servers: Vec<support::Server>,
 }
 impl Desktop {
     /// Serves the relay and the ntfy stand-in over verified TLS, and forwards what the relay pushes to the
@@ -54,40 +55,60 @@ impl Desktop {
         deliver: bool,
     ) -> (Self, tokio::sync::mpsc::Receiver<Vec<u8>>) {
         let topic = Topic::default();
-        let (relay, ntfy) = (
-            support::Server::new(fixture.service.router()).await,
-            support::Server::new(stand_in(&topic, "desk")).await,
-        );
+        let ntfy = support::Server::new(stand_in(&topic, "desk")).await;
+        let (origin, pem) = (ntfy.origin.clone(), ntfy.pem.clone());
+        let (wires, mut pushed) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
+        tokio::spawn(async move {
+            while let Some(wire) = pushed.recv().await {
+                publish(&topic, &wire);
+            }
+        });
+        Self::attach(fixture, &origin, &pem, deliver.then_some(wires), vec![ntfy]).await
+    }
+    /// Serves the relay over verified TLS beside an ntfy at `ntfy` (trusted through `pem`) that the desktop
+    /// reads the topic `desk` from. Whatever the relay pushes to the desktop's endpoint goes to `desktop`
+    /// (when set); the rest is returned for the phone.
+    pub(super) async fn attach(
+        fixture: &mut Fixture,
+        ntfy: &str,
+        pem: &str,
+        desktop: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+        mut servers: Vec<support::Server>,
+    ) -> (Self, tokio::sync::mpsc::Receiver<Vec<u8>>) {
+        let relay = support::Server::new(fixture.service.router()).await;
         let client = lazysh_notification_client::client_builder(Some(
             reqwest::Certificate::from_pem(relay.pem.as_bytes()).unwrap(),
         ))
-        .add_root_certificate(reqwest::Certificate::from_pem(ntfy.pem.as_bytes()).unwrap())
+        .add_root_certificate(reqwest::Certificate::from_pem(pem.as_bytes()).unwrap())
         .build()
         .unwrap();
         let (phone_sender, phone) = tokio::sync::mpsc::channel(16);
-        let (mut received, pushed) = (fixture.take_received(), topic.clone());
+        let mut received = fixture.take_received();
         tokio::spawn(async move {
             while let Some((path, wire)) = received.recv().await {
                 if !path.contains("/up/desk?") {
                     phone_sender.send(wire).await.unwrap();
-                } else if deliver {
-                    publish(&pushed, &wire);
+                } else if let Some(desktop) = &desktop {
+                    desktop.send(wire).await.unwrap();
                 }
             }
         });
-        let desktop = Self {
+        let this = Self {
             client,
             relay: relay.origin.clone(),
-            ntfy: ntfy.origin.clone(),
+            ntfy: ntfy.into(),
             endpoint: format!("{}/up/desk?up=1", fixture.sink.origin),
-            _servers: [relay, ntfy],
+            _servers: {
+                servers.push(relay);
+                servers
+            },
         };
-        (desktop, phone)
+        (this, phone)
     }
-    fn reader(&self) -> ntfy::Reader {
+    pub(super) fn reader(&self) -> ntfy::Reader {
         ntfy::Reader::new(self.client.clone(), &self.ntfy, "desk", "").unwrap()
     }
-    async fn enroll(
+    pub(super) async fn enroll(
         &self,
         capability: &str,
         keys: DeviceKeys,
@@ -105,7 +126,7 @@ impl Desktop {
         .await
     }
 }
-async fn add_device(fixture: &Fixture, capability: &str) -> StatusCode {
+pub(super) async fn add_device(fixture: &Fixture, capability: &str) -> StatusCode {
     call(
         &fixture.service,
         "POST",
@@ -117,7 +138,7 @@ async fn add_device(fixture: &Fixture, capability: &str) -> StatusCode {
     .0
 }
 
-async fn phone_receives(
+pub(super) async fn phone_receives(
     fixture: &Fixture,
     phone: &mut tokio::sync::mpsc::Receiver<Vec<u8>>,
 ) -> serde_json::Value {
@@ -125,14 +146,17 @@ async fn phone_receives(
     fixture.decrypt(wire.unwrap().unwrap())
 }
 
-#[tokio::test]
-async fn the_desktop_enrolls_beside_the_phone_receives_its_events_and_stops_after_revocation() {
-    let mut fixture = Fixture::with_format(crate::push::EventFormat::BoundV2).await;
-    let phone_device = fixture.activate().await;
+/// The desktop enrolls as the relay's second device beside the phone, then the relay's one event reaches
+/// the phone slot and is shown once by the desktop. Returns what the rest of a case needs.
+pub(super) async fn enrolled_and_received_once(
+    fixture: &mut Fixture,
+    desktop: &Desktop,
+    phone: &mut tokio::sync::mpsc::Receiver<Vec<u8>>,
+    phone_device: &serde_json::Value,
+) -> (desktop::Enrolled, DesktopReader, watch::Sender<bool>) {
     source(&fixture.service, SOURCE, "desktop-case").await;
-    let (desktop, mut phone) = Desktop::start(&mut fixture, true).await;
     assert_eq!(
-        add_device(&fixture, DESKTOP_ENROLLMENT).await,
+        add_device(fixture, DESKTOP_ENROLLMENT).await,
         StatusCode::OK
     );
     let (enrolled, receiver) = desktop
@@ -156,7 +180,7 @@ async fn the_desktop_enrolls_beside_the_phone_receives_its_events_and_stops_afte
 
     let stop = fixture.start_worker();
     let first = enqueue(&fixture.service, SOURCE, &event()).await;
-    let phone_event = phone_receives(&fixture, &mut phone).await;
+    let phone_event = phone_receives(fixture, phone).await;
     assert_eq!(
         phone_event["receiptId"], first.receipt_id,
         "the phone slot still receives it"
@@ -178,6 +202,16 @@ async fn the_desktop_enrolls_beside_the_phone_receives_its_events_and_stops_afte
         Ok(0),
         "a polled event is not shown twice"
     );
+    (enrolled, reader, stop)
+}
+
+#[tokio::test]
+async fn the_desktop_enrolls_beside_the_phone_receives_its_events_and_stops_after_revocation() {
+    let mut fixture = Fixture::with_format(crate::push::EventFormat::BoundV2).await;
+    let phone_device = fixture.activate().await;
+    let (desktop, mut phone) = Desktop::start(&mut fixture, true).await;
+    let (enrolled, mut reader, stop) =
+        enrolled_and_received_once(&mut fixture, &desktop, &mut phone, &phone_device).await;
 
     desktop::revoke(&desktop.client, &desktop.relay, &enrolled.credential)
         .await
