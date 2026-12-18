@@ -3228,6 +3228,7 @@ export const english = {
   agentRewindImpactClipped: "Code restore is unavailable until the full file warning is visible.",
   agentRewindSummaryUnavailable: "Summary actions are not verified on this connection yet.",
   agentRewindConfirmRisk: "Confirm only if you intend to lose the later file changes shown above.",
+  agentRewindHeld: "Rewind is held.",
   agentRewindEdit: "Edit and resend from here",
   agentRewinding: "Rewinding the conversation…",
   agentRewindBusy: "The agent is not idle, or its screen cannot be read. Nothing was pressed.",

@@ -3234,6 +3234,7 @@ const translations = {
   agentRewindImpactClipped: ["A restauração de código está indisponível até que o aviso completo dos arquivos esteja visível.", "La restauración de código no está disponible hasta que se vea la advertencia completa sobre los archivos."],
   agentRewindSummaryUnavailable: ["As ações de resumo ainda não foram verificadas nesta conexão.", "Las acciones de resumen aún no se han verificado en esta conexión."],
   agentRewindConfirmRisk: ["Confirme somente se pretende perder as alterações posteriores dos arquivos mostradas acima.", "Confirma solo si deseas perder los cambios posteriores de archivos que se muestran arriba."],
+  agentRewindHeld: ["A ação está suspensa.", "La acción está suspendida."],
   agentRewindEdit: ["Editar e reenviar a partir daqui", "Editar y reenviar desde aquí"],
   agentRewinding: ["Voltando a conversa…", "Retrocediendo la conversación…"],
   agentRewindBusy: ["O agente não está ocioso, ou a tela dele não pôde ser lida. Nenhuma tecla foi pressionada.", "El agente no está inactivo, o no se puede leer su pantalla. No se pulsó ninguna tecla."],
