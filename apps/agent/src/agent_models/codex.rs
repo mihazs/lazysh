@@ -191,9 +191,9 @@ fn newest_first(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The Codex version that wrote this session, from `cli_version` on the first record of its rollout under
-/// `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`. Not found (a long-ago session, another layout) is not known.
-fn running_version(root: &Path, session_id: &str) -> Option<String> {
+/// The rollout of a session, `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, newest day first. Not found (a long-ago
+/// session, another layout) is not known.
+pub(crate) fn rollout(root: &Path, session_id: &str) -> Option<PathBuf> {
     let suffix = format!("-{session_id}.jsonl");
     let days = newest_first(&root.join("sessions"))
         .into_iter()
@@ -209,14 +209,23 @@ fn running_version(root: &Path, session_id: &str) -> Option<String> {
         }) else {
             continue;
         };
-        let mut first = String::new();
-        BufReader::new(File::open(file.path()).ok()?.take(MAX_META_BYTES))
-            .read_line(&mut first)
-            .ok()?;
-        let record: serde_json::Value = serde_json::from_str(&first).ok()?;
-        return Some(record["payload"]["cli_version"].as_str()?.to_owned());
+        return Some(file.path());
     }
     None
+}
+
+/// The Codex version that wrote this session, from `cli_version` on the first record of its rollout.
+fn running_version(root: &Path, session_id: &str) -> Option<String> {
+    let mut first = String::new();
+    BufReader::new(
+        File::open(rollout(root, session_id)?)
+            .ok()?
+            .take(MAX_META_BYTES),
+    )
+    .read_line(&mut first)
+    .ok()?;
+    let record: serde_json::Value = serde_json::from_str(&first).ok()?;
+    Some(record["payload"]["cli_version"].as_str()?.to_owned())
 }
 
 #[derive(Debug, Eq, PartialEq)]
