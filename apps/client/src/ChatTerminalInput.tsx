@@ -11,12 +11,13 @@ import {readScreenBox} from './agentInputLift';
 export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';inlineImages:boolean} & (
   {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
   | {agent:'hermes'|'opencode';transcriptSessionId:string}
-) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}>;
+) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}
+  | {agent:'claude';path:string;view:'conversation';inlineImages:false;startup:true;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux, Zellij, and Herdr with its pane target): Ctrl+U for each of `lines` lines (Ctrl+E first with `end`), and one bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
  * A `rewind` is one recorded key of Codex's or Claude Code's rewind with the same rule; `agentRewind.ts` plans them. */
-export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'type_secret';text:string;seen:readonly string[]}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;/** Ticks the row it lands on (a check list) instead of Enter. */space?:boolean;/** The options sit side by side: the rows are moves of Left and Right. */across?:true;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'open_async_question';seen:readonly string[]}|{kind:'navigate_async_question';next:boolean;seen:readonly string[]}|{kind:'skip_async_question';seen:readonly string[]}|{kind:'clear_async_question';seen:readonly string[]}|{kind:'edit_async_other';key:'end'|'clear'|'submit';seen:readonly string[]}|{kind:'type_async_question';text:string;seen:readonly string[]}|{kind:'pick_blocking_question';rows:number;enter:boolean;seen:readonly string[]}|{kind:'navigate_blocking_question';next:boolean;seen:readonly string[]}|{kind:'toggle_blocking_notes';seen:readonly string[]}|{kind:'type_blocking_notes';text:string;seen:readonly string[]}|{kind:'back';seen:readonly string[]}|{kind:'next';seen:readonly string[]}|{kind:'claude_rewind';key:'up'|'down'|'choose'|'dismiss'|'restore_conversation'|'restore_both'|'restore_code'|'cancel_restore';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm'|'cancel'|'claude_open'|'claude_back';seen:readonly string[]}|{kind:'discard_rejected_codex_input';seen:readonly string[];provided:number;x:number;y:number;width:number}|{kind:'request_stop'}|{kind:'clear_input';lines:number;end?:true}|{kind:'insert';text:string}>;
+export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'type_secret';text:string;seen:readonly string[]}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;/** Ticks the row it lands on (a check list) instead of Enter. */space?:boolean;/** The options sit side by side: the rows are moves of Left and Right. */across?:true;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'open_async_question';seen:readonly string[]}|{kind:'navigate_async_question';next:boolean;seen:readonly string[]}|{kind:'skip_async_question';seen:readonly string[]}|{kind:'clear_async_question';seen:readonly string[]}|{kind:'edit_async_other';key:'end'|'clear'|'submit';seen:readonly string[]}|{kind:'type_async_question';text:string;seen:readonly string[]}|{kind:'pick_blocking_question';rows:number;enter:boolean;seen:readonly string[]}|{kind:'navigate_blocking_question';next:boolean;seen:readonly string[]}|{kind:'toggle_blocking_notes';seen:readonly string[]}|{kind:'type_blocking_notes';text:string;seen:readonly string[]}|{kind:'back';seen:readonly string[]}|{kind:'next';seen:readonly string[]}|{kind:'claude_rewind';key:'up'|'down'|'choose'|'dismiss'|'restore_conversation'|'restore_both'|'restore_code'|'cancel_restore';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm'|'cancel'|'claude_open'|'claude_back';seen:readonly string[]}|{kind:'discard_claude_input_step';seen:readonly string[]}|{kind:'discard_rejected_codex_input';seen:readonly string[];provided:number;x:number;y:number;width:number}|{kind:'request_stop'}|{kind:'clear_input';lines:number;end?:true}|{kind:'insert';text:string}>;
 /** Where Shift+Tab landed, as the agent's status line showed it; `unconfirmed` when the screen was not recognised. */
 export const permissionModes=['default','acceptEdits','plan','auto','bypassPermissions','unconfirmed'] as const;
 export type PermissionMode=typeof permissionModes[number];
@@ -29,7 +30,7 @@ type Destination=Readonly<{generation:string;sessionId:string;windowId:string;pa
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination}>;
-type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean;freshCodexUpdateSkip?:boolean}>;
+type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean;freshCodexUpdateSkip?:boolean;freshTheme?:boolean}>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;managedFeatures?:ManagedFeatures;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
@@ -62,7 +63,7 @@ export function parseAsyncOtherEditor(value:unknown):AsyncOtherEditor|undefined 
   if(typeof editor.value!=='string'||editor.value==='Other (write an answer)'||(!editor.value&&editor.atEnd!==true)||editor.value.trim()!==editor.value||!wellFormed(editor.value)||/[\p{Cc}\u2028\u2029]/u.test(editor.value)||utf8(editor.value)>2000||typeof editor.atEnd!=='boolean')throw invalid();
   return {value:editor.value,atEnd:editor.atEnd};
 }
-function destination(value:unknown):Destination {
+export function parseTmuxDestination(value:unknown):Destination {
   const row=record(value,['generation','sessionId','windowId','paneId']);
   if(!uuid(row.generation) || typeof row.sessionId!=='string' || !/^\$\d{1,22}$/.test(row.sessionId) || typeof row.windowId!=='string' || !/^@\d{1,22}$/.test(row.windowId) || typeof row.paneId!=='string' || !/^%\d{1,22}$/.test(row.paneId))throw invalid();
   return Object.freeze({generation:row.generation,sessionId:row.sessionId,windowId:row.windowId,paneId:row.paneId});
@@ -101,7 +102,7 @@ export function parseHerdrCapabilities(value:unknown):ManagedFeatures {
      (row.advancedAsyncQuestions&&!row.asyncQuestions))throw invalid();
   return Object.freeze({pickSpace:row.pickSpace,asyncQuestions:row.asyncQuestions,advancedAsyncQuestions:row.advancedAsyncQuestions});
 }
-export function parseHerdrBlockingQuestionCapability(value:unknown,kind:'blocking_question_capability'|'blocking_question_pages_capability'|'async_other_capability'|'fresh_codex_update_skip_capability'='blocking_question_capability'):boolean {
+export function parseHerdrBlockingQuestionCapability(value:unknown,kind:'blocking_question_capability'|'blocking_question_pages_capability'|'async_other_capability'|'fresh_codex_update_skip_capability'|'fresh_theme_capability'='blocking_question_capability'):boolean {
   const row=record(value,['kind','supported']);
   if(row.kind!==kind||typeof row.supported!=='boolean')throw invalid();
   return row.supported;
@@ -111,6 +112,8 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
   if(!value || typeof value!=='object' || Array.isArray(value))return false;
   const source=value as Record<string,unknown>;
   if(typeof source.agent!=='string' || !Object.hasOwn(transcriptAgents,source.agent))return false;
+  if(Object.hasOwn(source,'startup'))return Object.keys(source).length===5 && source.startup===true &&
+    source.agent==='claude' && source.view==='conversation' && source.inlineImages===false && uuid(source.path);
   // A pane with no transcript yet: the host takes only a guarded dialog pick or dismiss for it.
   if(source.view==='dialog')return Object.keys(value).length===4 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex');
   const database=source.agent==='hermes'||source.agent==='opencode';
@@ -139,11 +142,11 @@ export function parseTerminalSnapshot(value:unknown):Snapshot {
   const command=row.paneCommand;
   if(row.kind!=='destination' || !uint32(row.paneIndex) || (command!==undefined && (typeof command!=='string' || !wellFormed(command) || utf8(command)>256 || /[\x00-\x1f\x7f-\x9f]/.test(command)))
     || [row.sessionName,row.windowName].some(label=>typeof label!=='string' || !wellFormed(label) || utf8(label)>1024 || /[\x00-\x1f\x7f-\x9f]/.test(label)))throw invalid();
-  return Object.freeze({kind:'destination',destination:destination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{})});
+  return Object.freeze({kind:'destination',destination:parseTmuxDestination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{})});
 }
 export function parseTerminalBinding(value:unknown,expected:Destination|HerdrDestination):Binding {
   const row=record(value,['kind','receipt','destination','nextOperation']);
-  const target='runtimeGeneration' in expected?herdrDestination(row.destination):destination(row.destination);
+  const target='runtimeGeneration' in expected?herdrDestination(row.destination):parseTmuxDestination(row.destination);
   if(row.kind!=='bound' || !uuid(row.receipt) || row.nextOperation!==1 || JSON.stringify(target)!==JSON.stringify(expected))throw invalid();
   return Object.freeze({receipt:row.receipt,destination:target,nextOperation:1});
 }
@@ -185,7 +188,7 @@ export type TerminalDestination=Destination|HerdrDestination;
 /** What an automatically bound input offers its caller; `send` and `stop` do nothing while `ready` is false. */
 export type MirroredPromptSend=Readonly<{text:string;seen:readonly string[];stream?:true}>;
 type ComposerSend=Readonly<({kind:'submit_mirrored_prompt'}|{kind:'stream_prompt'})&MirroredPromptSend>;
-export type TerminalControl=Readonly<{ready:boolean;busy:boolean;destination?:TerminalDestination;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;/** Explicit current opaque Codex input discard; never retries or submits. */discardRejectedCodexInput?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;memoryFocus?:boolean;dialogText?:boolean;/** The bound tmux host types one guarded line into Claude Code's boxed secret field (a key or login code): nothing is kept of it. */secretText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;freshCodexUpdateSkip?:boolean;claudeRewind?:boolean;draftEmpty?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;cancelStream?:()=>void;send:(mirrored?:MirroredPromptSend)=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
+export type TerminalControl=Readonly<{ready:boolean;busy:boolean;destination?:TerminalDestination;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;/** Explicit current opaque Codex input discard; never retries or submits. */discardRejectedCodexInput?:boolean;discardClaudeInput?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;memoryFocus?:boolean;dialogText?:boolean;/** The bound tmux host types one guarded line into Claude Code's boxed secret field (a key or login code): nothing is kept of it. */secretText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;freshCodexUpdateSkip?:boolean;claudeSettingsTabs?:boolean;freshTheme?:boolean;claudeRewind?:boolean;draftEmpty?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;cancelStream?:()=>void;send:(mirrored?:MirroredPromptSend)=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
   /** Why the last bind or send failed, for the caller to present; `uncertain` once writing may have begun. */problem?:TerminalProblem}>;
 export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';raw?:string;uncertain:''|'keys'|'paste'}>;
 
@@ -228,6 +231,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const [uncertain,setUncertain]=useState<''|'keys'|'paste'>('');
   const [status,setStatus]=useState<''|'chatTerminalSent'|'chatTerminalStopRequested'|'chatHerdrSent'|'chatHerdrStopRequested'>('');
   const sourceValid=validTerminalSource(source);
+  const startup='startup' in source;
   const current=(original:string)=>alive.current && latest.current.context===original && access.current();
   function beginFlight() {
     const token=Symbol();
@@ -324,6 +328,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         try {managedFeatures=parseHerdrCapabilities(await call({kind:'capabilities'}));}
         catch {managedFeatures=noManagedFeatures;}
         if(!task.active()){release(value.receipt);return;}
+        if(source.agent==='claude'&&source.view==='dialog') {
+          try {managedFeatures=Object.freeze({...managedFeatures,freshTheme:parseHerdrBlockingQuestionCapability(await call({kind:'fresh_theme_capability'}),'fresh_theme_capability')});}
+          catch {/* Older guards continue to support fresh folder trust. */}
+          if(!task.active()){release(value.receipt);return;}
+        }
         if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
           // The new optional proof leaves the original three strict fields wire-compatible.
           let blockingNotes=false,blockingPages=false,asyncOther=false;
@@ -374,14 +383,15 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const advancedAsyncQuestions=asyncQuestions&&(labels.backend==='tmux'||binding?.managedFeatures?.advancedAsyncQuestions===true);
   const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend==='tmux'||binding?.managedFeatures?.asyncOther===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
-  const memoryFocus=ready&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
+  const memoryFocus=ready&&!startup&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
   const secretText=source.agent==='claude'&&source.view!=='records'&&labels.backend==='tmux'&&!binding?.stock;
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
   const freshCodexUpdateSkip=binding?.managedFeatures?.freshCodexUpdateSkip;
+  const freshTheme=binding?.managedFeatures?.freshTheme===true;
   const claudeRewind=ready&&source.view==='conversation'&&source.agent==='claude'&&labels.backend==='tmux'&&!binding?.stock;
   const draftEmpty=draft.length===0;
-  useEffect(()=>{onControl?.({ready,busy,destination:binding?.destination,discardRejectedCodexInput:ready&&source.view==='conversation'&&source.agent==='codex'&&!binding?.stock&&labels.backend==='tmux',asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:source.view!=='dialog',secretText:ready&&secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,claudeRewind,draftEmpty,failed:refused,problem,cancelStream:streaming?()=>{streamCancelled.current=true;}:undefined,send:mirrored=>void latestInput.current(mirrored?{kind:mirrored.stream?'stream_prompt':'submit_mirrored_prompt',text:mirrored.text,seen:mirrored.seen}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,streaming,refused,problemKey,binding?.stock,binding?.destination,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,claudeRewind,draftEmpty]);
+  useEffect(()=>{onControl?.({ready,busy,destination:binding?.destination,discardRejectedCodexInput:ready&&source.view==='conversation'&&source.agent==='codex'&&!binding?.stock&&labels.backend==='tmux',discardClaudeInput:ready&&source.view==='conversation'&&source.agent==='claude'&&!binding?.stock&&labels.backend==='tmux',asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,memoryFocus,dialogText:!startup&&source.view!=='dialog',secretText:ready&&secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,claudeSettingsTabs:source.agent==='claude'&&labels.backend==='tmux'&&!binding?.stock,...freshTheme&&{freshTheme},claudeRewind,draftEmpty,failed:refused,problem,cancelStream:streaming?()=>{streamCancelled.current=true;}:undefined,send:mirrored=>void latestInput.current(mirrored?{kind:mirrored.stream?'stream_prompt':'submit_mirrored_prompt',text:mirrored.text,seen:mirrored.seen}:'send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=latest.current;void choose();},rebind:()=>{retrying.current=undefined;void choose();}});},[onControl,ready,busy,streaming,refused,problemKey,binding?.stock,binding?.destination,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,memoryFocus,secretText,blockingNotes,blockingPages,freshCodexUpdateSkip,freshTheme,claudeRewind,draftEmpty]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});
@@ -409,8 +419,10 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       onFailed?.('refused');return false;
     }
     if(labels.backend==='rmux' && (kind!=='send' || body.kind!=='send'))return false;
+    if(body.kind==='discard_claude_input_step'&&(labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock))return false;
     if(body.kind==='discard_rejected_codex_input'&&(labels.backend!=='tmux'||source.agent!=='codex'||source.view!=='conversation'||permission.stock))return false;
     if(body.kind==='claude_rewind'&&(!claudeRewind||permission.stock||!draftEmpty))return false;
+    if(startup&&(labels.backend!=='tmux'||kind!=='send'))return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;

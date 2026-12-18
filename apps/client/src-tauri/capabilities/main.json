@@ -203,6 +203,7 @@
     "allow-agent-reported-history",
     "allow-agent-relay-resolve",
     "allow-agent-reported-history-reference",
+    "allow-agent-reported-startup",
     "allow-agent-reported-conversation",
     "allow-pty-foreground-proof",
     "allow-install-companion",
