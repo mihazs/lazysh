@@ -5,14 +5,36 @@ use serde_json::json;
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, tmux and Python 3"]
 async fn real_tmux_mirrored_submit_reads_logical_end_before_enter() {
-    for (text, expected) in [
-        ("owned mirror", b"\x05\r".as_slice()),
-        ("owned mirror ", b"\x05".as_slice()),
-        ("changed draft", b"".as_slice()),
+    for (actual, draft, frame, expected) in [
+        ("owned mirror", "owned mirror", None, b"\x05\r".as_slice()),
+        ("owned mirror ", "owned mirror", None, b"\x05".as_slice()),
+        ("changed draft", "owned mirror", None, b"".as_slice()),
+        (
+            "first answer\nsecond answer",
+            "first answer\nsecond answer",
+            None,
+            b"\x05\x01\x1b[A\x05\x01\x1b[B\x05\r".as_slice(),
+        ),
+        (
+            "first answer \nsecond answer",
+            "first answer\nsecond answer",
+            None,
+            b"\x05\x01\x1b[A\x05".as_slice(),
+        ),
+        // A hard break shown as if it were a soft wrap must not be sent.
+        (
+            "first answer\nsecond answer",
+            "first answer second answer",
+            Some("first answer\nsecond answer"),
+            b"\x05\x01".as_slice(),
+        ),
     ] {
-        timeout(Duration::from_secs(40), probe(text, expected))
-            .await
-            .expect("bounded mirrored submission fixture");
+        timeout(
+            Duration::from_secs(40),
+            probe(actual, draft, frame.unwrap_or(draft), expected),
+        )
+        .await
+        .expect("bounded mirrored submission fixture");
     }
 }
 
@@ -100,10 +122,10 @@ async fn start_editor(
     }
 }
 
-async fn probe(text: &str, expected: &[u8]) {
+async fn probe(actual: &str, draft: &str, frame: &str, expected: &[u8]) {
     let f = Fixture::new().await;
     let servers = NamedServers::chat_a(&f);
-    let editor = start_editor(&f, &servers, text, "claude", true).await;
+    let editor = start_editor(&f, &servers, actual, "claude", true).await;
     let meta = servers.direct(
         "chat-a",
         &[
@@ -114,15 +136,26 @@ async fn probe(text: &str, expected: &[u8]) {
             "#{pane_current_command}|#{cursor_flag}|#{cursor_x}|#{cursor_y}|#{pane_width}",
         ],
     );
-    assert_eq!(meta, "claude|0|7|2|80");
+    assert_eq!(
+        meta,
+        format!("claude|0|7|{}|80", 1 + actual.lines().count())
+    );
     let receipt = editor.bind().await;
     let rule = "─".repeat(80);
+    let seen = std::iter::once(rule.clone())
+        .chain(
+            frame
+                .lines()
+                .enumerate()
+                .map(|(index, line)| format!("{}{}", if index == 0 { "❯ " } else { "  " }, line)),
+        )
+        .chain([rule, "  ⏸ manual mode on".into()])
+        .collect::<Vec<_>>();
     let reply = editor
         .call(
             &receipt,
             1,
-            json!({"kind":"submit_mirrored_prompt","text":"owned mirror",
-        "seen":[rule,"❯ owned mirror",rule,"  ⏸ manual mode on"]}),
+            json!({"kind":"submit_mirrored_prompt","text":draft,"seen":seen}),
         )
         .await;
     if expected.ends_with(b"\r") {

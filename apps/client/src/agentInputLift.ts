@@ -119,16 +119,23 @@ export function readScreenBox(screen: ScreenSource, agent: string): BoxReading {
   return readInputBox(agent, screen.readRows?.(first, rows) ?? [], screen.readFaintRows?.(first, rows, {start: profiles[agent]?.mark.length ?? 0, end: 1 << 20}), screen.cursor?.(), screen.size?.().columns);
 }
 
-/** Candidate rows for a single visible, non-history Claude prompt. The host independently checks
- * the exact virtual caret and styled value after logical End; this is never enough by itself. */
+/** Candidate rows only. The host proves the exact styled draft, including line breaks and wrap spaces. */
 export function claudeMirroredPromptSeen(screen: ScreenSource, expected: string): readonly string[] | undefined {
-  if (!/^[ -~]+$/.test(expected) || expected.trim()!==expected) return;
+  if (!expected.split('\n').every(line => /^[ -~]+$/.test(line) && line.trim() === line)) return;
   const {length,rows}=screen.viewport(), start=length-rows;
   const raw=screen.readRows?.(start,rows)??[];
   const box=readInputBox('Claude Code',raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),screen.size?.().columns).box;
-  if(box.kind!=='text'||box.history||box.text!==expected)return;
+  if(box.kind!=='text'||box.history)return;
   const found=ruledBox(raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd()));
-  if(!found||found.rows.length!==1||!raw[found.below]?.trim())return;
+  if(!found||!raw[found.below]?.trim())return;
+  // The same screen can depict a hard newline, a soft wrap, or multiple wrap spaces.
+  let remaining=expected;
+  for(const row of found.rows){
+    const text=row.slice(2);
+    if(!text||!remaining.startsWith(text))return;
+    remaining=remaining.slice(text.length).replace(/^(?: +|\n)/,'');
+  }
+  if(remaining)return;
   return raw.slice(found.first-1,found.below+1);
 }
 

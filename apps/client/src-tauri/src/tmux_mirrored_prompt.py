@@ -11,26 +11,31 @@ behavior = text.removeprefix("reject:") if rejection else ""
 if rejection:
     text = "[Pasted Content 1106477 chars]"
 error = "■ Message exceeds the maximum length of 1048576 characters (1106477 provided)."
-caret = 0 if rejection else min(5, len(text))
+line = text.count("\n")
+caret = 0 if rejection else min(5, len(text.split("\n")[line]))
 
 
 def repaint(*_):
     width = os.get_terminal_size().columns
     rule = "─" * width
     if profile == "claude":
-        row = "❯ " + text[:caret] + "\x1b[7m" + (text[caret:caret + 1] or " ") + "\x1b[27m" + text[caret + 1:]
+        lines = text.split("\n")
+        lines[line] = lines[line][:caret] + "\x1b[7m" + (lines[line][caret:caret + 1] or " ") + "\x1b[27m" + lines[line][caret + 1:]
+        rows = [("❯ " if index == 0 else "  ") + shown for index, shown in enumerate(lines)]
         footer = "  ⏸ manual mode on"
         display = "\x1b[?25l"
     else:
-        row = "› " + (text or "\x1b[2mAsk Codex to do anything\x1b[0m")
+        rows = ["› " + (text or "\x1b[2mAsk Codex to do anything\x1b[0m")]
         footer = "  gpt-5.4 default · /owned\x1b[6;1H  ← for agents · ? for shortcuts"
         display = "\x1b[?25h"
     if rejection:
         if text:
-            row = "› \x1b[38;5;6m" + text + "\x1b[0m" if behavior != "literal" else "› " + text
+            rows = ["› \x1b[38;5;6m" + text + "\x1b[0m" if behavior != "literal" else "› " + text]
         footer = footer if not text else "  gpt-5.4 default · /owned"
         display += ("\x1b[1;1H\x1b[38;5;1m" + error + "\x1b[0m")
-    screen = f"\x1b[2J{display}{bracketed}\x1b[2;1H{rule}\x1b[3;1H{row}\x1b[4;1H{rule}\x1b[5;1H{footer}\x1b[3;{caret + 3}H"
+    body = "".join(f"\x1b[{3 + index};1H{shown}" for index, shown in enumerate(rows))
+    below = len(rows) + 3
+    screen = f"\x1b[2J{display}{bracketed}\x1b[2;1H{rule}{body}\x1b[{below};1H{rule}\x1b[{below + 1};1H{footer}\x1b[{line + 3};{caret + 3}H"
     os.write(1, screen.encode())
 
 
@@ -47,8 +52,12 @@ repaint()
 with open(log, "wb", buffering=0) as delivered:
     while key := os.read(0, 65536):
         delivered.write(key)
+        if key in (b"\x01", b"\x1b[A", b"\x1b[B"):
+            line = min(max(line + (key == b"\x1b[B") - (key == b"\x1b[A"), 0), text.count("\n"))
+            caret = 0 if key == b"\x01" else min(caret, len(text.split("\n")[line]))
+            repaint()
         if b"\x05" in key:
-            caret = len(text)
+            caret = len(text.split("\n")[line])
             if behavior == "changed-after-end":
                 text = "[Pasted Content 1106478 chars]"
             repaint()
