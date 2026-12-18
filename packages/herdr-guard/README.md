@@ -24,6 +24,8 @@ Send accepts nonempty text up to 4096 UTF-8 bytes. LF and TAB are permitted; all
 
 The optional read-only `lazysh.guard.fresh_codex_update_skip_capability` gives Agent view support for Skip before Codex has written a transcript. A fresh receipt permits one Escape for the complete recognized startup update page while the original foreground Codex process and page still match at commit. Fresh update receipts give no authority to activate an installation or a persistent update preference.
 
+The optional read-only `lazysh.guard.claude_settings_tabs_capability` advertises one horizontal arrow on Claude Code's Settings card (`/status`, `/config`, `/usage`). A `pick` with `across`, `rows` of -1 or 1 and no Enter or Space is admitted for a block that starts with the Settings tab strip (wrapped onto a second row when narrow), and only while the pane's visible rows still end with that block exactly once.
+
 Capability absence, unavailable entropy or uncertain local state fails closed. OS entropy uses the explicitly pinned, already-locked portable getrandom 0.3.4 dependency. Platform support remains unverified until exercised; unavailable entropy retains stock attachment and Stage/terminal fallback. Guarded machine startup uses one absolute receive deadline across welcome/registration, rejects unsupported receive-timeout transports, and excludes saved-catalog loading/watch/application and supervisor startup. It rejects federation, recovery and direct-terminal mode rather than silently acquiring a different client. No user host is installed or changed.
 
 ## Source and verification

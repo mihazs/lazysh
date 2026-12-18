@@ -1427,16 +1427,27 @@ fn a_dialog_answer_writes_its_keys_once_and_only_while_the_screen_still_shows_th
     assert_eq!(fixture.bytes("left"), b"2\x1b[B\r\x1b[B\x1b[B\r\x1b ");
 }
 
-#[test]
-fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live_panel() {
+/// A status card drawn at the end of the pane takes `rows` tab keys only while it stays on screen, and a changed row is refused.
+fn status_tabs_move_only_on_the_live_card(
+    card: &str,
+    rows: i8,
+    keys: &[u8],
+    changed_row: usize,
+    probe: Option<&str>,
+) {
     let mut fixture = Fixture::new();
-    let status = include_str!("fixtures/codex-status-screen.txt");
-    assert!(!status.contains(['\'', '%', '\\']));
+    assert!(!card.contains(['\'', '%', '\\']));
     // One typed line: a shell prints its continuation prompt (`> ` in dash) into the next row of a multi-line command.
-    let screen = status.replace('\n', "\\n");
+    let screen = card.replace('\n', "\\n");
     fixture.start_with("status", &format!("printf '\\033[?2004h{screen}'; "));
     let mut display = Peer::attach(&fixture, "status", &"17".repeat(32));
     let binding = display.prepare(&fixture, "status");
+    if let Some(method) = probe {
+        let proof =
+            json!({"boot":display.ownership["boot"],"ownership":display.ownership["ownership"]});
+        let probed = fixture.api("status", method, proof);
+        assert_eq!(probed["result"]["supported"], true);
+    }
     assert!(display
         .send_guarded(&fixture, "status", input(&binding, 1, Some("/status ")))
         .get("error")
@@ -1444,7 +1455,7 @@ fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live
     let slash = b"\x1b[200~/status\x1b[201~\r";
     wait_bytes(&fixture, "status", slash);
 
-    let seen: Vec<_> = status.lines().map(str::trim_end).collect();
+    let seen: Vec<_> = card.lines().map(str::trim_end).collect();
     // The pipe receipt proves input delivery. PTY output can still be waiting to render.
     let panel_visible = crate::support::wait_until(BOUND, Duration::from_millis(10), || {
         let read = fixture.api(
@@ -1468,21 +1479,43 @@ fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live
         panel_visible,
         "owned status panel did not reach the visible pane tail"
     );
-    let pick = json!({"kind":"pick","rows":2,"across":true,"enter":false,"seen":seen});
+    let pick = json!({"kind":"pick","rows":rows,"across":true,"enter":false,"seen":seen});
     let moved = display.send_guarded(&fixture, "status", answer(&binding, 2, pick.clone()));
     assert!(
         moved.get("error").is_none(),
         "owned status tab move was refused: {}",
         moved["error"]["message"].as_str().unwrap_or("unclassified")
     );
-    let keys = [slash.as_slice(), b"\x1b[C\x1b[C"].concat();
-    wait_bytes(&fixture, "status", &keys);
+    let written = [slash.as_slice(), keys].concat();
+    wait_bytes(&fixture, "status", &written);
 
     let mut changed = pick;
-    changed["seen"][4] = json!("  Token usage:  123 total");
+    changed["seen"][changed_row] = json!("  Token usage:  123 total");
     let rejected = display.send_guarded(&fixture, "status", answer(&binding, 3, changed));
     assert_eq!(rejected["error"]["message"], "guard_stale");
-    assert_eq!(fixture.bytes("status"), keys);
+    assert_eq!(fixture.bytes("status"), written);
+}
+
+#[test]
+fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live_panel() {
+    status_tabs_move_only_on_the_live_card(
+        include_str!("fixtures/codex-status-screen.txt"),
+        2,
+        b"\x1b[C\x1b[C",
+        4,
+        None,
+    );
+}
+
+#[test]
+fn claude_settings_write_one_horizontal_key_only_to_the_live_card() {
+    status_tabs_move_only_on_the_live_card(
+        include_str!("fixtures/claude-2.1.326-settings-usage-narrow.txt"),
+        -1,
+        b"\x1b[D",
+        2,
+        Some("lazysh.guard.claude_settings_tabs_capability"),
+    );
 }
 
 #[derive(Default)]

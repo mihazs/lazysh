@@ -105,8 +105,9 @@ impl Source {
             None
         }
     }
-    pub(crate) fn is_codex(&self) -> bool {
-        self.agent == Agent::Codex
+    /// Codex's Session status and Claude's Settings take Left and Right; a startup dialog has no such card.
+    pub(crate) fn has_status_tabs(&self) -> bool {
+        matches!(self.agent, Agent::Codex | Agent::Claude) && !self.is_dialog()
     }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.startup {
