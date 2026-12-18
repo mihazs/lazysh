@@ -1,5 +1,52 @@
 # @lazysh/client
 
+## 2.49.1
+
+### Patch Changes
+
+- fix(agents): keep unresolved native transfer holds after draft expiry ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+  <details><summary>Details</summary>
+
+  Ordinary draft text and attachment retention stays unchanged. Retain only bounded transfer metadata after expiry or eviction until the existing verified settlement or deliberate recovery, preventing a second send and preserving newly typed text.
+
+  </details>
+- fix(agents): show Codex's actual prompt limit in borderless Agent view sessions ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+  <details><summary>Details</summary>
+
+  When Codex itself refuses a prompt, the composer keeps the full draft and reports the runtime limit instead of showing only a delivery receipt. A narrow editor can wrap the warning across rows without hiding the actual limit.
+
+  </details>
+- feat(agents): discard oversized rejected Codex input without opening Terminal ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+  <details><summary>Details</summary>
+
+  A separately confirmed action clears the current agent editor, not the retained native draft. Send is restored only after the guarded tmux host verifies an empty Codex editor.
+
+  </details>
+- fix(agents): stream large native tmux prompts without a fixed message cap ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+  <details><summary>Details</summary>
+
+  Claude Code and Codex on tmux can submit a large draft from a freshly verified empty editor without repeating it or imposing the former 64 KiB message cap. Transfer is cancellable until the final paste; the full draft is retained until the conversation confirms its exact digest. Actual Codex length refusals appear natively. Other backends and the agents themselves may still impose limits.
+
+  </details>
+- fix(agents): retain unresolved streamed prompt receipts across reconnects ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+  <details><summary>Details</summary>
+
+  A streamed prompt stays blocked from resubmission after the app reconnects or reloads. The existing saved draft carries a bounded digest and source receipt before the final host commit; a storage failure cancels staging rather than risking an unprotected send. A new exact conversation receipt settles the transfer without discarding later edits. No automatic resend or Terminal handoff is offered.
+
+  </details>
+- fix(agents): stream native drafts beyond localStorage quota with a durable receipt ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+  <details><summary>Details</summary>
+
+  The composer saves a transfer receipt next to the draft and waits for it before sending. If persistence is unavailable, a stage is cancelled without submitting and the draft stays in Agent view.
+
+  </details>
+
 ## 2.49.0
 
 ### Minor Changes

@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.49.1] - 2026-12-18
+
+### New
+
+- **agents:** discard oversized rejected Codex input without opening Terminal ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
+### Fixed
+
+- **agents:** keep unresolved native transfer holds after draft expiry ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+- **agents:** show Codex's actual prompt limit in borderless Agent view sessions ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+- **agents:** stream large native tmux prompts without a fixed message cap ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+- **agents:** retain unresolved streamed prompt receipts across reconnects ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+- **agents:** stream native drafts beyond localStorage quota with a durable receipt ([#5033](https://github.com/mihazs/lazysh/pull/5033))
+
 ## [2.49.0] - 2026-12-17
 
 ### New
