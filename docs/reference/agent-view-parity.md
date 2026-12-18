@@ -144,7 +144,7 @@ The explorer a tap on a workflow opens ([#2096](https://github.com/mihazs/lazysh
 | --- | --- | --- | --- |
 | Header: name, state, elapsed from the run's own start, totals (agents, tool calls, tokens) | Shipped | [`workflowRuns.ts`](../../apps/client/src/test/workflowRuns.ts) `failedRun`, `largeRun`; [recorded stopped run](../../apps/agent/tests/fixtures/claude-stopped-projection.json) | explorer header line; Vitest and Playwright (phone, desktop) on all three runs |
 | Header: script name | Shipped (file name only) | [`workflowRuns.ts`](../../apps/client/src/test/workflowRuns.ts) `failedRun` | Vitest and Playwright on the failed run |
-| Header: run id and start time of day | Gap: the run id is on the work item (`runId`) but the explorer shows neither it nor a clock time; only elapsed | none | [#2096](https://github.com/mihazs/lazysh/issues/2096) |
+| Header: run id and start time of day | Shipped: `Run <id> · Started <time>` under the totals line; each part is left out when the companion sent none | none needed: the case sets `runId` and `startedAt` | Vitest and Playwright |
 | Phases as a stepper with the agents under each | Shipped: only the running phase open, the others folded | [recorded stopped run](../../apps/agent/tests/fixtures/claude-stopped-projection.json), `largeRun` | Vitest and Playwright |
 | Agent: label, state, tool calls, tokens, duration, last activity | Shipped | [`workflowRuns.ts`](../../apps/client/src/test/workflowRuns.ts) `failedRun`, `largeRun` | Vitest and Playwright |
 | Agent: prompt summary, result, model | Shipped, each cut at 160 characters with Show more | [`workflowRuns.ts`](../../apps/client/src/test/workflowRuns.ts) `failedRun` | Vitest |
@@ -155,7 +155,7 @@ The explorer a tap on a workflow opens ([#2096](https://github.com/mihazs/lazysh
 | Live while running, correct after reconnect | Shipped: reads the live work list | none needed: existing cases | Vitest (existing case) |
 | Large runs (100+ agents) | Shipped: 20 agents per phase, Show more; the companion sends at most 200 agents | [`workflowRuns.ts`](../../apps/client/src/test/workflowRuns.ts) `largeRun(120)` | Vitest and Playwright. Paging past 200 agents is not built |
 | Stop the run | Gap: workflows are not stoppable until TaskStop is verified on a real workflow | none | [#2096](https://github.com/mihazs/lazysh/issues/2096) |
-| Resume info (`resumeFromRunId`) | Gap: not shown in the explorer | none | [#2096](https://github.com/mihazs/lazysh/issues/2096) |
+| Resume info (`resumeFromRunId`) | Shipped: `Resumed from <run id>`, sent by the companion as `resumedFromRunId` | none needed: the case sets `resumedFromRunId`; companion cases in `work_tasks.rs` | Vitest, Playwright and `cargo test --test work_tasks` |
 
 ### Fallback for unmapped records and per-adapter coverage
 
