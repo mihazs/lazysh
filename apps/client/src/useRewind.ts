@@ -1,20 +1,21 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {useAnswerScreen, useRewindAnswerer} from './agentDialogAnswer';
-import {dismissRewind, rewindCodex, type Dependencies, type RewindFailure, type Rewound} from './agentRewind';
+import {useAnswerScreen, useComposerControl, useRewindAnswerer} from './agentDialogAnswer';
+import {dismissRewind, rewindClaude, rewindCodex, type Dependencies, type RewindFailure, type Rewound} from './agentRewind';
 
-/** Codex's rewind from the Agent view, through the guarded input: `run(steps, text)` takes the prompt `steps` back from the last one
- * and returns its text. `failure` names why nothing (more) was pressed; `different` says the prompt that came back is not the one chosen. One rewind runs at a time per terminal. */
+/** Rewind through the guarded input: Codex returns the chosen prompt; Claude opens or highlights its native picker.
+ * A failure names why no more keys were sent. One rewind runs at a time per terminal. */
 const running = new Set<string>();
 /** The words for each reason a rewind stopped. */
 export const rewindNotes = {busy: 'agentRewindBusy', draft: 'agentRewindDraft', screen: 'agentRewindScreen', refused: 'agentRewindRefused', unread: 'agentRewindUnread', recovery:'agentRewindRecoveryUnavailable', different: 'agentRewindDifferent'} as const;
-export function useRewind(sessionId: string) {
-  const answer = useRewindAnswerer(sessionId), screen = useAnswerScreen(sessionId);
+export function useRewind(sessionId: string, agent?: string) {
+  const answer = useRewindAnswerer(sessionId), screen = useAnswerScreen(sessionId), control=useComposerControl(sessionId);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<RewindFailure | 'different'>();
   const mounted = useRef(true);
   const cancellationSpent=useRef(false);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
-  const available = !!answer && !!screen?.readRows;
+  const supported = agent === 'codex' || agent === 'claude' && control?.claudeRewind===true;
+  const available = supported && !!answer && !!screen?.readRows;
   const perform=useCallback(async(task:(dependencies:Dependencies)=>Promise<Rewound>,stillCurrent?:()=>boolean|Promise<boolean>)=>{
     if (!screen?.readRows || running.has(sessionId)) return undefined;
     running.add(sessionId); setBusy(true); setNote(undefined);
@@ -25,11 +26,18 @@ export function useRewind(sessionId: string) {
       return result;
     } finally {running.delete(sessionId); if (mounted.current) setBusy(false);}
   }, [answer, screen, sessionId]);
-  const run=useCallback((steps:number,expected:string,stillCurrent?:()=>boolean|Promise<boolean>)=>answer?perform(dependencies=>rewindCodex({...dependencies,answer:async key=>{
-    const accepted=await dependencies.answer(key);
-    if(accepted&&key.key==='open')cancellationSpent.current=false;
-    return accepted;
-  }},steps,expected),stillCurrent):Promise.resolve(undefined),[answer,perform]);
+  const run=useCallback((steps?:number,expected?:string,stillCurrent?:()=>boolean|Promise<boolean>)=>{
+    if(!supported||!answer)return Promise.resolve(undefined);
+    if(agent==='claude'){
+      if(control?.draftEmpty!==true){setNote('draft');return Promise.resolve(undefined);}
+      return perform(dependencies=>rewindClaude(dependencies,steps,expected),stillCurrent);
+    }
+    return perform(dependencies=>rewindCodex({...dependencies,answer:async key=>{
+      const accepted=await dependencies.answer(key);
+      if(accepted&&key.key==='open')cancellationSpent.current=false;
+      return accepted;
+    }},steps,expected),stillCurrent);
+  },[agent,answer,control?.draftEmpty,perform,supported]);
   const cancel=useCallback((allowed:boolean,stillCurrent?:()=>boolean|Promise<boolean>)=>perform(dependencies=>dismissRewind({...dependencies,answer:async key=>{
     cancellationSpent.current=true;return dependencies.answer(key);
   }},allowed&&!cancellationSpent.current),stillCurrent),[perform]);
