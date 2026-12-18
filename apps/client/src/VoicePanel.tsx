@@ -6,6 +6,7 @@ import { MAX_VOICE_SECONDS, mono16k } from "./voice";
 import { ModelOptions } from './VoiceModelSettingsPanel';
 import { PARAKEET_BYTES, parakeetStatus, type ParakeetStatus } from './voiceParakeet';
 import { validateModels, type Model } from './voiceModels';
+import { appleCapability, type AppleCapability } from './voiceApple';
 import { useDictationHistory } from './voiceHistory';
 import VoiceHistoryPanel from './VoiceHistoryPanel';
 import ToolHelp from './ToolHelp';
@@ -13,14 +14,7 @@ import type { DirectDictation } from './voiceDelivery';
 import CloudVoiceSettingsPanel from './CloudVoiceSettingsPanel';
 import { CLOUD_LANGUAGES, useCloudConfiguration, validateCloudQuota, type CloudSnapshot, type CloudQuota } from './cloudVoice';
 
-type AppleCapability = {
-  available: boolean;
-  reason: string;
-  supportedLanguages: string[];
-  installedLanguages: string[];
-  reservedLanguages: string[];
-};
-type VoiceProgress = 'voiceTranscribingCloud' | 'voiceTranscribingLocal' | 'voiceReleasingApple' | 'voiceDownloadingApple';
+type VoiceProgress = 'voiceTranscribingCloud' | 'voiceTranscribingLocal';
 export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange, onOpenCloudSettings, onOpenModelSettings, settingsBusy = false }: {
   sessionId?: string;
   onDirectDictation?: (request: DirectDictation) => Promise<void>;
@@ -138,30 +132,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
       : cloudSnapshot.capabilities.languages.includes('auto') ? 'auto' : cloudSnapshot.capabilities.languages[0]);
   }, [cloudSnapshot]);
   async function refreshApple() {
-    const value = await invoke<AppleCapability>("apple_speech_capability");
-    if (
-      !value ||
-      typeof value.available !== "boolean" ||
-      typeof value.reason !== "string" ||
-      value.reason.length > 1024 ||
-      !Array.isArray(value.supportedLanguages) ||
-      !Array.isArray(value.installedLanguages) ||
-      !Array.isArray(value.reservedLanguages) ||
-      value.supportedLanguages.length > 300 ||
-      value.installedLanguages.length > 300 ||
-      value.reservedLanguages.length > 300 ||
-      [
-        ...value.supportedLanguages,
-        ...value.installedLanguages,
-        ...value.reservedLanguages,
-      ].some(
-        (code) =>
-          typeof code !== "string" ||
-          code.length > 64 ||
-          !/^[a-zA-Z0-9-]+$/.test(code),
-      )
-    )
-      throw new LocalUiError('voiceInvalidApple');
+    const value = appleCapability(await invoke<unknown>("apple_speech_capability"));
     appleReceived.current=true;
     setApple(value);
     setAppleLanguage((previous) =>
@@ -178,7 +149,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
   // Models are managed in Settings; reread them once that page closes.
   const settingsWasBusy = useRef(settingsBusy);
   useEffect(() => {
-    if (settingsWasBusy.current && !settingsBusy && canPublish()) void refresh().catch(e => setError(e));
+    if (settingsWasBusy.current && !settingsBusy && canPublish()) { void refresh().catch(e => setError(e)); void refreshApple().catch(() => {}); }
     settingsWasBusy.current = settingsBusy;
   }, [settingsBusy]);
   function releaseMicrophone() {
@@ -407,31 +378,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
       appleRequest.current = "";
     }
   }
-  async function appleAsset(remove: boolean) {
-    const current = ++generation.current;
-    const requestId = crypto.randomUUID();
-    appleRequest.current = requestId;
-    setBusy(true);
-    setError("");
-    setProgress(
-      remove ? 'voiceReleasingApple' : 'voiceDownloadingApple',
-    );
-    try {
-      await invoke(remove ? "apple_speech_remove" : "apple_speech_install", {
-        language: appleLanguage,
-        requestId,
-      });
-      if (current === generation.current) await refreshApple();
-    } catch (e) {
-      if (current === generation.current) setError(e);
-    } finally {
-      if (appleRequest.current === requestId) appleRequest.current = "";
-      if (current === generation.current) {
-        setBusy(false);
-        setProgress(null);
-      }
-    }
-  }
   return (
     <section className="tool-panel voice-panel" aria-label={t('voiceRegion')}>
       <h3>{t('voiceTitle')}</h3>
@@ -538,22 +484,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
               ? t('voiceAppleAssetsInstalled')
               : t('voiceAppleAssetsNeeded')}
           </p>
-          <button
-            disabled={working || recording || !appleLanguage}
-            onClick={() => void appleAsset(false)}
-          >
-            {t('voiceDownloadAppleLanguage')}
-          </button>
-          <button
-            disabled={
-              working ||
-              recording ||
-              !apple.reservedLanguages.includes(appleLanguage)
-            }
-            onClick={() => void appleAsset(true)}
-          >
-            {t('voiceReleaseAppleLanguage')}
-          </button>
+          {onOpenModelSettings && <button type="button" disabled={working || recording} onClick={onOpenModelSettings}>{t('voiceManageModels')}</button>}
         </>
       )}
       {sessionId && onDirectDictation && <fieldset disabled={working || recording}>

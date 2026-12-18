@@ -5,6 +5,7 @@ import {invoke} from '@tauri-apps/api/core';
 import VoicePanel from '../VoicePanel';
 import VoiceModelSettingsPanel from '../VoiceModelSettingsPanel';
 import ParakeetModelSettings from '../ParakeetModelSettings';
+import AppleSpeechModelSettings from '../AppleSpeechModelSettings';
 import {dictationInput,type DirectDictation} from '../voiceDelivery';
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from '../access';
 import {installSpeechCapture} from '../test/speechCapture';
@@ -141,13 +142,14 @@ it('keeps Apple install/release ownership and language while retained asset prog
     if(command==='apple_speech_install'||command==='apple_speech_remove')return new Promise<void>(resolve=>{release=resolve;});
     return [];
   });
-  render(<VoicePanel/>);await waitFor(()=>expect(screen.getByRole('option',{name:'Apple SpeechAnalyzer'})).toHaveProperty('disabled',false));fireEvent.change(screen.getByLabelText(t('voiceSpeechEngine')),{target:{value:'apple'}});
+  render(<AppleSpeechModelSettings disabled={false}/>);await waitFor(()=>expect(screen.getByRole('button',{name:t('voiceDownloadAppleLanguage')})).toHaveProperty('disabled',false));
   for(const remove of [false,true]){
     fireEvent.click(screen.getByRole('button',{name:t(remove?'voiceReleaseAppleLanguage':'voiceDownloadAppleLanguage')}));
     const request=vi.mocked(invoke).mock.calls.at(-1)!;expect(request[0]).toBe(remove?'apple_speech_remove':'apple_speech_install');
     expect(request[1]).toMatchObject({language:'en-US',requestId:expect.stringMatching(/^[0-9a-f-]{36}$/)});expect(request[2]).toEqual({headers:{'X-Lazysh-Access':'d'.repeat(64)}});
     await languagesKeep(()=>{expect(screen.getByText(t(remove?'voiceReleasingApple':'voiceDownloadingApple'))).toBeTruthy();expect(screen.getByLabelText(t('voiceAppleLanguage'))).toHaveProperty('value','en-US');});
     capability.installedLanguages=remove?[]:['en-US'];capability.reservedLanguages=remove?[]:['en-US'];await act(async()=>{release();});
+    await waitFor(()=>expect(screen.queryByRole('status')).toBeNull());
   }
 });
 it('retains import progress and exact owned import ID/bytes without rereading the file on locale changes',async()=>{
