@@ -909,6 +909,15 @@ Through the hub (`session_bench memory`, sessions filled with 8 MiB of 80-column
 
 Churn (100 sessions, 1 MiB each, created and closed per round) over 40 rounds with compaction on: in each of three runs the process stayed within 64 to 192 KiB of its round-1 value through round 40 (14,364 to 14,428, 15,980 to 16,064 and 15,872 to 16,032 KiB; the baseline differs between invocations), and with it off between 15,028 and 15,192 KiB (the run of 2026-11-14). A first version that kept a closed session's pending compaction until its timer grew by about 1.4 MiB over the first 12 rounds and then held flat; closing a session now drops that entry, and the figures above are from the version that does.
 
+Recorded budget and soak test ([#1338](https://github.com/mihazs/lazysh/issues/1338)): `packages/terminal-runtime/tests/memory_soak.rs` runs in `cargo test` (a test binary of its own, because the resident set is process-wide; it returns at once without `/proc`). With compaction off, it opens 5 and then 10 sessions at 80x24 with the 4 MiB scrollback cap, feeds each 8 MiB of 80-column lines, and reads the growth of the process after the fill and again after 1 s idle. It then runs 30 rounds of 10 sessions that each receive 1 MiB and are closed. It fails when a full session costs more than 5 MiB resident (the budget), when memory grows while idle by more than 256 KiB, or when round 30 is more than 1 MiB above round 5. On 2026-12-18, AMD Ryzen 9 5900X, Linux 7.3.4, rustc 1.96.1, libghostty-vt `ReleaseFast`, both the debug and the release test build:
+
+| Sessions | Resident growth, filled | After 1 s idle | Per session |
+| --- | --- | --- | --- |
+| 5 | 21,120 to 21,156 KiB | unchanged | 4,224 to 4,231 KiB |
+| 10 | 39,228 to 39,244 KiB | unchanged | 3,922 to 3,924 KiB |
+
+The churn was flat: round 5 and round 30 held the same resident set (15,088 KiB in the debug build, 16,608 KiB in the release build). The 5 MiB budget is about 20 % above the measured 3.9 to 4.2 MiB; it guards the Linux host against a regression and is not a device budget. Not covered: Android, iOS and Windows reclamation, and any figure on a device, so [#1338](https://github.com/mihazs/lazysh/issues/1338) stays open for those.
+
 How this compares with the recorded xterm.js baseline, and why that comparison is weak: the [baseline](#measured-baseline) measured 7.2 to 8.3 MiB of renderer-process resident memory per session at 5 and 10 sessions with 5000 lines each (whole renderer process, DOM renderer, 152 or 46 columns, hidden panes), and 0.8 to 1.2 MiB of JS heap. The native figures above are the Rust core's process only, at 80 columns, with about 5280 rows kept, no renderer surface and no WebView; they are not the same quantity and no ratio is claimed. They do show that ten sessions cost about 40 MiB while all are active and about 8 MiB when nine are idle and detached (9 x 0.49 + 3.96), against 73 to 77 MiB of baseline renderer growth for ten sessions.
 
 What this says, and does not say:
