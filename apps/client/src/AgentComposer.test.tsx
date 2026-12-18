@@ -1119,7 +1119,7 @@ it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed past
 
 it('keeps a multiline native draft through explicitly confirmed Claude editor discard, and only sends on a new press',async()=>{
   const target=mirrorOf('/mirror/discard-visible.jsonl'),key=draftKey('host-a','claude',target.report.sessionId);
-  const draft='owned first\nsecond line',rule='─'.repeat(100),editor=(...body:string[])=>['',rule,...body,rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'];
+  const draft='owned first \nsecond line',rule='─'.repeat(100),editor=(...body:string[])=>['',rule,...body,rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'];
   const pane=paneScreen(editor('❯ owned first','  second line'),undefined,{x:13,y:3},100);
   saveDraft(key,{text:draft});flushDrafts();streamReply('a'.repeat(64));
   const prior=vi.mocked(invoke).getMockImplementation()!;let steps=0;
