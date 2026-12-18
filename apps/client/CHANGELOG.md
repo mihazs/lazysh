@@ -1,5 +1,97 @@
 # @lazysh/client
 
+## 2.50.0
+
+### Minor Changes
+
+- feat(settings): manage Apple speech language assets in Preferences without a session ([#5090](https://github.com/mihazs/lazysh/pull/5090))
+
+  <details><summary>Details</summary>
+
+  Preferences → Dictation models now also installs and releases Apple SpeechAnalyzer language assets without an open terminal session. Voice keeps engine and language choice and links to the page. The page is locked while dictation records or transcribes, and closing it cancels only its own install.
+
+  </details>
+- feat(agent): show the run id, start time and resumed run in the workflow explorer ([#5089](https://github.com/mihazs/lazysh/pull/5089))
+
+  <details><summary>Details</summary>
+
+  The workflow explorer now shows "Run <id> · Started <time of day>" under its header, and "Resumed from <run id>" for a workflow resumed from an earlier run. The companion sends the resumed run as `resumedFromRunId`; an older companion simply shows no resume row.
+
+  </details>
+- feat(home): list active sessions above saved connections on the phone home ([#5094](https://github.com/mihazs/lazysh/pull/5094))
+
+  <details><summary>Details</summary>
+
+  Each card shows the session name, host, transport and last output line, and opens that session. The session switcher gains a Home entry that returns to the phone home while the sessions stay connected.
+
+  </details>
+- feat(agent): list files changed by perl -i, git apply, xargs, sh -c and find -exec ([#5084](https://github.com/mihazs/lazysh/pull/5084))
+
+  <details><summary>Details</summary>
+
+  The "Files this command appears to have changed" list in the Agent view now also reads `perl -i`, the files of a `git apply` heredoc patch, and the command inside `sh -c`, `xargs` and `find -exec`. Files named only on stdin or by a patch file are still left out.
+
+  </details>
+- feat(repository): add an opt-in Highlight syntax toggle to the side-by-side diff ([#5088](https://github.com/mihazs/lazysh/pull/5088))
+
+  <details><summary>Details</summary>
+
+  Each side of a changed file is coloured by its own path (renamed files by old and new path) with the same 100,000 character and 2,000 row bounds as the Files preview. The highlighter restarts at each hunk. Plain text stays the default.
+
+  </details>
+- feat(agents): choose and confirm Claude Code rewind in Agent view ([#4389](https://github.com/mihazs/lazysh/pull/4389))
+
+  <details><summary>Details</summary>
+
+  Rewind opens a native picker. Edit and resend highlights a verified earlier prompt. On tmux, the separate restore chooser shows the actual effect and warning and requires a second explicit confirmation for every supported restore. Unverified backends and clipped effects remain native read-only.
+
+  </details>
+
+### Patch Changes
+
+- feat(agents): show Codex records of an unknown type as a "Not shown natively" line in the Agent view ([#5104](https://github.com/mihazs/lazysh/pull/5104))
+
+  <details><summary>Details</summary>
+
+  A Codex session record or event the Agent view does not map is no longer dropped: it shows as a muted line labelled with its type. Its payload stays private, and Codex's own housekeeping records (token counts, turn settings, streaming deltas) stay hidden.
+
+  </details>
+- feat(terminal): keep xterm.js on a device whose GPU cannot draw a test frame ([#5097](https://github.com/mihazs/lazysh/pull/5097))
+
+  <details><summary>Details</summary>
+
+  The native terminal probe now draws and reads back a tiny offscreen frame inside its 2 s budget. A driver that creates a device but cannot draw is refused, and Settings, Terminal engine shows why.
+
+  </details>
+- refactor(build): move the pure tmux, Herdr and Zellij parsers and command builders into a Tauri-free crate ([#5107](https://github.com/mihazs/lazysh/pull/5107))
+
+  <details><summary>Details</summary>
+
+  Slice 2b of #2743. `packages/multiplexer-protocol` holds the tmux-family tree parser and action command builder, the server selection, the Herdr snapshot parser and action builder, and the Zellij tab, pane and client parsers with their pure tests. The app re-exports them and behaves as before.
+
+  </details>
+- fix(agents): release a staged prompt's saved marker when the transfer stops before it is sent ([#5093](https://github.com/mihazs/lazysh/pull/5093))
+
+  <details><summary>Details</summary>
+
+  Hiding the Agent view or rechecking the conversation during a large prompt transfer no longer leaves Send blocked. Only a prompt that was never submitted is released, and a submitted prompt stays held until the conversation confirms it.
+
+  </details>
+- feat(notifications): report a tmux server that exited unexpectedly to the relay ([#5100](https://github.com/mihazs/lazysh/pull/5100))
+
+  <details><summary>Details</summary>
+
+  When tmux itself reports that its server exited unexpectedly while an SSH terminal is attached, the app now asks the host companion to queue one multiplexer-stopped alert over the SSH connection that survived it, with a fixed ID so a retry notifies once. Clean detaches, closing the tab and dropped connections are never reported, and nothing is sent while relay delivery is off. Mosh and ET sessions are not covered yet.
+
+  </details>
+- feat(terminal): share the Terminal composer draft with the Agent composer of the same tmux pane ([#5092](https://github.com/mihazs/lazysh/pull/5092))
+
+  <details><summary>Details</summary>
+
+  In a tmux pane that runs one reported agent, the Terminal composer and the Agent composer now show one unsent draft with its attachments: an edit in either view is there when you switch to the other, and a send from the Terminal composer clears it once. A failed send keeps the draft. The draft follows the verified pane, so another pane or conversation never receives it, and nothing is sent from the Terminal composer while the pane is being read again. Panes without a linked agent, Herdr and Zellij keep their own Terminal draft for now.
+
+  </details>
+
 ## 2.49.1
 
 ### Patch Changes

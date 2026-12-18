@@ -1,5 +1,34 @@
 # @lazysh/agent
 
+## 2.50.0
+
+### Minor Changes
+
+- feat(agent): show the run id, start time and resumed run in the workflow explorer ([#5089](https://github.com/mihazs/lazysh/pull/5089))
+
+  <details><summary>Details</summary>
+
+  The workflow explorer now shows "Run <id> · Started <time of day>" under its header, and "Resumed from <run id>" for a workflow resumed from an earlier run. The companion sends the resumed run as `resumedFromRunId`; an older companion simply shows no resume row.
+
+  </details>
+
+### Patch Changes
+
+- perf(host-browser): let Chromium 154+ encode one screencast frame per delivery slot ([#5108](https://github.com/mihazs/lazysh/pull/5108))
+
+  <details><summary>Details</summary>
+
+  The relay starts the screencast with one frame in flight and the browser's last-frame buffer, and acknowledges each frame when it is sent to the device. Data saver encodes and pipes a fraction of the frames while the final repaint still arrives. Older Chromium keeps the existing pacing.
+
+  </details>
+- feat(agent): keep a Codex row working while a sub-agent it launched still runs ([#5101](https://github.com/mihazs/lazysh/pull/5101))
+
+  <details><summary>Details</summary>
+
+  A Codex session whose turn ended but whose sub-agent has not finished now reads as working, when its agent process is still alive.
+
+  </details>
+
 ## 2.49.1
 
 No changes in this release.

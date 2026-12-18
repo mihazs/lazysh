@@ -1,0 +1,13 @@
+# @lazysh/multiplexer-protocol
+
+## 2.50.0
+
+### Patch Changes
+
+- refactor(build): move the pure tmux, Herdr and Zellij parsers and command builders into a Tauri-free crate ([#5107](https://github.com/mihazs/lazysh/pull/5107))
+
+  <details><summary>Details</summary>
+
+  Slice 2b of #2743. `packages/multiplexer-protocol` holds the tmux-family tree parser and action command builder, the server selection, the Herdr snapshot parser and action builder, and the Zellij tab, pane and client parsers with their pure tests. The app re-exports them and behaves as before.
+
+  </details>
