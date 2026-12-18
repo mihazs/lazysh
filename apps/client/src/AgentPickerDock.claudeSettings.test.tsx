@@ -5,6 +5,9 @@ import {publishComposerControl} from './agentDialogAnswer';
 import type {DialogAnswer} from './ChatTerminalInput';
 import {mountPicker} from './test/mountPicker';
 import {screenOf, styledScreen} from './test/openCodeScreens';
+import type {ScreenSource} from './AgentPickerDock';
+import AgentPickerDock from './AgentPickerDock';
+import {render} from '@testing-library/react';
 
 const tabRows = async (tab: string, cols = 100) =>
   screenOf(await styledScreen(`claude-settings/claude-2.1.326-settings-${tab}.ansi`, cols)).rows;
@@ -70,4 +73,55 @@ it('requires the same live Settings pane after the input guard and takes no acti
   await waitFor(() => expect(button('Usage').getAttribute('aria-current')).toBe('true'));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(answer).not.toHaveBeenCalled();
+});
+
+/** A terminal that shows one recorded styled screen at a time, as xterm.js reads it. */
+function mountRecorded(first: ScreenSource) {
+  let current = first;
+  const listeners = new Set<() => void>();
+  const terminal: ScreenSource = {
+    readRows: (from, count) => current.readRows!(from, count), readStyledRows: (from, count) => current.readStyledRows!(from, count),
+    viewport: () => current.viewport(),
+    subscribe: listener => {const notify = () => listener({type: 'output'}); listeners.add(notify); return {dispose: () => {listeners.delete(notify);}};},
+  };
+  render(<AgentPickerDock sessionId="s" shown terminal={terminal} answerable guard={async () => true}/>);
+  return (next: ScreenSource) => {current = next; listeners.forEach(listener => listener());};
+}
+const recorded = (name: string) => styledScreen(`claude-settings/claude-2.1.326-settings-${name}.ansi`, 100);
+
+it('flips a Config switch from the tabs through the search box and the list, and returns to the tabs', async () => {
+  const names = ['config-search', 'config-list-first', 'config-list', 'config-list-off', 'config-tabs-off'];
+  const screens = await Promise.all(names.map(recorded));
+  const tabs = await recorded('config-tabs');
+  const show = mountRecorded(tabs);
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {
+    inputs.push(action);
+    show(screens[inputs.length === 1 ? 0 : inputs.length === 2 ? 1 : inputs.length === 3 ? 2 : inputs.length === 4 ? 3 : 4]);
+    return true;
+  });
+  const idle = screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'});
+  expect(idle.checked).toBe(true);
+  expect(screen.getByText('Switch models when a message is flagged: Switch automatically ›')).toBeTruthy();
+  await waitFor(() => expect(idle.disabled).toBe(false));
+  fireEvent.click(idle);
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'}).checked).toBe(false), {timeout: 4000});
+  expect(inputs.map(({kind, ...rest}) => ({kind, ...('rows' in rest && {rows: rest.rows, enter: rest.enter})}))).toEqual([
+    {kind: 'pick', rows: 1, enter: false}, {kind: 'pick', rows: 1, enter: false}, {kind: 'pick', rows: 1, enter: false},
+    {kind: 'pick', rows: 0, enter: true}, {kind: 'pick', rows: -3, enter: false},
+  ]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('stops after the first key when the search box does not take the keyboard', async () => {
+  const tabs = await recorded('config-tabs');
+  mountRecorded(tabs);
+  const answer = vi.fn(async () => true);
+  bindSettings(answer);
+  const idle = screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'});
+  await waitFor(() => expect(idle.disabled).toBe(false));
+  fireEvent.click(idle);
+  expect(await screen.findByRole('alert', undefined, {timeout: 4000})).toBeTruthy();
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'}).checked).toBe(true);
 });

@@ -35,3 +35,24 @@ it('requires one styled tab and matching plain and styled snapshots', async () =
     : runs);
   expect(readClaudeSettings(rows, ambiguous)).toBeUndefined();
 });
+
+it.each([
+  ['config-tabs', 'tabs', 0, false],
+  ['config-search', 'search', 0, false],
+  ['config-list', 'list', 1, true],
+] as const)('reads the wide Config list with the keyboard in %s', async (name, focus, current, changeable) => {
+  const {rows, styled} = screenOf(await settings(name, 100));
+  const found = readClaudeSettings(rows, styled);
+  expect(found?.config).toMatchObject({focus, current, changeable});
+  expect(found?.config?.rows.slice(0, 4)).toMatchObject([
+    {label: 'Auto-compact', value: 'on'}, {label: 'Idle compaction', value: 'on'},
+    {label: 'Continue automatically at usage limit', value: 'on'}, {label: 'Switch models when a message is flagged', value: 'Switch automatically ›'},
+  ]);
+  expect(found?.navigationReady).toBe(focus === 'tabs');
+  expect(readClaudeSettings(rows)?.config?.focus).toBe(focus === 'tabs' ? 'tabs' : undefined);
+});
+
+it('offers no Config rows from a narrow pane that wraps every value', async () => {
+  const {rows, styled} = screenOf(await settings('config', 40));
+  expect(readClaudeSettings(rows, styled)?.config).toBeUndefined();
+});
