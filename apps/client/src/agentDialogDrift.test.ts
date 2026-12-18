@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
@@ -10,6 +10,7 @@ import {dialogScreen} from './test/agentDialogScreens';
 const hasTmux = (() => {try {execFileSync('tmux', ['-V'], {stdio: 'ignore'}); return true;} catch {return false;}})();
 /** A program that draws a screen when it is typed a slash command and goes back to its prompt on Escape, in a real terminal: what the check drives in place of an agent. */
 const program = `#!/usr/bin/env node
+const {existsSync} = require('node:fs');
 if (process.argv[2] === '--version') {console.log('fake 9.9.9'); process.exit(0);}
 const screens = JSON.parse(process.env.FAKE_SCREENS);
 const draw = rows => process.stdout.write('\\x1b[2J\\x1b[H' + rows.slice(0, 40).join('\\r\\n'));
@@ -18,7 +19,7 @@ draw(['fake agent ready']);
 let line = '';
 process.stdin.on('data', chunk => {for (const key of chunk.toString()) {
   if (key === '\\x1b') {if (!process.env.FAKE_STUCK) draw(process.env.FAKE_IDLE ? JSON.parse(process.env.FAKE_IDLE) : ['fake agent ready']);}
-  else if (key === '\\r') {if (screens[line]) draw(screens[line].map(row => row.replace('{cwd}', process.cwd()).replace('{home}', process.env.HOME))); line = '';}
+  else if (key === '\\r') {if (screens[line]) draw(screens[line].map(row => row.replace('{cwd}', process.cwd()).replace('{home}', process.env.HOME).replace('{login}', existsSync(process.env.HOME + '/.fake-login') ? 'logged-in' : 'anonymous').replace('{key}', process.env.FAKE_API_KEY ?? 'unset'))); line = '';}
   else line += key;
 }});
 `;
@@ -83,23 +84,41 @@ describe.skipIf(!hasTmux)('the dialog drift check, against a program in a real t
   }, timeout);
 
   it('exits 0 or 1, prints the report, and records sanitized screens when asked', async () => {
-    const screens = {'/model': [...model.slice(0, 20), '  cwd {cwd} home {home} owner someone@example.org', ...model.slice(21)]};
+    const screens = {'/model': [...model.slice(0, 18), '  cwd {cwd}', model[19], '  home {home} owner someone@example.org']};
     const lines: string[] = [], record = join(directory, 'recorded');
     const [good, bad] = [spec([{command: '/model', expect: 'dialog'}]), spec([{command: '/model', expect: 'unliftable'}])];
     // `main` takes the program's name from the spec, so the fake is found by its path.
-    const env = process.env.FAKE_SCREENS;
-    process.env.FAKE_SCREENS = JSON.stringify(screens);
-    try {
-      expect(await main(['--agent', good.bin, '--record', record], [good], text => lines.push(text))).toBe(0);
-      expect(await main(['--agent', bad.bin], [bad], text => lines.push(text))).toBe(1);
-      expect(await main(['--agent', 'nothing'], [good], text => lines.push(text))).toBe(1);
-    } finally {if (env === undefined) delete process.env.FAKE_SCREENS; else process.env.FAKE_SCREENS = env;}
+    const extra = {FAKE_SCREENS: JSON.stringify(screens)};
+    expect(await main(['--agent', good.bin, '--record', record], [good], text => lines.push(text), extra)).toBe(0);
+    expect(await main(['--agent', bad.bin], [bad], text => lines.push(text), extra)).toBe(1);
+    expect(await main(['--agent', 'nothing'], [good], text => lines.push(text), extra)).toBe(1);
     expect(lines).toEqual(['Fake 9.9.9\n  ok   /model dialog', 'Fake 9.9.9\n  FAIL /model dialog (expected unliftable)', 'no agent matches nothing']);
     const [file] = readdirSync(record);
     expect(file).toBe(`fake-agent-9.9.9-model.txt`);
     const text = readFileSync(join(record, file), 'utf8');
-    expect(text).toContain('cwd ~/…/work home /home/user owner user@example.com');
+    expect(text).toContain('cwd ~/…/work');
+    expect(text).toContain('home /home/user owner user@example.com');
     expect(text).not.toContain(homedir());
+  }, timeout);
+
+  it('runs the agent with an empty home and no credentials unless the operator passes --authenticated', async () => {
+    const operatorHome = join(directory, 'operator-home'), record = join(directory, 'recorded-auth');
+    mkdirSync(operatorHome); writeFileSync(join(operatorHome, '.fake-login'), 'token');
+    const only = spec([{command: '/model', expect: 'dialog'}]);
+    const screens = {'/model': [...model.slice(0, 20), '  login {login} key {key}', ...model.slice(21)]};
+    const extra = {FAKE_SCREENS: JSON.stringify(screens)}, saved = {HOME: process.env.HOME, FAKE_API_KEY: process.env.FAKE_API_KEY};
+    const recorded = async (...flags: string[]) => {
+      rmSync(record, {recursive: true, force: true});
+      await main(['--agent', only.bin, '--record', record, ...flags], [only], () => undefined, extra);
+      return readFileSync(join(record, readdirSync(record)[0]), 'utf8');
+    };
+    Object.assign(process.env, {HOME: operatorHome, FAKE_API_KEY: 'sk-operator'});
+    try {
+      expect(await recorded()).toContain('login anonymous key unset');
+      expect(await recorded('--authenticated')).toContain('login logged-in key sk-operator');
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {if (value === undefined) delete process.env[name]; else process.env[name] = value;}
+    }
   }, timeout);
 });
 

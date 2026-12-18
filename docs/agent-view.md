@@ -1172,7 +1172,10 @@ transcript, so it works for dialogs no hook or transcript record describes.
   screen, a missing Escape footer or an Escape footer still visible after three attempts stops the check before another command. A screen
   after Escape is not proof that the prompt is ready, and the initial command is sent before the resulting screen can be checked. The checker
   therefore does not yet prove that a changed CLI cannot treat a command as a model prompt. It starts the
-  real agents with their accounts, so it runs on a development host and not in CI; its own test drives a fake agent in a real tmux pane (skipped
+  real agents, so it runs on a development host and not in CI. By default each agent gets an empty temporary home directory and only `PATH`,
+  `TERM`, locale and `TMPDIR` from the environment, so no credential, API key or provider setting of the operator reaches it and it cannot
+  spend an account (the folder trust prompt is answered in that empty home). `--authenticated` is the operator's explicit opt-in to the ambient
+  home and environment, for a check that needs a signed-in profile; a scheduled service must not pass it unless that profile is meant to be used; its own test drives a fake agent in a real tmux pane (skipped
   where tmux is not installed).
 - **Update prompts.** Recorded Codex and OpenCode update cards put Skip first and focus it once answerable without moving the TUI highlight. The installer is never marked as chosen; its explicit confirmation names the action (and the recorded command when available). Repeated taps on any risky option do not confirm it. A changed or unrecognized update screen stays in the terminal.
 - **Read-only list panes.** `/hooks` and `/release-notes` (footer `Enter to view · Esc to close`) are read by the same file as a second profile: a title under the rule, text, options of which exactly one has `❯`, and
@@ -1362,14 +1365,15 @@ permission dialog that needs a model call (the 401 of a throwaway key stops them
 
 ## Schedule the dialog drift check on a development host
 
-Use a systemd user timer on a Linux development host with a dedicated checkout and the
-Claude Code and Codex profiles you intend to exercise. Verify the manual check with those
-profiles first. Unattended scheduling remains unverified until the checker can prove that its first slash command cannot be submitted as a model prompt.
+Use a systemd user timer on a Linux development host with a dedicated checkout. The
+service below runs in the default isolated mode (empty home, no credentials), so a dialog
+that depends on a signed-in account can report `none`; add `--authenticated` to `ExecStart`
+only to exercise the profiles you intend to use. Verify the manual check first. Unattended scheduling remains unverified until the checker can prove that its first slash command cannot be submitted as a model prompt.
 
 Save this service as `~/.config/systemd/user/lazysh-agent-dialog-drift.service`. Set
 `WorkingDirectory` to the dedicated checkout. Set `PATH` to the directories containing
-Bun, tmux, Claude Code and Codex. Add an `EnvironmentFile=` if those profiles need
-environment settings that are absent from the systemd user manager.
+Bun, tmux, Claude Code and Codex. Environment settings of the user manager do not reach the agents unless
+you pass `--authenticated`.
 
 ```ini
 [Unit]
