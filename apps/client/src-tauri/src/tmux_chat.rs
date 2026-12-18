@@ -694,6 +694,7 @@ impl EditorCursor {
                 y: self.y,
                 width: self.width,
                 height: self.height,
+                visible: true,
             },
         )?;
         Some(AsyncOtherEditor {
