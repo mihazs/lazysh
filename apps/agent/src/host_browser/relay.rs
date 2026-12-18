@@ -38,6 +38,9 @@ pub(super) use tabs::bounded;
 
 /// Chrome 111 added the origin check and the pipe behavior this relay relies on.
 const MIN_VERSION: u32 = 111;
+/// The first Chromium whose screencast keeps the last frame and bounds the frames in flight (`sendLastFrame`,
+/// `maxFramesInFlight`), so that the relay's acknowledgements pace the browser itself.
+const NATIVE_PACING_VERSION: u32 = 154;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long an attach waits for the user to allow the connection on the host's screen. The browser sets no limit,
 /// and each attempt raises a dialog on the host, so the relay gives up once and never retries.
@@ -438,6 +441,7 @@ fn begin(
         limit: input::Limit::new(Instant::now()),
         sequence: 0,
         frames: FramePacer::default(),
+        native_pacing: major(&product).is_some_and(|major| major >= NATIVE_PACING_VERSION),
         refused: BTreeMap::new(),
         notices: BTreeMap::new(),
         page: (String::new(), String::new()),
@@ -797,6 +801,9 @@ struct Relay {
     limit: input::Limit,
     sequence: u32,
     frames: FramePacer,
+    /// Whether the browser holds the last frame and has one in flight, so its acknowledgement is what paces it.
+    /// Older browsers send every compositor frame and the relay drops the surplus.
+    native_pacing: bool,
     /// Client messages that were refused, by reason and count: never their content.
     refused: BTreeMap<&'static str, u64>,
     /// What the browser refused to do for a page (a download, a file chooser), by kind and count.
@@ -828,6 +835,9 @@ struct FramePacer {
     interval: Duration,
     ready: Option<Instant>,
     latest: Option<wire::Frame>,
+    /// The browser's id for the capture frame in `latest`, whose acknowledgement waits for its turn to go out.
+    /// A restarted capture gets a new pacer, so an acknowledgement never outlives its capture.
+    ack: Option<Value>,
 }
 
 impl FramePacer {
@@ -929,17 +939,22 @@ impl Relay {
         let size = |css: u32| {
             (css as f32 * self.viewport.scale * screencast.percent as f32 / 100.0).round() as u32
         };
-        let id = self.link.cdp.send(
-            "Page.startScreencast",
-            json!({
-                "format": "jpeg",
-                "quality": screencast.quality,
-                "maxWidth": size(self.viewport.width),
-                "maxHeight": size(self.viewport.height),
-                "everyNthFrame": 1,
-            }),
-            Some(&self.session),
-        )?;
+        let mut params = json!({
+            "format": "jpeg",
+            "quality": screencast.quality,
+            "maxWidth": size(self.viewport.width),
+            "maxHeight": size(self.viewport.height),
+            "everyNthFrame": 1,
+        });
+        if self.native_pacing {
+            // One frame in flight: the browser keeps the newest repaint until the paced acknowledgement.
+            params["maxFramesInFlight"] = 1.into();
+            params["sendLastFrame"] = true.into();
+        }
+        let id = self
+            .link
+            .cdp
+            .send("Page.startScreencast", params, Some(&self.session))?;
         self.capture_start = Some(id);
         Ok(())
     }
@@ -962,7 +977,7 @@ impl Relay {
             // Chrome announces an address change but not a title that the page sets later, and a page that
             // animates keeps the inbox busy, so the poll is on the clock, not on a quiet inbox.
             let now = Instant::now();
-            self.offer_frame(now);
+            self.offer_frame(now)?;
             if now >= self.polled + TITLE_POLL {
                 self.polled = now;
                 if !self.paused {
@@ -1021,6 +1036,7 @@ impl Relay {
                 self.capture_start = None;
                 self.paused_since = Some(Instant::now());
                 self.frames.latest = None;
+                self.frames.ack = None;
                 self.outbox.pause(true);
                 self.link
                     .cdp
@@ -1495,48 +1511,70 @@ impl Relay {
     }
 
     fn frame(&mut self, params: &Value) -> Result<()> {
-        // Acknowledged at once: the link's round trip must not throttle the browser; only the newest frame is kept.
+        let session = &params["sessionId"];
+        let Some(frame) = self.decoded(params) else {
+            // Nothing to show, and the browser must not stall on it.
+            return self.acknowledge(session);
+        };
+        if self.native_pacing {
+            self.frames.ack = Some(session.clone());
+        } else {
+            // Acknowledged at once: the link's round trip must not throttle the browser; only the newest frame
+            // is kept.
+            self.acknowledge(session)?;
+        }
+        self.frames.latest = Some(frame);
+        self.offer_frame(Instant::now())
+    }
+
+    fn acknowledge(&mut self, session: &Value) -> Result<()> {
         self.link.cdp.send(
             "Page.screencastFrameAck",
-            json!({"sessionId": params["sessionId"]}),
+            json!({"sessionId": session}),
             Some(&self.session),
         )?;
-        let Some(data) = params["data"].as_str() else {
-            return Ok(());
-        };
+        Ok(())
+    }
+
+    /// The frame of a `Page.screencastFrame` event, unless the relay has no use for it.
+    fn decoded(&self, params: &Value) -> Option<wire::Frame> {
+        let data = params["data"].as_str()?;
         if self.paused {
-            return Ok(());
+            return None;
         }
         // Base64 is a third larger than the bytes it carries.
         if data.len() > wire::MAX_JPEG / 3 * 4 + 4 {
-            return Ok(());
+            return None;
         }
-        let Ok(jpeg) = base64::engine::general_purpose::STANDARD.decode(data) else {
-            return Ok(());
-        };
+        let jpeg = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .ok()?;
         if jpeg.len() > wire::MAX_JPEG {
-            return Ok(());
+            return None;
         }
         let metadata = &params["metadata"];
-        self.frames.latest = Some(wire::Frame {
+        Some(wire::Frame {
             sequence: 0,
             width: metadata["deviceWidth"].as_f64().unwrap_or(0.0) as u16,
             height: metadata["deviceHeight"].as_f64().unwrap_or(0.0) as u16,
             scroll_y: metadata["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32,
             timestamp_ms: (metadata["timestamp"].as_f64().unwrap_or(0.0) * 1000.0) as u64,
             jpeg,
-        });
-        self.offer_frame(Instant::now());
-        Ok(())
+        })
     }
 
-    fn offer_frame(&mut self, now: Instant) {
+    /// Hand the newest frame to the client when its turn has come, and only then let the browser send the next.
+    fn offer_frame(&mut self, now: Instant) -> Result<()> {
         if let Some(mut frame) = self.frames.take(now) {
             self.sequence = self.sequence.wrapping_add(1);
             frame.sequence = self.sequence;
             self.ladder.produced();
             self.outbox.frame(&frame);
+            if let Some(session) = self.frames.ack.take() {
+                self.acknowledge(&session)?;
+            }
         }
+        Ok(())
     }
 
     /// The title and address are untrusted text: bounded here, shown as text only by the client.

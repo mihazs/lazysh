@@ -632,6 +632,16 @@ const NEXT: &str = "<!doctype html><title>Next</title><body style=\"margin:0;bac
 /// A page that asks a question and reports the answer in its title.
 const QUESTION: &str = "<!doctype html><title>asked</title><style>body{margin:0}button{display:block;width:412px;height:200px}</style>
 <button onclick=\"document.title = 'answer=' + confirm('Delete everything?')\"></button>";
+/// A page that repaints on every frame for three seconds, alternating two colors, and then stays green.
+pub(super) const ANIMATION: &str = "<!doctype html><title>Animation</title><body style=\"margin:0;background:#c80000\"><script>
+const begin = performance.now();
+const paint = (now) => {
+  const elapsed = now - begin;
+  document.body.style.background = elapsed >= 3000 ? '#00c800' : Math.floor(elapsed / 16) % 2 ? '#0000c8' : '#c80000';
+  if (elapsed < 3000) requestAnimationFrame(paint);
+};
+requestAnimationFrame(paint);
+</script>";
 const PAYLOAD: &str = "payload-bytes-that-must-not-reach-a-disk";
 pub(super) const YELLOW: [u8; 3] = [200, 200, 0];
 pub(super) const GREEN: [u8; 3] = [0, 200, 0];
@@ -659,6 +669,7 @@ impl Site {
             match path {
                 "/start" => page(START.into()),
                 "/popup" => page(POPUP.into()),
+                "/animation" => page(ANIMATION.into()),
                 "/next" => page(NEXT.into()),
                 "/question" => page(QUESTION.into()),
                 // The page that tells how many times it was asked for, which is how a reload shows.

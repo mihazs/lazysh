@@ -347,8 +347,10 @@ shortcut that moves the clipboard (Control or Meta with C, X or V, and Shift wit
 the relay forwards at most 240 input messages a second, with a burst of the same size, which a hand on a phone
 does not reach (a drag is one `wheel` per frame). The relay does not log or keep a coordinate, a key or a text.
 
-Pacing is the relay's job. It acknowledges the browser's screencast frame at once and keeps only the newest
-frame for the device; at most two frames are unacknowledged, and the client sends `ack` after it decoded a frame,
+Pacing is the relay's job. On a Chromium older than 154 it acknowledges the browser's screencast frame at once and
+keeps only the newest frame for the device; from Chromium 154 it starts the screencast with one frame in flight and
+the browser's own last-frame buffer (`maxFramesInFlight: 1`, `sendLastFrame: true`) and acknowledges a frame only
+when it is that frame's turn to go to the device; at most two frames are unacknowledged, and the client sends `ack` after it decoded a frame,
 so a slow device sees fewer frames, not a queue. `pause` stops the screencast at the browser and holds nothing;
 `resume` starts it again. A view hidden for the idle time, `--idle-release SECONDS` (1 to 86400, default 600), ends
 the session with `IdleReleased`, which stops the browser and removes its profile; a shown view is never released.
@@ -873,9 +875,15 @@ Design from those facts:
   ensures the last repaint arrives even when the page stops changing.
 - **Acknowledge after decode.** The device's decode time is part of back-pressure, so a slow phone gets fewer
   frames instead of a growing queue.
-- **Pacing on the host.** The relay acknowledges Chromium at once and holds only the newest pending frame at each
-  delivery step, so the link's round trip never throttles the browser. Chromium may encode intermediate repaints
-  that the relay coalesces before sending. On Firefox the relay pipelines polls and drops repeats.
+- **Pacing on the host.** On Chromium 154 and newer the screencast has one frame in flight and keeps the newest
+  repaint in the browser; the relay acknowledges a frame when its delivery slot comes, so the browser encodes about
+  one frame per slot and still sends the final repaint after the page stops changing. A restarted capture, a
+  hidden view and a switched tab drop the pending acknowledgement with the capture it belonged to. Measured on
+  Chromium 157 at 309 by 686 and quality 35 with a page that repaints every frame: 17 frames reached the relay in
+  1.5 seconds against 86 before. On older Chromium the relay acknowledges at once and holds only the newest pending
+  frame at each delivery step, so the link's round trip never throttles the browser; Chromium encodes the
+  intermediate repaints that the relay coalesces before sending. On Firefox the relay pipelines polls and drops
+  repeats.
 - **Interaction boost.** Every frame (divisor 1) for two seconds after input the relay forwarded, at the rung's
   own quality and size, then back to the rung. The boosted rate is not judged, because the link cannot be
   expected to carry it, and a pinned rung is never boosted.
