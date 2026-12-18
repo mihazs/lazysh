@@ -713,7 +713,7 @@ pub struct AsyncOtherEditor {
 
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
 /// changed, or drawn twice is not the one the card was read from.
-fn shows_once(screen: &[String], seen: &[String]) -> bool {
+pub(crate) fn shows_once(screen: &[String], seen: &[String]) -> bool {
     seen_start(screen, seen).is_some()
 }
 fn seen_start(screen: &[String], seen: &[String]) -> Option<usize> {

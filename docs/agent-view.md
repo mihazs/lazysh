@@ -1354,7 +1354,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
 | Codex 0.174.0 and 0.175.0 | `/theme` (Select Syntax Theme, `↑` and `↓` rows, current marker, wide and narrow previews) | choice `theme` | none | yes, including browsing hidden rows |
 | Codex 0.174.0 | Update available (`Update now (runs ...)`, `Skip`, `Skip until next version`; `enter continue · esc skip`), 100 and 40 columns | choice `update` | caution on Update now | yes |
-| Codex 0.174.0 and 0.175.0 | `/status` (Overview, Configuration, Session) | tabs `codex-status` | none | yes, on tmux and Managed Herdr: arrows change the observed tab and Escape closes. [Stock Herdr and Zellij follow-up](https://github.com/mihazs/lazysh/issues/4725). |
+| Codex 0.174.0 and 0.175.0 | `/status` (Overview, Configuration, Session) | tabs `codex-status` | none | yes: arrows change the observed tab and Escape closes. On stock Herdr and Zellij the pane is read again right before the arrows and nothing is sent unless it still shows the same panel once; Zellij opens `/status` with a paste. |
 | Codex 0.174.0 | `/resume` | unknown or none | none | terminal text |
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
