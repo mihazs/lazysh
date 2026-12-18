@@ -10,6 +10,7 @@
 use lazysh_terminal_runtime::RenderError;
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::time::Duration;
 use wgpu::rwh::{
     DisplayHandle, HandleError, HasDisplayHandle, RawDisplayHandle, RawWindowHandle,
     WaylandDisplayHandle, WaylandWindowHandle,
@@ -302,7 +303,116 @@ pub fn probe(policy: &Policy) -> Result<AdapterInfo, RenderError> {
 /// rasterizer lists it and is refused): the evidence of what a device offers.
 pub fn probe_seen(policy: &Policy) -> (Result<AdapterInfo, RenderError>, Vec<AdapterInfo>) {
     let (selected, seen) = select_seen(policy, None, (1, 1));
-    (selected.map(|selected| selected.info), seen)
+    let chosen = selected.and_then(|selected| {
+        self_test(&selected.device, &selected.queue, SELF_TEST_WAIT)
+            .map(|()| selected.info)
+            .map_err(RenderError::Unsupported)
+    });
+    (chosen, seen)
+}
+
+/// How long the self-test waits for the GPU: well inside the probe's 2 s budget, so a device that hangs is refused
+/// with this reason rather than as a probe that ran out of time.
+const SELF_TEST_WAIT: Duration = Duration::from_millis(1000);
+
+/// The render self-test of the probe (#1336): draw a tiny offscreen frame (a render pass that clears a texture to a
+/// known colour) and read it back. A driver that creates a device but cannot draw, or draws the wrong thing, is
+/// refused here instead of on the user's first frame. The failure is the reason the registry shows.
+fn self_test(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    wait: Duration,
+) -> Result<(), &'static str> {
+    // A row of a buffer copy is a multiple of 256 bytes, so the frame is 64 pixels wide.
+    const WIDTH: u32 = 64;
+    let size = wgpu::Extent3d {
+        width: WIDTH,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("self-test frame"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("self-test readback"),
+        size: u64::from(WIDTH * 4),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("self-test pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &target.create_view(&wgpu::TextureViewDescriptor::default()),
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color {
+                    r: 0.0,
+                    g: 1.0,
+                    b: 0.0,
+                    a: 1.0,
+                }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    }));
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: &target,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(WIDTH * 4),
+                rows_per_image: Some(1),
+            },
+        },
+        size,
+    );
+    queue.submit([encoder.finish()]);
+    let (mapped, answer) = std::sync::mpsc::channel();
+    readback.map_async(wgpu::MapMode::Read, .., move |result| {
+        let _ = mapped.send(result);
+    });
+    let polled = device.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: Some(wait),
+    });
+    if polled.is_err() {
+        return Err("the device did not finish the render self-test frame in time");
+    }
+    if !matches!(answer.try_recv(), Ok(Ok(()))) {
+        return Err("the render self-test frame could not be read back");
+    }
+    let data = readback
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|_| "the render self-test frame could not be read back")?;
+    let drawn = data.chunks_exact(4).all(|pixel| pixel == [0, 255, 0, 255]);
+    drop(data);
+    readback.destroy();
+    target.destroy();
+    if drawn {
+        Ok(())
+    } else {
+        Err("the render self-test frame came back with the wrong pixels")
+    }
 }
 
 /// How to present on `surface` with `adapter` (vsync, opaque); `None` when the adapter cannot.
@@ -473,6 +583,20 @@ mod tests {
         if let Ok(info) = chosen {
             assert!(seen.contains(&info));
         }
+    }
+
+    /// On this machine's real device, whatever it is: the frame the probe draws and reads back is the one it cleared.
+    #[test]
+    fn the_render_self_test_draws_and_reads_back_a_frame_on_a_device_the_probe_accepts() {
+        let policy = Policy::for_platform().with_software();
+        let Ok(selected) = select(&policy, None, (1, 1)) else {
+            return;
+        };
+        assert_eq!(
+            self_test(&selected.device, &selected.queue, SELF_TEST_WAIT),
+            Ok(())
+        );
+        assert_eq!(probe(&policy).map(|info| info.name), Ok(selected.info.name));
     }
 
     #[test]
