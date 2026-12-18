@@ -60,11 +60,13 @@ export function parseHostSetup(value:unknown):HostSetupOutcome {
 /** The per-host answer to "Set up lazysh on this host": Always, Not now (this session only, so never stored) or Never. */
 export const setupConsent=consentStore('lazysh.host-setup-consent.v1','lazysh-host-setup-consent');
 
-/** What the card would write: the companion (absent or too old to have `setup`) and the browser shim. Hooks of detected agents come with #3941. */
-export type SetupPlan={companion:boolean;shim:boolean};
-/** `undefined` when there is nothing to offer: the shim is already enabled, or this host cannot have it. */
+/** What the card would write: the companion (absent or too old to have `setup`), the browser shim, and the lifecycle hooks of detected agents whose profile directory exists. `conflicts` are shown and never changed. */
+export type SetupPlan={companion:boolean;shim:boolean;hooks:SetupAgent[];conflicts:SetupAgent[]};
+/** `undefined` when there is nothing to offer: the shim is on or impossible here and no detected agent can take the hooks. */
 export function planHostSetup(outcome:HostSetupOutcome):SetupPlan|undefined {
-  if(outcome.status==='companionTooOld')return {companion:true,shim:true};
+  if(outcome.status==='companionTooOld')return {companion:true,shim:true,hooks:[],conflicts:[]};
   const shim=outcome.items.shim?.state;
-  return shim==='absent'||shim==='partial'||shim==='failed'?{companion:false,shim:true}:undefined;
+  const agents=(...states:HookState[])=>outcome.items.hooks.filter(row=>states.includes(row.state)).map(row=>row.agent);
+  const plan={companion:false,shim:shim==='absent'||shim==='partial'||shim==='failed',hooks:agents('absent','prepared'),conflicts:agents('conflict')};
+  return plan.shim||plan.hooks.length?plan:undefined;
 }
