@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 import AgentView from './AgentView';
-import {describe,expect,it,vi} from 'vitest';
+import {beforeAll,describe,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import {herdrNavigationTree} from './test/herdrNavigation';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {advance,ask,calls,color,typeOwnAnswer,useAgentViewHarness} from './test/agentViewHarness';
 import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrChat';
 import {dialogScreen,modelScreen,onTmux,withoutSeen} from './test/agentDialogScreens';
+import {screenOf,styledScreen} from './test/openCodeScreens';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
+type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
@@ -32,6 +33,10 @@ function herdr(host:Partial<Host>={}) {
       const {kind}=(args as {action:{kind:string}}).action;
       if(kind==='fresh_codex_update_skip_capability'&&state.guard){
         if(!state.freshCodexUpdateSkip)throw new Error('Unknown guard capability');
+        return {kind,supported:true};
+      }
+      if(kind==='claude_settings_tabs_capability'&&state.guard){
+        if(!state.claudeSettingsTabs)throw {kind:'herdr_chat_unavailable',message:'older guard'};
         return {kind,supported:true};
       }
       if(kind==='fresh_theme_capability'&&state.guard){
@@ -369,5 +374,29 @@ describe('what a blocked agent followed in Herdr waits for',()=>{
     cleanup();herdr({status:'idle',summary:'Permission requested'});
     await mount();
     expect(header().textContent).not.toContain('Waiting for your approval');
+  });
+});
+
+describe('Claude Settings tabs of the agent followed in a Herdr pane',()=>{
+  // Rendered once, before the harness fakes the timers the terminal emulator writes with.
+  const tabs:Record<string,string[]>={};
+  beforeAll(async()=>{for(const tab of ['status','config'])tabs[tab]=screenOf(await styledScreen(`claude-settings/claude-2.1.326-settings-${tab}.ansi`)).rows;});
+  const sent=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:{kind:string;rows?:number;across?:boolean;seen?:string[]}}}).action).filter(action=>action.kind==='input').map(action=>action.input!);
+  const settings=()=>screen.getByRole('region',{name:'Claude Settings'});
+  it('moves one verified tab per key through a guard that advertises it, and never through Herdr\'s agent input',async()=>{
+    const {status,config}=tabs;
+    const host=herdr({guard:true,claudeSettingsTabs:true,screen:status});
+    host.press=input=>{if(input.kind==='pick')host.screen=config;};
+    await mount();await advance(3400);await advance(400);
+    expect(calls('herdr_chat').some(args=>(args as {action:{kind:string}}).action.kind==='claude_settings_tabs_capability')).toBe(true);
+    await act(async()=>{fireEvent.click(within(settings()).getByRole('button',{name:'Config'}));await vi.advanceTimersByTimeAsync(3400);});
+    expect(sent()).toEqual([{kind:'pick',rows:1,enter:false,across:true,seen:status.map(row=>row.trimEnd())}]);
+    expect(calls('herdr_agent_input')).toEqual([]);
+  });
+  it.each([['an older guard',{guard:true}],['a stock host',{guard:false}]])('offers no tab key on %s',async(_name,host)=>{
+    herdr({...host,screen:tabs.status});
+    await mount();await advance(3400);await advance(400);
+    expect(within(settings()).getByRole<HTMLButtonElement>('button',{name:'Config'}).disabled).toBe(true);
+    expect(sent()).toEqual([]);expect(calls('herdr_agent_input')).toEqual([]);
   });
 });

@@ -1,0 +1,22 @@
+   Settings  Status   Config   Usage   Stats
+
+   Version:                    2.1.326
+   Session name:               /rename to add a name
+   Session ID:                 00000000-0000-0000-0000-000000000000
+   Session kind:               interactive
+   Peer address:               uds:/tmp/owned/runtime.sock
+   cwd:                        /owned/repo
+   Auth token:                 ANTHROPIC_AUTH_TOKEN
+   Anthropic base URL:         http://127.0.0.1:9
+
+   Model:                      Default (claude-opus-5-5)
+   Setting sources:
+   Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL
+   Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL
+   Auto mode server:           Enabled
+   Features:                   some aren't available while
+                               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set, such as /advisor,
+                               /artifact-diagramming, /design, /design-login, /design-sync,
+                               /import, /skill-doctor: https://code.claude.com/docs/en/env-vars
+
+   Esc to cancel

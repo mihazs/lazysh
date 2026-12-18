@@ -265,6 +265,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardFreshThemeCapability(_)
         );
+        let claude_settings_probe = matches!(
+            &message.request.method,
+            Method::GuardClaudeSettingsTabsCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -294,7 +298,8 @@ impl HeadlessServer {
             | Method::GuardBlockingQuestionPagesCapability(params)
             | Method::GuardAsyncOtherCapability(params)
             | Method::GuardFreshCodexUpdateSkipCapability(params)
-            | Method::GuardFreshThemeCapability(params) => self
+            | Method::GuardFreshThemeCapability(params)
+            | Method::GuardClaudeSettingsTabsCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -306,6 +311,8 @@ impl HeadlessServer {
                         ResponseResult::GuardFreshCodexUpdateSkipCapability { supported: true }
                     } else if fresh_theme_probe {
                         ResponseResult::GuardFreshThemeCapability { supported: true }
+                    } else if claude_settings_probe {
+                        ResponseResult::GuardClaudeSettingsTabsCapability { supported: true }
                     } else if async_other_probe {
                         ResponseResult::GuardAsyncOtherCapability { supported: true }
                     } else if blocking_pages_probe {
