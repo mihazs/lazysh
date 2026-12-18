@@ -8,7 +8,7 @@ import {chatFollowAccess} from './test/chatFollowAccess';
 import {t} from './i18n/core';
 import {activeTextInteractions} from './textInteraction';
 import {tmuxChatBound,tmuxChatMode,tmuxChatReceipt,tmuxChatReply,tmuxChatSnapshot,tmuxChatTarget} from './test/tmuxChat';
-import {herdrChatReply,herdrTarget} from './test/herdrChat';
+import {herdrChatReply,herdrTarget,herdrPrepared,herdrBound} from './test/herdrChat';
 import {attachmentFile,attachmentPngHeader} from './test/attachmentData';
 import {dialogScreen} from './test/agentDialogScreens';
 import {draftKey,flushDrafts,readDraft,saveDraft} from './agentDrafts';
@@ -253,13 +253,13 @@ it('binds a guarded Herdr terminal only when it is the pane of the proven agent'
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   const herdr={kind:'herdr' as const,pane:herdrTarget.pane,terminal:herdrTarget.terminal};
   const {view,access}=mount({labels:{backend:'herdr',hostLabel:'host',terminalLabel:'work'},proof:herdr});
-  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prepare','confirm','capabilities']));
+  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prompt_stream_capability','prepare','confirm','capabilities']));
   type('to herdr');await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
   await waitFor(()=>expect(inputs()).toHaveLength(1));
   view.unmount();vi.mocked(invoke).mockClear();
   render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} proof={{...herdr,pane:'other'}} stage/>);
   expect(await screen.findByText(t('agentComposerWrongPane'))).toBeTruthy();
-  expect(actions().map(action=>action.kind)).toEqual(['status','prepare']);
+  expect(actions().map(action=>action.kind)).toEqual(['status','prompt_stream_capability','prepare']);
 });
 
 // Stock Herdr (0.9.3 to 0.9.5) has no `lazysh.guard` RPC: the guard status says unavailable and only Herdr's own agent commands exist.
@@ -974,7 +974,7 @@ it('explains unsupported draft characters without claiming it is too long or dis
 it('keeps a Herdr pane at the 4 KiB it can take and says so',async()=>{
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   mount({labels:{backend:'herdr',hostLabel:'host',terminalLabel:'work'},proof:{kind:'herdr',pane:herdrTarget.pane,terminal:herdrTarget.terminal}});
-  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prepare','confirm','capabilities']));
+  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prompt_stream_capability','prepare','confirm','capabilities']));
   type('y'.repeat(5000));
   expect(await screen.findByText(t('agentComposerTooLong',{limit:'4,096'}))).toBeTruthy();
   expect(sendButton().disabled).toBe(true);
@@ -1140,6 +1140,80 @@ it('keeps a multiline native draft through explicitly confirmed Claude editor di
   expect(box().value).toBe(draft);expect(readDraft(key)?.text).toBe(draft);
   fireEvent.click(sendButton());await waitFor(()=>expect(inputs().at(-1)?.input).toMatchObject({kind:'commit_prompt'}));
   expect(box().value).toBe(draft);
+});
+
+function managedStreamReply(digest:string,runtime:string|undefined,capability:'supported'|'old'|'malformed'='supported',commit?:()=>Promise<unknown>) {
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    if(command!=='herdr_chat')throw new Error('must not fall back to stock or terminal');
+    const {action}=args as {action:{kind:string;operation?:number;input?:{kind:string;last?:boolean}}};
+    if(action.kind==='prompt_stream_capability'){
+      if(capability==='old')return Promise.reject({kind:'herdr_chat_unavailable'});
+      return Promise.resolve({kind:'prompt_stream_capability',supported:capability==='malformed'?'true':true});
+    }
+    if((action.kind==='prepare'||action.kind==='confirm')&&runtime){
+      const response=action.kind==='prepare'?herdrPrepared:herdrBound;
+      return Promise.resolve({...response,destination:{...response.destination,promptRuntime:runtime}});
+    }
+    if(action.input?.kind==='commit_prompt')return commit?commit():Promise.resolve({kind:'delivered',nextOperation:action.operation!+1,promptSha256:digest});
+    if(action.input?.kind==='stage_prompt'&&action.input.last)return Promise.resolve({kind:'delivered',nextOperation:action.operation!+1,stagedSha256:digest});
+    return herdrChatReply(command,args);
+  });
+}
+it.each(['supported','bare','ambiguous','old','malformed','missing-runtime','refused','lost'] as const)('uses the native managed prompt stream only on positive capability (%s)',async mode=>{
+  const rows=mode==='bare'?claudeBox('').map(row=>row.includes('mode on')?row+' · ← for agents':row):mode==='ambiguous'?claudeBox(''):claudeBox('Try something');
+  const pane=paneScreen(rows,mode==='bare'||mode==='ambiguous'?undefined:[2],{x:2,y:2}),draft='é'.repeat(35000)+'tail',digest='a'.repeat(64);
+  const seen=rows.slice(1);
+  const target=mirrorOf('/stream/managed.jsonl');
+  managedStreamReply(digest,mode==='missing-runtime'?undefined:'c'.repeat(64),mode==='old'||mode==='malformed'?mode:'supported',mode==='refused'||mode==='lost'?()=>Promise.reject({kind:mode==='refused'?'herdr_chat_prompt_refused':'herdr_chat_uncertain'}):undefined);
+  mount({conversation:target,labels:stockLabels,proof:{kind:'herdr',pane:herdrTarget.pane,terminal:herdrTarget.terminal},screen:pane.source,promptDigests:{latest:true,prompts:[],messageIds:['frontier'],queued:[]}});
+  await waitFor(()=>expect(actions().some(action=>action.kind==='prompt_stream_capability')).toBe(true));
+  await settled();
+  type(draft);
+  if(mode==='old'||mode==='malformed'||mode==='missing-runtime'){
+    expect(sendButton().disabled).toBe(true);fireEvent.click(sendButton());expect(inputs()).toEqual([]);
+  }else if(mode==='ambiguous'){
+    await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+    expect(inputs()).toEqual([]);
+  }else{
+    await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+    await waitFor(()=>expect(inputs().at(-1)?.input).toEqual({kind:'commit_prompt',seen}));
+    const staged=inputs().filter(action=>(action.input as {kind:string}).kind==='stage_prompt');
+    expect(staged.length).toBeGreaterThan(16);
+    expect(staged.map(action=>(action.input as {text:string}).text).join('')).toBe(draft);
+    expect(staged.every(action=>new TextEncoder().encode((action.input as {text:string}).text).length<=4096)).toBe(true);
+    await settled();
+    expect(inputs().filter(action=>(action.input as {kind:string}).kind==='commit_prompt')).toHaveLength(1);
+    if(mode==='refused')expect(screen.getByRole('alert').textContent).toContain(t('chatHerdrPromptRefused'));
+    if(mode==='lost')expect(sendButton().disabled).toBe(true);
+  }
+  expect(box().value).toBe(draft);
+  expect(agentInputs()).toEqual([]);
+});
+it('retains an unknown managed transfer through reconnect and settles only its original process receipt',async()=>{
+  const target=mirrorOf('/stream/managed-durable.jsonl'),draft='owned managed prompt 😀\n'.repeat(5000),digest='a'.repeat(64),runtime='c'.repeat(64);
+  const key=draftKey('host-a','claude',target.report.sessionId);
+  const baseline={latest:true,prompts:[],messageIds:['frontier'],queued:[]};
+  const pane=paneScreen(claudeBox('Try something'),[2],{x:2,y:2});
+  const options={conversation:target,labels:stockLabels,proof:{kind:'herdr' as const,pane:herdrTarget.pane,terminal:herdrTarget.terminal},screen:pane.source,promptDigests:baseline};
+  const commit=vi.fn(()=>{
+    expect(readDraft(key)?.streamReceipt).toMatchObject({phase:'unknown',identity:{herdr:{promptRuntime:runtime}}});
+    return Promise.reject({kind:'herdr_chat_uncertain'});
+  });
+  managedStreamReply(digest,runtime,'supported',commit);
+  mount(options);
+  await settled();await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptUnknown'));
+  expect(commit).toHaveBeenCalledTimes(1);
+  act(flushDrafts);cleanup();
+  const matching={...baseline,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]};
+  managedStreamReply(digest,'d'.repeat(64));
+  mount({...options,sessionId:'new-display',promptDigests:matching});
+  await settled();expect(box().value).toBe(draft);expect(sendButton().disabled).toBe(true);
+  cleanup();managedStreamReply(digest,runtime);
+  mount({...options,sessionId:'original-runtime',promptDigests:matching});
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(readDraft(key)?.streamReceipt).toBeUndefined();
 });
 
 function streamReply(digest:string,commit?:()=>Promise<unknown>,generation?:string) {

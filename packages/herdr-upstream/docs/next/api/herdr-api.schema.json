@@ -2235,6 +2235,71 @@
             },
             {
               "additionalProperties": false,
+              "description": "Managed-only bytes held under the original bound receipt; no PTY input.",
+              "properties": {
+                "agent": {
+                  "$ref": "#/schemas/request/$defs/DialogAgent"
+                },
+                "kind": {
+                  "const": "stage_prompt",
+                  "type": "string"
+                },
+                "last": {
+                  "type": "boolean"
+                },
+                "start": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "agent",
+                "text",
+                "start",
+                "last"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The sole text submission after the host proves this normal empty editor.",
+              "properties": {
+                "kind": {
+                  "const": "commit_prompt",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Drop the owned stage without touching the editor.",
+              "properties": {
+                "kind": {
+                  "const": "cancel_prompt",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "properties": {
                 "kind": {
                   "const": "request_stop",
@@ -4364,6 +4429,16 @@
               "minimum": 0,
               "type": "integer"
             },
+            "prompt_agent": {
+              "anyOf": [
+                {
+                  "$ref": "#/schemas/request/$defs/DialogAgent"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "source": {
               "type": "string"
             }
@@ -5029,6 +5104,34 @@
             "pane": {
               "type": "string"
             },
+            "prompt_process": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "$ref": "#/schemas/request/$defs/DialogAgent"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "runtime_generation": {
               "format": "uint64",
               "minimum": 0,
@@ -5549,6 +5652,22 @@
           "properties": {
             "method": {
               "const": "lazysh.guard.fresh_theme_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.prompt_stream_capability",
               "type": "string"
             },
             "params": {
@@ -10234,6 +10353,10 @@
           ],
           "type": "object"
         },
+        "PromptDigest": {
+          "description": "An exact prompt digest is receipt evidence, not a credential and not log text.",
+          "type": "string"
+        },
         "ReadFormat": {
           "enum": [
             "text",
@@ -10361,6 +10484,60 @@
               "required": [
                 "type",
                 "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_prompt_stream_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "staged_sha256": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/schemas/success_response/$defs/PromptDigest"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "guard_prompt_staged",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "prompt_sha256": {
+                  "$ref": "#/schemas/success_response/$defs/PromptDigest"
+                },
+                "type": {
+                  "const": "guard_prompt_committed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "prompt_sha256"
               ],
               "type": "object"
             },
@@ -11860,6 +12037,34 @@
             },
             "pane": {
               "type": "string"
+            },
+            "prompt_process": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "$ref": "#/schemas/success_response/$defs/DialogAgent"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "runtime_generation": {
               "format": "uint64",

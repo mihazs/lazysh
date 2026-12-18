@@ -383,6 +383,12 @@ it('keeps stock Herdr unavailable with Stage fallback and no preparation',async(
 });
 it('validates exact public Herdr destinations without losing u64 precision',()=>{
   expect(parseHerdrPrepared(herdrPrepared).destination.runtimeGeneration).toBe('18446744073709551615');
+  const promptRuntime='c'.repeat(64);
+  const managed=parseHerdrPrepared({...herdrPrepared,destination:{...herdrTarget,promptRuntime}}).destination;
+  expect(managed.promptRuntime).toBe(promptRuntime);
+  expect(parseTerminalBinding({...herdrBound,destination:managed},managed).destination).toEqual(managed);
+  for(const value of [null,{},'x'.repeat(64),'c'.repeat(65),'C'.repeat(64)])expect(()=>parseHerdrPrepared({...herdrPrepared,destination:{...herdrTarget,promptRuntime:value}})).toThrow();
+  expect(()=>parseTerminalBinding({...herdrBound,destination:{...managed,promptRuntime:'d'.repeat(64)}},managed)).toThrow();
   for(const generation of ['0','01','18446744073709551616','1\n',1])expect(()=>parseHerdrPrepared({...herdrPrepared,destination:{...herdrTarget,runtimeGeneration:generation}})).toThrow();
   for(const destination of [{...herdrTarget,ownership:'never-display'},{...herdrTarget,workspace:'x'.repeat(129)},{...herdrTarget,pane:'bad\n'},{...herdrTarget,viewport:{...herdrTarget.viewport,width:0}},{...herdrTarget,viewport:{...herdrTarget.viewport,x:65536}}])expect(()=>parseHerdrPrepared({...herdrPrepared,destination})).toThrow();
   expect(parseTerminalBinding({...herdrBound,destination:{...herdrTarget,viewport:{height:24,width:80,y:1,x:0}}},herdrTarget).receipt).toBe(herdrReceipt);

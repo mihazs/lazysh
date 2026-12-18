@@ -108,6 +108,13 @@ impl Source {
     pub(crate) fn is_codex(&self) -> bool {
         self.agent == Agent::Codex
     }
+    pub(crate) fn prompt_agent(&self) -> Option<&'static str> {
+        if self.view == View::Conversation {
+            self.agent.pane_program()
+        } else {
+            None
+        }
+    }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.startup {
             return if self.agent == Agent::Claude
@@ -1189,7 +1196,7 @@ impl Input {
             }
         )
     }
-    fn prompt_stage(&self) -> bool {
+    pub(crate) fn prompt_stage(&self) -> bool {
         matches!(
             self,
             Self::StagePrompt { .. } | Self::CommitPrompt { .. } | Self::CancelPrompt {}

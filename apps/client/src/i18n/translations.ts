@@ -484,6 +484,7 @@ const translations = {
   chatHerdrStopRequested: ["Escape enfileirado para o terminal confirmado. O processo pode continuar em execução.", "Escape encolado para el terminal confirmado. El proceso puede seguir en ejecución."],
   chatHerdrUnavailable: ["A entrada protegida não está disponível neste terminal Herdr. Use Preparar ou abra o terminal.", "La entrada protegida no está disponible para este terminal Herdr. Usa Preparar o abre el terminal."],
   chatHerdrBlocked: ["O agente espera uma resposta ou aprovação no terminal. Responda lá primeiro.", "El agente espera una respuesta o aprobación en el terminal. Responde allí primero."],
+  chatHerdrPromptRefused: ["O editor vazio verificado do agente não está disponível. Nenhuma mensagem foi escrita; seu rascunho completo foi mantido aqui.", "El editor vacío verificado del agente no está disponible. No se escribió ningún mensaje; tu borrador completo se conserva aquí."],
   chatHerdrRejected: ["O Herdr no host recusou a entrada. Nada foi enviado.", "Herdr en el host rechazó la entrada. No se envió nada."],
   chatHerdrOffline: ["O host não respondeu. Nada foi enviado.", "El host no respondió. No se envió nada."],
   chatHerdrUncertain: ["Não foi possível confirmar a entrada na fila. A entrada pode ter chegado e não foi reenviada. Confira o terminal antes de confirmar novamente.", "No se confirmó la admisión en la cola. La entrada puede haber llegado y no se reenvió. Revisa el terminal antes de confirmar de nuevo."],

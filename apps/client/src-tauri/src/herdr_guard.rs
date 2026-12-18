@@ -56,6 +56,8 @@ struct Target {
     runtime_generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dialog_process: Option<(String, u32, u32, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_process: Option<(String, u32, u32, u64)>,
     viewport: Viewport,
 }
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -68,17 +70,18 @@ pub struct Viewport {
 }
 impl Target {
     fn valid(&self) -> bool {
-        lazysh_common::valid_guarded_target(
-            [&self.workspace, &self.tab, &self.pane, &self.terminal],
-            self.runtime_generation,
-            self.viewport.width,
-            self.viewport.height,
-        ) && self
-            .dialog_process
-            .as_ref()
-            .is_none_or(|(agent, group, pid, start)| {
-                matches!(agent.as_str(), "claude" | "codex") && *group > 0 && *pid > 0 && *start > 0
-            })
+        let process_valid = lazysh_common::valid_guarded_process(
+            self.dialog_process.as_ref(),
+            self.prompt_process.as_ref(),
+            |agent| matches!(agent.as_str(), "claude" | "codex"),
+        );
+        process_valid
+            && lazysh_common::valid_guarded_target(
+                [&self.workspace, &self.tab, &self.pane, &self.terminal],
+                self.runtime_generation,
+                self.viewport.width,
+                self.viewport.height,
+            )
     }
     fn proves_source(&self, source: &Source) -> bool {
         self.valid()
@@ -87,6 +90,10 @@ impl Target {
                 .as_ref()
                 .map(|(agent, _, _, _)| agent.as_str())
                 == source.dialog_agent()
+            && self
+                .prompt_process
+                .as_ref()
+                .is_none_or(|(agent, _, _, _)| source.prompt_agent() == Some(agent.as_str()))
     }
     fn public(&self) -> Destination {
         Destination {
@@ -96,7 +103,37 @@ impl Target {
             terminal: self.terminal.clone(),
             runtime_generation: self.runtime_generation.to_string(),
             viewport: self.viewport.clone(),
+            prompt_runtime: None,
         }
+    }
+
+    /// Non-authorizing, opaque identity of the actual staged-prompt process in this
+    /// running managed server. It survives display reconnects, not process replacement.
+    fn public_prompt(&self, boot: &Secret) -> Destination {
+        let mut destination = self.public();
+        let identity = self
+            .prompt_process
+            .as_ref()
+            .filter(|_| self.valid())
+            .and_then(|process| {
+                serde_json::to_vec(&(
+                    &self.workspace,
+                    &self.tab,
+                    &self.pane,
+                    &self.terminal,
+                    self.runtime_generation,
+                    process,
+                ))
+                .ok()
+            });
+        if let Some(identity) = identity {
+            let mut hash = Sha256::new();
+            hash.update(b"lazysh managed prompt runtime v1\0");
+            hash.update(boot.0.as_bytes());
+            hash.update(identity);
+            destination.prompt_runtime = Some(format!("{:x}", hash.finalize()));
+        }
+        destination
     }
 }
 #[derive(Deserialize, Serialize)]
@@ -109,6 +146,8 @@ pub struct Destination {
     // A remote u64 must never lose precision in a renderer number.
     runtime_generation: String,
     viewport: Viewport,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_runtime: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -180,6 +219,9 @@ enum WireResult {
     GuardAsyncOtherCapability { supported: bool },
     GuardFreshCodexUpdateSkipCapability { supported: bool },
     GuardFreshThemeCapability { supported: bool },
+    GuardPromptStreamCapability { supported: bool },
+    GuardPromptStaged { staged_sha256: Option<String> },
+    GuardPromptCommitted { prompt_sha256: String },
     GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
 }
 #[derive(Deserialize)]
@@ -209,7 +251,7 @@ struct WireError {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Envelope {
-    Success(Success),
+    Success(Box<Success>),
     Failure(Failure),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +261,7 @@ enum Fault {
     Busy,
     Unavailable,
     Uncertain,
+    PromptRefused,
     Protocol,
 }
 impl Fault {
@@ -235,6 +278,10 @@ impl Fault {
             Self::Busy => (
                 "herdr_chat_busy",
                 "Herdr terminal input is already in progress",
+            ),
+            Self::PromptRefused => (
+                "herdr_chat_prompt_refused",
+                "The verified empty editor is no longer available; no prompt was written",
             ),
             Self::Uncertain => (
                 "herdr_chat_uncertain",
@@ -272,6 +319,7 @@ fn response(status: Option<u32>, output: &[u8], errors: &[u8]) -> WireOutcome<Wi
                 "guard_busy" => Fault::Busy,
                 "guard_unavailable" => Fault::Unavailable,
                 "guard_uncertain" => Fault::Uncertain,
+                "guard_prompt_refused" => Fault::PromptRefused,
                 _ => Fault::Protocol,
             })
         }
@@ -867,6 +915,7 @@ pub enum Action {
     AsyncOtherCapability,
     FreshCodexUpdateSkipCapability,
     FreshThemeCapability,
+    PromptStreamCapability,
     ObserveAsyncOther {
         receipt: String,
         source: Source,
@@ -920,7 +969,8 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::ClearAsyncQuestion { .. }
         | Input::EditAsyncOther { .. }
         | Input::Dismiss { .. } => {}
-        _ if input.is_blocking_question() => {}
+        _ if input.is_blocking_question()
+            || input.prompt_stage() && source.prompt_agent().is_some() => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
         _ => return Err(Fault::Invalid),
     }
@@ -937,6 +987,7 @@ impl Action {
             | Self::AsyncOtherCapability
             | Self::FreshCodexUpdateSkipCapability
             | Self::FreshThemeCapability
+            | Self::PromptStreamCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -1020,6 +1071,9 @@ pub enum Reply {
     FreshThemeCapability {
         supported: bool,
     },
+    PromptStreamCapability {
+        supported: bool,
+    },
     AsyncOther {
         editor: Option<AsyncOtherEditor>,
     },
@@ -1034,6 +1088,10 @@ pub enum Reply {
     },
     Delivered {
         next_operation: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        staged_sha256: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prompt_sha256: Option<String>,
     },
     Released,
 }
@@ -1045,6 +1103,7 @@ struct Bound {
     owner: AccessLease,
     next: u32,
     confirmed: bool,
+    prompt: Option<PromptTransfer>,
 }
 struct Control {
     startup: Startup,
@@ -1055,6 +1114,7 @@ struct Control {
     blocking_notes: bool,
     blocking_pages: bool,
     async_other: bool,
+    prompt_stream: bool,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -1064,6 +1124,8 @@ struct Prepare<'a> {
     source: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     dialog_agent: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_agent: Option<&'static str>,
 }
 #[derive(Serialize)]
 struct Observe<'a> {
@@ -1093,7 +1155,12 @@ impl Destination {
             .runtime_generation
             .parse()
             .map_err(|_| Fault::Invalid)?;
-        if generation.to_string() != self.runtime_generation {
+        if generation.to_string() != self.runtime_generation
+            || self
+                .prompt_runtime
+                .as_ref()
+                .is_some_and(|value| !lazysh_common::valid_sha256(value))
+        {
             return Err(Fault::Invalid);
         }
         let target = Target {
@@ -1103,6 +1170,7 @@ impl Destination {
             terminal: self.terminal.clone(),
             runtime_generation: generation,
             dialog_process: None,
+            prompt_process: None,
             viewport: self.viewport.clone(),
         };
         if !target.valid() {
@@ -1117,13 +1185,95 @@ struct Release<'a> {
     boot: &'a Secret,
     receipt: &'a Secret,
 }
+/// A new stream identifies the actual agent from the validated source, not an
+/// arbitrary renderer-supplied program name. All other wire shapes are unchanged.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum GuardInput<'a> {
+    Stage {
+        kind: &'static str,
+        agent: &'static str,
+        text: &'a str,
+        start: bool,
+        last: bool,
+    },
+    Ordinary(&'a Input),
+}
+impl<'a> GuardInput<'a> {
+    fn from_source(input: &'a Input, source: &Source) -> WireOutcome<Self> {
+        Ok(match input {
+            Input::StagePrompt { text, start, last } => Self::Stage {
+                kind: "stage_prompt",
+                agent: source.prompt_agent().ok_or(Fault::Invalid)?,
+                text,
+                start: *start,
+                last: *last,
+            },
+            _ => Self::Ordinary(input),
+        })
+    }
+}
+
+struct PromptTransfer {
+    digest: Sha256,
+    sealed: Option<String>,
+}
+
+fn acknowledge_prompt(
+    transfer: &mut Option<PromptTransfer>,
+    input: &Input,
+    wire: WireResult,
+) -> WireOutcome<(Option<String>, Option<String>)> {
+    match (input, wire) {
+        (
+            Input::StagePrompt { text, start, last },
+            WireResult::GuardPromptStaged { staged_sha256 },
+        ) => {
+            if *start != transfer.is_none() {
+                return Err(Fault::Protocol);
+            }
+            let staged = transfer.get_or_insert_with(|| PromptTransfer {
+                digest: Sha256::new(),
+                sealed: None,
+            });
+            if staged.sealed.is_some() {
+                return Err(Fault::Protocol);
+            }
+            staged.digest.update(text.as_bytes());
+            let expected = last.then(|| format!("{:x}", staged.digest.clone().finalize()));
+            if staged_sha256 != expected {
+                return Err(Fault::Protocol);
+            }
+            staged.sealed = expected.clone();
+            Ok((expected, None))
+        }
+        (Input::CommitPrompt { .. }, WireResult::GuardPromptCommitted { prompt_sha256 }) => {
+            let expected = transfer
+                .take()
+                .and_then(|stage| stage.sealed)
+                .ok_or(Fault::Uncertain)?;
+            if expected != prompt_sha256 {
+                return Err(Fault::Uncertain);
+            }
+            Ok((None, Some(expected)))
+        }
+        (Input::CancelPrompt {}, WireResult::Ok {}) if transfer.take().is_some() => {
+            Ok((None, None))
+        }
+        (input, WireResult::Ok {}) if !input.prompt_stage() && transfer.is_none() => {
+            Ok((None, None))
+        }
+        _ => Err(Fault::Protocol),
+    }
+}
+
 #[derive(Serialize)]
 struct SendInput<'a> {
     boot: &'a Secret,
     receipt: &'a Secret,
     source: &'a str,
     operation: u32,
-    input: &'a Input,
+    input: GuardInput<'a>,
 }
 fn source_hash(source: &Source) -> WireOutcome<String> {
     Ok(format!(
@@ -1133,6 +1283,13 @@ fn source_hash(source: &Source) -> WireOutcome<String> {
 }
 impl Control {
     fn supports_input(&self, input: &Input) -> bool {
+        if input.prompt_stage() {
+            return self.prompt_stream
+                && self
+                    .bound
+                    .as_ref()
+                    .is_some_and(|bound| bound.target.prompt_process.is_some());
+        }
         if matches!(input, Input::EditAsyncOther { .. })
             || matches!(input, Input::TypeAsyncQuestion { seen, text } if lazysh_common::codex_async_question::async_editor_text_requires_proof(seen, text))
         {
@@ -1160,6 +1317,7 @@ impl Control {
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
             | Action::FreshThemeCapability
+            | Action::PromptStreamCapability
             | Action::ObserveAsyncOther { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
@@ -1186,6 +1344,11 @@ impl Control {
             preparation: self.preparation,
             source: &source_digest,
             dialog_agent: source.dialog_agent(),
+            prompt_agent: if self.prompt_stream {
+                source.prompt_agent()
+            } else {
+                None
+            },
         };
         let result = rpc(
             &self.route,
@@ -1202,7 +1365,13 @@ impl Control {
                 if guard.boot == self.startup.boot
                     && guard.preparation == self.preparation
                     && guard.source == source_digest
-                    && guard.target.proves_source(&source) =>
+                    && guard.target.proves_source(&source)
+                    && guard
+                        .target
+                        .prompt_process
+                        .as_ref()
+                        .map(|(agent, _, _, _)| agent.as_str())
+                        == params.prompt_agent =>
             {
                 lease.check().map_err(|_| Fault::Stale)?;
                 Ok(Bound {
@@ -1213,6 +1382,7 @@ impl Control {
                     owner: lease.clone(),
                     next: 1,
                     confirmed: false,
+                    prompt: None,
                 })
             }
             _ => Err(Fault::Protocol),
@@ -1265,7 +1435,8 @@ impl Control {
             | Action::BlockingQuestionPagesCapability
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
-            | Action::FreshThemeCapability => {
+            | Action::FreshThemeCapability
+            | Action::PromptStreamCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
                         "lazysh.guard.blocking_question_capability"
@@ -1278,6 +1449,7 @@ impl Control {
                         "lazysh.guard.fresh_codex_update_skip_capability"
                     }
                     Action::FreshThemeCapability => "lazysh.guard.fresh_theme_capability",
+                    Action::PromptStreamCapability => "lazysh.guard.prompt_stream_capability",
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1310,6 +1482,15 @@ impl Control {
                             result,
                             Ok(WireResult::GuardFreshThemeCapability { supported: true })
                         ),
+                    });
+                }
+                if matches!(action, Action::PromptStreamCapability) {
+                    self.prompt_stream = matches!(
+                        result,
+                        Ok(WireResult::GuardPromptStreamCapability { supported: true })
+                    );
+                    return Ok(Reply::PromptStreamCapability {
+                        supported: self.prompt_stream,
                     });
                 }
                 if matches!(action, Action::AsyncOtherCapability) {
@@ -1454,7 +1635,7 @@ impl Control {
                 let bound = self.prepare(source, lease, cancel, reply).await?;
                 let response = Reply::Prepared {
                     candidate: bound.token.clone(),
-                    destination: bound.target.public(),
+                    destination: bound.target.public_prompt(&self.startup.boot),
                 };
                 self.bound = Some(bound);
                 Ok(response)
@@ -1477,7 +1658,7 @@ impl Control {
                 current.confirmed = true;
                 let response = Reply::Bound {
                     receipt: current.token.clone(),
-                    destination: current.target.public(),
+                    destination: current.target.public_prompt(&self.startup.boot),
                     next_operation: 1,
                 };
                 self.bound = Some(current);
@@ -1508,6 +1689,25 @@ impl Control {
                 if !bound.confirmed || bound.source != source || bound.next != operation {
                     return Err(Fault::Stale);
                 }
+                let phase_valid = match &input {
+                    Input::StagePrompt { start, .. } => {
+                        *start == bound.prompt.is_none()
+                            && bound
+                                .prompt
+                                .as_ref()
+                                .is_none_or(|stage| stage.sealed.is_none())
+                    }
+                    Input::CommitPrompt { .. } => bound
+                        .prompt
+                        .as_ref()
+                        .is_some_and(|stage| stage.sealed.is_some()),
+                    Input::CancelPrompt {} => bound.prompt.is_some(),
+                    _ => bound.prompt.is_none(),
+                };
+                if !phase_valid {
+                    return Err(Fault::Invalid);
+                }
+                let committing = matches!(&input, Input::CommitPrompt { .. });
                 bound.next = bound.next.checked_add(1).ok_or(Fault::Stale)?;
                 let source_digest = source_hash(&source)?;
                 let params = SendInput {
@@ -1515,9 +1715,9 @@ impl Control {
                     receipt: &bound.remote,
                     source: &source_digest,
                     operation,
-                    input: &input,
+                    input: GuardInput::from_source(&input, &source)?,
                 };
-                match rpc(
+                let outcome = rpc(
                     &self.route,
                     &self.startup.name,
                     &bound.owner,
@@ -1526,15 +1726,31 @@ impl Control {
                     &params,
                     reply,
                 )
-                .await?
-                {
-                    WireResult::Ok {} => {}
-                    _ => return Err(Fault::Protocol),
-                }
-                bound.owner.check().map_err(|_| Fault::Stale)?;
+                .await;
+                let committed_error = |fault| {
+                    if committing && fault != Fault::PromptRefused {
+                        Fault::Uncertain
+                    } else {
+                        fault
+                    }
+                };
+                let (staged_sha256, prompt_sha256) = acknowledge_prompt(
+                    &mut bound.prompt,
+                    &input,
+                    outcome.map_err(committed_error)?,
+                )
+                .map_err(committed_error)?;
+                bound
+                    .owner
+                    .check()
+                    .map_err(|_| committed_error(Fault::Stale))?;
                 let next_operation = bound.next;
                 self.bound = Some(bound);
-                Ok(Reply::Delivered { next_operation })
+                Ok(Reply::Delivered {
+                    next_operation,
+                    staged_sha256,
+                    prompt_sha256,
+                })
             }
         }
     }
@@ -1571,6 +1787,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             blocking_notes: false,
             blocking_pages: false,
             async_other: false,
+            prompt_stream: false,
         };
         loop {
             if *cancel.borrow() {

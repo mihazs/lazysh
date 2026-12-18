@@ -462,6 +462,7 @@ export const english = {
   chatHerdrStopRequested: "Escape queued for the confirmed terminal. The process may still be running.",
   chatHerdrUnavailable: "Guarded input is unavailable for this Herdr terminal. Use Stage or open the terminal.",
   chatHerdrBlocked: "The agent is waiting for an answer or approval in the terminal. Answer there first.",
+  chatHerdrPromptRefused: "The agent’s verified empty editor is not available. No prompt was written; your full draft is kept here.",
   chatHerdrRejected: "Herdr on the host refused the input. Nothing was sent.",
   chatHerdrOffline: "The host did not answer. Nothing was sent.",
   chatHerdrUncertain: "Queue admission was not confirmed. Input may have arrived and was not resent. Inspect the terminal before confirming again.",
