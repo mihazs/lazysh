@@ -4465,6 +4465,8 @@ async fn attach_family_inner(
         _ => None,
     };
     let control_events = control.as_ref().map(|_| events.clone());
+    let loss_report = (binary == crate::tmux_server::Binary::Tmux)
+        .then(|| crate::tmux_jump::ssh_loss_report(parent.clone(), creation.clone()));
     let connected = spawn_terminal(
         state,
         creation,
@@ -4486,9 +4488,10 @@ async fn attach_family_inner(
             .tmux
             .lock()
             .map_err(|_| SshError::new("tmux_unavailable", "Cannot bind tmux display"))? =
-            Some(crate::tmux_jump::start(
+            Some(crate::tmux_jump::start_reporting(
                 control.with_focus_changes(tmux_focus_events(&child, events)),
                 child.cancel.subscribe(),
+                loss_report,
             ));
     }
     Ok(connected)

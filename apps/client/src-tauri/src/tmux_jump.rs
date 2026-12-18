@@ -411,6 +411,8 @@ pub(crate) struct Control {
     focus_changed: Option<Box<dyn Fn() + Send>>,
     /// A command write may have been interrupted, leaving a partial line.
     partial: bool,
+    /// tmux announced `%exit server exited unexpectedly` outside any command output.
+    server_lost: bool,
     #[cfg(test)]
     chat_before_dispatch: Option<chat::Gate>,
 }
@@ -425,6 +427,7 @@ impl Control {
             chat: None,
             focus_changed: None,
             partial: false,
+            server_lost: false,
             #[cfg(test)]
             chat_before_dispatch: None,
         }
@@ -433,7 +436,11 @@ impl Control {
         self.focus_changed = Some(Box::new(notify));
         self
     }
-    fn handle_notification(&self, line: &str) -> Result<()> {
+    /// Only called for lines outside a command's `%begin`/`%end` block, where pane text cannot spoof the exit.
+    fn handle_notification(&mut self, line: &str) -> Result<()> {
+        if line.trim_end_matches('\r') == "%exit server exited unexpectedly" {
+            self.server_lost = true;
+        }
         if notification(line)? {
             if let Some(notify) = &self.focus_changed {
                 notify();
@@ -981,9 +988,33 @@ async fn establish(
     Some(control)
 }
 
+/// Run once, with a fresh event UUID, when the tmux server of this display exited unexpectedly.
+pub(crate) type LossReport = Box<dyn FnOnce(String) -> BoxFuture<'static, ()> + Send>;
+/// Reports a lost server through the host's `lazysh-agent`, over the SSH connection that outlives the tmux server.
+pub(crate) fn ssh_loss_report(parent: Arc<ssh::Session>, lease: AccessLease) -> LossReport {
+    Box::new(move |event_id| {
+        Box::pin(async move {
+            // shortcut: one attempt; the companion deduplicates by UUID, so a retry is safe if this proves lossy.
+            let line =
+                format!("lazysh-agent relay report-multiplexer-failure --event-id {event_id}");
+            let _ = tokio::time::timeout(
+                DEADLINE,
+                crate::host::Host::Remote(parent).companion_required(&lease, line, ""),
+            )
+            .await;
+        })
+    })
+}
 pub(crate) fn start(control: Control, cancellation: watch::Receiver<bool>) -> Binding {
+    start_reporting(control, cancellation, None)
+}
+pub(crate) fn start_reporting(
+    control: Control,
+    cancellation: watch::Receiver<bool>,
+    report: Option<LossReport>,
+) -> Binding {
     let (requests, rx) = mpsc::channel::<Request>(4);
-    spawn_actor(control, cancellation, rx);
+    spawn_actor(control, cancellation, rx, report);
     Binding {
         requests,
         input_busy: Arc::default(),
@@ -993,6 +1024,7 @@ fn spawn_actor(
     mut control: Control,
     mut cancellation: watch::Receiver<bool>,
     mut rx: mpsc::Receiver<Request>,
+    report: Option<LossReport>,
 ) {
     tauri::async_runtime::spawn(async move {
         let mut idle_budget = LIMIT;
@@ -1095,6 +1127,12 @@ fn spawn_actor(
                 break;
             }
             idle_budget = LIMIT;
+        }
+        // Cancellation (disconnect, lock, retirement) is never a server loss; transport EOF and a clean `%exit` carry no flag.
+        if control.server_lost && !*cancellation.borrow() {
+            if let Some(report) = report {
+                report(uuid::Uuid::new_v4().to_string()).await;
+            }
         }
         // Pending callers fail when the receiver drops after detaching.
         control.detach().await;
@@ -1212,7 +1250,7 @@ pub(crate) fn start_with_revoked_queue_fixture(
     // Enqueue AND revoke before launching the actual actor loop. A no-await
     // interval on the caller cannot synchronize Tauri's separate runtime.
     lease.state().lock().unwrap();
-    spawn_actor(control, cancellation, rx);
+    spawn_actor(control, cancellation, rx, None);
     // Preserve the navigation fixture's public result shape.
     let (tx, response) = oneshot::channel();
     tauri::async_runtime::spawn(async move {
@@ -1372,6 +1410,73 @@ pub async fn tmux_jump(
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct ScriptedWire(Option<Vec<u8>>);
+    impl Wire for ScriptedWire {
+        fn start(&mut self) -> BoxFuture<'_, Result<Vec<u8>>> {
+            Box::pin(async { Ok(vec![]) })
+        }
+        fn write<'a>(&'a mut self, _: &'a [u8]) -> BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn eof(&mut self) -> BoxFuture<'_, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn read(&mut self) -> BoxFuture<'_, Read> {
+            Box::pin(async { self.0.take().map_or(Read::End, Read::Data) })
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+    fn scripted(bytes: Option<&str>) -> Control {
+        let identity = Identity {
+            pid: 1,
+            tty: "/dev/owned".into(),
+        };
+        Control::new(
+            Box::new(ScriptedWire(bytes.map(|bytes| bytes.as_bytes().to_vec()))),
+            identity,
+            Binary::Tmux,
+        )
+    }
+    #[tokio::test]
+    async fn only_the_explicit_unexpected_server_exit_is_reported_once_with_a_uuid() {
+        for (bytes, cancelled, reported) in [
+            (Some("%exit server exited unexpectedly\n"), false, true),
+            (Some("%exit server exited unexpectedly\r\n"), false, true),
+            (Some("%exit server exited unexpectedly\n"), true, false),
+            (Some("%exit\n"), false, false),
+            (Some("%exit detached\n"), false, false),
+            (Some("%exit lost tty\n"), false, false),
+            (None, false, false),
+        ] {
+            let (events, received) = std::sync::mpsc::channel();
+            let (_cancel, cancellation) = watch::channel(cancelled);
+            let report: LossReport = Box::new(move |id| {
+                Box::pin(async move {
+                    events.send(id).unwrap();
+                })
+            });
+            let binding = start_reporting(scripted(bytes), cancellation, Some(report));
+            tokio::time::timeout(Duration::from_secs(5), binding.retired())
+                .await
+                .expect("the actor retires");
+            let ids = received.try_iter().collect::<Vec<_>>();
+            assert_eq!(ids.len(), usize::from(reported), "{bytes:?} {cancelled}");
+            for id in ids {
+                assert!(uuid::Uuid::parse_str(&id).is_ok_and(|id| !id.is_nil()));
+            }
+        }
+    }
+    #[tokio::test]
+    async fn command_output_that_looks_like_a_server_exit_is_not_one() {
+        let mut control = scripted(Some(
+            "%begin 1 2 3\n%exit server exited unexpectedly\n%end 1 2 3\n",
+        ));
+        let rows = control.block(&mut LIMIT.clone()).await.unwrap();
+        assert_eq!(rows, ["%exit server exited unexpectedly"]);
+        assert!(!control.server_lost);
+    }
     #[test]
     fn marked_completion_does_not_misclassify_ambiguous_dispatch_as_safe_rejection() {
         let marker = "OWNED_MARKER";
