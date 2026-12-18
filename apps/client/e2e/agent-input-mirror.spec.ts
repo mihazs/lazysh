@@ -74,6 +74,24 @@ test('submits a settled mirrored draft only once',async({page})=>{
   expect(await writes(page)).toEqual(['insert','submit_mirrored_prompt']);
 });
 
+test('submits the exact multiline Claude draft once from Agent view',async({page})=>{
+  const first='first answer',second='second answer',text=`${first}\n${second}`;
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  await field.fill(text);
+  await expect.poll(()=>box(page)).toBe(text);
+  const send=agent.getByRole('button',{name:'Send to the agent'});
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);
+  await expect(field).toHaveValue('');
+  const inputs=await page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>action.input?[action.input]:[]));
+  expect(inputs).toEqual([
+    {kind:'insert',text},
+    {kind:'submit_mirrored_prompt',text,seen:[rule,`❯ ${first}`,`  ${second}`,rule,'  ⏵⏵ auto mode on']},
+  ]);
+});
+
 test('keeps the draft and never retypes it when the guarded mirrored send is refused',async({page})=>{
   const agent=await openAgentView(page,{messages:[],box:'owned mirror'});
   const field=composer(agent);

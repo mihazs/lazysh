@@ -4,7 +4,10 @@ use super::*;
 mod rejected_codex_input;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
-use lazysh_common::claude_mirrored_prompt::VirtualCaret;
+use lazysh_common::claude_mirrored_prompt::{
+    claude_mirrored_layout, claude_mirrored_prompt, mirrored_caret_checks, EditorCell,
+    VirtualCaret, VisibleMirrorLayout,
+};
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
     async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
@@ -829,7 +832,9 @@ impl Input {
         if let Self::SubmitMirroredPrompt { text, seen } = self {
             if !(1..=SEND_MAX).contains(&text.len())
                 || text.trim() != text
-                || !text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+                || !text
+                    .bytes()
+                    .all(|byte| byte == b'\n' || (b' '..=b'~').contains(&byte))
                 || !seen_valid(seen)
             {
                 return Err(invalid());
@@ -1805,8 +1810,7 @@ impl Control {
         seen: &[String],
         text: &str,
         budget: &mut usize,
-    ) -> Result<Option<(VirtualCaret, bool)>> {
-        use lazysh_common::claude_mirrored_prompt::claude_mirrored_prompt;
+    ) -> Result<Option<(VirtualCaret, bool, Option<VisibleMirrorLayout>)>> {
         let Some(program) = agent.pane_program() else {
             return Ok(None);
         };
@@ -1830,13 +1834,28 @@ impl Control {
             rows.resize(caret.height, String::new());
             ink.resize(caret.height, String::new());
             let inverse = screen.inverse_cells.as_deref()?;
-            if *agent == Agent::Claude {
+            if *agent == Agent::Claude && !text.is_empty() {
+                // A single-row draft also needs the original exact-row proof, which bounds the caret to that row.
+                if seen.len() == 4 {
+                    claude_mirrored_prompt(&rows, &ink, inverse, seen, caret, text)?;
+                }
+                let layout = claude_mirrored_layout(&rows, &ink, inverse, seen, caret, text)?;
+                let end = layout.logical_lines.last()?.1;
+                Some((
+                    end == EditorCell {
+                        x: caret.x,
+                        y: caret.y,
+                    },
+                    Some(layout),
+                ))
+            } else if *agent == Agent::Claude {
                 claude_mirrored_prompt(&rows, &ink, inverse, seen, caret, text)
+                    .map(|at_end| (at_end, None))
             } else if text.is_empty() {
                 lazysh_common::codex_empty_prompt::codex_empty_prompt(
                     &rows, &ink, inverse, seen, caret,
                 )
-                .then_some(true)
+                .then_some((true, None))
             } else {
                 None
             }
@@ -1847,7 +1866,7 @@ impl Control {
         }
         let again = prove(&self.command(&capture, budget).await?);
         Ok(if first == again {
-            first.map(|at_end| (caret, at_end))
+            first.map(|(at_end, layout)| (caret, at_end, layout))
         } else {
             None
         })
@@ -2053,6 +2072,75 @@ impl Control {
             .await?
             .then(|| format!("{:x}", stage.digest.finalize()))
             .ok_or_else(stale)
+    }
+
+    async fn submit_mirrored_prompt(
+        &mut self,
+        bound: &Receipt,
+        lease: &AccessLease,
+        seen: &[String],
+        text: &str,
+        budget: &mut usize,
+    ) -> Result<bool> {
+        let target = &bound.destination;
+        let agent = &bound.source.agent;
+        let Some((mut caret, _, Some(layout))) = self
+            .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
+            .await?
+        else {
+            return Ok(false);
+        };
+        let Some(checks) = mirrored_caret_checks(&layout, caret.y) else {
+            return Ok(false);
+        };
+        for check in checks {
+            bound.owner.check()?;
+            lease.check()?;
+            self.mirrored_prompt_key(target, agent, caret, check.key, budget)
+                .await?;
+            let before = caret;
+            let mut proved = false;
+            for _ in 0..4 {
+                let Some((current, _, Some(observed))) = self
+                    .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
+                    .await?
+                else {
+                    return Ok(false);
+                };
+                if observed != layout
+                    || current.width != before.width
+                    || current.height != before.height
+                {
+                    return Ok(false);
+                }
+                if current.y == check.y && check.x.is_none_or(|x| current.x == x) {
+                    caret = current;
+                    proved = true;
+                    break;
+                }
+                if current != before {
+                    return Ok(false);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+            }
+            if !proved {
+                return Ok(false);
+            }
+        }
+        self.chat_ready(target, budget).await?;
+        if self
+            .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
+            .await?
+            .map(|(current, _, observed)| (current, observed))
+            != Some((caret, Some(layout)))
+        {
+            return Ok(false);
+        }
+        bound.owner.check()?;
+        lease.check()?;
+        self.mirrored_prompt_key(target, agent, caret, "Enter", budget)
+            .await?;
+        Ok(true)
     }
 
     pub(super) async fn chat_action(
@@ -2326,11 +2414,16 @@ impl Control {
                             return Err(screen());
                         }
                     }
-                    Input::SubmitMirroredPrompt { seen, .. } | Input::CommitPrompt { seen, .. } => {
-                        let text = match &input {
-                            Input::SubmitMirroredPrompt { text, .. } => text.as_str(),
-                            _ => "",
-                        };
+                    Input::SubmitMirroredPrompt { text, seen } => {
+                        if !self
+                            .submit_mirrored_prompt(&bound, lease, seen, text, budget)
+                            .await?
+                        {
+                            self.chat = Some(bound);
+                            return Err(screen());
+                        }
+                    }
+                    Input::CommitPrompt { seen } => {
                         // End is necessary even when the visible caret appears at the end: it can hide trailing blanks.
                         for submit in [false, true] {
                             self.ready_with_stage(&mut bound, budget).await?;
@@ -2339,12 +2432,12 @@ impl Control {
                                     &bound.destination.pane_id,
                                     &bound.source.agent,
                                     seen,
-                                    text,
+                                    "",
                                     budget,
                                 )
                                 .await?;
-                            let Some((caret, _)) =
-                                observed.filter(|(_, at_end)| !submit || *at_end)
+                            let Some((caret, _, _)) =
+                                observed.filter(|(_, at_end, _)| !submit || *at_end)
                             else {
                                 self.discard_prompt(bound.staged.take(), budget).await?;
                                 self.chat = Some(bound);
@@ -2352,7 +2445,7 @@ impl Control {
                             };
                             bound.owner.check()?;
                             lease.check()?;
-                            if submit && matches!(input, Input::CommitPrompt { .. }) {
+                            if submit {
                                 prompt_sha256 =
                                     Some(self.commit_prompt(&mut bound, caret, budget).await?);
                             } else {
@@ -2360,7 +2453,7 @@ impl Control {
                                     &bound.destination,
                                     &bound.source.agent,
                                     caret,
-                                    if submit { "Enter" } else { "C-e" },
+                                    "C-e",
                                     budget,
                                 )
                                 .await?;
