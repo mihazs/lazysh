@@ -20,3 +20,11 @@ it('keeps a live-process marker only for a literal true and remains compatible w
     expect(row.sessionId).toBe('s1');
   }
 });
+
+it('retains only a canonical tmux server instance, never a malformed or unrelated runtime marker',()=>{
+  const instance='a'.repeat(64);
+  expect(parseSnapshot(report({paneServer:'tmux:work',paneServerInstance:instance}))[0].paneServerInstance).toBe(instance);
+  for(const value of [undefined,null,'x'.repeat(64),'a'.repeat(65),{digest:instance}])
+    expect(parseSnapshot(report({paneServer:'tmux:work',paneServerInstance:value}))[0]).not.toHaveProperty('paneServerInstance');
+  expect(parseSnapshot(report({paneServer:'rmux:work',paneServerInstance:instance}))[0]).not.toHaveProperty('paneServerInstance');
+});

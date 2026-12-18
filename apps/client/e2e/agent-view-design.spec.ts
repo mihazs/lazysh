@@ -335,6 +335,25 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     await expect(header.getByRole('button',{name:'Agent view options'})).toBeInViewport();
   });
 
+  test('keeps the latest turn pinned when the composer grows without moving a reader in history',async({page})=>{
+    const agent=await open(page,'forest'),list=agent.locator('.chat-messages');
+    const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
+    const jump=agent.getByRole('button',{name:'Jump to latest'});
+    await expect(field).toBeVisible();
+    const height=await list.evaluate(node=>{node.scrollTop=node.scrollHeight;return node.clientHeight;});
+    await expect(jump).toHaveCount(0);
+    await field.fill('A multiline draft\n'.repeat(20));
+    await expect.poll(()=>list.evaluate(node=>node.clientHeight)).toBeLessThan(height);
+    await settled(agent);
+    const grown=await list.evaluate(node=>node.clientHeight);
+    await list.evaluate(node=>{node.scrollTop=0;});
+    await expect(jump).toBeVisible();
+    await field.fill('');
+    await expect.poll(()=>list.evaluate(node=>node.clientHeight)).toBeGreaterThan(grown);
+    expect(await list.evaluate(node=>node.scrollTop)).toBe(0);
+    await expect(jump).toBeVisible();
+  });
+
   test('Jump to latest floats over the end of the timeline without moving a line, and takes you back',async({page})=>{
     const agent=await openAgentView(page,{theme:'forest',messages:designMessages,state:'working',session:richSession});await settled(agent);
     const list=agent.locator('.chat-messages');

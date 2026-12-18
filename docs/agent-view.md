@@ -188,12 +188,24 @@ The Herdr write works with or without the managed guard: the guard has no key to
 box, so a guarded Herdr terminal uses the same pane-checked commands as a stock one, and
 needs the pane the conversation is linked to. It is not written to a host that is not
 positively known to run a Unix shell, because the paste markers come from `printf`. A
-draft longer than 4096 bytes stays in the composer on Herdr and Zellij (tmux takes 64 KiB).
+draft longer than 4096 bytes stays in the composer on Herdr and Zellij (the tmux mirror takes up to 64 KiB; sending is separate).
 The Agent composer itself no longer cuts off pasted or typed text at a fixed length,
 including drafts with attachment tokens. A transport limit keeps the draft in the
 composer and explains the current byte limit. Drafts stay across a reload when local
 storage has space; when a write fails, recent edits remain in the current app page
 with a storage warning until persistence succeeds.
+
+For a streamed prompt, the saved draft also carries bounded unresolved transfer
+metadata before the final host commit (the staged SHA-256, exact source/runtime,
+newest known transcript frontier and matching queue count, when the queue is fully
+digested and below its clipping limit). There is no second
+stored copy of the prompt. If this cannot be persisted, the staged input is cancelled
+before commit. A lost acknowledgement remains uncertain across reconnect or reload;
+Send and draft mirroring stay held until a new exact digest is observed in the
+verified latest conversation window. A new display binding also needs the same
+known stable server identity to settle; otherwise the held draft is retained.
+Verified settlement clears only unchanged text, retaining later edits. The same
+draft retention and storage policy applies, and no transfer is automatically replayed.
 
 Nothing is written for a draft with attachments, while an IME composition or a dialog is
 open, or while a prompt is queued. The write starts after the settle delay, so leaving the Agent view
@@ -471,9 +483,17 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   a reconnect brings the text back and switching to another conversation and back recovers each one.
   The app uses IndexedDB when available and migrates earlier local drafts after the database commits.
   A storage failure appears in the Agent view so you can retry opening the saved draft.
-  They are written shortly after typing and when the app goes to the background, never focus the
-  field or open the keyboard on restore, hold at most the 50 most recent drafts for 30 days, are not
-  shared between devices, and are removed when the message is sent or the field is emptied. An
+  Drafts have no application-level text size ceiling. They are written shortly after typing and when
+  the app goes to the background, and a paste is staged at once so a reload right after it keeps the
+  text. Actual device quota or a sudden app termination before an asynchronous write completes can
+  still prevent persistence; a write failure keeps the latest in-page text and shows a native warning.
+  The final streamed submit waits for the durable receipt transaction and rechecks the draft and
+  binding afterwards. Drafts never focus the field or open the keyboard on restore. Text and
+  attachments are retained for 30 days and at most the 50 most recent drafts, are not shared between
+  devices, and are removed when the message is confirmed or the field is emptied. Expiry or eviction
+  of the text does not resolve an uncertain transfer: only its bounded receipt (no prompt text or
+  attachment paths) remains until verified settlement or deliberate native recovery. Any newly typed
+  text remains held without being cleared by that earlier transfer's settlement. An
   uploaded file keeps its `[Image #n]` token with its host path; a host that cleans `/tmp` may no
   longer have the file. A prompt recalled with Up or Down is not stored until it is edited.
   Send is a 44 px disc outside the message field, to its trailing side, as in WhatsApp; attach, the terminal, the mode switch and,
@@ -554,16 +574,29 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   the file, and numbering restarts with each draft. On send each token becomes the
   shell-quoted host path the upload returned, so the agent reads the file by its path (typed
   text, not an attachment drop: the agent decides whether to open it). The expanded text is
-  what must fit the send limit below; Send is disabled while an upload runs. Pasting
+  what is sent; Send is disabled while an upload runs. Pasting
   text is unchanged. On desktop builds the webview must deliver HTML drops: where the shell
   swallows file drops, use the paperclip.
 - A **Terminal** button beside the paperclip runs one command in a new terminal tab (see
   [Run a command in a new terminal tab](#run-a-command-in-a-new-terminal-tab)). Its panel takes
   the upload options panel's slot, so opening one closes the other, and opening it closes the paperclip menu, and it never reads or writes the draft.
-- A message may be longer than a screen. Up to 4,096 bytes it is sent as before; on tmux a
-  longer one (up to 65,536 bytes) goes as one guarded paste and one Enter, so it is one
-  message and never several turns. Past the bound, or on a guarded Herdr pane (4,096
-  bytes), Send is disabled and the note names the limit; edit the native draft here.
+- A message may be longer than a screen. A prompt up to 65,536 bytes on tmux uses the
+  existing bounded send. To send a larger Claude Code or Codex draft, the Agent view
+  must prove the agent's empty normal editor: it stages UTF-8 chunks under the original
+  receipt, then rechecks the editor at logical End and pastes once with one Enter.
+  Cancel prompt transfer is available until the final paste. The draft stays in the
+  composer until the current conversation or queue confirms the exact staged digest.
+  If Codex reports a length refusal, the native status names its limit. A separately
+  confirmed **Discard current agent input** removes whatever occupies the verified
+  Codex editor (an equal character count does not establish its hidden contents).
+  The composer keeps the draft and attachments. Only a fresh, positively verified
+  empty editor clears its matching accepted transfer receipt; no automatic Send follows.
+  An unverified or already
+  partially mirrored editor keeps the draft natively; no blind resend occurs.
+  Streaming requires an observable bracketed-paste mode (verified on tmux 3.8;
+  tmux 3.4 cannot report it). If the pane cannot prove that mode, the native draft
+  stays intact and no staging or editor input occurs. Herdr, Zellij and other
+  agent runtimes retain their existing delivery limits.
 
 ### HTML in messages
 

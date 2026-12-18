@@ -68,6 +68,34 @@ resent. A prompt of at most 4,096 bytes is still `send`, a longer one is refused
 `send` itself, and a guarded Herdr pane has no paste buffer and refuses the kind.
 Unsupported and oversized drafts retain Stage.
 
+For a larger native Agent view prompt to Claude Code or Codex on tmux, `stage_prompt`
+carries one nonempty bounded UTF-8 chunk (up to 4 KiB) and marks the first chunk with
+`start`; the last chunk seals the stage and returns its SHA-256 before any commit. Each operation must advance the same receipt/source; other input refuses
+while staging. No bytes reach the editor before `commit_prompt`. Commit checks
+the visible normal empty editor and its exact caret at logical End, then issues one
+bracketed paste and one Enter. `cancel_prompt`, release, rebind, known destination
+changes and synchronized pre-dispatch abandonment delete the owned buffer.
+A lost stream after an uncertain write is never reused to guess cleanup or retry;
+its private buffer may remain, as with an interrupted ordinary long paste.
+The final reply carries the SHA-256 of the staged UTF-8 chunks. The native composer
+keeps the full draft until the current verified conversation adds that exact digest
+after its original frontier, or the current queue adds it; host Enter alone is not
+agent acceptance. It never automatically replays a possible submission. There is no fixed aggregate app ceiling for this staged path; the
+terminal runtime, available storage and agent context window still apply.
+
+After an acknowledged oversized Codex prompt is refused by the agent, the
+composer offers **Discard current agent input** separately from Send. The native
+draft is retained, and the second confirmation explicitly authorizes discarding
+whatever currently occupies the same editor; equal-sized opaque paste tokens do
+not identify their hidden text. The `discard_rejected_codex_input` tmux operation
+compares the full fresh viewport and caret with that confirmation, proves the
+styled refusal and idle editor, moves to End, proves the same styled screen and
+end caret again, and issues exactly one Ctrl+U. Only a positive readback of the
+normal faint empty editor permits removal of the exact matching accepted durable
+receipt while retaining its text and attachments. A changed screen, target, stale
+marker or uncertain result remains blocked; there is no retry or submission. This is not the generic
+multi-line clear command and is unavailable on other backends.
+
 Text containing LF or TAB instead uses native tmux `paste-buffer -p -r -d`,
 followed by one fixed CR outside any paste brackets. `-r` preserves LF; this
 differs intentionally from ordinary xterm paste's LF/CRLF-to-CR normalization.

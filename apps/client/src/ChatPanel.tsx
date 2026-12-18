@@ -525,6 +525,14 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // Away from the newest page (after Jump to start), the newest messages have to be read back first.
   function jumpToLatest() {if (historyRef.current.newer) {scrollTo.current = 'bottom'; void read(true);} else scrollToLatest();}
   useEffect(() => {if (following && atLatestRef.current && !historyRef.current.newer) scrollToLatest();}, [following,messages]);
+  // Draft hydration and composer growth can resize the viewport without changing its messages.
+  useEffect(() => {
+    const list=messageList.current;
+    if(!timeline||!following||!shown||!list||typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(()=>{if(atLatestRef.current&&!historyRef.current.newer)scrollToLatest();});
+    observer.observe(list);
+    return ()=>observer.disconnect();
+  }, [timeline,following,shown]);
   const autoRead = useRef(() => {});
   autoRead.current = () => {void read(false,true);};
   // A bound conversation streams over one channel while it can; polling only fills in when it cannot.

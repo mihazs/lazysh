@@ -12,6 +12,7 @@ export type AgentSession = {
   paneId: string | null;
   /** The tmux or rmux server `paneId` belongs to, as `tmux:<label>` or `rmux:<label>`; from a companion that records it. */
   paneServer?: string;
+  paneServerInstance?: string;
   eventCount: number;
   /** What a needs-attention report waits for, and since when; from a companion that records it. */
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
@@ -66,10 +67,11 @@ export function parseSnapshot(value: unknown): AgentSession[] {
       || (row.background !== undefined && !validBackground(row.background))) throw new LocalUiError('agentsInvalidSession');
     // A title is a convenience: an unusable one is dropped, never a reason to reject the report.
     // A model is a convenience too: anything but a short identifier is dropped.
-    const {title, model, liveProcess, ...report} = row;
+    const {title, model, liveProcess, paneServerInstance, ...report} = row;
+    const instance=typeof paneServerInstance==='string' && /^[0-9a-f]{64}$/.test(paneServerInstance) && typeof row.paneServer==='string' && row.paneServer.startsWith('tmux:')?paneServerInstance:undefined;
     const clean = cleanTitle(title);
     const label = typeof model === 'string' && /^[\w.:/ -]{1,64}$/.test(model) ? model : undefined;
-    return {...report, ...(clean === undefined ? {} : {title: clean}), ...(label === undefined ? {} : {model: label}), ...(liveProcess === true ? {liveProcess} : {})} as AgentSession;
+    return {...report,...instance&&{paneServerInstance:instance}, ...(clean === undefined ? {} : {title: clean}), ...(label === undefined ? {} : {model: label}), ...(liveProcess === true ? {liveProcess} : {})} as AgentSession;
   });
 }
 

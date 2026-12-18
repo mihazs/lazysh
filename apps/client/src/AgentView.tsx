@@ -6,6 +6,7 @@ import {draftKey,readDraft,saveDraft} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
+import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
 import {AgentLaunch,AgentLaunchFlow,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type OpenTerminal} from './HerdrWorkspaceCreateDialog';
@@ -75,7 +76,7 @@ function recheckDraft(binding: Binding, scope: string | undefined, observed?: st
 }
 /** The program a tmux pane runs while its agent has not reported yet (`#{pane_current_command}`, as the host reads it), by the agent whose dialogs the card reads. */
 const paneAgents: Readonly<Record<string, string>> = {claude: 'Claude Code', codex: 'Codex'};
-const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId && left.report?.paneServer === right.report?.paneServer;
+const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.reference===right.reference && left.transcriptSessionId===right.transcriptSessionId && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId && left.report?.paneServer === right.report?.paneServer;
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes unconfirmed input; native actions use the bound or reviewed launch path. */
@@ -120,10 +121,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [submission,setSubmission] = useState(0);
   const [statusSlot,setStatusSlot] = useState<HTMLElement|null>(null);
   const [childOpen,setChildOpen]=useState(false);
-  const trackPrompts = useCallback((next:string[],queued:string[])=>{
-    setPrompts(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
-    setQueuedPrompts(previous=>JSON.stringify(previous)===JSON.stringify(queued)?previous:queued);
-  },[]);
+  const [digestState,setDigestState]=useState<{owner:string;value:PromptDigests}>();
   const trackUsage = useCallback((next?:Record<string,number|string>)=>setUsage(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next),[]);
   // Guarded Herdr follows this display's pane; stock Herdr follows the server's shared focus.
   const navigation=useHerdrNavigation({sessionId,herdrSession,visible:shown && !!herdrSession,intervalMs:3000,clientFocus:'verified'});
@@ -346,6 +344,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // A reader that goes unknown for a moment (view hidden, Herdr unreachable) keeps its position and draft but stays hidden.
   const held=manual ?? linkedKept;
   const kept=held?.conversation ?? retained.current?.conversation;
+  const digestOwner=JSON.stringify([sessionId,kept?.agent,kept?.path,kept?.reference,kept?.transcriptSessionId,kept?.report?.sessionId,kept?.report?.paneId,kept?.herdr]);
+  const trackPrompts = useCallback((next:string[],queued:string[],digests:PromptDigests)=>{
+    setPrompts(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
+    setQueuedPrompts(previous=>JSON.stringify(previous)===JSON.stringify(queued)?previous:queued);
+    setDigestState(previous=>previous?.owner===digestOwner&&JSON.stringify(previous.value)===JSON.stringify(digests)?previous:{owner:digestOwner,value:digests});
+  },[digestOwner]);
+  const promptDigests=digestState?.owner===digestOwner?digestState.value:noPromptDigests;
+
   const names = useNames(hostKey ?? sessionId);
   const named = row ? names[reportKey(row)] ?? row.title : undefined;
   const place = row ? [row.agent, row.project && pathBasename(row.project)].filter(Boolean).join(' · ') : undefined;
@@ -394,7 +400,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const zellij = zellijSession ? zellijPane(row?.paneId) : undefined;
   // OpenCode takes its prompt as a paste and its Stop as two Escapes, and only through tmux: nothing else has been checked against it.
   const guarded = !!kept && (!rmux || (!selected && paneAgents[paneCommand ?? '']===row?.agent && (kept.agent === 'claude' || kept.agent === 'codex'))) && (kept.agent !== 'opencode' || (tmux && terminalInput?.backend === 'tmux'));
-  const proof:ComposerProof|undefined = !guarded ? undefined : followsTmuxPane && !selected && row?.paneId ? {kind:rmux?'rmux':'tmux',paneId:row.paneId}
+  const proof:ComposerProof|undefined = !guarded ? undefined : followsTmuxPane && !selected && row?.paneId ? {kind:rmux?'rmux':'tmux',paneId:row.paneId,...row.paneServerInstance&&{serverInstance:row.paneServerInstance}}
     : zellij && zellij.session === zellijSession && sessions.filter(session => session.paneId === row?.paneId).length === 1 ? {kind:'zellij',session:zellij.session,pane:zellij.pane}
     : isLinked && selected?.conversation.herdr ? {kind:'herdr',pane:selected.conversation.herdr.paneId,terminal:selected.conversation.herdr.terminalId} : undefined;
   // A picked conversation has no destination to confirm under Herdr; under Zellij it takes input only through its own report's pane.
@@ -655,7 +661,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
-      rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts}
+      rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
       onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
       cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={rmuxFamily ? undefined : onShowTerminal}
       quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking ? undefined : paneScreen} />}

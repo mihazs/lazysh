@@ -30,8 +30,11 @@ export type AgentViewOptions={
   /** The pane redraws this many ms after a key (a slow link), not at once. */
   slow?:number;
   quickOutput?:{receipt:string;text:string;truncated:boolean};
+  echoStream?:boolean;
+  /** Hold the host's final acknowledgement while the browser reloads. */
+  commitDelay?:number;
 };
-declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** Quick-command calls. The run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
+declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** Quick-command calls. The run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];watchReady:boolean;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -40,10 +43,11 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
   await page.addInitScript(({snapshot,bound,reference,options,opencodeDiscovery,opencodePage,opencodeSession})=>{
     const agent=options.agent??'claude',opencode=agent==='opencode';
     const rule='─'.repeat(30);
-    const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
+    const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:agent==='codex'?['',rule,`› ${text||'\x1b[2mAsk Codex to do anything\x1b[0m'}`,rule,'  gpt-5.4 default · /owned','  ← for agents · ? for shortcuts']:['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
-    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
-    let connections=0,pageReads=0;
+    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],watchReady:false,screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
+    let connections=0,pageReads=0,staged:string|undefined,watchSequence=0,stagedSealed=false;
+    const digestOf=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),byte=>byte.toString(16).padStart(2,'0')).join('');
     // Keep the top bar so the same header shows on a phone and on the desktop project.
     localStorage.setItem('lazysh.show-top-bar.v1','true');
     if(options.theme)localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,appTheme:options.theme}));
@@ -65,7 +69,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           return {sessionId:session};
         }
         case 'tmux_chat':{
-          const action=args.action as {kind:string;operation?:number;input?:{kind:string;text?:string}};
+          const action=args.action as {kind:string;operation?:number;input?:{kind:string;text?:string;start?:boolean;last?:boolean}};
           window.agentViewDesign.inputs.push(action);
           window.agentViewDesign.onAction?.(action);
           if(action.kind==='input' && options.box!==undefined){
@@ -73,6 +77,28 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
             if(action.input?.kind==='clear_input')redraw(options.suggestion??'');
             // Text typed into the box replaces the suggestion it shows.
             if(action.input?.kind==='insert')redraw((design.box===options.suggestion?'':design.box)+action.input.text);
+            if(action.input?.kind==='stage_prompt'){
+              if(action.input.start!==(staged===undefined)||stagedSealed)throw {kind:'tmux_chat_stale'};
+              staged=(staged??'')+action.input.text;
+              if(options.slow)await new Promise(resolve=>setTimeout(resolve,options.slow));
+              if(action.input.last){stagedSealed=true;return {kind:'delivered',nextOperation:action.operation!+1,stagedSha256:await digestOf(staged)};}
+            }
+            if(action.input?.kind==='commit_prompt'){
+              const completed=staged,wasSealed=stagedSealed;staged=undefined;stagedSealed=false;
+              if(completed===undefined||!wasSealed||design.box)throw {kind:'tmux_chat_screen'};
+              const promptSha256=await digestOf(completed);
+              design.submitted.push(completed);redraw('');
+              if(options.echoStream){
+                // The companion keeps its display pages bounded; the digest names the entire persisted prompt.
+                const display=completed.length>200_000?`${completed.slice(0,200_000)}\n… [more bytes not shown]`:completed;
+                const message={id:`owned-stream-${design.submitted.length}`,role:'user',promptSha256,blocks:[{type:'text',text:display}]};
+                options.messages.push(message);
+                if(watchSequence)design.emit({type:'delta',gen:1,seq:++watchSequence,upserts:[{id:message.id,rev:1,message}],drops:[]});
+              }
+              if(options.commitDelay)await new Promise(resolve=>setTimeout(resolve,options.commitDelay));
+              return {kind:'delivered',nextOperation:action.operation!+1,promptSha256};
+            }
+            if(action.input?.kind==='cancel_prompt'){staged=undefined;stagedSealed=false;}
             if(action.input?.kind==='submit_mirrored_prompt'){
               if(action.input.text!==design.box)throw {kind:'tmux_chat_screen',message:'Owned fixture changed'};
               design.submitted.push(design.box);redraw('');
@@ -81,7 +107,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           }
           if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'}};
           if(action.kind==='bind')return bound;
-          if(action.kind==='release')return {kind:'released'};
+          if(action.kind==='release'){staged=undefined;stagedSealed=false;return {kind:'released'};}
           return {kind:'delivered',nextOperation:action.operation!+1};
         }
         case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
@@ -115,7 +141,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
             return id;
           }
           window.agentViewDesign.emit=emit;
-          setTimeout(()=>{emit({type:'hello',protocol:1,agent});emit({type:'snapshot',gen:1,seq:1,entries:options.messages.map(message=>({id:(message as {id:string}).id,rev:1,message})),...(options.work?{work:options.work}:{}),...(options.activity?{activity:options.activity}:{}),session:options.session});});
+          setTimeout(()=>{emit({type:'hello',protocol:1,agent});watchSequence=1;emit({type:'snapshot',gen:1,seq:1,entries:options.messages.map(message=>({id:(message as {id:string}).id,rev:1,message})),...(options.work?{work:options.work}:{}),...(options.activity?{activity:options.activity}:{}),session:options.session});design.watchReady=true;});
           return 'watch-1';
         }
         case 'multiplexer_tree':return {tmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'tmux',version:'3.4',support:'full',missing:[]}],sessions:[]};
@@ -126,12 +152,42 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
     };
   },{snapshot:tmuxChatSnapshot,bound:tmuxChatBound,reference,options,opencodeDiscovery,opencodePage,opencodeSession});
   await page.goto('/');
-  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
-  // A phone has no tab strip: the restored session is the one shown.
-  await page.getByRole('tab',{name:options.local?'Local terminal / work':'Fixture / work',exact:true}).click({timeout:2000}).catch(()=>undefined);
-  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
-  const agent=page.getByRole('region',{name:'Agent view',exact:true}).and(page.locator(':visible'));
+  const agent=await restoreAgentView(page,options);
   // A conversation with messages has turns; an empty one has its timeline and the composer.
   await expect(options.messages.length?agent.getByRole('region',{name:'Turn',exact:true}).first():agent.getByRole('textbox',{name:'Draft for this terminal'})).toBeVisible();
   return agent;
+}
+
+/** Restore the fixture's saved tmux workspace after opening or reloading the app. */
+export async function restoreAgentView(page:Page,options?:AgentViewOptions):Promise<Locator>{
+  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  // A phone has no tab strip: the restored session is the one shown.
+  await page.getByRole('tab',{name:options?.local?'Local terminal / work':'Fixture / work',exact:true}).click({timeout:2000}).catch(()=>undefined);
+  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+  return page.getByRole('region',{name:'Agent view',exact:true}).and(page.locator(':visible'));
+}
+
+/** Paste through the actual browser clipboard, including text larger than a normal terminal write. */
+export async function pasteAgentDraft(page:Page,field:Locator,text:string) {
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await page.evaluate(value=>navigator.clipboard.writeText(value),text);
+  await field.press('Control+V');
+  await expect.poll(async()=> (await field.inputValue()).length,{timeout:15000}).toBe(text.length);
+}
+
+/** Reads committed storage rather than the editor's optimistic memory. */
+export function persistedAgentDraft(page:Page,text:string) {
+  return page.evaluate(value=>new Promise<{phase?:string;sha256?:string}|undefined>((resolve,reject)=>{
+    const open=indexedDB.open('lazysh-agent-drafts-v1',1);
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const transaction=db.transaction('drafts','readonly');
+      const request=transaction.objectStore('drafts').get('state');
+      let row:{text:string;streamReceipt?:{phase:string;sha256:string}}|undefined;
+      request.onsuccess=()=>{row=Object.values(request.result??{}).find(item=>(item as {text:string}).text===value) as typeof row;};
+      transaction.onabort=()=>{db.close();reject(transaction.error);};
+      transaction.oncomplete=()=>{db.close();resolve(row?row.streamReceipt??{}:undefined);};
+    };
+  }),text);
 }
