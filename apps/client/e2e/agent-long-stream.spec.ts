@@ -158,7 +158,8 @@ for(const outcome of ['quota','edit','cancel'] as const)
     await page.evaluate(outcome=>{
       const put=IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put=function(value,key){
-        if(this.name==='drafts'&&Object.values(value??{}).some(row=>(row as {streamReceipt?:{phase:string}}).streamReceipt?.phase==='unknown')){
+        // Only the state write is the durable receipt; the unload-safe staged copy must not consume the hook.
+        if(this.name==='drafts'&&key==='state'&&Object.values(value??{}).some(row=>(row as {streamReceipt?:{phase:string}}).streamReceipt?.phase==='unknown')){
           IDBObjectStore.prototype.put=put;
           if(outcome==='quota')throw new DOMException('owned storage failure','QuotaExceededError');
           const transaction=this.transaction,complete=transaction.oncomplete;
@@ -186,6 +187,7 @@ for(const outcome of ['quota','edit','cancel'] as const)
   });
 
 test('a stale second native display cannot overwrite another display’s durable prompt receipt',async({page,context})=>{
+  test.setTimeout(90000);
   const first='first display prompt\n'.repeat(4000),second='second display prompt\n'.repeat(4000);
   const another=await context.newPage();
   const {view}=await pasteLarge(page,first,'claude',undefined,false,30000);

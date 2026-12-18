@@ -47,6 +47,12 @@ function heldMetadata(at:number,receipt:StoredStreamReceipt|undefined):Stored|un
   if(receipt)return {text:'',attachments:[],at,streamReceipt:receipt.phase==='unverified'?receipt:{...receipt,edited:true}};
 }
 
+/** Which transfer a stored draft is held by: its receipt id, 'unverified' for unreadable evidence, null for none. */
+function receiptRef(value:unknown):string|null {
+  const receipt=parseStreamReceipt((value as {streamReceipt?:unknown}|null|undefined)?.streamReceipt);
+  return receipt?receipt.phase==='unverified'?'unverified':receipt.id:null;
+}
+
 function entry(value:unknown):Stored|undefined {
   if(!value || typeof value!=='object')return undefined;
   const row=value as Record<string,unknown>;
@@ -95,7 +101,12 @@ function updateDatabase(db:IDBDatabase,update:(saved:unknown,staged:Staged)=>Rec
     request.onsuccess=()=>{
       try {
         const staged=new Map<string,Stored|null>();
-        for(const {key,row} of rows.result as {key:string;row:unknown}[]){const saved=row===null?null:entry(row);if(saved!==undefined)staged.set(key,saved);}
+        const state=request.result as Record<string,unknown>|undefined;
+        for(const {key,row,base} of rows.result as {key:string;row:unknown;base?:string|null}[]){
+          // A write staged against another receipt than the saved one (a stale display) must not replace it.
+          if(base!==undefined&&![base,receiptRef(row)].includes(receiptRef(state?.[key])))continue;
+          const saved=row===null?null:entry(row);if(saved!==undefined)staged.set(key,saved);
+        }
         next=update(request.result,staged);store.put(next,'state');
         for(const key of staged.keys())store.delete(stagedPrefix+key);
         // Initiate commit while this page can still process requests.
@@ -112,7 +123,7 @@ function stage(db:IDBDatabase,changes:Staged) {
   if(!fresh.length)return;
   try {
     const transaction=db.transaction(storeName,'readwrite'),store=transaction.objectStore(storeName);
-    for(const [key,row] of fresh){store.put({key,row},stagedPrefix+key);staging.set(key,row);}
+    for(const [key,row] of fresh){store.put({key,row,base:receiptRef(memory[key])},stagedPrefix+key);staging.set(key,row);}
     transaction.commit?.();
   }catch {/* The write below still runs. */}
 }
