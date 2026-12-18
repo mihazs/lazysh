@@ -89,10 +89,10 @@ test('a workflow counts from its own start, not the session start, and a stopped
 });
 
 // The badge lists ended runs next to a live one, so a running workflow rides along.
-const explore=async(page:Page,workflow:{name?:string},state:string)=>{
+const explore=async(page:Page,workflow:{name?:string},state:string,extra:object={})=>{
   const now=Date.now();
   const live={...work('running')[0],id:'w0',title:'live-run',workflow:{...work('running')[0].workflow,name:'live-run'}};
-  await openAgentWork(page,messages,{work:[live,{id:'w1',kind:'workflow',title:'recorded',state,events:[],startedAt:new Date(now-120000).toISOString(),endedAt:new Date(now-30000).toISOString(),workflow}]});
+  await openAgentWork(page,messages,{work:[live,{id:'w1',kind:'workflow',title:'recorded',state,events:[],startedAt:new Date(now-120000).toISOString(),endedAt:new Date(now-30000).toISOString(),workflow,...extra}]});
   await badge(page).click();
   await page.getByRole('region',{name:'Background work'}).getByRole('button',{name:new RegExp(workflow.name!)}).click();
   await expect(page.getByRole('button',{name:'Back to the conversation'})).toBeVisible();
@@ -106,6 +106,12 @@ test('a recorded failed run shows its script, arguments, error, retries and the 
   await page.getByRole('button',{name:/^Fix/}).click();
   await expect(page.getByText('ENOTFOUND api.example.com')).toBeVisible();
   await expect(page.getByText('Attempt 2')).toBeVisible();
+});
+
+test('a resumed run shows its run id, its start time of day and the run it continues',async({page})=>{
+  await explore(page,failedRun,'failed',{runId:'wf_new-1',resumedFromRunId:'wf_old-1'});
+  await expect(page.getByText(/^Run wf_new-1 · Started \d{1,2}:\d\d/)).toBeVisible();
+  await expect(page.getByText('Resumed from wf_old-1')).toBeVisible();
 });
 
 test('a recorded stopped run lists its phases and its failed agents',async({page})=>{
