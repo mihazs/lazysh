@@ -11,6 +11,7 @@ import {SideMenuChoices} from './SideMenuChoices';
 import {useSideMenuGestures} from './useSideMenuGestures';
 import {useShowActionBar, useShowTopBar, useSideMenuMode, useTouchScreen} from './sideMenuMode';
 import WorkspaceSessions from './WorkspaceSessions';
+import PhoneActiveSessions from './PhoneActiveSessions';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import {formatNumber, t, useUi} from './i18n/core';
 import {appVersion} from './version';
@@ -2985,9 +2986,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                 <i />{t("appUTF8")}<i />{terminalEngineName(active.selection.id)}<i />{t("appXterm256color")}</span>
             </footer>
           </>
-        ) : !wideSidebar && (!loaded || hosts.length>0) ? (
+        ) : !wideSidebar && (!loaded || hosts.length>0 || sessions.some(session=>session.connected)) ? (
           <section className="phone-home" aria-labelledby="phone-home-title" hidden={sidebar}>
             {firstRunCard}
+            <PhoneActiveSessions sessions={sessions} onChoose={chooseLiveSession}/>
             <div className="phone-home-heading"><h1 id="phone-home-title">{t('homeSavedConnections')}</h1>
               <button type="button" className="subtle-button" disabled={!native} onClick={()=>setEditor('new')}><Plus size={16} aria-hidden="true"/>{t('appAddHost')}</button></div>
             {!loaded ? <p role="status">{t('appLoadingHosts')}</p> : <ul className="phone-home-hosts">{hosts.map(host=><li key={host.id}>
@@ -3131,6 +3133,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <div className="session-switcher" data-layout={sessionLayout}>
           {sessions.map(session=><button className="session-choice" key={session.id} type="button" aria-current={session.id === activeId ? "true" : undefined} onClick={()=>{setActiveId(session.id);setSwitcher(false);setView('terminal');}}><span className="session-choice-name">{session.name}</span><span className="session-choice-destination">{session.destination}</span></button>)}
           <p>{t("sessionCount", {count: sessions.length})}</p>
+          {!wideSidebar && active && <button className="session-home-choice" type="button" onClick={()=>{setActiveId(null);setSwitcher(false);setView('terminal');setSidebar(false);}}><span>{t('homeShowHome')}</span></button>}
           {!sessions.length && <p>{t("appNoTerminalSessionsAreOpen")}</p>}
         </div>
       </Dialog>}
