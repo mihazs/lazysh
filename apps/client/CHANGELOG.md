@@ -1,5 +1,41 @@
 # @lazysh/client
 
+## 2.52.0
+
+### Minor Changes
+
+- feat(agents): navigate Claude Settings tabs in Agent view ([#5121](https://github.com/mihazs/lazysh/pull/5121))
+
+  <details><summary>Details</summary>
+
+  Open and close native Status, Config, Usage, and Stats views in a guarded tmux session. Each tab move verifies the current pane before sending the next key.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): open fresh Claude Code conversations in Agent view before the first prompt ([#5121](https://github.com/mihazs/lazysh/pull/5121))
+
+  <details><summary>Details</summary>
+
+  A verified Claude Code startup report in a Linux tmux pane opens an empty conversation with an editable draft. Send checks the live pane and Claude editor, and the first reply appears in the same Agent view.
+
+  </details>
+- fix(agents): choose Claude’s first-run theme in managed Herdr Agent view ([#5121](https://github.com/mihazs/lazysh/pull/5121))
+
+  <details><summary>Details</summary>
+
+  Agent view can select a theme in a verified fresh Claude Code pane before the conversation exists. The running managed Herdr guard checks the complete screen and the current process before moving the highlight or confirming the choice.
+
+  </details>
+- fix(agents): recover a mirrored Claude draft without opening Terminal ([#5121](https://github.com/mihazs/lazysh/pull/5121))
+
+  <details><summary>Details</summary>
+
+  When the exact editor text cannot be proved, a separately confirmed native action discards the current Claude editor while preserving the full Agent draft. Each clear step must prove the same normal editor and strictly shrinking visible content; a new Send is required after a verified empty editor.
+
+  </details>
+
 ## 2.51.0
 
 ### Minor Changes
