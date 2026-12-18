@@ -133,6 +133,208 @@ pub fn claude_mirrored_layout(
     )
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeEditorWindow {
+    top: usize,
+    above: usize,
+    total: usize,
+    geometry: (usize, usize),
+    mode: String,
+    body: Vec<String>,
+    pub caret: EditorCell,
+}
+
+impl ClaudeEditorWindow {
+    pub fn last_row(&self) -> usize {
+        self.total - 1
+    }
+
+    fn span(&self) -> std::ops::Range<usize> {
+        self.above..self.above + self.body.len()
+    }
+}
+
+fn rule_hidden(row: &str, width: usize, direction: char) -> Option<usize> {
+    if row.chars().count() != width {
+        return None;
+    }
+    if row.chars().all(|character| character == '─') {
+        return Some(0);
+    }
+    let (before, suffix) = row.split_once(' ')?;
+    let suffix = suffix.strip_prefix(direction)?.strip_prefix(' ')?;
+    let (count, after) = suffix.split_once(" more ")?;
+    if before != "───" || after.is_empty() || !after.chars().all(|character| character == '─')
+    {
+        return None;
+    }
+    let hidden: usize = count.parse().ok()?;
+    (hidden > 0 && hidden.to_string() == count).then_some(hidden)
+}
+
+/// The screen shape and the inverse virtual caret every Claude editor proof starts from.
+fn editor_caret_visible(
+    rows: &[String],
+    ink: &[String],
+    inverse_cells: &[(usize, usize)],
+    caret: VirtualCaret,
+) -> Option<()> {
+    use crate::terminal_ink::{SCREEN_COLUMNS, SCREEN_ROWS};
+    if !(24..=SCREEN_COLUMNS).contains(&caret.width)
+        || caret.height > SCREEN_ROWS
+        || caret.y == 0
+        || caret.y.checked_add(2)? >= caret.height
+        || rows.len() != caret.height
+        || ink.len() != caret.height
+        || inverse_cells != [(caret.x, caret.y)]
+        || !(2..caret.width).contains(&caret.x)
+    {
+        return None;
+    }
+    Some(())
+}
+
+/// Read one coherent editor window. Initial observations must also match the exact renderer rows.
+/// The screen and its cursor are evidence only and do not authorize reading or writing a pane.
+pub fn claude_editor_window(
+    rows: &[String],
+    ink: &[String],
+    inverse_cells: &[(usize, usize)],
+    seen: Option<&[String]>,
+    caret: VirtualCaret,
+) -> Option<ClaudeEditorWindow> {
+    use crate::terminal_ink::SCREEN_ROWS;
+    editor_caret_visible(rows, ink, inverse_cells, caret)?;
+    let (first, above) = rows[..caret.y]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(y, row)| Some((y, rule_hidden(row, caret.width, '↑')?)))?;
+    let (last, below) = rows
+        .iter()
+        .enumerate()
+        .skip(caret.y + 1)
+        .find_map(|(y, row)| Some((y, rule_hidden(row, caret.width, '↓')?)))?;
+    let top = first + 1;
+    let total = above.checked_add(last - top)?.checked_add(below)?;
+    if total > SCREEN_ROWS {
+        return None;
+    }
+    let normalize = |row: &String| row.trim_end().replace('\u{a0}', " ");
+    let mut body = Vec::with_capacity(last - top);
+    for y in top..last {
+        let normalized = normalize(&rows[y]);
+        let row = normalized.strip_prefix(if y == top && above == 0 { "❯ " } else { "  " })?;
+        let styles = ink[y].as_bytes().get(2..)?;
+        if row.is_empty()
+            || row.len() > caret.width - 2
+            || !row.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+            || styles.len() != row.len()
+            || row
+                .bytes()
+                .zip(styles)
+                .any(|(character, style)| *style != if character == b' ' { b' ' } else { b't' })
+        {
+            return None;
+        }
+        body.push(row.to_owned());
+    }
+    if !idle_footer(rows, last) {
+        return None;
+    }
+    let mode = rows[last + 1..]
+        .iter()
+        .find(|row| !row.trim().is_empty())?
+        .trim();
+    if let Some(seen) = seen {
+        if !visible_block_once(rows, seen, first, last + 2) {
+            return None;
+        }
+    }
+    Some(ClaudeEditorWindow {
+        top,
+        above,
+        total,
+        geometry: (caret.width, caret.height),
+        mode: mode.to_owned(),
+        body,
+        caret: EditorCell {
+            x: caret.x,
+            y: above + caret.y - top,
+        },
+    })
+}
+
+/// Collect checked display rows as the same clipped viewport moves. A complete projection
+/// still needs proof of the logical caret boundaries and restoration of the original editor.
+pub struct ClaudeClippedReadback {
+    initial: ClaudeEditorWindow,
+    previous: std::ops::Range<usize>,
+    observed: Vec<Option<String>>,
+}
+
+impl ClaudeClippedReadback {
+    pub fn new(initial: ClaudeEditorWindow) -> Option<Self> {
+        if initial.total == initial.body.len() {
+            return None;
+        }
+        let previous = initial.span();
+        let mut observed = vec![None; initial.total];
+        for (index, row) in previous.clone().zip(&initial.body) {
+            observed[index] = Some(row.clone());
+        }
+        Some(Self {
+            initial,
+            previous,
+            observed,
+        })
+    }
+
+    fn same_editor(&self, frame: &ClaudeEditorWindow) -> bool {
+        frame.geometry == self.initial.geometry
+            && frame.total == self.initial.total
+            && frame.mode == self.initial.mode
+    }
+
+    pub fn observe(&mut self, frame: &ClaudeEditorWindow) -> Option<()> {
+        let range = frame.span();
+        if !self.same_editor(frame)
+            || range.start >= self.previous.end
+            || range.end <= self.previous.start
+            || range
+                .clone()
+                .zip(&frame.body)
+                .any(|(index, row)| self.observed[index].as_ref().is_some_and(|old| old != row))
+        {
+            return None;
+        }
+        for (index, row) in range.clone().zip(&frame.body) {
+            self.observed[index] = Some(row.clone());
+        }
+        self.previous = range;
+        Some(())
+    }
+
+    /// After collection, a logical movement can jump between disjoint viewports.
+    /// Every newly shown row must still match its independently collected row.
+    pub fn matches(&self, frame: &ClaudeEditorWindow) -> bool {
+        self.same_editor(frame)
+            && frame
+                .span()
+                .zip(&frame.body)
+                .all(|(index, row)| self.observed[index].as_ref() == Some(row))
+    }
+
+    pub fn layout(&self, expected: &str) -> Option<VisibleMirrorLayout> {
+        let rows = self
+            .observed
+            .iter()
+            .map(Option::as_deref)
+            .collect::<Option<Vec<_>>>()?;
+        visible_mirror_layout(&rows, 0, self.initial.geometry.0, expected)
+    }
+}
+
 /// The ruled editor, its mode footer and the exact visible block, returning the first rule row and the
 /// editor rows without their two-column prefix (none for an empty draft).
 fn claude_mirrored_frame(
@@ -143,15 +345,18 @@ fn claude_mirrored_frame(
     caret: VirtualCaret,
     expected: &str,
 ) -> Option<(usize, Vec<String>)> {
-    if caret.width < 24
-        || caret.y == 0
-        || caret.y.checked_add(2)? >= caret.height
-        || rows.len() != caret.height
-        || ink.len() != caret.height
-        || inverse_cells != [(caret.x, caret.y)]
-        || !(2..caret.width).contains(&caret.x)
-        || !(4..=caret.height).contains(&seen.len())
-    {
+    if !expected.is_empty() {
+        if expected.trim() != expected
+            || expected.contains("[Pasted ")
+            || expected.contains("[Image ")
+        {
+            return None;
+        }
+        let editor = claude_editor_window(rows, ink, inverse_cells, Some(seen), caret)?;
+        return (editor.total == editor.body.len()).then_some((editor.top - 1, editor.body));
+    }
+    editor_caret_visible(rows, ink, inverse_cells, caret)?;
+    if !(4..=caret.height).contains(&seen.len()) {
         return None;
     }
     let rule = |row: &str| {
@@ -163,39 +368,18 @@ fn claude_mirrored_frame(
         return None;
     }
     let normalize = |row: &String| row.trim_end().replace('\u{a0}', " ");
-    let mut body = Vec::new();
-    if expected.is_empty() {
-        let row = normalize(&rows[caret.y]);
-        let styles = ink[caret.y].as_bytes().get(2..).unwrap_or_default();
-        // A ghost suggestion is not a draft. Its text must be faint; a bare prompt has no ink after the mark.
-        if caret.y != first + 1
-            || (row != "❯"
-                && (!row.starts_with("❯ ")
-                    || styles.is_empty()
-                    || styles.iter().any(|style| !matches!(style, b'f' | b' '))))
-        {
-            return None;
-        }
-    } else if expected.trim() != expected
-        || expected.contains("[Pasted ")
-        || expected.contains("[Image ")
+    let row = normalize(&rows[caret.y]);
+    let styles = ink[caret.y].as_bytes().get(2..).unwrap_or_default();
+    // A ghost suggestion is not a draft. Its text must be faint; a bare prompt has no ink after the mark.
+    if caret.y != first + 1
+        || (row != "❯"
+            && (!row.starts_with("❯ ")
+                || styles.is_empty()
+                || styles.iter().any(|style| !matches!(style, b'f' | b' '))))
     {
         return None;
-    } else {
-        for (offset, row) in rows[first + 1..last].iter().map(normalize).enumerate() {
-            let row = row.strip_prefix(if offset == 0 { "❯ " } else { "  " })?;
-            let styles = ink[first + 1 + offset].as_bytes().get(2..)?;
-            if styles.len() != row.len()
-                || row
-                    .bytes()
-                    .zip(styles)
-                    .any(|(character, style)| *style != if character == b' ' { b' ' } else { b't' })
-            {
-                return None;
-            }
-            body.push(row.to_owned());
-        }
     }
+    let body = Vec::new();
     if !idle_footer(rows, last) {
         return None;
     }
@@ -489,6 +673,85 @@ mod tests {
         assert!(visible_mirror_layout(&rows[..2], 19, 60, &rows.join(" ")).is_none());
         assert!(visible_mirror_layout(&rows, 19, 60, "another visible draft").is_none());
         assert!(visible_mirror_layout(&rows, 19, 53, &rows.join("\n")).is_none());
+    }
+
+    #[test]
+    fn clipped_editor_readback_needs_consistent_contiguous_observations() {
+        use crate::terminal_ink::HostScreen;
+        let width = 28;
+        let ruled = |hidden: usize, direction: char| {
+            if hidden == 0 {
+                return "─".repeat(width);
+            }
+            let prefix = format!("─── {direction} {hidden} more ");
+            format!("{prefix}{}", "─".repeat(width - prefix.chars().count()))
+        };
+        let capture = |above, body: &[&str], below| {
+            let prefix = if above == 0 { "❯ " } else { "  " };
+            let mut rows = vec![
+                ruled(above, '↑'),
+                format!("{prefix}\x1b[7m{}\x1b[27m{}", &body[0][..1], &body[0][1..]),
+            ];
+            rows.extend(body[1..].iter().map(|row| format!("  {row}")));
+            rows.push(ruled(below, '↓'));
+            rows.push("  ⏸ manual mode on".into());
+            rows.resize(6, String::new());
+            HostScreen::parse(&format!("{}\n", rows.join("\n")))
+        };
+        let caret = VirtualCaret {
+            x: 2,
+            y: 1,
+            width,
+            height: 6,
+        };
+        let read = |screen: &HostScreen, seen: Option<&[String]>, caret| {
+            claude_editor_window(
+                &screen.rows,
+                &screen.ink,
+                screen.inverse_cells.as_deref()?,
+                seen,
+                caret,
+            )
+        };
+        let bottom = capture(2, &["charlie", "delta", "echo"], 0);
+        let initial = read(&bottom, Some(&bottom.rows[..]), caret).unwrap();
+        assert_eq!(initial.caret, EditorCell { x: 2, y: 2 });
+        assert!(read(&bottom, Some(&bottom.rows[1..]), caret).is_none());
+        assert!(read(&bottom, None, VirtualCaret { x: 3, ..caret }).is_none());
+        let oversized = capture(999, &["charlie", "delta", "echo"], 0);
+        assert!(read(&oversized, None, caret).is_none());
+        let mut faint = capture(0, &["alpha", "bravo", "charlie"], 2);
+        faint.ink[2].replace_range(2..3, "f");
+        assert!(read(&faint, None, caret).is_none());
+
+        let mut scan = ClaudeClippedReadback::new(initial).unwrap();
+        assert!(scan.layout("alpha\nbravo\ncharlie\ndelta\necho").is_none());
+        let disjoint = capture(0, &["alpha", "bravo"], 3);
+        assert!(scan
+            .observe(&read(&disjoint, None, caret).unwrap())
+            .is_none());
+        let changed = capture(0, &["alpha", "bravo", "swapped"], 2);
+        assert!(scan
+            .observe(&read(&changed, None, caret).unwrap())
+            .is_none());
+        let resized = capture(0, &["alpha", "bravo", "charlie"], 3);
+        assert!(scan
+            .observe(&read(&resized, None, caret).unwrap())
+            .is_none());
+        let top = capture(0, &["alpha", "bravo", "charlie"], 2);
+        let mut switched = read(&top, None, caret).unwrap();
+        switched.mode = "⏸ plan mode on".into();
+        assert!(scan.observe(&switched).is_none());
+        assert!(scan.observe(&read(&top, None, caret).unwrap()).is_some());
+        let hard = scan.layout("alpha\nbravo\ncharlie\ndelta\necho").unwrap();
+        assert_eq!(hard.logical_lines.len(), 5);
+        let soft = scan.layout("alpha bravo charlie  delta echo").unwrap();
+        assert_eq!(soft.logical_lines.len(), 1);
+        assert_eq!(
+            soft.soft_wraps[2],
+            (EditorCell { x: 10, y: 2 }, EditorCell { x: 2, y: 3 })
+        );
+        assert!(scan.layout("alpha bravo skipped delta echo").is_none());
     }
 
     #[test]

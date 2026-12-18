@@ -1,4 +1,4 @@
-//! Synthetic editor in an owned real SSH/tmux pane. No account or provider.
+//! Mirrored editor acceptance through owned SSH/tmux and an isolated Claude fixture.
 use super::*;
 use serde_json::json;
 
@@ -122,6 +122,297 @@ async fn start_editor(
     }
 }
 
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux and Python 3"]
+async fn real_tmux_clipped_mirror_checks_hidden_rows_before_enter() {
+    const UP: &[u8] = b"\x1b[A";
+    const DOWN: &[u8] = b"\x1b[B";
+    let draft = (0..10)
+        .map(|row| format!("owned line {row}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut scan = UP.repeat(9);
+    scan.extend(DOWN.repeat(9));
+    let mut checked = scan.clone();
+    checked.extend(b"\x05\x01");
+    for _ in 0..9 {
+        checked.extend(b"\x1b[A\x05\x01");
+    }
+    checked.extend(DOWN.repeat(9));
+    checked.extend(b"\x05\r");
+    timeout(
+        Duration::from_secs(40),
+        probe(&draft, &draft, &draft, &checked),
+    )
+    .await
+    .unwrap();
+    let changed = draft.replacen("owned line 0", "changed line", 1);
+    timeout(
+        Duration::from_secs(40),
+        probe(&changed, &draft, &draft, &scan),
+    )
+    .await
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux, unshare and Claude Code 2.1.326"]
+async fn real_tmux_clipped_mirror_submits_once_in_pinned_claude() {
+    for (count, case) in [
+        (12, PinnedCase::Exact),
+        (12, PinnedCase::HiddenChange),
+        (24, PinnedCase::Exact),
+        (12, PinnedCase::CompetingEdit),
+    ] {
+        timeout(Duration::from_secs(40), pinned_claude(count, case))
+            .await
+            .expect("bounded pinned Claude fixture");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PinnedCase {
+    Exact,
+    HiddenChange,
+    CompetingEdit,
+}
+
+#[cfg(target_os = "linux")]
+async fn pinned_claude(count: usize, case: PinnedCase) {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let home = f.dir.path().join("claude-home");
+    let project = f.dir.path().join("project");
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&project).unwrap();
+    let version = std::process::Command::new("/usr/bin/unshare")
+        .args(["--user", "--map-root-user", "--net", "/usr/bin/env", "-i"])
+        .arg(format!("HOME={}", home.display()))
+        .args(["PATH=/usr/bin:/bin", "/usr/bin/claude", "--version"])
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout).trim(),
+        "2.1.326 (Claude Code)"
+    );
+    fs::write(
+        home.join(".claude.json"),
+        serde_json::to_vec(&json!({"hasCompletedOnboarding":true,"theme":"dark",
+            "projects":{(project.to_str().unwrap()):{"hasTrustDialogAccepted":true,"hasCompletedProjectOnboarding":true}}})).unwrap(),
+    ).unwrap();
+    let launch = format!(
+        "exec /usr/bin/unshare --user --map-root-user --net /usr/bin/env -i HOME={} PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 ANTHROPIC_AUTH_TOKEN=fixture-only ANTHROPIC_BASE_URL=http://127.0.0.1:9 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 /usr/bin/claude --permission-mode default",
+        quote(home.to_str().unwrap())
+    );
+    assert_eq!(
+        servers.direct(
+            "chat-a",
+            &[
+                "new-session",
+                "-d",
+                "-x",
+                "80",
+                "-y",
+                "24",
+                "-s",
+                "recorded",
+                "-c",
+                project.to_str().unwrap(),
+                "-P",
+                "-F",
+                "#{pane_id}",
+                &launch
+            ]
+        ),
+        "%0"
+    );
+    let capture = || servers.direct("chat-a", &["capture-pane", "-p", "-t", "%0"]);
+    timeout(Duration::from_secs(8), async {
+        loop {
+            if capture().contains('❯')
+                && servers.direct(
+                    "chat-a",
+                    &[
+                        "display-message",
+                        "-p",
+                        "-t",
+                        "%0",
+                        "#{pane_current_command}|#{bracket_paste_flag}",
+                    ],
+                ) == "claude|1"
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .expect("owned Claude finished onboarding");
+
+    let rows = (0..count)
+        .map(|row| format!("owned clipped line {row:02} evidence"))
+        .collect::<Vec<_>>();
+    let draft = rows.join("\n");
+    let actual = if case == PinnedCase::HiddenChange {
+        draft.replacen("line 00", "line A0", 1)
+    } else {
+        draft.clone()
+    };
+    let stride = rows[0].len() + 1;
+    let mut from = 0;
+    for end in (2..rows.len())
+        .step_by(2)
+        .map(|row| row * stride + 16)
+        .chain([actual.len()])
+    {
+        servers.direct(
+            "chat-a",
+            &["set-buffer", "-b", "fixture", "--", &actual[from..end]],
+        );
+        servers.direct(
+            "chat-a",
+            &[
+                "paste-buffer",
+                "-p",
+                "-r",
+                "-d",
+                "-b",
+                "fixture",
+                "-t",
+                "%0",
+            ],
+        );
+        let tail = actual[..end].rsplit('\n').next().unwrap();
+        timeout(Duration::from_secs(3), async {
+            while !capture().lines().any(|line| line.trim() == tail) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("owned Claude rendered each paste");
+        from = end;
+    }
+    let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("mirror-config"));
+    let parent = f.neutral(&state, &lease).await;
+    let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
+    let source = json!({"agent":"claude","path":"/owned/mirror.jsonl","view":"conversation","inlineImages":false});
+    let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
+    // Attaching the guarded display can change the actual pane height by its status row.
+    let screen = timeout(Duration::from_secs(3), async {
+        loop {
+            let current = capture();
+            if current.lines().any(|line| line.starts_with("─── ↑ "))
+                && current
+                    .lines()
+                    .any(|line| line.starts_with("  ⏸ manual mode on"))
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                if capture() == current {
+                    break current;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("owned Claude redrew the attached clipped editor");
+    let start = screen
+        .lines()
+        .position(|line| line.starts_with("─── ↑ "))
+        .expect("owned draft was clipped");
+    let seen = screen
+        .lines()
+        .skip(start)
+        .take_while(|line| !line.trim().is_empty())
+        .collect::<Vec<_>>();
+    let action = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":1,"input":{
+        "kind":"submit_mirrored_prompt","text":draft,"seen":seen
+    }});
+    let request = chat_fixture_call(&app, &lease, &child, action);
+    let reply = if case == PinnedCase::CompetingEdit {
+        let position = || {
+            servers.direct(
+                "chat-a",
+                &[
+                    "display-message",
+                    "-p",
+                    "-t",
+                    "%0",
+                    "#{cursor_x}|#{cursor_y}",
+                ],
+            )
+        };
+        let before = position();
+        let edit = async {
+            timeout(Duration::from_secs(2), async {
+                while position() == before {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            })
+            .await
+            .expect("the verification moved before the competing input");
+            // A separate tmux invocation writes a character into the same owned TUI.
+            servers.direct("chat-a", &["send-keys", "-t", "%0", "-l", "--", "X"]);
+            timeout(Duration::from_secs(2), async {
+                while !capture()
+                    .lines()
+                    .any(|line| line.contains("owned clipped line") && line.contains('X'))
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("Claude rendered the competing input");
+        };
+        let (reply, ()) = tokio::join!(request, edit);
+        reply
+    } else {
+        request.await
+    };
+    if case != PinnedCase::Exact {
+        assert!(reply.unwrap_err().contains("tmux_chat_screen"));
+        assert!(capture().lines().any(|line| line.starts_with("─── ↑ ")));
+    } else {
+        assert_eq!(reply.unwrap()["nextOperation"], 2);
+    }
+    let submitted = || {
+        let mut messages = Vec::new();
+        if let Ok(projects) = fs::read_dir(home.join(".claude/projects")) {
+            for project in projects.flatten().filter(|entry| entry.path().is_dir()) {
+                for entry in fs::read_dir(project.path()).unwrap().flatten() {
+                    if entry.path().extension().is_some_and(|ext| ext == "jsonl") {
+                        let text = fs::read_to_string(entry.path()).unwrap();
+                        messages.extend(text.lines().filter_map(|line| {
+                            let value: serde_json::Value = serde_json::from_str(line).ok()?;
+                            (value["type"] == "user").then_some(value["message"]["content"].clone())
+                        }));
+                    }
+                }
+            }
+        }
+        messages
+    };
+    if case == PinnedCase::Exact {
+        timeout(Duration::from_secs(5), async {
+            while submitted().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the isolated Claude recorded one user turn");
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let expected = if case == PinnedCase::Exact {
+        vec![json!(draft)]
+    } else {
+        vec![]
+    };
+    assert_eq!(submitted(), expected);
+}
+
 async fn probe(actual: &str, draft: &str, frame: &str, expected: &[u8]) {
     let f = Fixture::new().await;
     let servers = NamedServers::chat_a(&f);
@@ -138,19 +429,26 @@ async fn probe(actual: &str, draft: &str, frame: &str, expected: &[u8]) {
     );
     assert_eq!(
         meta,
-        format!("claude|0|7|{}|80", 1 + actual.lines().count())
+        format!("claude|0|7|{}|80", 1 + actual.lines().count().min(7))
     );
     let receipt = editor.bind().await;
     let rule = "─".repeat(80);
-    let seen = std::iter::once(rule.clone())
-        .chain(
-            frame
-                .lines()
-                .enumerate()
-                .map(|(index, line)| format!("{}{}", if index == 0 { "❯ " } else { "  " }, line)),
-        )
-        .chain([rule, "  ⏸ manual mode on".into()])
-        .collect::<Vec<_>>();
+    let hidden = frame.lines().count().saturating_sub(7);
+    let first = if hidden == 0 {
+        rule.clone()
+    } else {
+        let marker = format!("─── ↑ {hidden} more ");
+        format!("{marker}{}", "─".repeat(80 - marker.chars().count()))
+    };
+    let seen =
+        std::iter::once(first)
+            .chain(
+                frame.lines().enumerate().skip(hidden).map(|(index, line)| {
+                    format!("{}{}", if index == 0 { "❯ " } else { "  " }, line)
+                }),
+            )
+            .chain([rule, "  ⏸ manual mode on".into()])
+            .collect::<Vec<_>>();
     let reply = editor
         .call(
             &receipt,

@@ -22,6 +22,7 @@ const belowBox = 3;
 const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+|\[Pasted ~\d+ lines\]|\[Pasted Content \d+ chars\]/;
 /** The top rule while a history entry is recalled with Up (`─── History 2/2 ───…`), and the hint Claude Code draws for a long box. */
 const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
+const clippedRule = /^─── [↑↓] [1-9]\d* more ─+$/;
 const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
 
@@ -64,7 +65,7 @@ function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
 }
 
 /** What the box holds, and the next prompt the agent suggests when the box is empty and it draws one in faint text (a suggestion is not typed text: the box is `empty`). */
-export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true}>;
+export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true; clipped?: readonly string[]}>;
 export const liftInputBox = (agent: string, screen: readonly string[], cursor?: Cursor): InputBox => readInputBox(agent, screen, undefined, cursor).box;
 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
@@ -74,6 +75,10 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   if (!profile) return {box: unknown};
   // Claude Code draws a no-break space after its prompt mark.
   const lines = screen.map(line => line.replace(/\u00a0/g, ' ').trimEnd());
+  if(agent==='Claude Code'){
+    const clipped=claudeClippedBox(lines);
+    if(clipped)return {box:unknown,clipped:screen.slice(clipped.top,clipped.footer+1)};
+  }
   const found = ruledBox(lines) ?? (profile.bare ? bareBox(lines, profile.mark, columns) : undefined);
   if (!found) return {box: unknown};
   const {first, rows, width, below, history} = found;
@@ -95,6 +100,20 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
 
 /** The rows of a box found on the screen: where its first row is, the row the rows under it start at, and the columns a row wraps at (`undefined` when not known). */
 type Found = Readonly<{first: number; rows: string[]; width?: number; below: number; history?: true}>;
+function claudeClippedBox(lines:readonly string[]) {
+  const rules=lines.flatMap((line,index)=>rule.test(line)||clippedRule.test(line)?[index]:[]);
+  if(rules.length<2)return;
+  const [top,bottom]=rules.slice(-2);
+  const above=clippedRule.test(lines[top])&&lines[top].includes('↑');
+  const below=clippedRule.test(lines[bottom])&&lines[bottom].includes('↓');
+  if((!above&&!below)||(!above&&!rule.test(lines[top]))||(!below&&!rule.test(lines[bottom]))
+    ||lines[top].length!==lines[bottom].length||bottom<=top+1)return;
+  const body=lines.slice(top+1,bottom);
+  const footer=bottom+1;
+  if(!body.every((line,index)=>(index===0&&!above?/^❯ /:/^ {2}/).test(line)&&!hidden.test(line))
+    ||!lines[footer]?.trim()||lines.slice(footer+1).some(Boolean))return;
+  return {top,footer};
+}
 /** The box between the last two rules (a rule is as wide as the pane), with at most `belowBox` rows under it. */
 function ruledBox(lines: readonly string[]): Found | undefined {
   const rules = lines.flatMap((line, index) => rule.test(line.trim()) || historyRule.test(line.trim()) ? [index] : []);
@@ -124,7 +143,8 @@ export function claudeMirroredPromptSeen(screen: ScreenSource, expected: string)
   if (!expected.split('\n').every(line => /^[ -~]+$/.test(line) && line.trim() === line)) return;
   const {length,rows}=screen.viewport(), start=length-rows;
   const raw=screen.readRows?.(start,rows)??[];
-  const box=readInputBox('Claude Code',raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),screen.size?.().columns).box;
+  const {box,clipped}=readInputBox('Claude Code',raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),screen.size?.().columns);
+  if(clipped)return clipped;
   if(box.kind!=='text'||box.history)return;
   const found=ruledBox(raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd()));
   if(!found||!raw[found.below]?.trim())return;

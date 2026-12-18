@@ -1423,17 +1423,20 @@ it('takes the text typed in the agent input box into the draft, caret at the end
   pane.show(claudeBox('Try "fix lint errors"'));await settled();expect(box().value).toBe('');
 });
 
-it('sends the original multiline draft and the whole Claude frame for host verification',async()=>{
-  const rule='─'.repeat(100);
-  const visible=[rule,'❯ first answer','  second answer',rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'];
-  const pane=paneScreen(visible);
-  mount({screen:pane.source,conversation:mirrorOf('/mirror/multiline.jsonl')});
-  const text='first answer\nsecond answer';
+it.each(['visible','clipped'])('sends the %s Claude frame through host verification without another paste',async(kind)=>{
+  const rule='─'.repeat(100), mark='─── ↑ 2 more ';
+  const text='first answer\nsecond answer\nvisible suffix';
+  const frame=kind==='visible'
+    ?[rule,'❯ first answer','  second answer','  visible suffix',rule,'  ⏸ manual mode on']
+    :[mark+'─'.repeat(rule.length-mark.length),'  visible suffix',rule,'  ⏸ manual mode on'];
+  const pane=paneScreen(frame);
+  mount({screen:pane.source,conversation:mirrorOf(`/mirror/${kind}.jsonl`)});
+  if(kind==='clipped')type(text);
   await waitFor(()=>expect(box().value).toBe(text));
   await waitFor(()=>expect(sendButton().disabled).toBe(false));
   fireEvent.click(sendButton());
   await waitFor(()=>expect(inputs()).toHaveLength(1));
-  expect(inputs()[0].input).toEqual({kind:'submit_mirrored_prompt',text,seen:visible});
+  expect(inputs()[0].input).toEqual({kind:'submit_mirrored_prompt',text,seen:frame});
 });
 
 it('never overwrites text typed in the composer, and says so',async()=>{
