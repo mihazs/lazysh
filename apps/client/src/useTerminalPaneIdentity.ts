@@ -4,18 +4,37 @@ import {parseSnapshot} from './AgentPanel';
 import {attachedPaneServer,onServer,paneAgent} from './agentPaneIdentity';
 import {conversationAgents} from './agentConversationSource';
 import {draftKey} from './agentDrafts';
-import {parseTerminalSnapshot} from './ChatTerminalInput';
+import {parseHerdrObserved,parseTerminalSnapshot} from './ChatTerminalInput';
+import type {AgentSession} from './AgentPanel';
 
 const INTERVAL=5000;
 
-/** The tmux pane a terminal controls, as the host last read it. It names the pane and the provider generation it was read under, so a pane number tmux reuses is a different identity.
+/** The pane a terminal controls, as the host last read it. It names the pane and the provider generation it was read under, so a pane number the multiplexer reuses is a different identity.
  * It is an observation, never an authority: a write still needs a fresh guarded receipt. */
-export type TerminalPaneIdentity=Readonly<{sessionId:string;server:string|undefined;generation:string;tmuxSession:string;windowId:string;paneId:string}>;
+export type TerminalPaneIdentity=Readonly<{kind:'tmux';sessionId:string;server:string|undefined;generation:string;tmuxSession:string;windowId:string;paneId:string}>
+  | Readonly<{kind:'herdr';sessionId:string;server:string;generation:string;workspace:string;tab:string;paneId:string;terminal:string}>;
 type Found={sessionId:string;server:string|undefined;epoch:number;identity:TerminalPaneIdentity|null;agent:string|null;draft:string|null};
+type Invoke=ReturnType<typeof bindProtectedInvoke>;
+type Read=(invoke:Invoke,sessionId:string,server:string|undefined,reports:readonly AgentSession[],hostId:string)=>Promise<Omit<Found,'sessionId'|'server'|'epoch'>>;
 
-/** Reads the tmux pane `sessionId` is attached to, and optionally the agent a companion hook report records for it. Reads again on a pane focus change, recovered host tools and every few seconds,
+const readTmux:Read=async(invoke,sessionId,server,reports,hostId)=>{
+  const {destination}=parseTerminalSnapshot(await invoke('tmux_chat',{sessionId,action:{kind:'snapshot'}}));
+  // The Agent view binds a pane only when exactly one report names it, and keys that conversation's draft by the agent's own session.
+  const own=reports.filter(row=>onServer(row,server)&&row.paneId===destination.paneId);
+  const kind=own.length===1?conversationAgents[own[0].agent as keyof typeof conversationAgents]:undefined;
+  return {identity:Object.freeze({kind:'tmux',sessionId,server,generation:destination.generation,tmuxSession:destination.sessionId,windowId:destination.windowId,paneId:destination.paneId}),agent:paneAgent(reports,destination.paneId,server),draft:kind?draftKey(hostId,kind,own[0].sessionId):null};
+};
+// Herdr names the display's pane under a runtime generation the host observed; no hook report is read, so no agent or draft is linked to it.
+const readHerdr:Read=async(invoke,sessionId,server)=>{
+  const at=parseHerdrObserved(await invoke('herdr_chat',{sessionId,action:{kind:'observe'}}),server);
+  if(!at||!server)throw new Error('The Herdr pane could not be verified.');
+  return {identity:Object.freeze({kind:'herdr',sessionId,server,generation:at.runtimeGeneration,workspace:at.workspace,tab:at.tab,paneId:at.pane,terminal:at.terminal}),agent:null,draft:null};
+};
+const readers={tmux:readTmux,herdr:readHerdr};
+
+/** Reads the pane `sessionId` is attached to, and for tmux optionally the agent a companion hook report records for it. Reads again on a pane focus change, recovered host tools and every few seconds,
  * clears while a read is pending, and drops a reply that a later change overtook. `undefined` until the first read. */
-export function useTmuxPane(sessionId:string|null,server:string|undefined,withAgent:boolean,hostId=''):Found|undefined {
+function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|undefined,withAgent:boolean,hostId=''):Found|undefined {
   const access=useAccessSnapshot();
   const [found,setFound]=useState<Found|null>(null);
   useEffect(()=>{
@@ -27,19 +46,13 @@ export function useTmuxPane(sessionId:string|null,server:string|undefined,withAg
       if(!live||flight||document.hidden||!lease.current())return;
       flight=true;
       const requested=revision;
-      let identity:TerminalPaneIdentity|null=null,agent:string|null=null,draft:string|null=null;
+      let seen:Awaited<ReturnType<Read>>={identity:null,agent:null,draft:null};
       try {
         const reports=withAgent?parseSnapshot(await invoke('agent_snapshot',{sessionId})):[];
-        const {destination}=parseTerminalSnapshot(await invoke('tmux_chat',{sessionId,action:{kind:'snapshot'}}));
-        identity=Object.freeze({sessionId,server,generation:destination.generation,tmuxSession:destination.sessionId,windowId:destination.windowId,paneId:destination.paneId});
-        agent=paneAgent(reports,destination.paneId,server);
-        // The Agent view binds a pane only when exactly one report names it, and keys that conversation's draft by the agent's own session.
-        const own=reports.filter(row=>onServer(row,server)&&row.paneId===destination.paneId);
-        const kind=own.length===1?conversationAgents[own[0].agent as keyof typeof conversationAgents]:undefined;
-        if(kind)draft=draftKey(hostId,kind,own[0].sessionId);
+        seen=await readers[kind](invoke,sessionId,server,reports,hostId);
       } catch { /* An old companion or a pane that cannot be read means nothing is known, so the default account shows. */ }
       finally {flight=false;}
-      if(live&&lease.current()&&requested===revision)setFound({sessionId,server,epoch:access.epoch,identity,agent,draft});
+      if(live&&lease.current()&&requested===revision)setFound({sessionId,server,epoch:access.epoch,...seen});
       if(pending){pending=false;void read();}
     };
     void read();
@@ -57,16 +70,17 @@ export function useTmuxPane(sessionId:string|null,server:string|undefined,withAg
       window.removeEventListener('lazysh-host-tools-restored',invalidate);
       window.removeEventListener('lazysh-pane-focus-changed',invalidate);
     };
-  },[sessionId,server,withAgent,hostId,access.epoch]);
+  },[kind,sessionId,server,withAgent,hostId,access.epoch]);
   return found?.sessionId===sessionId&&found.server===server&&found.epoch===access.epoch?found:undefined;
 }
+export const useTmuxPane=(sessionId:string|null,server:string|undefined,withAgent:boolean,hostId='')=>usePane('tmux',sessionId,server,withAgent,hostId);
 
-/** The verified pane a terminal controls, independent of the Agent view: null when the terminal is not in tmux or the pane cannot be read, undefined until the first read and again while a pane change is being re-read.
- * Only tmux so far; Herdr and Zellij have no guarded destination read outside their composers. */
-export function useTerminalPaneIdentity(sessionId:string|null,attached:{kind:string;tmuxServer?:string}|undefined,enabled:boolean):TerminalPaneIdentity|null|undefined {
-  const tmux=attached?.kind==='tmux';
-  const found=useTmuxPane(enabled&&tmux?sessionId:null,attachedPaneServer(attached),false);
-  return tmux?found&&found.identity:null;
+/** The verified pane a terminal controls, independent of the Agent view: null when the terminal is not in tmux or Herdr or the pane cannot be read, undefined until the first read and again while a pane change is being re-read.
+ * Herdr has no focus event, so a pane change there shows on the next periodic read. Zellij has no guarded destination read outside its composer. */
+export function useTerminalPaneIdentity(sessionId:string|null,attached:{kind:string;name?:string;tmuxServer?:string}|undefined,enabled:boolean):TerminalPaneIdentity|null|undefined {
+  const kind=attached?.kind==='tmux'||attached?.kind==='herdr'?attached.kind:undefined;
+  const found=usePane(kind??'tmux',enabled&&kind?sessionId:null,kind==='herdr'?attached?.name:attachedPaneServer(attached),false);
+  return kind?found&&found.identity:null;
 }
 
 /** The stored Agent draft the terminal's composer shares: the conversation the verified tmux pane runs, under the key the Agent composer uses for it.

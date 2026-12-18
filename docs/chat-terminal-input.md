@@ -200,6 +200,8 @@ cargo test --locked -p lazysh --lib \
 
 The pane identity case selects another pane of the displayed window and reads the destination again: the pane changes while the display connection's generation, session and window stay, which is what `useTerminalPaneIdentity` clears and re-reads on a focus change. After a tmux server restart that reuses `%0`, a new display connection reads the same pane id under a different generation and the old session's destination is rejected, so a reused pane id cannot restore an earlier binding.
 
+For Herdr, `useTerminalPaneIdentity` reads the display's `herdr_chat` observation without the Agent view: the pane, its tab and terminal, and the runtime generation the host observed. It clears while a read is pending, is none when the observation is unreadable or names another Herdr server, and keeps a pane id that Herdr reuses under a new runtime generation distinct. Herdr emits no focus event, so a pane change appears on the next periodic read. Zellij has no guarded destination read outside its composer yet. The identity is an observation; a write still needs a fresh guarded receipt.
+
 The existing owned fixture uses temporary loopback SSH credentials and isolated
 tmux namespaces. It exercises overlapping pane IDs, another displayed client,
 literal UTF-8/Enter/Escape bytes, retained workload identity, duplicate operations,

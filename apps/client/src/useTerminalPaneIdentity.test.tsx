@@ -6,14 +6,15 @@ import {installFakeTimerAccess} from './test/fakeTimerAccess';
 import {useTerminalDraftOwner,useTerminalPaneIdentity} from './useTerminalPaneIdentity';
 import {draftKey} from './agentDrafts';
 import {tmuxChatSnapshot} from './test/tmuxChat';
+import {herdrTarget} from './test/herdrChat';
 
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 installFakeTimerAccess();
 
 const at=(paneId:string,generation=tmuxChatSnapshot.destination.generation)=>({...tmuxChatSnapshot,destination:{...tmuxChatSnapshot.destination,paneId,generation}});
 const otherGeneration='11111111-2222-4333-8444-555555555555';
-function Probe({kind='tmux',sessionId='ssh1',enabled=true}:{kind?:string;sessionId?:string;enabled?:boolean}) {
-  const identity=useTerminalPaneIdentity(sessionId,{kind},enabled);
+function Probe({kind='tmux',sessionId='ssh1',enabled=true,name}:{kind?:string;sessionId?:string;enabled?:boolean;name?:string}) {
+  const identity=useTerminalPaneIdentity(sessionId,{kind,name},enabled);
   return <output>{identity===undefined?'unknown':identity===null?'none':`${identity.sessionId} ${identity.paneId} ${identity.generation}`}</output>;
 }
 const text=()=>screen.getByRole('status').textContent;
@@ -56,6 +57,20 @@ it('is none outside tmux and reads nothing while disabled',async()=>{
   render(<Probe kind="zellij"/>);await settle();expect(text()).toBe('none');
   cleanup();render(<Probe enabled={false}/>);await vi.advanceTimersByTimeAsync(5000);
   expect(invoke).not.toHaveBeenCalled();
+});
+
+const observed=(pane:string,runtimeGeneration=herdrTarget.runtimeGeneration,server='main')=>({kind:'observed',server,destination:{...herdrTarget,pane,runtimeGeneration}});
+it('follows the Herdr pane without the Agent view, keeps a reused pane id apart by its runtime generation and is none for another server',async()=>{
+  let reply:unknown=observed('w1:p1');
+  vi.mocked(invoke).mockImplementation(async(command,args)=>command==='herdr_chat'&&(args as {action:{kind:string}}).action.kind==='observe'?reply:undefined);
+  render(<Probe kind="herdr" name="main"/>);
+  expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe(`ssh1 w1:p1 ${herdrTarget.runtimeGeneration}`);
+  reply=observed('w1:p1','7');focus();expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe('ssh1 w1:p1 7');
+  reply=observed('w1:p1','7','other');focus();await settle();expect(text()).toBe('none');
+  reply=new Error('busy');focus();await settle();expect(text()).toBe('none');
+  reply=observed('w1:p2');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe(`ssh1 w1:p2 ${herdrTarget.runtimeGeneration}`);
 });
 
 const report=(agent:string,paneId:string|null,sessionId=`${agent}-${paneId}`,paneServer?:string)=>({sessionId,agent,project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId,eventCount:2,...paneServer&&{paneServer}});
