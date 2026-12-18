@@ -409,6 +409,12 @@ pub enum Input {
     Type {
         text: String,
     },
+    /// One line into the boxed secret field (an API key or a login code) of a Claude Code dialog, then Enter, only while the pane still shows
+    /// that field once. The line is the secret itself: it is sent as keys and never kept, logged or echoed in an error.
+    TypeSecret {
+        text: String,
+        seen: Vec<String>,
+    },
     /// Escapes a dialog only if the pane still shows the captured dialog block once.
     Dismiss {
         seen: Vec<String>,
@@ -615,6 +621,22 @@ fn seen_valid_trimmed(seen: &[String]) -> bool {
             .all(|row| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control))
         && seen.iter().filter(|row| !row.trim().is_empty()).count() >= SEEN_TEXT_ROWS
 }
+/// A text box (`╭──╮`, `│ text │`, `╰──╯`) under a heading that names a key, token, secret, password or pasted code: the only field `TypeSecret` types into.
+fn secret_box_seen(seen: &[String]) -> bool {
+    let top = seen
+        .iter()
+        .position(|row| row.trim_start().starts_with('╭'));
+    top.is_some_and(|top| {
+        let field = |at: usize| seen.get(at).map(|row| row.trim());
+        field(top + 1).is_some_and(|row| row.starts_with('│') && row.ends_with('│'))
+            && field(top + 2).is_some_and(|row| row.starts_with('╰'))
+    }) && seen.iter().any(|row| {
+        let row = row.to_lowercase();
+        ["api key", "token", "secret", "password", "paste code"]
+            .iter()
+            .any(|word| row.contains(word))
+    })
+}
 fn seen_valid(seen: &[String]) -> bool {
     seen_valid_trimmed(seen)
         && seen.first().is_some_and(|row| !row.trim().is_empty())
@@ -815,6 +837,7 @@ impl Input {
             }
         }
         if let Self::Type { text }
+        | Self::TypeSecret { text, .. }
         | Self::TypeAsyncQuestion { text, .. }
         | Self::TypeBlockingNotes { text, .. } = self
         {
@@ -880,6 +903,9 @@ impl Input {
                 return Err(invalid())
             }
             Self::OpenAsyncQuestion { seen } if !seen_valid(seen) || !async_queue_seen(seen) => {
+                return Err(invalid())
+            }
+            Self::TypeSecret { seen, .. } if !seen_valid(seen) || !secret_box_seen(seen) => {
                 return Err(invalid())
             }
             Self::TypeAsyncQuestion { seen, .. } if !seen_valid(seen) || !async_text_seen(seen) => {
@@ -1009,7 +1035,15 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
+        // A first-run page has no conversation yet, so the dialog view also takes the guarded secret line.
+        if matches!(self, Self::TypeSecret { .. }) && source.agent != Agent::Claude {
+            return Err(invalid());
+        }
+        if source.view == View::Dialog
+            && !matches!(
+                self,
+                Self::Pick { .. } | Self::Dismiss { .. } | Self::TypeSecret { .. }
+            )
         {
             return Err(invalid());
         }
@@ -1083,6 +1117,7 @@ impl Input {
         self.validate()?;
         let command = match self {
             Self::Send { text }
+            | Self::TypeSecret { text, .. }
             | Self::TypeAsyncQuestion { text, .. }
             | Self::TypeBlockingNotes { text, .. } => {
                 // Only generated ASCII hex enters tmux's newline-framed parser.
@@ -1096,7 +1131,7 @@ impl Input {
                 // Enter in one bounded send-keys command.
                 format!(
                     "send-keys -t {pane} -H {bytes}{}",
-                    if matches!(self, Self::Send { .. }) {
+                    if matches!(self, Self::Send { .. } | Self::TypeSecret { .. }) {
                         " 0d"
                     } else {
                         ""
@@ -2234,6 +2269,7 @@ impl Control {
                 | Input::Dismiss { seen }
                 | Input::Rewind { seen, .. }
                 | Input::OpenAsyncQuestion { seen }
+                | Input::TypeSecret { seen, .. }
                 | Input::TypeAsyncQuestion { seen, .. }
                 | Input::NavigateAsyncQuestion { seen, .. }
                 | Input::SkipAsyncQuestion { seen }
@@ -2729,6 +2765,75 @@ mod tests {
         let wire =
             serde_json::json!({"agent":"claude","path":"","view":"dialog","inlineImages":false});
         assert!(serde_json::from_value::<Source>(wire).unwrap() == dialog_source(Agent::Claude));
+    }
+
+    /// The secret line is typed only into Claude Code's boxed key or code field the card read, in a conversation or a first-run page.
+    #[test]
+    fn a_secret_line_goes_only_into_a_boxed_secret_field_of_claude_code() {
+        let rows = |rows: &[&str]| rows.iter().map(|row| row.to_string()).collect::<Vec<_>>();
+        let field = rows(&[
+            "Paste your API key",
+            "╭──────────────╮",
+            "│ sk-…         │",
+            "╰──────────────╯",
+            "Enter to save · Esc to cancel",
+        ]);
+        let secret = |text: &str, seen: Vec<String>| Input::TypeSecret {
+            text: text.into(),
+            seen,
+        };
+        for source in [dialog_source(Agent::Claude), ordinary_source()] {
+            assert!(secret("k", field.clone()).validate_for(&source).is_ok());
+        }
+        for (name, input, source) in [
+            (
+                "Codex",
+                secret("k", field.clone()),
+                dialog_source(Agent::Codex),
+            ),
+            (
+                "empty",
+                secret("", field.clone()),
+                dialog_source(Agent::Claude),
+            ),
+            (
+                "newline",
+                secret("a\nb", field.clone()),
+                dialog_source(Agent::Claude),
+            ),
+            (
+                "too long",
+                secret(&"k".repeat(TYPE_MAX + 1), field.clone()),
+                dialog_source(Agent::Claude),
+            ),
+            (
+                "a plain text box",
+                secret(
+                    "k",
+                    rows(&[
+                        "Directory path",
+                        "╭────╮",
+                        "│ /x │",
+                        "╰────╯",
+                        "Enter to add",
+                    ]),
+                ),
+                dialog_source(Agent::Claude),
+            ),
+            (
+                "a heading without a box",
+                secret(
+                    "k",
+                    rows(&["Paste your API key", "> ", "Enter to save", "Esc"]),
+                ),
+                dialog_source(Agent::Claude),
+            ),
+        ] {
+            assert!(input.validate_for(&source).is_err(), "{name}");
+        }
+        // The value reaches the pane as typed keys and Enter, like a sent line.
+        let keys = secret("ab", field).keys("%1").unwrap();
+        assert_eq!(keys, "send-keys -t %1 -H 61 62 0d");
     }
 
     #[test]

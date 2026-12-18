@@ -87,17 +87,22 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
     if (dialog.submit?.danger !== 'none' && dialog.options.some(option => option.checked)) setApproval(dialog);
     else void submit(dialog);
   }
-  const send = (text: string) => {if(control?.dialogText===false)return;return act(() => [{kind: 'type', text}], now => !now || now.kind !== 'input');};
+  const send = (text: string) => {if(!textOk)return;return act(() => [{kind: 'type', text}], now => !now || now.kind !== 'input');};
+  // The value goes only into this one answer: no draft, history or state of this view holds it, and the page it was typed on is read again afterwards.
+  const sendSecret = (text: string) => act(now => [{kind: 'type_secret', text, seen: now.rows}], now => !now || now.kind !== 'input');
   const cancel = () => act(now => [{kind: 'dismiss', seen: now.rows}], now => !now || now.kind !== kind);
   const field = dialog.input;
+  const secretEntry = !!field?.secret && !!control?.secretText;
+  // First-run pages have no conversation, so the plain line is refused there; the guarded secret line is not.
+  const textOk = secretEntry || control?.dialogText !== false;
   return <DialogDock sessionId={sessionId} dialog={{
     id: 'form:'+signature, title: dialog.title, body: dialog.body, fresh, multiple: checklist,
     options: dialog.options.map((option, index) => ({label: option.label, checked: option.checked, current: index === dialog.selected, ...live || checklist ? {disabled: busy || (checklist&&!canToggle), onSelect: () => void toggle(index)} : {}})),
-    other: field && !field.secret ? {label: field.label, submit: t('agentFormSend'), disabled: busy||control?.dialogText===false, onSubmit: text => void send(text)} : undefined,
-    hints: dialog.hint, note: field?.secret ? t('agentFormSecret') : checklist ?
+    other: field && (secretEntry || !field.secret) ? {label: field.label, submit: t('agentFormSend'), secret: secretEntry, disabled: busy||!textOk, onSubmit: text => void (secretEntry ? sendSecret(text) : send(text))} : undefined,
+    hints: dialog.hint, note: field?.secret ? t(secretEntry ? 'agentFormSecretNative' : 'agentFormSecret') : checklist ?
       (!answerable ? t('agentAsyncQuestionUnavailable') : control?.ready&&!canToggle ? t('agentFormChecklistUnavailable') : control?.failed ? t('agentAsyncQuestionDisconnected') : !control?.ready ? t('agentAsyncQuestionBinding') : undefined)
       : undefined,
-    status: !field?.secret&&!checklist ? nativeDialogStatus(control,answerable&&control?.dialogText!==false,phase==='sending') : undefined,
+    status: (!field?.secret||secretEntry)&&!checklist ? nativeDialogStatus(control,answerable&&textOk,phase==='sending') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined,
     children: confirming && <section className="agent-dialog-confirm" aria-label={t('agentPickerDangerTitle')}>
       <p>{t('agentFormMcpConfirm')}</p>
@@ -110,7 +115,7 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
     actions: [
       ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy || !!confirming, onClick: reviewSubmission}] : [],
       ...(live||checklist||!field?.secret) && dialog.cancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
-      ...!field?.secret ? reconnectDialog(control) : [],
+      ...!field?.secret||secretEntry ? reconnectDialog(control) : [],
     ],
   }}/>;
 }
