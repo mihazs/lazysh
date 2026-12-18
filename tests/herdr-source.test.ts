@@ -60,8 +60,8 @@ test('Herdr remote and caret build anchors reject changed source', async () => {
     expect(compiled.exit, compiled.stderr).toBe(0);
     const checked = await execute([binary], root);
     expect(checked.exit, checked.stderr).toBe(0);
-    expect(checked.stdout).toContain('4 passed');
-    for(const owner of ['caret_build::tests::','remote_build::tests::'])expect(checked.stdout.match(new RegExp(owner,'g'))).toHaveLength(2);
+    expect(checked.stdout).toContain('5 passed');
+    for(const [owner,count] of [['caret_build::tests::',3],['remote_build::tests::',2]] as const)expect(checked.stdout.match(new RegExp(owner,'g'))).toHaveLength(count);
   } finally { await rm(fixture, { recursive: true, force: true }); }
 }, 60_000);
 
