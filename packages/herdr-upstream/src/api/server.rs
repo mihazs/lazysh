@@ -639,6 +639,7 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
         Method::GuardClaudeSettingsTabsCapability(_) => {
             "lazysh.guard.claude_settings_tabs_capability"
         }
+        Method::GuardPromptStreamCapability(_) => "lazysh.guard.prompt_stream_capability",
         Method::GuardObserveAsyncOther(_) => "lazysh.guard.observe_async_other",
         Method::GuardScrollHistory(_) => "lazysh.guard.scroll_history",
         Method::GuardPrepare(_) => "lazysh.guard.prepare",

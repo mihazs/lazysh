@@ -169,6 +169,7 @@ fn observed_preparation_abandonment_is_scoped_to_its_original_number() {
             ownership: ownership.clone(),
             preparation: 7,
             dialog_agent: None,
+            prompt_agent: None,
             source: "ab".repeat(32),
             cancellation: Cancellation::default(),
         }),

@@ -55,3 +55,15 @@ it('does not treat a partially digested or possibly clipped queue as new receipt
   expect(streamSettled(full,identity,atCap)).toBe(false);
   expect(streamSettled(incomplete,identity,{...latest,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]})).toBe(true);
 });
+
+it('settles a managed stream only for the same server-boot and foreground-process fingerprint and exact source',()=>{
+  const herdr={workspace:'owned',tab:'tab',pane:'pane',terminal:'terminal',runtimeGeneration:'18446744073709551615',promptRuntime:'c'.repeat(64)};
+  const managed:StreamIdentity={agent:'claude',path:'/owned/managed.jsonl',reference:false,herdr};
+  const receipt=streamReceipt(managed,digest,70000,baseline)!;
+  const latest={...baseline,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]};
+  expect(streamSettled(receipt,managed,latest)).toBe(true);
+  for(const current of [identity,{...managed,path:'/other'},{...managed,herdr:{...herdr,promptRuntime:'d'.repeat(64)}},{...managed,herdr:{...herdr,runtimeGeneration:'2'}},{...managed,herdr:{...herdr,terminal:'changed'}}])
+    expect(streamSettled(receipt,current,latest)).toBe(false);
+  for(const bad of [{...herdr,promptRuntime:'unverified'},{...herdr,runtimeGeneration:'18446744073709551616'},{...herdr,pid:42}])
+    expect(parseStreamReceipt({...receipt,identity:{...managed,herdr:bad}})).toEqual({phase:'unverified'});
+});

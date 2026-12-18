@@ -179,7 +179,7 @@ fn editor_caret_visible(
     inverse_cells: &[(usize, usize)],
     caret: VirtualCaret,
 ) -> Option<()> {
-    use crate::terminal_ink::{SCREEN_COLUMNS, SCREEN_ROWS};
+    use super::terminal_ink::{SCREEN_COLUMNS, SCREEN_ROWS};
     if !(24..=SCREEN_COLUMNS).contains(&caret.width)
         || caret.height > SCREEN_ROWS
         || caret.y == 0
@@ -203,7 +203,7 @@ pub fn claude_editor_window(
     seen: Option<&[String]>,
     caret: VirtualCaret,
 ) -> Option<ClaudeEditorWindow> {
-    use crate::terminal_ink::SCREEN_ROWS;
+    use super::terminal_ink::SCREEN_ROWS;
     editor_caret_visible(rows, ink, inverse_cells, caret)?;
     let (first, above) = rows[..caret.y]
         .iter()
@@ -436,7 +436,7 @@ impl ClaudeDiscardEditor {
 }
 
 pub fn claude_discard_editor(
-    screen: &crate::terminal_ink::HostScreen,
+    screen: &super::terminal_ink::HostScreen,
     caret: VirtualCaret,
 ) -> Option<ClaudeDiscardEditor> {
     let (rows, ink) = (&screen.rows, &screen.ink);
@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn clipped_editor_readback_needs_consistent_contiguous_observations() {
-        use crate::terminal_ink::HostScreen;
+        use super::super::terminal_ink::HostScreen;
         let width = 28;
         let ruled = |hidden: usize, direction: char| {
             if hidden == 0 {
@@ -766,9 +766,9 @@ mod tests {
             width: 28,
             height: 6,
         };
-        let screen = crate::terminal_ink::HostScreen::parse(&ansi);
+        let screen = super::super::terminal_ink::HostScreen::parse(&ansi);
         let seen = &screen.rows[1..];
-        let observe = |screen: &crate::terminal_ink::HostScreen, seen: &[String]| {
+        let observe = |screen: &super::super::terminal_ink::HostScreen, seen: &[String]| {
             claude_mirrored_layout(
                 &screen.rows,
                 &screen.ink,
@@ -788,11 +788,11 @@ mod tests {
         );
         assert!(observe(&screen, &seen[1..]).is_none());
         assert!(observe(&screen, &seen[..seen.len() - 1]).is_none());
-        let faint = crate::terminal_ink::HostScreen::parse(
+        let faint = super::super::terminal_ink::HostScreen::parse(
             &ansi.replace("second ", "\x1b[2msecond \x1b[22m"),
         );
         assert!(observe(&faint, seen).is_none());
-        let wrong_footer = crate::terminal_ink::HostScreen::parse(
+        let wrong_footer = super::super::terminal_ink::HostScreen::parse(
             &ansi.replace("manual mode on", "manual mode on · esc to interrupt"),
         );
         assert!(observe(&wrong_footer, &wrong_footer.rows[1..]).is_none());
@@ -829,7 +829,7 @@ mod tests {
 
     #[test]
     fn explicit_discard_requires_current_normal_nonfaint_editor_and_strict_prefix_progress() {
-        use crate::terminal_ink::HostScreen;
+        use super::super::terminal_ink::HostScreen;
         let rule = "─".repeat(100);
         let mode = "  ⏵⏵ auto mode on (shift+tab to cycle)";
         let observe = |body: &str, x: usize, rows: usize, footer: &str, top: &str| {
@@ -976,7 +976,7 @@ mod tests {
     }
     #[test]
     fn real_claude_editor_style_proves_only_the_logical_exact_end() {
-        use crate::terminal_ink::HostScreen;
+        use super::super::terminal_ink::HostScreen;
         // Claude 2.1.326, 100 columns: captured via tmux -ep in an isolated synthetic project.
         let rule = "─".repeat(100);
         let seen = vec![

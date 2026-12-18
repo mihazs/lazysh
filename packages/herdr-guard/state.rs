@@ -2,9 +2,10 @@
 //! Actor-owned authority. Targets are resolved without fallback; final live
 //! validation and enqueue occur in one server turn, not a process attestation.
 
+use super::prompt::PromptStage;
 use super::protocol::{
-    canonical_digest, valid_operation, Cancellation, Input, OwnershipReply, Secret, Target,
-    BINDING_TTL, CHALLENGE_TTL, MAX_BINDINGS, REGISTER_TTL,
+    canonical_digest, valid_operation, Cancellation, DialogProcess, Input, OwnershipReply, Secret,
+    Target, BINDING_TTL, CHALLENGE_TTL, MAX_BINDINGS, REGISTER_TTL,
 };
 use std::collections::HashMap;
 use std::time::Instant;
@@ -40,6 +41,7 @@ struct Binding {
     prepared: Instant,
     next_operation: u64,
     pending: Option<Pending>,
+    staged: Option<PromptStage>,
 }
 struct Pending {
     challenge: Secret,
@@ -247,6 +249,7 @@ impl Registry {
             prepared: now,
             next_operation: 1,
             pending: None,
+            staged: None,
         });
         Ok(Prepared {
             boot: self.boot.clone(),
@@ -293,9 +296,33 @@ impl Registry {
         if boot != &self.boot || !input.valid() || !valid_operation(operation) {
             return Err("guard_invalid");
         }
-        let (client, owner) = self
-            .owner_by_credential(receipt, true)
+        let (client, bound) = self
+            .clients
+            .iter()
+            .find_map(|(&client, owner)| {
+                owner
+                    .binding
+                    .as_ref()
+                    .filter(|binding| &binding.receipt == receipt)
+                    .map(|binding| (client, binding))
+            })
             .ok_or("guard_stale")?;
+        // A second managed owner must not interleave keys with a stage (including a
+        // first chunk still awaiting its challenge). Ordinary unrelated bindings are unaffected.
+        if self.clients.iter().any(|(&other, owner)| {
+            other != client
+                && owner.binding.as_ref().is_some_and(|binding| {
+                    binding.target.terminal == bound.target.terminal
+                        && binding.target.runtime_generation == bound.target.runtime_generation
+                        && (binding.staged.is_some()
+                            || binding.pending.as_ref().is_some_and(|pending| {
+                                input.is_prompt_stage() || pending.input.is_prompt_stage()
+                            }))
+                })
+        }) {
+            return Err("guard_busy");
+        }
+        let owner = self.clients.get_mut(&client).ok_or("guard_stale")?;
         let binding = owner.binding.as_mut().ok_or("guard_stale")?;
         if binding.source != source
             || binding.next_operation != operation
@@ -310,6 +337,28 @@ impl Registry {
             .is_some_and(|process| !input.fresh_dialog_action(process.0))
         {
             return Err("guard_invalid");
+        }
+        if input.is_prompt_stage() && binding.target.prompt_process.is_none() {
+            return Err("guard_invalid");
+        }
+        let stage_valid = match &input {
+            Input::StagePrompt { start, agent, .. } => {
+                binding
+                    .target
+                    .prompt_process
+                    .is_some_and(|process| process.0 == *agent)
+                    && *start == binding.staged.is_none()
+                    && binding
+                        .staged
+                        .as_ref()
+                        .is_none_or(|stage| !stage.sealed() && stage.process.0 == *agent)
+            }
+            Input::CommitPrompt { .. } => binding.staged.as_ref().is_some_and(PromptStage::sealed),
+            Input::CancelPrompt {} => binding.staged.is_some(),
+            _ => binding.staged.is_none(),
+        };
+        if !stage_valid {
+            return Err("guard_busy");
         }
         binding.next_operation += 1;
         let nonce = match Secret::generate() {
@@ -369,6 +418,71 @@ impl Registry {
             return Err("guard_stale");
         }
         Ok(pending.input)
+    }
+
+    /// Called in the same server turn as commit(), after exact runtime/process proof.
+    pub(crate) fn stage_prompt(
+        &mut self,
+        client: u64,
+        process: DialogProcess,
+        text: &str,
+        start: bool,
+        last: bool,
+        now: Instant,
+    ) -> Outcome<Option<String>> {
+        let binding = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+            .ok_or("guard_stale")?;
+        if start != binding.staged.is_none() || binding.target.prompt_process != Some(process) {
+            return Err("guard_stale");
+        }
+        let stage = binding
+            .staged
+            .get_or_insert_with(|| PromptStage::new(process, now));
+        if stage.process != process {
+            return Err("guard_stale");
+        }
+        stage.append(text, last, now)
+    }
+
+    pub(crate) fn staged_process(&self, client: u64) -> Option<DialogProcess> {
+        Some(
+            self.clients
+                .get(&client)?
+                .binding
+                .as_ref()?
+                .staged
+                .as_ref()?
+                .process,
+        )
+    }
+
+    pub(crate) fn consume_prompt(
+        &mut self,
+        client: u64,
+        process: DialogProcess,
+    ) -> Outcome<(bytes::Bytes, String)> {
+        let stage = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+            .and_then(|binding| binding.staged.take())
+            .ok_or("guard_stale")?;
+        if stage.process != process {
+            return Err("guard_stale");
+        }
+        stage.finish()
+    }
+
+    pub(crate) fn cancel_prompt(&mut self, client: u64) -> Outcome<()> {
+        let binding = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+            .ok_or("guard_stale")?;
+        binding.staged.take().map(|_| ()).ok_or("guard_stale")
     }
 
     pub(crate) fn release(&mut self, boot: &Secret, receipt: &Secret, now: Instant) -> Option<u64> {
@@ -475,7 +589,12 @@ impl Registry {
             }
             if owner.binding.as_ref().is_some_and(|binding| {
                 binding.preparation_cancellation.cancelled()
-                    || now.saturating_duration_since(binding.prepared) >= BINDING_TTL
+                    || now.saturating_duration_since(
+                        binding
+                            .staged
+                            .as_ref()
+                            .map_or(binding.prepared, |stage| stage.touched),
+                    ) >= BINDING_TTL
                     || binding.pending.as_ref().is_some_and(|pending| {
                         now.saturating_duration_since(pending.admitted) >= CHALLENGE_TTL
                     })
