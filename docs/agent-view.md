@@ -195,6 +195,8 @@ composer and explains the current byte limit. Drafts stay across a reload when l
 storage has space; when a write fails, recent edits remain in the current app page
 with a storage warning until persistence succeeds.
 
+In a tmux pane that runs one reported agent, the Terminal composer shares this draft: it opens with the conversation's saved text and attachments, edits there are saved under the same key, and the Agent composer shows them when the view is shown again. A Terminal send that the pane accepted clears the saved draft once (and only while it still holds the text sent); a failed send keeps it. The owner is the verified pane of the terminal, so after a pane change the old draft is neither shown nor sent, and the Terminal composer cannot send until the pane has been read again. A terminal without a linked agent, and Herdr and Zellij terminals, keep a Terminal draft of their own ([#2567](https://github.com/mihazs/lazysh/issues/2567) follow-ups).
+
 For a streamed prompt, the saved draft also carries bounded unresolved transfer
 metadata before the final host commit (the staged SHA-256, exact source/runtime,
 newest known transcript frontier and matching queue count, when the queue is fully
