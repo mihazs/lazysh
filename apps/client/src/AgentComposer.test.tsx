@@ -224,6 +224,19 @@ it('keeps an unsent draft for its conversation across the view being closed and 
   cleanup();mount({conversation:{...conversation,path:'/other.jsonl',report:{sessionId:'s2',agent:'Claude Code',paneId:'%3'}}});expect(box().value).toBe('');
 });
 
+it('shows the draft and attachments the terminal composer stored while the view was hidden, and an emptied one',async()=>{
+  const stored=draftKey('host-a',conversation.agent,conversation.report.sessionId);
+  const {view,access}=mount();type('typed here');
+  const rerender=(shown:boolean)=>view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown={shown} labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage running/>);
+  rerender(false);
+  saveDraft(stored,{text:'typed in the terminal [File #1]',attachments:[{kind:'file',number:1,name:'a.txt',path:'/tmp/a.txt'}]});
+  rerender(true);
+  expect(box().value).toBe('typed in the terminal [File #1]');
+  expect(screen.getByRole('list',{name:t('terminalComposerAttachments')}).textContent).toContain('a.txt');
+  rerender(false);drafts.clearDraft(stored);rerender(true);
+  expect(box().value).toBe('');
+});
+
 it('retains the draft and offers a reconnect, without resending, when delivery fails',async()=>{
   mount();await waitFor(()=>expect(actions().map(action=>action.kind)).toContain('bind'));
   vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='input'?Promise.reject({kind:'tmux_chat_stale',message:'stale'}):tmuxChatReply(command,args));

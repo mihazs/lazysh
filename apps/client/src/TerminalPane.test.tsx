@@ -16,6 +16,8 @@ import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {createHeadlessCore} from "./xterm/nativeCoreHeadless";
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
 import {setGestureInsets,unknownInsets} from './gestureInsets';
+import {draftKey,readDraft,saveDraft} from './agentDrafts';
+import {tmuxChatSnapshot} from './test/tmuxChat';
 const mocks = vi.hoisted(() => ({write: vi.fn(), writeSequence:vi.fn(), resize: vi.fn(), fit:vi.fn(), propose:vi.fn(), zellijNavigate: vi.fn(), invoke: vi.fn(), openWebUrl: vi.fn(), inspectAuthUrl: vi.fn(), openAuthUrl: vi.fn(), clipboardIsAndroid:vi.fn(),clipboardRead:vi.fn(),clipboardCancel:vi.fn(), link: undefined as undefined | ((event: MouseEvent, uri: string) => void), menu: undefined as undefined | ((uri: string, at: {x: number; y: number; pointer: 'mouse' | 'touch'}) => void)}));
 const reader = vi.hoisted(() => ({ios: false, listen: vi.fn()}));
 vi.mock('./isIosApp', () => ({isIosApp: () => reader.ios}));
@@ -1176,6 +1178,28 @@ describe("terminal interactions", () => {
         fireEvent.click(screen.getByRole('button',{name:'Compose'}));
         expect(screen.getByLabelText('Compose text')).toHaveProperty('value','');
       });
+    } finally {windowFocus.mockRestore();}
+  });
+  it('shares its draft with the Agent composer of the tmux pane it is verified for, and sends nothing while that pane is unverified',async()=>{
+    const windowFocus=vi.spyOn(document,'hasFocus').mockReturnValue(true);
+    const stored=draftKey('host-a','claude','s1');
+    try {
+      saveDraft(stored,{text:'started in the Agent view'});
+      mocks.invoke.mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[{sessionId:'s1',agent:'Claude Code',project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId:'%3',eventCount:2}]}:command==='tmux_chat'?tmuxChatSnapshot:undefined);
+      const owner=mountInputOwner();terminal.paste.mockImplementation(text=>owner.emit(text));
+      const session={...owner.session,hostId:'host-a',attached:{kind:'tmux',name:'work'}} as unknown as LiveSession;
+      owner.view.rerender(<TerminalPane session={session} active reportError={owner.reportError} />);
+      fireEvent.click(screen.getByRole('button',{name:'Compose'}));
+      const send=screen.getByRole('button',{name:'Send'});
+      fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'x'}});
+      expect(send).toHaveProperty('disabled',true);
+      await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value','started in the Agent view'));
+      fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'edited in the terminal'}});
+      expect(readDraft(stored)?.text).toBe('edited in the terminal');
+      fireEvent.click(send);
+      await waitFor(()=>expect(screen.queryByLabelText('Compose text')).toBeNull());
+      expect(mocks.writeSequence).toHaveBeenCalledExactlyOnceWith('ssh',['edited in the terminal','\r']);
+      expect(readDraft(stored)).toBeUndefined();
     } finally {windowFocus.mockRestore();}
   });
   it.each(['Send','Insert'])('keeps the draft and the composer when %s could not write',async action=>{
