@@ -4078,6 +4078,50 @@ fn relay_resolve_command(event_id: &str, account_id: &str, source_id: &str) -> R
     ))
 }
 
+/// The host command that queues one `multiplexer_failed` relay event under `event_id`.
+fn multiplexer_failure_command(event_id: &str) -> Result<String> {
+    if !uuid::Uuid::parse_str(event_id).is_ok_and(|parsed| parsed.to_string() == event_id) {
+        return Err(SshError::new(
+            "invalid_input",
+            "Invalid notification identifier",
+        ));
+    }
+    Ok(format!(
+        "lazysh-agent relay report-multiplexer-failure --event-id {event_id}"
+    ))
+}
+
+/// Reports a lost tmux server through the SSH connection that outlives it. The companion deduplicates by
+/// `event_id`, so a retry after an unanswered attempt cannot notify twice; it does nothing while relay delivery is off.
+fn report_multiplexer_failure(
+    parent: &Arc<Session>,
+    lease: AccessLease,
+) -> crate::tmux_jump::ServerLossReport {
+    let parent = Arc::downgrade(parent);
+    Box::new(move |event_id| {
+        Box::pin(async move {
+            for attempt in 0..3 {
+                if attempt > 0 {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                let Some(parent) = parent.upgrade() else {
+                    return;
+                };
+                let Ok(command) = multiplexer_failure_command(&event_id) else {
+                    return;
+                };
+                if crate::host::Host::Remote(parent)
+                    .companion(&lease, command)
+                    .await
+                    .is_ok()
+                {
+                    return;
+                }
+            }
+        })
+    })
+}
+
 #[tauri::command]
 pub async fn agent_transcripts(
     lease: AccessLease,
@@ -4465,6 +4509,9 @@ async fn attach_family_inner(
         _ => None,
     };
     let control_events = control.as_ref().map(|_| events.clone());
+    // Only tmux's own `%exit` wording is understood; rmux speaks its own protocol.
+    let report = (binary == crate::tmux_server::Binary::Tmux)
+        .then(|| report_multiplexer_failure(&parent, creation.clone()));
     let connected = spawn_terminal(
         state,
         creation,
@@ -4487,7 +4534,11 @@ async fn attach_family_inner(
             .lock()
             .map_err(|_| SshError::new("tmux_unavailable", "Cannot bind tmux display"))? =
             Some(crate::tmux_jump::start(
-                control.with_focus_changes(tmux_focus_events(&child, events)),
+                match report {
+                    Some(report) => control.with_server_loss_report(report),
+                    None => control,
+                }
+                .with_focus_changes(tmux_focus_events(&child, events)),
                 child.cancel.subscribe(),
             ));
     }
@@ -6800,6 +6851,39 @@ mod tests {
         assert!(
             probe.is_ok(),
             "cleanup must preserve the verified parent SSH transport"
+        );
+    }
+    #[test]
+    fn multiplexer_failure_command_requires_a_canonical_event_id() {
+        let id = "f4583e32-ccf0-46cb-9015-1bf5f5eb900d";
+        assert_eq!(
+            multiplexer_failure_command(id).unwrap(),
+            format!("lazysh-agent relay report-multiplexer-failure --event-id {id}")
+        );
+        for bad in [
+            "$(echo unexpected)",
+            &id.to_uppercase(),
+            &id.replace('-', ""),
+        ] {
+            assert!(multiplexer_failure_command(bad).is_err(), "{bad}");
+        }
+    }
+    #[tokio::test]
+    async fn a_lost_tmux_server_is_reported_over_the_surviving_ssh_connection() {
+        let lease = access_lease();
+        let fixture = guard_admission_fixture(lease.clone()).await;
+        // An exec-only host fails the shell probes, so the companion line reaches it unwrapped.
+        fixture.server.legacy_exec.store(true, Ordering::SeqCst);
+        let id = "f4583e32-ccf0-46cb-9015-1bf5f5eb900d".to_owned();
+        timeout(
+            Duration::from_secs(10),
+            report_multiplexer_failure(&fixture.session, lease)(id.clone()),
+        )
+        .await
+        .expect("the report finishes");
+        assert_eq!(
+            fixture.server.commands.lock().unwrap().last().unwrap(),
+            &format!("lazysh-agent relay report-multiplexer-failure --event-id {id}")
         );
     }
     #[tokio::test]
