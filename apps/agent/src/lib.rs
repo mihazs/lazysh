@@ -13,6 +13,7 @@ pub mod approvals;
 pub mod auto_update;
 pub mod background;
 pub mod browser;
+pub mod codex_background;
 pub mod correlate;
 pub mod desktop_lock;
 pub mod devices;
