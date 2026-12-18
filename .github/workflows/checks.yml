@@ -1325,7 +1325,7 @@ jobs:
         shell: bash
         run: |
           test "$(tmux -V)" = 'tmux 3.4'
-          for case_name in ssh::tmux_jump_fixture::pick_screen::real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from ssh::tmux_jump_fixture::mirrored_prompt::real_tmux_mirrored_submit_reads_logical_end_before_enter; do
+          for case_name in ssh::tmux_jump_fixture::pick_screen::real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from ssh::tmux_jump_fixture::mirrored_prompt::real_tmux_mirrored_submit_reads_logical_end_before_enter ssh::tmux_jump_fixture::claude_rewind::real_tmux_claude_rewind_requires_the_exact_hidden_selected_row; do
             cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
             cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
           done
