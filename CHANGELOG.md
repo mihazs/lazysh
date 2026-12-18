@@ -10,6 +10,31 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.50.0] - 2026-12-18
+
+### New
+
+- **settings:** manage Apple speech language assets in Preferences without a session ([#5090](https://github.com/mihazs/lazysh/pull/5090))
+- **agent:** show the run id, start time and resumed run in the workflow explorer ([#5089](https://github.com/mihazs/lazysh/pull/5089))
+- **home:** list active sessions above saved connections on the phone home ([#5094](https://github.com/mihazs/lazysh/pull/5094))
+- **agent:** list files changed by perl -i, git apply, xargs, sh -c and find -exec ([#5084](https://github.com/mihazs/lazysh/pull/5084))
+- **repository:** add an opt-in Highlight syntax toggle to the side-by-side diff ([#5088](https://github.com/mihazs/lazysh/pull/5088))
+- **agents:** choose and confirm Claude Code rewind in Agent view ([#4389](https://github.com/mihazs/lazysh/pull/4389))
+- **agents:** show Codex records of an unknown type as a "Not shown natively" line in the Agent view ([#5104](https://github.com/mihazs/lazysh/pull/5104))
+- **terminal:** keep xterm.js on a device whose GPU cannot draw a test frame ([#5097](https://github.com/mihazs/lazysh/pull/5097))
+- **notifications:** report a tmux server that exited unexpectedly to the relay ([#5100](https://github.com/mihazs/lazysh/pull/5100))
+- **terminal:** share the Terminal composer draft with the Agent composer of the same tmux pane ([#5092](https://github.com/mihazs/lazysh/pull/5092))
+- **agent:** keep a Codex row working while a sub-agent it launched still runs ([#5101](https://github.com/mihazs/lazysh/pull/5101))
+
+### Improved
+
+- **build:** move the pure tmux, Herdr and Zellij parsers and command builders into a Tauri-free crate ([#5107](https://github.com/mihazs/lazysh/pull/5107))
+- **host-browser:** let Chromium 154+ encode one screencast frame per delivery slot ([#5108](https://github.com/mihazs/lazysh/pull/5108))
+
+### Fixed
+
+- **agents:** release a staged prompt's saved marker when the transfer stops before it is sent ([#5093](https://github.com/mihazs/lazysh/pull/5093))
+
 ## [2.49.1] - 2026-12-18
 
 ### New

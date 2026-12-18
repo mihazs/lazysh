@@ -1,0 +1,7 @@
+- manage Apple speech language assets in Preferences without a session
+- show the run id, start time and resumed run in the workflow explorer
+- list active sessions above saved connections on the phone home
+- list files changed by perl -i, git apply, xargs, sh -c and find -exec
+- add an opt-in Highlight syntax toggle to the side-by-side diff
+- choose and confirm Claude Code rewind in Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.50.0
