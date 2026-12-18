@@ -30,4 +30,24 @@ describe('shellChanges', () => {
     expect(paths("cat > notes.md <<'EOF'\nrm victim.txt\nEOF")).toEqual(['notes.md']);
     expect(paths('echo "unterminated > a.txt')).toEqual([]);
   });
+  it('reads perl -i like sed -i, skipping the -e script and ignoring modules and plain runs', () => {
+    expect(paths("perl -pi -e 's/a/b/' x.ts y.ts")).toEqual(['x.ts', 'y.ts']);
+    expect(paths("perl -i.bak -pe 's/a/b/' x.ts")).toEqual(['x.ts']);
+    expect(paths("perl -Mstrict -ne 'print' x.ts")).toEqual([]);
+  });
+  it('reads the command inside sh -c, and the operands an xargs or find -exec command writes itself', () => {
+    expect(paths(`bash -c 'echo hi > out.txt && rm old.txt'`)).toEqual(['out.txt', 'old.txt']);
+    expect(shellChanges(`sh -lc "rm gone.txt"`)).toEqual([{path: 'gone.txt', gone: true}]);
+    expect(paths(`sh -c "echo $HOME > a.txt"`)).toEqual([]);
+    expect(paths('git ls-files | xargs -n 1 -I{} sed -i s/a/b/ {}')).toEqual([]);
+    expect(paths('echo a b | xargs -0 touch -- marker.txt')).toEqual(['marker.txt']);
+    expect(paths('find . -name "*.js" -exec rm {} \\;')).toEqual([]);
+    expect(paths('find src -type f -exec cp {} backup.txt \\; && find . -exec touch stamp +')).toEqual(['backup.txt', 'stamp']);
+  });
+  it('lists the files of a git apply heredoc patch, a deletion as gone, and none for a dry run or a patch file', () => {
+    const patch = "git apply <<'EOF'\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-x\n+y\n--- a/old.ts\n+++ /dev/null\nEOF";
+    expect(shellChanges(patch)).toEqual([{path: 'a.ts', gone: false}, {path: 'old.ts', gone: true}]);
+    expect(paths(patch.replace('git apply', 'git apply --check'))).toEqual([]);
+    expect(paths('git apply fix.patch')).toEqual([]);
+  });
 });
