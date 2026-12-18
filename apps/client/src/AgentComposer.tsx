@@ -159,7 +159,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     const saved=readDraft(stored);
     setCompositionActive(false);setMirrorBlocked(false);setAttachmentOpen(false);setAttachmentOptions(false);setDraft(saved?.text??'');setReceipt(undefined);setSavedStream({key:stored,receipt:saved?.streamReceipt});setStreamSaveFailed(false);streamDispatch.current=undefined;setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key,stored]);
-  const attach=useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place:position=>{wantCaret.current=position;}});
+  // The terminal composer edits the same stored draft while this view is hidden.
+  useEffect(()=>{if(shown&&!composing.current)setDraft(readDraft(stored)?.text??'');},[shown]);
+  const attach=useAgentAttachments({key,stored,shown,sessionId,draft,caret,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
   const source=useMemo<TerminalSource|undefined>(()=>{

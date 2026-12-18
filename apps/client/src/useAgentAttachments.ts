@@ -13,8 +13,8 @@ import {readDraft,saveDraft} from './agentDrafts';
  * through the same attachment path as the paperclip. */
 /** The files each unsent draft refers to through `[Image #n]` / `[File #n]` live as long as the draft does, in the stored draft `stored`
  * (their paths, not their previews). */
-export function useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place}:{
-  key:string;stored:string;sessionId:string;draft:string;caret:number;composing:RefObject<boolean>;
+export function useAgentAttachments({key,stored,shown,sessionId,draft,caret,composing,edit,place}:{
+  key:string;stored:string;shown:boolean;sessionId:string;draft:string;caret:number;composing:RefObject<boolean>;
   /** Replace the whole draft. */
   edit:(next:string)=>void;
   /** Put the caret here once the replaced draft is on screen. */
@@ -37,6 +37,8 @@ export function useAgentAttachments({key,stored,sessionId,draft,caret,composing,
   const lastCaret=useRef<number|undefined>(undefined);
   const save=(next:readonly ComposerAttachment[])=>{saveDraft(latest.current.stored,{attachments:next});latest.current.all=next;setAll(next);};
   useEffect(()=>{setAll(readDraft(stored)?.attachments??[]);setError('');},[key]);
+  // The terminal composer edits the same stored draft while this view is hidden.
+  useEffect(()=>{if(shown&&!composing.current)setAll(readDraft(stored)?.attachments??[]);},[shown]);
   // A sent or cleared draft takes its attachments with it, so the next one numbers from one again.
   useEffect(()=>{if(!draft && all.length)save([]);},[draft,all]);
   const list=useMemo(()=>liveComposerAttachments(draft,all),[draft,all]);

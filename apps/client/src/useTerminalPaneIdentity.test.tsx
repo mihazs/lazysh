@@ -3,7 +3,8 @@ import {expect,it,vi} from 'vitest';
 import {act,cleanup,render,screen} from '@testing-library/react';
 import {invoke} from '@tauri-apps/api/core';
 import {installFakeTimerAccess} from './test/fakeTimerAccess';
-import {useTerminalPaneIdentity} from './useTerminalPaneIdentity';
+import {useTerminalDraftOwner,useTerminalPaneIdentity} from './useTerminalPaneIdentity';
+import {draftKey} from './agentDrafts';
 import {tmuxChatSnapshot} from './test/tmuxChat';
 
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -55,4 +56,30 @@ it('is none outside tmux and reads nothing while disabled',async()=>{
   render(<Probe kind="zellij"/>);await settle();expect(text()).toBe('none');
   cleanup();render(<Probe enabled={false}/>);await vi.advanceTimersByTimeAsync(5000);
   expect(invoke).not.toHaveBeenCalled();
+});
+
+const report=(agent:string,paneId:string|null,sessionId=`${agent}-${paneId}`,paneServer?:string)=>({sessionId,agent,project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId,eventCount:2,...paneServer&&{paneServer}});
+function Owner({kind='tmux',enabled=true}:{kind?:string;enabled?:boolean}) {
+  const owner=useTerminalDraftOwner('ssh1','host-a',{kind},enabled);
+  return <output>{owner===undefined?'unknown':owner===null?'none':owner}</output>;
+}
+it('names the Agent composer draft of the one conversation the verified tmux pane runs, and no draft for anything else',async()=>{
+  let sessions:unknown[]=[report('Claude Code','%3','s1')];
+  let snapshot=at('%3');
+  vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions}:command==='tmux_chat'?snapshot:undefined);
+  render(<Owner/>);expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe(draftKey('host-a','claude','s1'));
+  // Another pane runs another conversation; a pane with no report, or with two, shares nothing.
+  sessions=[report('Claude Code','%3','s1'),report('Codex','%9','s2')];snapshot=at('%9');focus();expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe(draftKey('host-a','codex','s2'));
+  snapshot=at('%4');focus();await settle();expect(text()).toBe('none');
+  sessions=[report('Codex','%4','s3'),report('Claude Code','%4','s4')];focus();await settle();expect(text()).toBe('none');
+  sessions=[report('Codex','%4','s3','tmux:other')];focus();await settle();expect(text()).toBe('none');
+});
+it('shares no draft outside tmux, with an agent the Agent view cannot bind, or when the reports cannot be read',async()=>{
+  vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[report('Kiro','%3','s1')]}:command==='tmux_chat'?at('%3'):undefined);
+  render(<Owner/>);await settle();expect(text()).toBe('none');
+  cleanup();render(<Owner kind="zellij"/>);await settle();expect(text()).toBe('none');
+  cleanup();vi.mocked(invoke).mockImplementation(async command=>{if(command==='agent_snapshot')throw new Error('old companion');return command==='tmux_chat'?at('%3'):undefined;});
+  render(<Owner/>);await settle();expect(text()).toBe('none');
 });
