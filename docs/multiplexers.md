@@ -290,6 +290,20 @@ and `uncertain` (the request left and no intact acknowledgement came back; it is
 never resent). `retired` and `uncertain` end the actor, so the caller must confirm a
 destination again and keeps its draft.
 
+Two more requests serve the quick-command output receipt of the Agent view
+(#4981; the app bridge and the viewer do not use them yet). `create` makes a tab
+in a workspace without focusing it (`tab.create` with `focus:false`, absolute
+working directory, label up to 200 bytes) on the pinned server and answers `launch`
+with the workspace, tab, root pane and terminal ids taken from that exact reply, or
+`uncertain` when the reply is missing or inconsistent, because the tab may exist.
+`read` takes a pane, its confirmed terminal id and 1 to 200 lines, asks for
+`pane.read` (`recent_unwrapped`, plain text, ANSI stripped), and answers `output`
+(text without control characters other than newline and tab, at most the newest
+16 KiB, `truncated`, `revision`) only when `pane.get` names the confirmed terminal
+both before and after the read. A pane that is gone or holds another terminal is
+`refused` and the text is dropped. Reading never focuses, types into or restarts
+anything.
+
 **The app bridge.** `herdr_pane_input` keeps one such actor per displayed session
 on a retained exec channel, under the access lease, for one destination at a time.
 `prepare` starts it and reads the pane's occupant, `confirm` reads it again (a

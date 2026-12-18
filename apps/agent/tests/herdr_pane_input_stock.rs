@@ -343,3 +343,66 @@ async fn a_restarted_server_retires_the_epoch_and_the_new_server_receives_nothin
     assert!(actor.ended_with_failure().await);
     assert!(second.bytes().is_empty());
 }
+
+fn workspace_of(pane: &str) -> String {
+    pane.split(':').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+#[ignore = "requires an unchanged stock Herdr in LAZYSH_TEST_HERDR_STOCK; runs owned headless servers"]
+async fn a_created_tab_is_read_back_by_its_own_terminal_without_moving_focus_or_typing() {
+    let mut server = Server::new();
+    server.start();
+    let base = server.receiver("base", "legacy");
+    let bystander = server.receiver("bystander", "legacy");
+    let mut actor = ready(&server).await;
+    let answer = actor
+        .ask(
+            json!({"op":"create","id":1,"workspace":workspace_of(&base.pane),"label":"quick",
+            "cwd":server.root()}),
+        )
+        .await;
+    assert_eq!(answer["outcome"], "launch", "{answer}");
+    let launch = &answer["launch"];
+    let (pane, terminal) = (
+        launch["paneId"].as_str().unwrap(),
+        launch["terminalId"].as_str().unwrap(),
+    );
+    // The reply is the same tab that Herdr lists, and it was not focused by its creation.
+    let snapshot = server.herdr(&["api", "snapshot"]);
+    let tab = snapshot["result"]["snapshot"]["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tab| tab["tab_id"] == launch["tabId"])
+        .expect("the created tab is listed");
+    assert_eq!(tab["focused"], false);
+    // The launched shell prints READY; poll with the read the product uses until it shows.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut id = 2;
+    let output = loop {
+        let answer = actor
+            .ask(json!({"op":"read","id":id,"pane":pane,"terminal":terminal,"lines":50}))
+            .await;
+        id += 1;
+        assert_eq!(answer["outcome"], "output", "{answer}");
+        if answer["output"]["text"].as_str().unwrap().contains("READY") {
+            break answer["output"].clone();
+        }
+        assert!(Instant::now() < deadline, "the tab never printed");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(output["text"].as_str().unwrap().len() <= 16 * 1024);
+    // Another terminal's id never reads this pane, and reading typed nothing into any pane.
+    let wrong = actor
+        .ask(json!({"op":"read","id":id,"pane":pane,"terminal":bystander.terminal,"lines":5}))
+        .await;
+    assert_eq!(wrong["reason"], "occupant_changed", "{wrong}");
+    assert!(base.bytes().is_empty() && bystander.bytes().is_empty());
+    // A closed target refuses instead of reading a neighbour.
+    server.run(&["pane", "close", pane]).unwrap();
+    let closed = actor
+        .ask(json!({"op":"read","id":id + 1,"pane":pane,"terminal":terminal,"lines":5}))
+        .await;
+    assert_eq!(closed["reason"], "pane_not_found", "{closed}");
+}

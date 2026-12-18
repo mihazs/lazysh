@@ -5,7 +5,10 @@
 use serde_json::{json, Value};
 use std::{
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -31,6 +34,8 @@ enum Input {
 struct Server {
     requests: Arc<Mutex<Vec<Value>>>,
     terminal: Arc<Mutex<String>>,
+    /// A `pane.read` replaces the pane's terminal right after it answers.
+    replace_on_read: Arc<AtomicBool>,
     end_subscription: Arc<Notify>,
 }
 impl Server {
@@ -38,12 +43,14 @@ impl Server {
         let server = Self {
             requests: Arc::default(),
             terminal: Arc::new(Mutex::new("term-one".into())),
+            replace_on_read: Arc::default(),
             end_subscription: Arc::default(),
         };
         let listener = UnixListener::bind(socket).unwrap();
-        let (requests, terminal, end) = (
+        let (requests, terminal, replace, end) = (
             server.requests.clone(),
             server.terminal.clone(),
+            server.replace_on_read.clone(),
             server.end_subscription.clone(),
         );
         tokio::spawn(async move {
@@ -54,6 +61,7 @@ impl Server {
                     input,
                     requests.clone(),
                     terminal.clone(),
+                    replace.clone(),
                     end.clone(),
                 ));
             }
@@ -83,6 +91,7 @@ async fn connection(
     input: Input,
     requests: Arc<Mutex<Vec<Value>>>,
     terminal: Arc<Mutex<String>>,
+    replace_on_read: Arc<AtomicBool>,
     end: Arc<Notify>,
 ) {
     let mut stream = BufReader::new(stream);
@@ -110,6 +119,20 @@ async fn connection(
             }}})
         }
         "pane.get" => json!({"id":id,"error":{"code":"pane_not_found","message":"x"}}),
+        "pane.read" => {
+            if replace_on_read.load(Ordering::SeqCst) {
+                *terminal.lock().unwrap() = "term-replaced".into();
+            }
+            let text = request["params"]["lines"].as_u64().unwrap();
+            json!({"id":id,"result":{"type":"pane_read","read":{
+                "pane_id":request["params"]["pane_id"],"workspace_id":"w1","tab_id":"w1:t1",
+                "source":"recent_unwrapped","format":"text","revision":7,"truncated":false,
+                "text":format!("ok\u{1b}[0m\n{}{}", "é".repeat(9000), text)
+            }}})
+        }
+        "tab.create" => json!({"id":id,"result":{"type":"tab_created",
+            "tab":{"tab_id":"w1:t2","workspace_id":"w1","focused":false},
+            "root_pane":{"pane_id":"w1:p2","terminal_id":"term-new","workspace_id":"w1","tab_id":"w1:t2","focused":false}}}),
         "pane.send_input" => match input {
             Input::Accept => json!({"id":id,"result":{"type":"ok"}}),
             Input::Refuse => json!({"id":id,"error":{"code":"pane_send_failed","message":"x"}}),
@@ -388,4 +411,92 @@ fn a_stand_in_a_forked_child_still_holds_open_is_waited_for_before_the_actor_run
     fake_herdr::wait_runnable(&herdr);
     assert!(std::process::Command::new(&herdr).status().is_ok());
     lingering.join().unwrap();
+}
+
+fn read(id: u64, terminal: &str, lines: u64) -> Value {
+    json!({"op":"read","id":id,"pane":"w1:p1","terminal":terminal,"lines":lines})
+}
+
+#[tokio::test]
+async fn reads_bounded_plain_output_only_while_the_pane_holds_the_confirmed_terminal() {
+    let (_directory, server, mut actor) = ready("read", Input::Accept).await;
+    let answer = actor.ask(read(1, "term-one", 3)).await;
+    assert_eq!(answer["outcome"], "output", "{answer}");
+    let output = &answer["output"];
+    let text = output["text"].as_str().unwrap();
+    // Control characters are gone, the text is cut to its newest 16 KiB and says so.
+    assert!(!text.contains('\u{1b}'));
+    assert!(text.ends_with("é3"), "{}", &text[text.len() - 8..]);
+    // 16,384 bytes would start inside a two-byte character, so the cut moves forward to the next boundary.
+    assert_eq!(text.len(), 16 * 1024 - 1);
+    assert_eq!(output["truncated"], true);
+    assert_eq!(output["revision"], 7);
+    // The read is one pane.read bracketed by two occupant checks, with Herdr asked for plain text.
+    assert_eq!(
+        server.methods(),
+        ["events.subscribe", "pane.get", "pane.read", "pane.get"]
+    );
+    let requests = server.requests.lock().unwrap().clone();
+    assert_eq!(
+        requests[2]["params"],
+        json!({"pane_id":"w1:p1","source":"recent_unwrapped","lines":3,"format":"text","strip_ansi":true})
+    );
+    assert!(server.inputs().is_empty());
+    // Invalid bounds and other terminals never reach Herdr's `pane.read`.
+    let before = server.methods().len();
+    for (request, reason) in [
+        (read(2, "term-one", 0), "invalid_request"),
+        (read(3, "term-one", 201), "invalid_request"),
+        (read(4, "term-two", 5), "occupant_changed"),
+    ] {
+        let answer = actor.ask(request).await;
+        assert_eq!(answer["reason"], reason);
+    }
+    assert!(!server.methods()[before..].contains(&"pane.read".to_owned()));
+    assert!(actor.exit_success().await);
+}
+
+#[tokio::test]
+async fn text_read_from_a_terminal_replaced_during_the_read_is_never_returned() {
+    let (_directory, server, mut actor) = ready("read-swap", Input::Accept).await;
+    server.replace_on_read.store(true, Ordering::SeqCst);
+    let answer = actor.ask(read(1, "term-one", 5)).await;
+    assert_eq!(
+        answer,
+        json!({"id":1,"outcome":"refused","reason":"occupant_changed"})
+    );
+    assert!(server.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_created_tab_is_reported_from_the_exact_reply_of_the_pinned_server_without_focus() {
+    let (_directory, server, mut actor) = ready("create", Input::Accept).await;
+    let answer = actor
+        .ask(json!({"op":"create","id":1,"workspace":"w1","label":"build","cwd":"/work"}))
+        .await;
+    assert_eq!(
+        answer,
+        json!({"id":1,"outcome":"launch","launch":{
+            "workspaceId":"w1","tabId":"w1:t2","paneId":"w1:p2","terminalId":"term-new"}})
+    );
+    let requests = server.requests.lock().unwrap().clone();
+    assert_eq!(
+        requests[1]["params"],
+        json!({"workspace_id":"w1","label":"build","cwd":"/work","focus":false})
+    );
+    for request in [
+        json!({"op":"create","id":2,"workspace":"w1:t1","label":"x","cwd":"/work"}),
+        json!({"op":"create","id":3,"workspace":"w1","label":"","cwd":"/work"}),
+        json!({"op":"create","id":4,"workspace":"w1","label":"x","cwd":"relative"}),
+    ] {
+        assert_eq!(actor.ask(request).await["reason"], "invalid_request");
+    }
+    // A workspace the reply does not carry is not a launch: the tab may exist, so the epoch ends.
+    assert_eq!(
+        actor
+            .ask(json!({"op":"create","id":5,"workspace":"w2","label":"x","cwd":"/work"}))
+            .await,
+        json!({"id":5,"outcome":"uncertain"})
+    );
+    assert!(actor.ended_with_failure().await);
 }

@@ -14,8 +14,14 @@
 //! `{"id":N,"outcome":...}`; ids must strictly increase. Requests:
 //! `{"op":"preflight","id":N,"pane":"w1:p2"}` reads the occupant, and `{"op":"send","id":N,"pane":..,"terminal":..,
 //! "text":..}` types the text plus Enter, `{"op":"escape","id":N,"pane":..,"terminal":..}` presses Escape.
-//! Outcomes: `occupant`, `delivered`, `refused` (nothing was written), `uncertain` and `retired`; the last two end
-//! the actor, as does `{"event":"retired"}`. Closing stdin ends it quietly. Linux 6.5 or newer only.
+//! `{"op":"create","id":N,"workspace":"w1","label":..,"cwd":"/abs"}` creates a tab without focusing it on the pinned
+//! server and answers `launch` with the workspace, tab, root pane and terminal IDs of that exact reply, and
+//! `{"op":"read","id":N,"pane":..,"terminal":..,"lines":N}` reads the pane's recent unwrapped text (1 to 200 lines,
+//! ANSI stripped, at most 16 KiB) only when `pane.get` names the confirmed terminal both before and after the read;
+//! it never focuses, types into or restarts anything, and answers `output`.
+//! Outcomes: `occupant`, `delivered`, `launch`, `output`, `refused` (nothing was written), `uncertain` and
+//! `retired`; the last two end the actor, as does `{"event":"retired"}`. Closing stdin ends it quietly. Linux 6.5 or
+//! newer only.
 use crate::{Error, Result};
 
 #[cfg(target_os = "linux")]
@@ -52,6 +58,8 @@ mod actor {
     const MAX_TEXT: usize = 4096;
     const MAX_LINE: usize = 64 * 1024;
     const MAX_REPLY: usize = 1024 * 1024;
+    const MAX_LINES: u16 = 200;
+    const MAX_OUTPUT: usize = 16 * 1024;
     const MAX_OPERATION: u64 = (1 << 53) - 1;
     /// One server round trip step: connect, write, or read one reply.
     const STEP: Duration = Duration::from_secs(3);
@@ -74,31 +82,60 @@ mod actor {
             pane: String,
             terminal: String,
         },
+        Create {
+            id: u64,
+            workspace: String,
+            label: String,
+            cwd: String,
+        },
+        Read {
+            id: u64,
+            pane: String,
+            terminal: String,
+            lines: u16,
+        },
     }
     impl Request {
         fn id(&self) -> u64 {
             match self {
-                Self::Preflight { id, .. } | Self::Send { id, .. } | Self::Escape { id, .. } => *id,
+                Self::Preflight { id, .. }
+                | Self::Send { id, .. }
+                | Self::Escape { id, .. }
+                | Self::Create { id, .. }
+                | Self::Read { id, .. } => *id,
             }
         }
         fn valid(&self) -> bool {
-            let (pane, terminal, text) = match self {
-                Self::Preflight { pane, .. } => (pane, None, None),
+            let pane = |pane: &str| lazysh_common::valid_herdr_id(pane, Some('p'));
+            match self {
+                Self::Preflight { pane: id, .. } => pane(id),
                 Self::Send {
-                    pane,
+                    pane: id,
                     terminal,
                     text,
                     ..
-                } => (pane, Some(terminal), Some(text)),
-                Self::Escape { pane, terminal, .. } => (pane, Some(terminal), None),
-            };
-            lazysh_common::valid_herdr_id(pane, Some('p'))
-                && terminal.is_none_or(|terminal| {
-                    !terminal.is_empty()
-                        && terminal.len() <= 256
-                        && !terminal.chars().any(char::is_control)
-                })
-                && text.is_none_or(|text| chat_text(text))
+                } => pane(id) && plain(terminal, 256) && chat_text(text),
+                Self::Escape {
+                    pane: id, terminal, ..
+                } => pane(id) && plain(terminal, 256),
+                Self::Create {
+                    workspace,
+                    label,
+                    cwd,
+                    ..
+                } => {
+                    lazysh_common::valid_herdr_id(workspace, None)
+                        && plain(label, 200)
+                        && plain(cwd, 4096)
+                        && cwd.starts_with('/')
+                }
+                Self::Read {
+                    pane: id,
+                    terminal,
+                    lines,
+                    ..
+                } => pane(id) && plain(terminal, 256) && (1..=MAX_LINES).contains(lines),
+            }
         }
     }
 
@@ -114,6 +151,10 @@ mod actor {
     enum Outcome {
         Occupant(Value),
         Delivered,
+        /// The IDs of the tab Herdr's own reply named.
+        Launch(Value),
+        /// Bounded plain text of a pane that was the confirmed terminal before and after the read.
+        Output(Value),
         /// Nothing was written.
         Refused(&'static str),
         /// The epoch is gone and nothing was written.
@@ -126,6 +167,8 @@ mod actor {
             match self {
                 Self::Occupant(pane) => json!({"id":id,"outcome":"occupant","pane":pane}),
                 Self::Delivered => json!({"id":id,"outcome":"delivered"}),
+                Self::Launch(launch) => json!({"id":id,"outcome":"launch","launch":launch}),
+                Self::Output(output) => json!({"id":id,"outcome":"output","output":output}),
                 Self::Refused(reason) => json!({"id":id,"outcome":"refused","reason":reason}),
                 Self::Retired(reason) => json!({"id":id,"outcome":"retired","reason":reason}),
                 Self::Uncertain => json!({"id":id,"outcome":"uncertain"}),
@@ -375,11 +418,70 @@ mod actor {
                 "pane_not_found" => "pane_not_found",
                 "occupant_unconfirmed" => "occupant_unconfirmed",
                 "pane_send_failed" => "pane_send_failed",
+                "workspace_not_found" => "workspace_not_found",
                 "invalid_key" => "invalid_key",
                 _ => "server_refused",
             }),
             Fail::Unconfirmed => Outcome::Refused("occupant_unconfirmed"),
         }
+    }
+
+    /// `None` when `pane` still holds the confirmed terminal, otherwise the refusal.
+    async fn confirm(epoch: &Epoch, id: &str, pane: &str, terminal: &str) -> Option<Outcome> {
+        match epoch.occupant(id, pane).await {
+            Ok(occupant) if occupant["terminalId"].as_str() == Some(terminal) => None,
+            Ok(_) => Some(Outcome::Refused("occupant_changed")),
+            Err(fail) => Some(refused(fail)),
+        }
+    }
+
+    /// The IDs of a `tab_created` reply, only when it is internally consistent and names `workspace`.
+    fn launch(result: &Value, workspace: &str) -> Option<Value> {
+        let text =
+            |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        let (tab, root) = (result.get("tab")?, result.get("root_pane")?);
+        let (tab_id, pane_id, terminal) = (
+            text(tab, "tab_id")?,
+            text(root, "pane_id")?,
+            text(root, "terminal_id")?,
+        );
+        (result.get("type").and_then(Value::as_str) == Some("tab_created")
+            && text(tab, "workspace_id").as_deref() == Some(workspace)
+            && text(root, "workspace_id").as_deref() == Some(workspace)
+            && text(root, "tab_id").as_ref() == Some(&tab_id)
+            && lazysh_common::valid_herdr_id(&tab_id, Some('t'))
+            && lazysh_common::valid_herdr_id(&pane_id, Some('p'))
+            && tab_id.starts_with(&format!("{workspace}:"))
+            && plain(&terminal, 256))
+        .then(|| json!({"workspaceId":workspace,"tabId":tab_id,"paneId":pane_id,"terminalId":terminal}))
+    }
+    /// Non-empty, at most `maximum` bytes, no control characters.
+    fn plain(text: &str, maximum: usize) -> bool {
+        !text.is_empty() && text.len() <= maximum && !text.chars().any(char::is_control)
+    }
+
+    /// The bounded plain text of a `pane_read` reply for `pane`.
+    fn output(result: &Value, pane: &str) -> Option<Value> {
+        let read = result.get("read").filter(|read| {
+            result.get("type").and_then(Value::as_str) == Some("pane_read")
+                && read.get("pane_id").and_then(Value::as_str) == Some(pane)
+                && read.get("source").and_then(Value::as_str) == Some("recent_unwrapped")
+        })?;
+        let text: String = read
+            .get("text")?
+            .as_str()?
+            .chars()
+            .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+            .collect();
+        let mut start = text.len().saturating_sub(MAX_OUTPUT);
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        Some(json!({
+            "text": &text[start..],
+            "truncated": start > 0 || read.get("truncated").and_then(Value::as_bool) != Some(false),
+            "revision": read.get("revision").and_then(Value::as_u64),
+        }))
     }
 
     async fn execute(epoch: &Epoch, request: &Request) -> Outcome {
@@ -404,11 +506,47 @@ mod actor {
             Request::Escape { pane, terminal, .. } => {
                 (pane, terminal, json!({"pane_id":pane,"keys":["esc"]}))
             }
+            Request::Create {
+                workspace,
+                label,
+                cwd,
+                ..
+            } => {
+                let params =
+                    json!({"workspace_id":workspace,"label":label,"cwd":cwd,"focus":false});
+                return match epoch.call(&id, "tab.create", &params).await {
+                    Ok(result) => {
+                        launch(&result, workspace).map_or(Outcome::Uncertain, Outcome::Launch)
+                    }
+                    Err(Fail::Unconfirmed) => Outcome::Uncertain,
+                    Err(fail) => refused(fail),
+                };
+            }
+            Request::Read {
+                pane,
+                terminal,
+                lines,
+                ..
+            } => {
+                let params = json!({"pane_id":pane,"source":"recent_unwrapped","lines":lines,"format":"text","strip_ansi":true});
+                if let Some(refusal) = confirm(epoch, &id, pane, terminal).await {
+                    return refusal;
+                }
+                let read = epoch.call(&id, "pane.read", &params).await;
+                // The terminal must be the confirmed one after the read as well, or the text is dropped unseen.
+                if let Some(refusal) = confirm(epoch, &id, pane, terminal).await {
+                    return refusal;
+                }
+                return match read {
+                    Ok(result) => output(&result, pane)
+                        .map_or(Outcome::Refused("read_unconfirmed"), Outcome::Output),
+                    Err(Fail::Unconfirmed) => Outcome::Refused("read_unconfirmed"),
+                    Err(fail) => refused(fail),
+                };
+            }
         };
-        match epoch.occupant(&id, pane).await {
-            Ok(occupant) if occupant["terminalId"].as_str() == Some(terminal) => {}
-            Ok(_) => return Outcome::Refused("occupant_changed"),
-            Err(fail) => return refused(fail),
+        if let Some(refusal) = confirm(epoch, &id, pane, terminal).await {
+            return refusal;
         }
         match epoch.call(&id, "pane.send_input", &input).await {
             Ok(result) if result.get("type").and_then(Value::as_str) == Some("ok") => {
