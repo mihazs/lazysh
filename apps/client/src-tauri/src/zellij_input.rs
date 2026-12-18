@@ -155,8 +155,8 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
     let pane = target.pane_arg();
     let enter = target.action(&format!("write {pane} 13"));
     match input {
-        // Rewind is Codex's: its keys are never sent to another agent's pane.
-        Input::Rewind { .. } if target.agent != "codex" => None,
+        // A rewind's keys belong to the one recorded agent's pane.
+        Input::Rewind { key, .. } if !key.for_agent(&target.agent) => None,
         Input::Rewind {
             key: RewindKey::Cancel,
             ..
@@ -177,7 +177,7 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
         Input::RequestStop
         | Input::Dismiss { .. }
         | Input::Rewind {
-            key: RewindKey::Open,
+            key: RewindKey::Open | RewindKey::ClaudeOpen,
             ..
         } => Some(vec![target.action(&format!("write {pane} 27"))]),
         // Side by side options need Left and Right, which no Zellij dialog was recorded to take: they stay in the terminal.
@@ -424,6 +424,18 @@ mod tests {
             steps(&codex, &Input::rewind_for_test(RewindKey::Cancel)),
             None
         );
+        for (key, step) in [
+            (RewindKey::ClaudeOpen, "write --pane-id terminal_7 27"),
+            (RewindKey::ClaudeBack, "send-keys --pane-id terminal_7 up"),
+        ] {
+            let input = Input::rewind_for_test(key);
+            assert!(input.validate().is_ok());
+            assert_eq!(
+                steps(&target(), &input).unwrap(),
+                [format!("zellij --session='it'\\''s' action {step}")]
+            );
+            assert_eq!(steps(&codex, &input), None);
+        }
         // Long pastes and the mode key have no Zellij profile and never reach the host.
         for input in [
             Input::SendLong { text: "x".into() },

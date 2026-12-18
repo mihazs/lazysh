@@ -39,8 +39,8 @@ impl StockTarget {
 
 fn command(target: &StockTarget, input: &Input) -> Option<String> {
     let rest = match input {
-        // Rewind is Codex's: its keys are never sent to another agent's pane.
-        Input::Rewind { .. } if target.agent != "codex" => return None,
+        // A rewind's keys belong to the one recorded agent's pane.
+        Input::Rewind { key, .. } if !key.for_agent(&target.agent) => return None,
         Input::Rewind {
             key: RewindKey::Cancel,
             ..
@@ -50,7 +50,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         Input::RequestStop
         | Input::Dismiss { .. }
         | Input::Rewind {
-            key: RewindKey::Open,
+            key: RewindKey::Open | RewindKey::ClaudeOpen,
             ..
         } => {
             format!("agent send-keys {} esc", quote(&target.pane))
@@ -103,6 +103,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
         | Input::EditAsyncOther { .. }
+        | Input::ClaudeRewind { .. }
         | Input::TypeAsyncQuestion { .. }
         | Input::PickBlockingQuestion { .. }
         | Input::NavigateBlockingQuestion { .. }
@@ -387,9 +388,9 @@ mod tests {
         };
         assert_eq!(command(&target(), &across), None);
     }
-    /// Codex's rewind is Escape, Left and Enter, named the way Herdr names them, and only for a pane that runs Codex.
+    /// Each agent has its own named keys; Claude has no Enter.
     #[test]
-    fn rewind_is_three_named_keys_for_codex_only() {
+    fn rewind_keys_belong_to_the_recorded_agent() {
         let codex = StockTarget {
             agent: "codex".into(),
             ..target()
@@ -410,6 +411,18 @@ mod tests {
             command(&codex, &Input::rewind_for_test(RewindKey::Cancel)),
             None
         );
+        for (key, keys) in [
+            (RewindKey::ClaudeOpen, "esc"),
+            (RewindKey::ClaudeBack, "up"),
+        ] {
+            let input = Input::rewind_for_test(key);
+            assert!(input.validate().is_ok());
+            assert_eq!(
+                command(&target(), &input).unwrap(),
+                format!("herdr --session 'it'\\''s' agent send-keys 'w2E:pF' {keys}")
+            );
+            assert_eq!(command(&codex, &input), None);
+        }
     }
     #[test]
     fn a_typed_answer_is_one_literal_line_and_its_enter_never_a_prompt() {

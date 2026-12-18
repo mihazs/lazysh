@@ -13,6 +13,8 @@ type Probe<T> = std::result::Result<T, String>;
 
 #[path = "tmux_agent_session_fixture.rs"]
 mod agent_session;
+#[path = "tmux_claude_rewind_fixture.rs"]
+mod claude_rewind;
 #[path = "tmux_mirrored_prompt_fixture.rs"]
 mod mirrored_prompt;
 #[path = "tmux_multiline_fixture.rs"]
@@ -1673,6 +1675,17 @@ async fn malformed_stream_probe() {
     }
 }
 
+/// Waits until the owned fixture program has written its first byte to `path`.
+async fn wait_for_file(path: &std::path::Path) {
+    timeout(BOUND, async {
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Direct argv cleanup intentionally does not reuse the production selector.
 struct NamedServers<'a> {
     fixture: &'a Fixture,
@@ -1711,6 +1724,26 @@ impl NamedServers<'_> {
             .env("HOME", self.fixture.dir.path())
             .env("SHELL", "/bin/sh");
         command
+    }
+    /// A detached `recorded` session of the given size on `chat-a` running `command`; its pane id.
+    fn recorded_pane(&self, columns: &str, rows: &str, command: &str) -> String {
+        self.direct(
+            "chat-a",
+            &[
+                "new-session",
+                "-d",
+                "-x",
+                columns,
+                "-y",
+                rows,
+                "-s",
+                "recorded",
+                "-P",
+                "-F",
+                "#{pane_id}",
+                command,
+            ],
+        )
     }
     fn direct(&self, name: &str, args: &[&str]) -> String {
         lazysh_common::test_support::successful_output(self.command(name).args(args))

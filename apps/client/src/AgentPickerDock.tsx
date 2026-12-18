@@ -10,6 +10,8 @@ import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
 import {t} from './i18n/core';
+import ClaudeRewindDock from './ClaudeRewindDock';
+import {rule as claudeRule} from './agentDialogLift';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
 import type {AsyncOtherEditor,DialogAnswer} from './ChatTerminalInput';
@@ -53,6 +55,7 @@ const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolv
 type ScreenLift = {lift: Lift; rows: readonly string[]; source?: ScreenSource; agent?: string; sessionId?: string; readFailed?: true};
 const emptyScreenLift: ScreenLift = {lift: none, rows: []};
 
+const showsClaudeRewind=(rows:readonly string[])=>rows.some((row,index)=>row.trim()==='Rewind'&&index>0&&claudeRule.test(rows[index-1].trim()));
 /** The dialog the agent has open on the terminal screen, re-read about 150 ms after output while the view is shown. */
 function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agent: string, sessionId: string): ScreenLift {
   const [state, setState] = useState(emptyScreenLift);
@@ -71,7 +74,9 @@ function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agen
       }
       const lift = readLift(terminal, agent);
       const {length, rows} = terminal.viewport();
-      const screen = lift.kind === 'unliftable' || (agent==='Codex'&&lift.kind==='dialog'&&lift.dialog.body[0]?.startsWith('Question ')) ? terminal.readRows?.(length - rows, rows) ?? [] : [];
+      const needsRows = lift.kind === 'unliftable' || (agent === 'Codex' && lift.kind === 'dialog' && lift.dialog.body[0]?.startsWith('Question '));
+      const raw = needsRows || agent === 'Claude Code' ? terminal.readRows?.(length - rows, rows) ?? [] : [];
+      const screen = needsRows || (agent === 'Claude Code' && showsClaudeRewind(raw)) ? raw : [];
       setState(previous => previous.source === terminal && previous.agent === agent && previous.sessionId === sessionId && !previous.readFailed &&
         same(previous.lift, lift) && JSON.stringify(previous.rows) === JSON.stringify(screen)
         ? previous : {lift, rows: screen, source: terminal, agent, sessionId});
@@ -137,7 +142,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
   const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
   // A queue is an asynchronous prompt, not a dialog consuming the main composer.
-  const open = shown && (lift.kind !== 'none' || !!blockingScreen) && asyncForm?.kind !== 'queue';
+  const claudeRewind=shown&&agent==='Claude Code'&&showsClaudeRewind(screenRows);
+  const [rewindResult,setRewindResult]=useState<{source:ScreenSource;note:'different'|'unread'}>();
+  const open = shown && (lift.kind !== 'none' || !!blockingScreen || claudeRewind) && asyncForm?.kind !== 'queue';
   useEffect(() => {publishDialogOpen(sessionId, open); return () => publishDialogOpen(sessionId, false);}, [sessionId, open]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [readySignature, setReadySignature] = useState<string>();
@@ -532,6 +539,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(hookEvents||dialog.id==='claude-hook-matchers'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
+  if(claudeRewind&&terminal)return <ClaudeRewindDock rows={screenRows} screen={terminal} sessionId={sessionId} guard={guard} control={control} answerable={answerable} onResult={(source,note)=>setRewindResult(note?{source,note}:undefined)}/>;
   if(blockingScreen&&terminal&&!ownCard&&(blockingSupported||blockingScreen.notes||blockingScreen.confirmation!==undefined||asyncOnly||!dialog))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={blockingSupported} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||blockingSupported&&!!blockingAnswerer),false)} reconnect={reconnect}/>;
   if(shown&&agent==='Codex'&&!ownCard&&codexNotesVisible(screenRows)&&!blockingScreen)return <DialogDock sessionId={sessionId} dialog={{id:'codex-blocking-unknown',title:t('chatQuestionTitle'),status:t('agentAsyncQuestionUnreadable'),children:<pre className="agent-dialog-screen">{questionScreen(agent,screenRows)}</pre>,actions:reconnect}}/>;
   if (asyncForm) {
@@ -598,5 +606,6 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     id: incompleteTrust ? 'folder-trust-incomplete' : 'unknown', title: t('agentPickerTitle'), fresh, status: t(incompleteTrust ? 'agentTrustIncomplete' : 'agentDialogUnrecognized'),
     children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: incompleteTrust ? [] : reconnect,
   }}/>;
+  if(shown&&rewindResult&&rewindResult.source===terminal)return <p role="alert" className="agent-composer-note">{t(rewindResult.note==='different'?'agentRewindDifferent':'agentRewindUnread')}</p>;
   return null;
 }

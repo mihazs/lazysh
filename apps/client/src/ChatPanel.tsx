@@ -901,8 +901,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const digestReady=!!receiptWindow&&receiptWindow.key===cacheKey&&openedCacheKey.current===cacheKey&&sourceMatches&&shown&&visible&&access.current()&&!error&&!history.newer;
   const promptDigests=useMemo(()=>digestReady&&receiptWindow?latestPromptDigests(receiptWindow):noPromptDigests,[digestReady,receiptWindow]);
   useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text),promptDigests), [onPrompts, promptTexts, queued,promptDigests]);
-  // Codex's rewind: a prompt of the conversation, as many Left presses back from the last prompt as prompts follow it, comes back in the composer.
-  const rewind = useRewind(sessionId);
+  // Count prompts after the chosen one. Claude confirms in its native dock, and Codex returns the draft directly.
+  const rewind = useRewind(sessionId, bound?.agent);
   const prompts = useMemo(() => turns.flatMap(turn => turn.prompt ? [turn.prompt] : []), [turns]);
   const pickerOpen=!!rewindPicker;
   const rewindChoices=useMemo(()=>{
@@ -918,6 +918,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const recoverySource=shown&&nativeInput&&bound?.agent==='codex'&&sourceMatches?cacheKey:undefined;
   const currentRecoverySource=useRef(recoverySource);currentRecoverySource.current=recoverySource;
   const rewindHolding=!!recoverySource&&(rewind.busy||!!rewind.note&&['screen','refused','unread','recovery'].includes(rewind.note));
+  // Only Codex's partial rewind is held; a Claude refusal leaves its native picker to the dock.
+  const rewindAlert=rewind.note&&t(rewindNotes[rewind.note])+(recoverySource&&(rewind.note==='screen'||rewind.note==='refused')?` ${t('agentRewindHeld')}`:'');
   const recoverRewind=async()=>{
     if(!recoverySource)return false;
     const result=await rewind.cancel(rewindRecovery,()=>currentRecoverySource.current===recoverySource&&access.current());
@@ -1027,7 +1029,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         );
       })}
       {timeline && messageMarkdown(message) && <CopyButton text={messageMarkdown(message)} label={t('agentCopyMessage')} />}
-      {timeline && nativeInput && bound?.agent === 'codex' && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
+      {timeline && nativeInput && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
       {timeline && Number.isFinite(Date.parse(message.timestamp ?? '')) && <time className="agent-stamp" dateTime={message.timestamp}>{t('chatMessageTime',{time:stampTime(Date.parse(message.timestamp!))})}</time>}
       {message.usage && !timeline && (
         <small>
@@ -1190,11 +1192,11 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {bound && busy && !opened && !error && pageProgress===undefined && <p role="status">{t("chatReading")}</p>}
       {rewindPicker && nativeInput && <RewindChooser sessionId={sessionId} picker={rewindPicker}
         available={!!pickerProof} busy={rewind.busy}
-        note={rewind.note && t(rewindNotes[rewind.note])} prompts={rewindChoices} onCancel={async()=>{if(!rewind.note||await recoverRewind())rewindPicker.close();}}
+        note={rewindAlert} prompts={rewindChoices} onCancel={async()=>{if(!rewind.note||await recoverRewind())rewindPicker.close();}}
         onConfirm={async message=>{const result=await editFrom(message,async()=>!!pickerProof&&await draftIsEmpty(rewindPicker.draftKey)&&currentPickerProof.current===pickerProof);if(result?.ok && result.same)rewindPicker.close();}}/>}
       {!rewindPicker && rewindHolding &&
         <DialogDock sessionId={sessionId} dialog={{id:'codex-rewind-recovery',title:t('agentRewind'),allowStop:false,
-          status:rewind.busy?t('agentRewinding'):undefined,alert:rewind.note&&t(rewindNotes[rewind.note]),
+          status:rewind.busy?t('agentRewinding'):undefined,alert:rewindAlert,
           actions:[{id:'recover',label:t('agentRewindRecover'),disabled:rewind.busy,onClick:()=>void recoverRewind()}]}}/>}
       {!rewindPicker && rewind.note && !rewindHolding && <p role="alert">{t(rewindNotes[rewind.note])}</p>}
       {opened && !bound && (
