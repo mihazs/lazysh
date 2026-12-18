@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react';
 
-type SyntaxNode = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: SyntaxNode[] };
+export type SyntaxNode = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: SyntaxNode[] };
 /** Highlighted source as text and `hljs-*` spans only: nothing the source says can become markup. */
 export function renderNodes(nodes: SyntaxNode[]): ReactNode {
   return nodes.map((node, index) => node.type === 'text' ? node.value : node.type === 'element' && node.tagName === 'span' ? <span key={index} className={Array.isArray(node.properties?.className) ? node.properties.className.filter(value => typeof value === 'string' && /^hljs[\w-]*$/.test(value)).join(' ') : undefined}>{renderNodes(node.children || [])}</span> : null);
