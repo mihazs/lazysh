@@ -449,7 +449,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
       const reading=screen && readScreenBox(screen,agentNames[agent]),box=reading?.box;
-      const mirrored=!startup&&(box?.kind==='text'||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
+      const mirrored=!startup&&(box?.kind==='text'||!!reading?.clipped||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
       const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':'Codex');
@@ -466,7 +466,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   function retry() {
     if(startup || !control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
     if(receipt && text!==receipt.text){edit(receipt.text);return;}
-    if(canStream&&!validTerminalDraft(text,LONG_SEND_BYTES)||retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
+    if(canStream&&!validTerminalDraft(text,LONG_SEND_BYTES)||retainedMirror || mirrorMayContainDraft(key) || (editor=>editor?.box.kind==='text'||!!editor?.clipped)(screen&&readScreenBox(screen,agentNames[agent]))){
       if(control.ready)submit();else control.rebind?.();
       return;
     }
