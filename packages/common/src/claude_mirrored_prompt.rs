@@ -196,14 +196,27 @@ fn claude_mirrored_frame(
             body.push(row.to_owned());
         }
     }
-    let footer = rows[last + 1..]
+    if !idle_footer(rows, last) {
+        return None;
+    }
+    // The exact editor and mode footer the native composer saw. Do not match scrollback,
+    // clipped or repeated blocks, and do not infer a prompt from a history rule.
+    visible_block_once(rows, seen, first, last + 2).then_some((first, body))
+}
+
+fn idle_footer(rows: &[String], last: usize) -> bool {
+    let Some(footer) = rows[last + 1..]
         .iter()
-        .find(|row| !row.trim().is_empty())?
-        .trim_start();
+        .find(|row| !row.trim().is_empty())
+        .map(|row| row.trim_start())
+    else {
+        return false;
+    };
     let mode = footer
         .trim_start_matches(['⏸', '⏵', ' '])
         .split(['·', '('])
-        .next()?
+        .next()
+        .unwrap_or_default()
         .trim_end();
     if rows[last + 1..]
         .iter()
@@ -220,11 +233,105 @@ fn claude_mirrored_frame(
         ]
         .contains(&mode)
     {
+        return false;
+    }
+    true
+}
+
+/// Recognizes the current normal, fully visible Claude editor for explicit discard only.
+/// Even identical styled content and End caret cannot prove hard breaks or hidden trailing spaces.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClaudeDiscardEditor {
+    pub seen: Vec<String>,
+    pub body: String,
+    pub end: usize,
+}
+impl ClaudeDiscardEditor {
+    pub fn shrinks_to(&self, next: &Self) -> bool {
+        self.seen.first() == next.seen.first()
+            && self.seen.last() == next.seen.last()
+            && next.body.len() < self.body.len()
+            && self.body.starts_with(&next.body)
+    }
+}
+
+pub fn claude_discard_editor(
+    screen: &crate::terminal_ink::HostScreen,
+    caret: VirtualCaret,
+) -> Option<ClaudeDiscardEditor> {
+    let (rows, ink) = (&screen.rows, &screen.ink);
+    if caret.width < 24
+        || caret.y < 1
+        || caret.y.checked_add(2)? >= caret.height
+        || rows.len() != caret.height
+        || ink.len() != caret.height
+        || screen.inverse_cells.as_deref()? != [(caret.x, caret.y)]
+    {
         return None;
     }
-    // The exact editor and mode footer the native composer saw. Do not match scrollback,
-    // clipped or repeated blocks, and do not infer a prompt from a history rule.
-    visible_block_once(rows, seen, first, last + 2).then_some((first, body))
+    let rule = |row: &str| row.chars().count() == caret.width && row.chars().all(|c| c == '─');
+    let bottom = caret.y + 1;
+    if !rule(&rows[bottom]) || !idle_footer(rows, bottom) {
+        return None;
+    }
+    let top = (0..caret.y).rev().find(|&row| rule(&rows[row]))?;
+    if caret.y - top > 40 {
+        return None;
+    }
+    let seen = rows[top..bottom + 2]
+        .iter()
+        .map(|row| row.replace('\u{a0}', " ").trim_end().to_owned())
+        .collect::<Vec<_>>();
+    if !visible_block_once(rows, &seen, top, bottom + 2) {
+        return None;
+    }
+    if claude_mirrored_prompt(
+        rows,
+        ink,
+        screen.inverse_cells.as_deref()?,
+        &seen,
+        caret,
+        "",
+    ) == Some(true)
+    {
+        return Some(ClaudeDiscardEditor {
+            seen,
+            body: String::new(),
+            end: 2,
+        });
+    }
+    let mut parts = Vec::new();
+    for y in top + 1..bottom {
+        let row = &seen[y - top];
+        let part = if y == top + 1 {
+            if row == "❯" {
+                ""
+            } else {
+                row.strip_prefix("❯ ")?
+            }
+        } else if row.is_empty() {
+            ""
+        } else {
+            row.strip_prefix("  ")?
+        };
+        let body = ink[y].as_bytes().get(2..).unwrap_or_default();
+        if !part.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+            || body.len() != part.len()
+            || part
+                .bytes()
+                .zip(body)
+                .any(|(character, style)| *style != if character == b' ' { b' ' } else { b't' })
+        {
+            return None;
+        }
+        parts.push(part);
+    }
+    let end = 2 + parts.last()?.len();
+    let body = parts.join("\n");
+    if body.is_empty() || !(2..=end).contains(&caret.x) || end >= caret.width {
+        return None;
+    }
+    Some(ClaudeDiscardEditor { seen, body, end })
 }
 
 pub(crate) fn visible_block_once(
@@ -459,6 +566,79 @@ mod tests {
                 height: 5,
             },
         )
+    }
+
+    #[test]
+    fn explicit_discard_requires_current_normal_nonfaint_editor_and_strict_prefix_progress() {
+        use crate::terminal_ink::HostScreen;
+        let rule = "─".repeat(100);
+        let mode = "  ⏵⏵ auto mode on (shift+tab to cycle)";
+        let observe = |body: &str, x: usize, rows: usize, footer: &str, top: &str| {
+            let styled = format!("{top}\n{body}\n{rule}\n{footer}");
+            let screen = HostScreen::parse(&styled);
+            claude_discard_editor(
+                &screen,
+                VirtualCaret {
+                    x,
+                    y: rows,
+                    width: 100,
+                    height: rows + 3,
+                },
+            )
+        };
+        let initial = observe("❯\u{a0}alpha\n  beta\x1b[7m \x1b[0m", 6, 2, mode, &rule).unwrap();
+        assert_eq!(initial.body, "alpha\nbeta");
+        let blank = observe("❯\u{a0}alpha\n  \x1b[7m \x1b[0m", 2, 2, mode, &rule).unwrap();
+        let first = observe("❯\u{a0}alpha\x1b[7m \x1b[0m", 7, 1, mode, &rule).unwrap();
+        let empty = observe("❯\u{a0}\x1b[7m \x1b[0m", 2, 1, mode, &rule).unwrap();
+        assert!(initial.shrinks_to(&blank));
+        assert!(blank.shrinks_to(&first));
+        assert!(first.shrinks_to(&empty));
+        assert!(!initial.shrinks_to(&initial));
+        assert!(!first.shrinks_to(&initial));
+        let changed = observe("❯\u{a0}other\x1b[7m \x1b[0m", 7, 1, mode, &rule).unwrap();
+        assert!(!initial.shrinks_to(&changed));
+        let token = observe(
+            "❯\u{a0}[Pasted text #1 +9 lines]\x1b[7m \x1b[0m",
+            27,
+            1,
+            mode,
+            &rule,
+        )
+        .unwrap();
+        assert!(token.shrinks_to(&empty));
+        for (body, x, rows, footer, top) in [
+            (
+                "❯\u{a0}alpha\n  beta\x1b[7m \x1b[0m",
+                6,
+                2,
+                "? question",
+                rule.as_str(),
+            ),
+            (
+                "❯\u{a0}alpha\x1b[7m \x1b[0m",
+                7,
+                1,
+                mode,
+                "─── ↑ 2 more ───",
+            ),
+            (
+                "❯\u{a0}\x1b[2malpha\x1b[22m\x1b[7m \x1b[0m",
+                7,
+                1,
+                mode,
+                rule.as_str(),
+            ),
+            (
+                "❯\u{a0}alph\x1b[7ma\x1b[0m\n  beta",
+                6,
+                2,
+                mode,
+                rule.as_str(),
+            ),
+        ] {
+            assert!(observe(body, x, rows, footer, top).is_none());
+        }
     }
 
     #[test]

@@ -64,6 +64,18 @@ pub(crate) async fn command(
         None => Ok(command),
     }
 }
+pub(crate) async fn linux_startup_command(
+    session: &Session,
+    lease: &AccessLease,
+    line: &str,
+) -> Result<String> {
+    resolve::detect(session, lease)
+        .await?
+        .and_then(resolve::Host::unix)
+        .filter(|host| host.os == "linux")
+        .ok_or_else(|| error("tmux_unavailable", "Startup proof requires Linux tmux"))?
+        .command(line)
+}
 // Only a positively identified Unix or Windows host classifies absent/older companions.
 pub(crate) const USAGE_COMPANION_REQUIRED: &str = "lazysh-account-usage-companion-required-v1";
 pub(crate) async fn account_usage_command(

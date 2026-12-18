@@ -294,11 +294,79 @@ fn status_tab_move(seen: &[String], rows: i8) -> bool {
 }
 
 impl Input {
-    /// A fresh receipt can dismiss the exact Codex startup update or answer folder trust.
+    /// A fresh receipt can dismiss the exact Codex startup update, answer folder trust or pick
+    /// the recorded Claude first-run theme.
     pub(crate) fn fresh_dialog_action(&self, agent: DialogAgent) -> bool {
         (agent == DialogAgent::Codex
             && matches!(self, Self::Dismiss { seen } if fresh_codex_update(seen)))
             || self.fresh_trust_action(agent)
+            || (agent == DialogAgent::Claude && self.fresh_claude_theme())
+    }
+
+    fn fresh_claude_theme(&self) -> bool {
+        let Self::Pick {
+            rows: steps,
+            enter,
+            space: false,
+            across: false,
+            seen,
+        } = self
+        else {
+            return false;
+        };
+        let labels = [
+            "Auto (match terminal)",
+            "Dark mode",
+            "Light mode",
+            "Dark mode (colorblind-friendly)",
+            "Light mode (colorblind-friendly)",
+            "Dark mode (ANSI colors only)",
+            "Light mode (ANSI colors only)",
+        ];
+        let rows: Vec<_> = seen
+            .iter()
+            .map(|row| row.trim())
+            .filter(|row| !row.is_empty())
+            .collect();
+        let Some(start) = rows.len().checked_sub(labels.len()) else {
+            return false;
+        };
+        let Some((&"To change this later, run /theme", heading)) = rows[..start].split_last()
+        else {
+            return false;
+        };
+        if heading.join(" ") != "Choose the text style that looks best with your terminal" {
+            return false;
+        }
+        let mut highlighted = None;
+        let mut saved = 0;
+        for (index, (row, label)) in rows[start..].iter().zip(labels).enumerate() {
+            let mut text = *row;
+            if let Some(rest) = text.strip_prefix("❯ ") {
+                if highlighted.replace(index).is_some() {
+                    return false;
+                }
+                text = rest.trim_start();
+            }
+            if let Some(rest) = text.strip_prefix("✔ ") {
+                saved += 1;
+                text = rest;
+            }
+            if text != label {
+                return false;
+            }
+        }
+        saved == 1
+            && highlighted.is_some_and(|index| {
+                if *enter {
+                    *steps == 0
+                } else {
+                    *steps != 0
+                        && index
+                            .checked_add_signed(isize::from(*steps))
+                            .is_some_and(|next| next < labels.len())
+                }
+            })
     }
 
     /// A fresh dialog receipt can only move between or activate the two recorded trust choices.
@@ -943,6 +1011,49 @@ mod tests {
     }
 
     #[test]
+    fn fresh_theme_moves_only_inside_the_recorded_startup_picker() {
+        let seen = [
+            " Choose the text style that looks best with",
+            " your terminal",
+            " To change this later, run /theme",
+            "",
+            " ❯ ✔ Auto (match terminal)",
+            "     Dark mode",
+            "     Light mode",
+            "     Dark mode (colorblind-friendly)",
+            "     Light mode (colorblind-friendly)",
+            "     Dark mode (ANSI colors only)",
+            "     Light mode (ANSI colors only)",
+        ]
+        .map(String::from)
+        .to_vec();
+        let pick = |rows, enter, seen: Vec<String>| Input::Pick {
+            rows,
+            enter,
+            space: false,
+            across: false,
+            seen,
+        };
+        assert!(pick(1, false, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(pick(0, true, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(1, true, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(-1, false, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(7, false, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(0, true, seen.clone()).fresh_dialog_action(DialogAgent::Codex));
+        assert!(!Input::Dismiss { seen: seen.clone() }.fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(0, true, seen[..seen.len() - 1].to_vec())
+            .fresh_dialog_action(DialogAgent::Claude));
+        let screen = seen.join("\n");
+        assert!(dialog_at_end(&screen, &seen));
+        assert!(!dialog_at_end(&format!("{screen}\nNext screen"), &seen));
+        let mut changed = seen;
+        changed[5] = " ❯   Dark mode".into();
+        assert!(!pick(0, true, changed.clone()).fresh_dialog_action(DialogAgent::Claude));
+        changed[4] = "   ✔ Auto (match terminal)".into();
+        assert!(pick(-1, false, changed).fresh_dialog_action(DialogAgent::Claude));
+    }
+
+    #[test]
     fn exact_secret_grammar_and_finite_errors() {
         let token = "ab".repeat(32);
         let serialized = serde_json::to_vec(&token).unwrap();
@@ -1376,6 +1487,20 @@ redacted_debug!(
     RevokeParams
 );
 
+/// The read-only probes whose envelope needs no further validation.
+macro_rules! probe_methods {
+    () => {
+        Method::GuardObserve(_)
+            | Method::GuardCapabilities(_)
+            | Method::GuardBlockingQuestionCapability(_)
+            | Method::GuardBlockingQuestionPagesCapability(_)
+            | Method::GuardAsyncOtherCapability(_)
+            | Method::GuardFreshCodexUpdateSkipCapability(_)
+            | Method::GuardFreshThemeCapability(_)
+    };
+}
+pub(crate) use probe_methods;
+
 macro_rules! guard_methods {
     () => {
         Method::GuardClaim(_)
@@ -1384,12 +1509,7 @@ macro_rules! guard_methods {
             | Method::GuardRelease(_)
             | Method::GuardCancelPreparation(_)
             | Method::GuardRevoke(_)
-            | Method::GuardObserve(_)
-            | Method::GuardCapabilities(_)
-            | Method::GuardBlockingQuestionCapability(_)
-            | Method::GuardBlockingQuestionPagesCapability(_)
-            | Method::GuardAsyncOtherCapability(_)
-            | Method::GuardFreshCodexUpdateSkipCapability(_)
+            | crate::guarded_input::protocol::probe_methods!()
             | Method::GuardObserveAsyncOther(_)
             | Method::GuardScrollHistory(_)
     };

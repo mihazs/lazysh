@@ -99,6 +99,12 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
               return {kind:'delivered',nextOperation:action.operation!+1,promptSha256};
             }
             if(action.input?.kind==='cancel_prompt'){staged=undefined;stagedSealed=false;}
+            if(action.input?.kind==='discard_claude_input_step'){
+              if(agent!=='claude'||!design.box)throw {kind:'tmux_chat_screen'};
+              const lines=design.box.split('\n');
+              if(lines.at(-1))lines[lines.length-1]='';else lines.pop();
+              redraw(lines.join('\n'));
+            }
             if(action.input?.kind==='submit_mirrored_prompt'){
               if(action.input.text!==design.box)throw {kind:'tmux_chat_screen',message:'Owned fixture changed'};
               design.submitted.push(design.box);redraw('');

@@ -324,6 +324,28 @@ impl Host {
         ))
     }
 
+    /// Resolve only the fixed startup check run by the verified tmux server's shell.
+    pub(crate) async fn tmux_startup_claim(
+        &self,
+        lease: &AccessLease,
+        line: &str,
+    ) -> Result<String> {
+        match self {
+            Self::Remote(session) => {
+                crate::companion::linux_startup_command(session, lease, line).await
+            }
+            #[cfg(desktop)]
+            Self::Local(host) if host.wsl.is_some() || cfg!(target_os = "linux") => Ok(host
+                .local_companion_command(lease, line, false)
+                .await?
+                .render()),
+            #[cfg(desktop)]
+            Self::Local(_) => Err(SshError::new(
+                "tmux_unavailable",
+                "Startup proof requires Linux tmux",
+            )),
+        }
+    }
     /// Starts one `lazysh-agent …` command line that keeps running: over an owned SSH channel, or
     /// as a child of this device.
     pub(crate) async fn companion_stream(

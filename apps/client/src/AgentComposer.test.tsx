@@ -1117,6 +1117,31 @@ it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed past
   expect(inputs().map(action=>action.input)).toEqual(action==='Retry'?[sent,sent]:[sent]);
 });
 
+it('keeps a multiline native draft through explicitly confirmed Claude editor discard, and only sends on a new press',async()=>{
+  const target=mirrorOf('/mirror/discard-visible.jsonl'),key=draftKey('host-a','claude',target.report.sessionId);
+  const draft='owned first \nsecond line',rule='─'.repeat(100),editor=(...body:string[])=>['',rule,...body,rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'];
+  const pane=paneScreen(editor('❯ owned first','  second line'),undefined,{x:13,y:3},100);
+  saveDraft(key,{text:draft});flushDrafts();streamReply('a'.repeat(64));
+  const prior=vi.mocked(invoke).getMockImplementation()!;let steps=0;
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const action=(args as {action:{kind:string;input?:{kind:string}}}).action;
+    if(action.input?.kind==='discard_claude_input_step'){
+      steps++;pane.show(steps===1?editor('❯ owned first',''):steps===2?editor('❯ owned first'):claudeBox(''));
+    }
+    return prior(command,args);
+  });
+  mount({screen:pane.source,conversation:target,promptDigests:{latest:true,prompts:[],messageIds:[],queued:[]}});
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+  const discard=await screen.findByRole('button',{name:t('agentDiscardCurrentInput')});
+  expect(inputs()).toEqual([]);fireEvent.click(discard);
+  fireEvent.click(screen.getByRole('button',{name:t('agentDiscardCurrentInputConfirm')}));
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(Array(3).fill('discard_claude_input_step')));
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  expect(box().value).toBe(draft);expect(readDraft(key)?.text).toBe(draft);
+  fireEvent.click(sendButton());await waitFor(()=>expect(inputs().at(-1)?.input).toMatchObject({kind:'commit_prompt'}));
+  expect(box().value).toBe(draft);
+});
+
 function streamReply(digest:string,commit?:()=>Promise<unknown>,generation?:string) {
   vi.mocked(invoke).mockImplementation((command,args)=>{
     const action=(args as {action:{kind:string;operation?:number;input?:{kind:string;last?:boolean}}}).action;

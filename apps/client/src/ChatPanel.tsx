@@ -10,7 +10,7 @@ import {launchedTerminalPane,onServer,zellijPane} from './agentPaneIdentity';
 import ChatTerminalInput,{parseTerminalSnapshot,validTerminalSource,type TerminalSource,type TerminalInputLabels} from './ChatTerminalInput';
 import ChatHerdrPaneInput from './ChatHerdrPaneInput';
 import {parseSnapshot,type ReportedHistorySource} from './AgentPanel';
-import {conversationSource,isRecordsAgent,type ConversationAgent,type RecordsAgent} from './agentConversationSource';
+import {conversationSource,isRecordsAgent,startupConversationSource,type ConversationAgent,type RecordsAgent} from './agentConversationSource';
 import {dateFormatter, formatNumber, t, useUi} from './i18n/core';
 import {formatCountdown,formatRelativeTime,useNow} from './relativeTime';
 import { transcriptAgents as agents, isDiscoveredTranscript } from "./transcriptSources";
@@ -293,7 +293,7 @@ const NO_WORK: readonly WorkItem[] = [];
 type Edges = {loading?: 'older' | 'newer'; older?: UiErrorCause; newer?: UiErrorCause};
 
 /** A conversation the Agent view found for its pane from hook reports. */
-export type BoundConversation = Readonly<{agent: ConversationAgent; path: string; /** `path` is the companion's opaque reference to the reported conversation, not a host path. */reference?: true; /** OpenCode keeps every session in one database: the id picks the session. */transcriptSessionId?: string; herdr?: {herdrSession:string;paneId:string;terminalId:string};report?: {sessionId:string;agent:string;paneId?:string;/** Attached server scope of an automatically followed pane. */paneServer?:string}}>;
+export type BoundConversation = Readonly<{agent: ConversationAgent; path: string; /** `path` is the companion's opaque reference to the reported conversation, not a host path. */reference?: true; /** OpenCode keeps every session in one database: the id picks the session. */transcriptSessionId?: string; herdr?: {herdrSession:string;paneId:string;terminalId:string}; report?: {sessionId:string;agent:string;paneId?:string;/** Attached server scope of an automatically followed pane. */paneServer?:string}; startup?: {destination:ReturnType<typeof parseTerminalSnapshot>['destination'];reportedAt:string}}>;
 /** The records of a records-only adapter for the session a hook reported: read-only, never a conversation the view takes input for. */
 export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: RecordsAgent}>;
 
@@ -478,6 +478,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const canFollow = followable && sourceMatches;
   const pageScope=bound?.agent==='codex'?JSON.stringify([cacheKey,bound.report?.sessionId,bound.report?.paneId,bound.report?.paneServer]):undefined;
   useLayoutEffect(()=>{if(pageRead.current)invalidateRead();if(pageRetry)setPageRetry(undefined);},[pageScope]);
+  useLayoutEffect(()=>{request.current++;},[bound?.startup]);
   useLayoutEffect(() => {
     if (!shown) invalidateRead();
     if (bound && (path !== bound.path || agent !== bound.agent || transcriptSessionId !== (bound.transcriptSessionId ?? ''))) {
@@ -537,7 +538,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   autoRead.current = () => {void read(false,true);};
   // A bound conversation streams over one channel while it can; polling only fills in when it cannot.
   // OpenCode's source is its database and the session in it, with no previews to ask for.
-  const watchTarget = useMemo<WatchTarget | undefined>(() => bound && conversation && sourceMatches && ['claude','codex','opencode'].includes(bound.agent) && (bound.agent!=='opencode' || (!!bound.transcriptSessionId && !bound.herdr))
+  const watchTarget = useMemo<WatchTarget | undefined>(() => bound && !bound.startup && conversation && sourceMatches && ['claude','codex','opencode'].includes(bound.agent) && (bound.agent!=='opencode' || (!!bound.transcriptSessionId && !bound.herdr))
     ? bound.herdr ? {kind:'herdr',agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : bound.reference ? {kind:'reference',agent:bound.agent,reference:bound.path,...(inlineImages?{inlineImages:true}:{}),...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : {kind:'path',agent:bound.agent,path:bound.path,...(bound.agent==='opencode'?{transcriptSessionId:bound.transcriptSessionId}:inlineImages?{inlineImages:true}:{}),...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : undefined, [bound,conversation,sourceMatches,inlineImages]);
   const watchRevision = useRef(0);
   const watch = useTranscriptWatch<Message>({enabled:!!watchTarget && following && visible && shown && !!access.current(),sessionId,
@@ -671,6 +672,21 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if (!bound?.report) return;
     const report = bound.report;
     try {
+      if(bound.startup){
+        const [raw,source]=await Promise.all([
+          invoke('tmux_chat',{sessionId,action:{kind:'snapshot'}}),
+          startupConversationSource(invoke,sessionId),
+        ]);
+        if(!still())return;
+        const snapshot=parseTerminalSnapshot(raw);
+        if(JSON.stringify(snapshot.destination)!==JSON.stringify(bound.startup.destination))
+          throw new LocalUiError('chatChanged');
+        if(!source)throw new LocalUiError('unavailable');
+        if(JSON.stringify(source.destination)!==JSON.stringify(bound.startup.destination)
+          || source.sessionId!==report.sessionId || source.paneId!==report.paneId || source.reference!==bound.path
+          || source.reportedAt!==bound.startup.reportedAt)throw new LocalUiError('chatChanged');
+        return;
+      }
       // The three reads do not depend on each other: they run together, so the check costs one round trip, not three.
       const [snapshot, reports, source] = await Promise.all([
         // A Zellij pane or a terminal lazysh launched has no tmux destination to compare; the agent report below is its only evidence.
@@ -727,12 +743,13 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       const cursor = replace ? 0 : offset;
       const validateReport = () => checkReport(() => currentRequest(current));
       // The first read of a conversation follows the Agent view's own check of the same report, made a moment ago; the check after the read stays.
-      if (bound?.report && opened) {
+      if (bound?.report && (opened||bound.startup)) {
         await validateReport();
         if (!currentRequest(current)) return;
       }
       const legacyPage=()=>bound?.herdr ? invoke("agent_herdr_conversation", {sessionId,target:{agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{}),...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {})}}) : bound?.reference ? invoke("agent_reported_conversation", {
           sessionId, agent:bound.agent, reference:bound.path,
+          ...(bound.startup?{startup:true}:{}),
           ...(source.inlineImages ? {inlineImages:true} : {}),
           ...(source.agent==='codex' && source.view==='conversation'?{allowLargeHistory:true}:{}),
           ...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {}),
