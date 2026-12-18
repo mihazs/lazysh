@@ -96,3 +96,40 @@ test('browser preview keeps the native-only first-run action disabled',async({pa
   await page.goto('/');
   await expect(page.getByRole('button',{name:'Add your first host'})).toBeDisabled();
 });
+
+test('phone home lists the connected session above saved connections and resumes it',async({page},info)=>{
+  test.skip(info.project.name!=='phone');
+  await installNativeBridge(page);
+  await page.addInitScript(()=>{
+    const host={id:'home-host',name:'Home fixture',hostname:'fixture.invalid',username:'owner',port:22};
+    window.nativeFixtureInvoke=async command=>{
+      if(command==='list_hosts')return [host];
+      if(command==='has_credentials')return false;
+      if(command==='connect')return {sessionId:'home-ssh'};
+      if(command==='local_capability')return {available:false,reason:'Synthetic'};
+      if(command==='transport_capabilities')return {mosh:false,et:false};
+      if(command==='multiplexer_tree')return {tmuxAvailable:false,herdrAvailable:false,zellijAvailable:false,tools:[],sessions:[]};
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
+      if(command==='apple_status_capability')return {available:false,reason:'Browser fixture.'};
+      if(['cancel_credential_auth','resize','ack_output','disconnect','write'].includes(command) || command.startsWith('plugin:'))return;
+      throw new Error(`Unexpected home command: ${command}`);
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open saved connection Home fixture'}).click();
+  const dialog=page.getByRole('dialog',{name:'Connect to Home fixture'});
+  await dialog.getByLabel('Password',{exact:true}).fill('synthetic-entry');
+  await dialog.getByRole('button',{name:'Connect',exact:true}).click();
+  await expect(page.locator('.terminal-canvas:visible')).toBeVisible();
+  await page.getByRole('button',{name:'Switch terminal session',exact:true}).click();
+  await page.getByRole('dialog',{name:'Switch terminal session'}).getByRole('button',{name:'Home',exact:true}).click();
+  const active=page.getByRole('region',{name:'Active sessions'});
+  await expect(active).toBeVisible();
+  const saved=page.getByRole('heading',{name:'Saved connections'});
+  expect((await active.boundingBox())!.y).toBeLessThan((await saved.boundingBox())!.y);
+  const card=active.getByRole('button',{name:/^Open active session/});
+  await expect(card).toContainText('SSH');await expect(card).toContainText('fixture.invalid');
+  await card.click();
+  await expect(page.locator('.terminal-canvas:visible')).toBeVisible();
+  await expect(active).toHaveCount(0);
+});
