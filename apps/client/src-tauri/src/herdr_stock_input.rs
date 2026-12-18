@@ -37,6 +37,21 @@ impl StockTarget {
     }
 }
 
+/// The card a Left or Right pick was read from: only Codex's status tabs take side-by-side keys here (no Enter, no Space), and only
+/// while the pane still shows that card, which the caller reads again right before the key.
+pub(crate) fn status_card<'a>(agent: &str, input: &'a Input) -> Option<&'a [String]> {
+    match input {
+        Input::Pick {
+            across: true,
+            enter: false,
+            space: false,
+            seen,
+            ..
+        } if agent == "codex" && !seen.is_empty() => Some(seen),
+        _ => None,
+    }
+}
+
 fn command(target: &StockTarget, input: &Input) -> Option<String> {
     let rest = match input {
         // A rewind's keys belong to the one recorded agent's pane.
@@ -61,8 +76,10 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&target.pane),
             quote(&format!("{text}\r"))
         ),
-        // Side by side options need Left and Right, which no Herdr dialog was recorded to take: they stay in the terminal.
-        Input::Pick { across: true, .. } => return None,
+        // Other side by side options (OpenCode's buttons) have no recorded Herdr dialog: they stay in the terminal.
+        Input::Pick { across: true, .. } if status_card(&target.agent, input).is_none() => {
+            return None
+        }
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
         Input::Select { .. }
         | Input::Submit { .. }
@@ -192,6 +209,15 @@ pub(crate) async fn deliver(
     )
     .await
     .map_err(before_send)?;
+    // Left and Right go only to a pane that shows the status card they were chosen from, once, right now.
+    if let Some(seen) = status_card(&target.agent, input) {
+        if !crate::tmux_jump::chat::shows_once(&screen(session, lease, target).await?.rows, seen) {
+            return Err(refused(
+                "herdr_chat_stale",
+                "The pane no longer shows this status panel",
+            ));
+        }
+    }
     // The paste markers of an insert are written by a POSIX `printf`: a host not positively known as Unix gets nothing typed.
     if matches!(input, Input::Insert { .. })
         && !crate::herdr_path::admit(session, lease)
@@ -379,15 +405,44 @@ mod tests {
             assert_eq!(command(&target(), &input), None);
         }
         assert_eq!(command(&target(), &Input::CycleMode {}), None);
-        // Options side by side (OpenCode's buttons) need Left and Right, which no Herdr dialog was recorded to take.
-        let across = Input::Pick {
-            rows: 1,
-            enter: true,
+        // Options side by side (OpenCode's buttons) have no recorded Herdr dialog; Codex's status tabs are the one exception.
+        let across = |enter, rows| Input::Pick {
+            rows,
+            enter,
             space: false,
             across: true,
-            seen: vec![],
+            seen: vec!["  >_ Session status v0.175.0".into()],
         };
-        assert_eq!(command(&target(), &across), None);
+        let codex = StockTarget {
+            agent: "codex".into(),
+            ..target()
+        };
+        assert_eq!(command(&target(), &across(false, 1)), None);
+        assert_eq!(command(&codex, &across(true, 1)), None);
+        assert_eq!(
+            command(&codex, &across(false, 2)).unwrap(),
+            "herdr --session 'it'\\''s' agent send-keys 'w2E:pF' right right"
+        );
+        assert_eq!(
+            command(&codex, &across(false, -1)).unwrap(),
+            "herdr --session 'it'\\''s' agent send-keys 'w2E:pF' left"
+        );
+    }
+    /// Left and Right go to the status card only while the live screen shows it once, as `deliver` checks right before the key.
+    #[test]
+    fn status_tabs_are_written_only_to_the_card_the_pick_was_read_from() {
+        let card: Vec<String> =
+            include_str!("../../../../packages/herdr-guard/fixtures/codex-status-screen.txt")
+                .lines()
+                .map(String::from)
+                .collect();
+        let live = |rows: &[String]| crate::tmux_jump::chat::shows_once(rows, &card);
+        assert!(live(&card));
+        let mut other_tab = card.clone();
+        other_tab[2] = other_tab[2].replace("Overview", "Session");
+        assert!(!live(&other_tab));
+        assert!(!live(&card[..card.len() - 1]));
+        assert!(!live(&[card.clone(), card.clone()].concat()));
     }
     /// Each agent has its own named keys; Claude has no Enter.
     #[test]
