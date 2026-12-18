@@ -1115,3 +1115,47 @@ fn edited_other_observation_is_an_exact_wire_result() {
     observed["result"]["editor"]["extra"] = json!(true);
     assert!(response(Some(0), &serde_json::to_vec(&observed).unwrap(), b"").is_err());
 }
+
+#[test]
+fn the_managed_guard_takes_one_horizontal_key_only_on_claude_settings_or_codex_status() {
+    let card: Vec<String> = include_str!(
+        "../../../../packages/herdr-guard/fixtures/claude-2.1.326-settings-usage-narrow.txt"
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect();
+    let tab = |rows, enter| Input::Pick {
+        rows,
+        enter,
+        space: false,
+        across: true,
+        seen: card.clone(),
+    };
+    let on = |agent, view| -> Source {
+        serde_json::from_value(
+            json!({"agent":agent,"path":"/owned","view":view,"inlineImages":false}),
+        )
+        .unwrap()
+    };
+    assert!(guarded_input(&tab(1, false), &on("claude", "records")).is_ok());
+    // The tab strip of a startup dialog does not exist, and a Settings key never selects a setting.
+    assert!(guarded_input(&tab(1, false), &on("claude", "dialog")).is_err());
+    assert!(guarded_input(&tab(1, false), &on("opencode", "records")).is_err());
+    let claude = on("claude", "records");
+    assert!(tab(-1, false).validate_for(&claude).is_ok());
+    for refused in [tab(1, true), tab(2, false), tab(0, false)] {
+        assert!(refused.validate_for(&claude).is_err());
+    }
+}
+
+#[test]
+fn claude_settings_tabs_capability_is_an_independent_exact_wire_result() {
+    let result = json!({"id":"guard","result":{"type":"guard_claude_settings_tabs_capability","supported":true}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&result).unwrap(), b""),
+        Ok(WireResult::GuardClaudeSettingsTabsCapability { supported: true })
+    ));
+    let mut extra = result;
+    extra["result"]["unexpected"] = json!(true);
+    assert!(response(Some(0), &serde_json::to_vec(&extra).unwrap(), b"").is_err());
+}
