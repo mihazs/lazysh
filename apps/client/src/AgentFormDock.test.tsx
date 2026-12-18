@@ -18,9 +18,9 @@ const mcp = (ticked: boolean[], at: number) => dialogScreen('claude-2.1.326-firs
 const answers: DialogAnswer[] = [];
 let mounted: ReturnType<typeof mountPicker>;
 /** Binds an input that, like the TUI, moves the highlight, ticks with Space, and closes the dialog on Enter or the typed line. */
-function bind(react: (body: DialogAnswer) => void,pickSpace?:boolean) {
+function bind(react: (body: DialogAnswer) => void,pickSpace?:boolean,secretText?:boolean) {
   answers.length = 0;
-  const control: TerminalControl = {ready: true, busy: false, failed: false,pickSpace, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
+  const control: TerminalControl = {ready: true, busy: false, failed: false,pickSpace,secretText, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
     answer: vi.fn(async body => {answers.push(body); react(body); return true;})};
   act(() => publishComposerControl('s', control));
 }
@@ -147,6 +147,55 @@ it('keeps an API key prompt native and does not collect secrets or offer a termi
   expect(screen.getByRole('note').textContent).toBe('This asks for a secret, such as an API key or a login code. Secure native entry is not supported yet.');
   expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
 
+  expect(answers).toEqual([]);
+});
+
+/** Mounts the recorded boxed API key page as Claude Code's and returns its field, ready unless `wait` is false. */
+async function mountSecret(wait = true) {
+  mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Claude Code'});
+  const field = await screen.findByLabelText('Paste or type your API key') as HTMLInputElement;
+  if (wait) await ready(field);
+  return field;
+}
+/** The recorded boxed API key page, read as Claude Code's: no recorded Claude screen of a secret field exists yet. */
+it('types a secret only through the guarded kind, masked, and keeps it out of the page, the draft and the answer log once the page has moved on', async () => {
+  const value = 'sk-test-0123456789';
+  bind(body => {if (body.kind === 'type_secret') mounted.screenOf.set(idle);}, undefined, true);
+  const field = await mountSecret(false);
+  expect(field.type).toBe('password');
+  expect(field.autocomplete).toBe('off');
+  expect(screen.getByRole('note').textContent).toBe(t('agentFormSecretNative'));
+  await ready(field);
+  fireEvent.change(field, {target: {value}});
+  expect(answers).toEqual([]);
+  fireEvent.click(screen.getByRole('button', {name: t('agentFormSend')}));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(answers).toEqual([{kind: 'type_secret', text: value, seen: expect.arrayContaining([expect.stringContaining('API key')])}]);
+  // The heading the field was read under is part of what the host compares, and the box is its last row.
+  const seen = (answers[0] as Extract<DialogAnswer, {kind: 'type_secret'}>).seen;
+  expect(seen.at(0)).toContain('Welcome to Codex');
+  expect(seen.at(-1)).toMatch(/^╰/);
+  expect(document.body.textContent).not.toContain(value);
+  expect(document.querySelectorAll('textarea').length).toBe(0);
+});
+
+it('empties the secret field when it is sent, even if the page does not move on', async () => {
+  bind(() => undefined, undefined, true);
+  const field = await mountSecret();
+  fireEvent.change(field, {target: {value: 'sk-test-1'}});
+  fireEvent.click(screen.getByRole('button', {name: t('agentFormSend')}));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentPickerStill'));
+  expect(field.value).toBe('');
+  expect(answers).toHaveLength(1);
+});
+
+it('sends nothing when the screen no longer shows the secret field that was read', async () => {
+  bind(() => undefined, undefined, true);
+  const field = await mountSecret();
+  fireEvent.change(field, {target: {value: 'sk-test-2'}});
+  mounted.screenOf.set(idle, false);
+  fireEvent.click(screen.getByRole('button', {name: t('agentFormSend')}));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentPickerStale'));
   expect(answers).toEqual([]);
 });
 

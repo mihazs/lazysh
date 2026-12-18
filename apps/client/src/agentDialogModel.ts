@@ -138,12 +138,15 @@ function inputOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | u
   // A search box (`⌕ Search…`) filters a list; it is not a field to fill in.
   const field = top >= 0 && /^\s*╰/.test(lines[top + 2] ?? '') ? boxText.exec(lines[top + 1]) : null;
   const above = lines.slice(0, Math.max(top, 0)).map(line => line.trim());
-  const [title = '', ...body] = above.slice(lastWhere(above, line => frameRow.test(line)) + 1).filter(Boolean);
+  const from = lastWhere(above, line => frameRow.test(line)) + 1;
+  const [title = '', ...body] = above.slice(from).filter(Boolean);
   const hint = lines.slice(top + 3).map(line => line.trim()).filter(Boolean).slice(0, 3);
   if (!field || /^\s*⌕/.test(field[1]) || !title || !hint.length) return undefined;
   const label = clip(field[1].trim());
   return {agent, kind: 'input', id: classify(agent, title, body, []).id ?? 'input', title: clip(title), body: body.map(clip), options: [], selected: -1, input: {label, secret: secretWords.test([title, ...body, label].join(' '))},
-    cancel: hint.some(row => /\besc\b/i.test(row)), danger: 'none', hint, text: textOf(agent, screen), rows: Object.freeze(lines.slice(top, top + 3)), signature: JSON.stringify([title, body, label])};
+    cancel: hint.some(row => /\besc\b/i.test(row)), danger: 'none', hint, text: textOf(agent, screen),
+    // From the heading, so a host asked to type a secret can check the heading that made it one.
+    rows: Object.freeze(lines.slice(from + above.slice(from).findIndex(Boolean), top + 3)), signature: JSON.stringify([title, body, label])};
 }
 
 /** The dialog the agent has open on this screen, or `undefined` when none is. A dialog no reader takes exactly (tabs, a search box, a table, a footer not recorded) is `unknown`

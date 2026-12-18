@@ -21,7 +21,7 @@ export type DockDialog = Readonly<{
   /** An update dialog focuses its first safe option when it becomes answerable. */
   focusFirstOption?: boolean;
   /** Options are checkboxes, answered together by an action. */ multiple?: boolean;
-  /** The free-text answer ("Other…"); the field belongs to the dialog's page. */ other?: Readonly<{label: string; submit: string; disabled?: boolean; onSubmit: (text: string) => void}>;
+  /** The free-text answer ("Other…"); the field belongs to the dialog's page. */ other?: Readonly<{label: string; submit: string; disabled?: boolean; /** A key or code: masked, never autofilled, and dropped from the field once sent. */ secret?: boolean; onSubmit: (text: string) => void}>;
   /** Plain lines under the options, `note` a remark about the dialog, `status` progress and `alert` a failure. */ hints?: readonly string[]; note?: string; status?: string; alert?: string;
   actions?: readonly DockAction[];
   /** Content only this dialog has (a confirmation, a screen copy), drawn after the options. */ children?: ReactNode;
@@ -106,8 +106,9 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
           if (!canSubmit) return;
           if (docked && section.current?.contains(document.activeElement)) requestComposerRefocus(sessionId);
           other.onSubmit(answer);
+          if (other.secret) setText('');
         }}>
-          <input type="text" aria-label={other.label} placeholder={t('agentDialogOtherPlaceholder')} disabled={other.disabled} value={text}
+          <input type={other.secret ? 'password' : 'text'} autoComplete={other.secret ? 'off' : undefined} aria-label={other.label} placeholder={t('agentDialogOtherPlaceholder')} disabled={other.disabled} value={text}
             aria-invalid={tooLong || undefined} aria-describedby={tooLong ? `${name}-answer-length` : undefined} onChange={event => setText(event.target.value)}
             onFocus={event => event.currentTarget.scrollIntoView?.({block: 'nearest'})}/>
           <button type="submit" disabled={!canSubmit}>{other.submit}</button>

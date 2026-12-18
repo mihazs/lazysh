@@ -137,6 +137,25 @@ it('refuses plain text through a pick-only startup binding before spending an op
   await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
   expect(actions().filter(action=>action.kind==='input')).toEqual([expect.objectContaining({operation:1,input:{kind:'pick',rows:0,enter:true,seen}})]);
 });
+it('takes a secret line only from a tmux Claude Code binding, as one guarded kind with the field it was read from',async()=>{
+  let control:TerminalControl|undefined;
+  fixture({source:{agent:'claude',path:'',view:'dialog',inlineImages:false},onControl:value=>{control=value;}});
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  expect(control?.secretText).toBe(true);
+  const seen=['Paste your API key','╭──────╮','│ sk-… │','╰──────╯','Enter to save'];
+  await act(async()=>{expect(await control!.answer({kind:'type_secret',text:'sk-test',seen})).toBe(true);});
+  expect(actions().filter(action=>action.kind==='input')).toEqual([expect.objectContaining({operation:1,input:{kind:'type_secret',text:'sk-test',seen}})]);
+  await act(async()=>{expect(await control!.answer({kind:'type_secret',text:'x'.repeat(1001),seen})).toBe(false);});
+});
+it('refuses a secret line for Codex and for the records view, without spending an operation',async()=>{
+  let control:TerminalControl|undefined;
+  const seen=['Paste your API key','╭──────╮','│ sk-… │','╰──────╯','Enter to save'];
+  fixture({source:{agent:'codex',path:'',view:'dialog',inlineImages:false},onControl:value=>{control=value;}});
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  expect(control?.secretText).toBe(false);
+  await act(async()=>{expect(await control!.answer({kind:'type_secret',text:'sk-test',seen})).toBe(false);});
+  expect(actions().filter(action=>action.kind==='input')).toEqual([]);
+});
 it('reconnects Codex question controls without replaying the composer draft or an answer',async()=>{
   let control:TerminalControl|undefined;
   const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
