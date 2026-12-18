@@ -622,6 +622,76 @@ fn legacy(event: &Value, key: &str, timestamp: &Value, images: bool) -> Result<O
     Ok(projected)
 }
 
+/// Records and events the Codex CLI writes for itself (usage, settings, streaming deltas, startup state): never shown, so the
+/// fallback below does not flood the view.
+const HOUSEKEEPING: &[&str] = &[
+    "session_meta",
+    "turn_context",
+    "inter_agent_communication_metadata",
+    "token_count",
+    "session_configured",
+    "context_compacted",
+    "turn_diff",
+    "shutdown_complete",
+    "agent_message_delta",
+    "agent_message_content_delta",
+    "agent_reasoning_delta",
+    "agent_reasoning_raw_content",
+    "agent_reasoning_raw_content_delta",
+    "agent_reasoning_section_break",
+    "reasoning_content_delta",
+    "reasoning_raw_content_delta",
+    "exec_command_output_delta",
+    "mcp_startup_update",
+    "mcp_startup_complete",
+    "mcp_list_tools_response",
+    "list_custom_prompts_response",
+    "list_skills_response",
+    "get_history_entry_response",
+];
+/// Top-level record types and `event_msg` types the projections above handle.
+const MAPPED: &[&str] = &[
+    "response_item",
+    "event_msg",
+    "compacted",
+    "task_started",
+    "turn_started",
+    "turn_aborted",
+    "task_complete",
+    "turn_complete",
+    "thread_goal_updated",
+    "thread_rolled_back",
+    "user_message",
+    "agent_message",
+    "agent_reasoning",
+    "exec_command_begin",
+    "exec_command_end",
+    "dynamic_tool_call_response",
+    "mcp_tool_call_end",
+    "web_search_end",
+    "item_started",
+    "item_completed",
+];
+
+/// A top-level record or `event_msg` of a type neither mapped nor housekeeping: a label-only line, never its payload.
+fn unmapped_record(value: &Value, key: &str) -> Option<Value> {
+    let kind = if value["type"] == "event_msg" {
+        value["payload"]["type"].as_str()
+    } else {
+        value["type"].as_str()
+    }?;
+    if kind.trim().is_empty() || MAPPED.contains(&kind) || HOUSEKEEPING.contains(&kind) {
+        return None;
+    }
+    let label: String = kind.chars().filter(|c| !c.is_control()).collect();
+    Some(events::unmapped_message(
+        &format!("unmapped-{key}"),
+        &label,
+        "",
+        &value["timestamp"],
+    ))
+}
+
 /// Track recorded `request_user_input` calls that have no output yet.
 fn pending_question(payload: &Value, asked: &mut HashSet<String>) {
     let Some(call) = payload["call_id"].as_str() else {
@@ -739,6 +809,15 @@ fn project(
             projection.turn(None).compacted = true;
             let id = format!("compacted-{}", record.key);
             projection.put(None, super::events::compacted(&id, &value["timestamp"]))?;
+            continue;
+        }
+        if let Some(line) = unmapped_record(value, &record.key) {
+            projection.put(
+                value["payload"]["turn_id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty()),
+                line,
+            )?;
             continue;
         }
         if value["type"] != "event_msg" {

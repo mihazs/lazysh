@@ -1097,6 +1097,58 @@ fn codex_web_search_shows_only_the_query_in_both_history_modes() {
 }
 
 #[test]
+fn codex_records_of_an_unknown_type_are_label_only_lines_and_housekeeping_stays_hidden() {
+    use lazysh_agent::transcript::{conversation_window_large, window::Window};
+    for mode in ["legacy", "paginated"] {
+        let records = vec![
+            codex_meta("11111111-1111-4111-8111-111111111111", mode),
+            codex_record("turn_context", json!({"summary":"PRIVATE"})),
+            codex_turn("one"),
+            codex_event("token_count", json!({"info":{"PRIVATE":1}})),
+            codex_event(
+                "plugin_status",
+                json!({"turn_id":"one","text":"PRIVATE BODY"}),
+            ),
+            codex_record("future_record", json!({"text":"PRIVATE BODY"})),
+            if mode == "legacy" {
+                codex_event("agent_message", json!({"message":"done"}))
+            } else {
+                codex_item("one", "AgentMessage", "assistant-1", "done")
+            },
+        ];
+        let (_dir, path) = codex_ordered(records);
+        let plain = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
+        let indexed = conversation_window_large(
+            &path,
+            TranscriptAgent::Codex,
+            100,
+            false,
+            &Window::Tail,
+            true,
+        )
+        .unwrap();
+        for page in [plain, indexed] {
+            let labels: Vec<_> = page
+                .messages
+                .iter()
+                .filter(|message| message["event"]["kind"] == "unmapped")
+                .map(|message| message["event"].clone())
+                .collect();
+            assert_eq!(
+                labels,
+                [
+                    json!({"kind":"unmapped","text":"plugin_status"}),
+                    json!({"kind":"unmapped","text":"future_record"})
+                ],
+                "{mode}"
+            );
+            assert_eq!(codex_text(&page), "done", "{mode}");
+            assert!(!serde_json::to_string(&page).unwrap().contains("PRIVATE"));
+        }
+    }
+}
+
+#[test]
 fn codex_paginated_upserts_canonical_items_and_ignores_compatibility_copies() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("recorded.jsonl");
