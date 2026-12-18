@@ -1521,6 +1521,38 @@ input.oninput = report;
 onscroll = report;
 </script>";
 
+/// A page of one line of text that keeps what a mouse drag did in its title: how many drags ended, whether each was
+/// a press, moves with the left button down, then a release, where the last release was, whether text was selected
+/// and whether a button is still held.
+const DRAG_PAGE: &str = "<!doctype html><title>drags=0;ordered=true;end=0;sel=none;held=false</title>
+<style>body{margin:0}p{margin:0;padding:20px 0;font:40px monospace;white-space:nowrap}</style>
+<p>select this line of text please</p>
+<script>
+let log = '', drags = 0, ordered = true, end = 0, sel = 'none';
+const show = () => { document.title = `drags=${drags};ordered=${ordered};end=${end};sel=${sel};held=${log !== ''}`; };
+addEventListener('mousedown', () => { log = 'd'; show(); });
+addEventListener('mousemove', event => { if (log) { log += event.buttons === 1 ? 'm' : 'x'; } });
+addEventListener('mouseup', event => {
+  drags++; ordered = ordered && /^dm+$/.test(log); end = event.clientX;
+  sel = getSelection().toString() ? 'some' : 'none'; log = ''; show();
+  // A press on selected text starts a native drag of it in Chromium, which never releases: each drag starts clean.
+  getSelection().removeAllRanges();
+});
+</script>";
+
+/// The messages the viewer sends for one Select drag along the text, whole: a move, the press, 64 moves with the
+/// left button and the release where the last one ended (`DRAG_MOVES` of the client's `input.ts`).
+fn select_drag() -> Vec<Value> {
+    let at = |step: u32| 2 + 6 * step;
+    let mut messages = vec![
+        pointer("move", "none", 0, at(0), 50),
+        pointer("press", "left", 1, at(0), 50),
+    ];
+    messages.extend((1..=64).map(|step| pointer("move", "left", 0, at(step), 50)));
+    messages.push(pointer("release", "left", 1, at(64), 50));
+    messages
+}
+
 /// A server on loopback for a real browser: `respond` gets the request line and returns the whole response.
 fn fixture_server(
     respond: impl Fn(&str) -> String + Send + 'static,
@@ -1868,6 +1900,58 @@ fn a_real_browser_takes_a_tap_typed_text_and_a_scroll_only_while_control_is_on()
         return;
     };
     drive_input_page(&mut relay, |_| {});
+    relay.stop();
+}
+
+/// A real browser on `DRAG_PAGE` takes Select drags the way the viewer sends them. A drag sent while Control is off
+/// (before it, or after the generation that turned it off) reaches nothing, and the next one, in the new
+/// generation, is a whole ordered drag again. Three drags in one burst are inside the rate limit and all arrive.
+fn drive_select_drags(relay: &mut Relay) {
+    let title = |drags: u32| format!("drags={drags};ordered=true;end=386;sel=some;held=false");
+    let drag = |relay: &mut Relay| {
+        select_drag()
+            .into_iter()
+            .for_each(|message| relay.send(message))
+    };
+    relay.title("drags=0;ordered=true;end=0;sel=none;held=false");
+
+    relay.control(true);
+    drag(relay);
+    relay.title(&title(1));
+
+    relay.control(false);
+    drag(relay);
+    // 67 refusals are reported at powers of two; 64 means the relay has seen nearly all of them.
+    assert_eq!(relay.refused(), ("ControlOff".to_string(), 1));
+    while relay.refused().1 < 64 {}
+    relay.control(true);
+    drag(relay);
+    relay.title(&title(2));
+
+    // The two drags took 134 of the 240 tokens, refilled at 240 a second: wait until the bucket is full again.
+    std::thread::sleep(Duration::from_millis(700));
+    let burst: Vec<u8> = (0..3)
+        .flat_map(|_| select_drag())
+        .flat_map(|message| Relay::frame(&message))
+        .collect();
+    relay.send_bytes(&burst);
+    relay.title(&title(5));
+    let deadline = Instant::now() + QUIET;
+    while let Some(message) = relay.within(deadline.saturating_duration_since(Instant::now())) {
+        assert_ne!(
+            message.kind(),
+            "refused",
+            "a drag inside the rate limit was refused: {message:?}"
+        );
+    }
+}
+
+#[test]
+fn a_real_browser_takes_whole_select_drags_across_control_changes_and_a_burst() {
+    let Some((_fixture, mut relay, _)) = real_relay(DRAG_PAGE, &[]) else {
+        return;
+    };
+    drive_select_drags(&mut relay);
     relay.stop();
 }
 
