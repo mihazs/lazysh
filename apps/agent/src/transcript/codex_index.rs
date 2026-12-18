@@ -2,7 +2,7 @@
 use super::super::{Error, Result, TranscriptAgent};
 use super::{
     canonical_event, collab_line, legacy, legacy_suppressed_item, pending_question, required,
-    Projection,
+    unmapped_record, Projection,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -19,6 +19,7 @@ pub(crate) enum Kind {
     Canonical,
     Legacy,
     Collab,
+    Unmapped,
 }
 
 #[derive(Clone, Debug)]
@@ -255,6 +256,12 @@ impl Index {
                 record_hash,
             );
         }
+        if let Some(line) = unmapped_record(value, key) {
+            let turn = value["payload"]["turn_id"]
+                .as_str()
+                .filter(|id| !id.is_empty());
+            return self.put(turn, line, key, Kind::Unmapped, record_hash);
+        }
         if value["type"] != "event_msg" {
             return Ok(());
         }
@@ -437,6 +444,7 @@ pub(crate) fn materialize(
         Kind::Canonical => canonical_event(&value["payload"], &value["timestamp"], images)?,
         Kind::Legacy => legacy(&value["payload"], key, &value["timestamp"], images)?,
         Kind::Collab => collab_line(&value["payload"], &value["timestamp"], true),
+        Kind::Unmapped => unmapped_record(value, key),
     }
     .ok_or(Error::InvalidEvent)?;
     scoped(message, turn_id)
@@ -756,6 +764,35 @@ mod tests {
                 .unwrap()
                 .contains("owned query"));
         }
+    }
+
+    #[test]
+    fn unknown_records_are_indexed_and_materialized_as_label_only_lines() {
+        let records = [
+            json!({"type":"future_record", "payload":{"text":"PRIVATE"}}),
+            event("plugin_status", json!({"turn_id":"turn", "text":"PRIVATE"})),
+            event("token_count", json!({"turn_id":"turn"})),
+        ];
+        let index = index_records(&records, true).finish();
+        assert_eq!(index.messages.len(), 2);
+        let labels: Vec<_> = index
+            .messages
+            .iter()
+            .zip(&records)
+            .map(|(item, record)| {
+                let message =
+                    materialize(record, &item.key, &item.turn_id, item.kind, false).unwrap();
+                assert_eq!(message["id"], item.id);
+                message["event"].clone()
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                json!({"kind":"unmapped","text":"future_record"}),
+                json!({"kind":"unmapped","text":"plugin_status"})
+            ]
+        );
     }
 
     #[test]
