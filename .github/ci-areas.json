@@ -73,6 +73,9 @@
     "host-base": [
       "client"
     ],
+    "multiplexer-protocol": [
+      "client"
+    ],
     "parakeet-runtime": [
       "client"
     ],

@@ -2450,10 +2450,10 @@ async fn real_tmux_jump_named_servers_keep_colliding_ids_and_jump_bound() {
     .unwrap();
     let native = state.session(&child.session_id).await.unwrap();
     assert_eq!(
-        TmuxServer::for_session(&native.bindings, None, None).unwrap(),
+        crate::tmux_server::for_session(&native.bindings, None, None).unwrap(),
         TmuxServer::parse(Some(hostile)).unwrap()
     );
-    assert!(TmuxServer::for_session(&native.bindings, Some("other"), None).is_err());
+    assert!(crate::tmux_server::for_session(&native.bindings, Some("other"), None).is_err());
     for (name, expected) in [
         (hostile, "selected"),
         ("other", "same"),
@@ -3637,7 +3637,7 @@ async fn real_tmux_jump_fresh_ssh_restores_same_durable_named_pane() {
     assert_ne!(restored, child);
     let native = second.state::<AppState>().session(&restored).await.unwrap();
     assert_eq!(
-        crate::tmux_server::TmuxServer::for_session(&native.bindings, None, None).unwrap(),
+        crate::tmux_server::for_session(&native.bindings, None, None).unwrap(),
         crate::tmux_server::TmuxServer::parse(Some(saved_server)).unwrap()
     );
     drop(native);

@@ -228,7 +228,7 @@ impl<'a> Host<'a> {
     /// one. Given the SSH session, tmux uses the server that terminal is bound to.
     pub(crate) fn of(entry: &'a Entry, session: Option<&Session>) -> Result<Self> {
         Self::resolved(entry, |entry| match session {
-            Some(session) => TmuxServer::for_session(
+            Some(session) => crate::tmux_server::for_session(
                 &session.bindings,
                 entry.tmux_server.as_deref(),
                 entry.kind.binary(),
