@@ -1,5 +1,5 @@
-//! Proof of the visible single-line Claude editor before submitting already mirrored text.
-//! The host must observe the bound pane, move its virtual caret to logical End, and observe again.
+//! Proof of the visible Claude editor before submitting already mirrored text.
+//! The host must confirm the logical boundaries with live caret observations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VirtualCaret {
     pub x: usize,
@@ -8,9 +8,91 @@ pub struct VirtualCaret {
     pub height: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorCell {
+    pub x: usize,
+    pub y: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VisibleMirrorLayout {
+    pub logical_lines: Vec<(EditorCell, EditorCell)>,
+    /// The last cell reachable with Left from the beginning of the continuation row, then that continuation cell.
+    pub soft_wraps: Vec<(EditorCell, EditorCell)>,
+}
+
+/// Project the coordinates for the expected draft over an already recognized complete editor body.
+/// Its rows exclude the two-column prompt or continuation prefix. A matching projection still
+/// needs actual caret readback at each logical boundary and wrap before it can authorize input.
+pub fn visible_mirror_layout(
+    rows: &[&str],
+    first_y: usize,
+    width: usize,
+    expected: &str,
+) -> Option<VisibleMirrorLayout> {
+    if rows.is_empty()
+        || expected.is_empty()
+        || !expected
+            .bytes()
+            .all(|byte| byte == b'\n' || (b' '..=b'~').contains(&byte))
+        || expected.trim_end() != expected
+        || expected
+            .lines()
+            .any(|line| line.is_empty() || line.trim() != line)
+        || expected.contains("[Pasted ")
+        || expected.contains("[Image ")
+    {
+        return None;
+    }
+    let mut layout = VisibleMirrorLayout {
+        logical_lines: Vec::new(),
+        soft_wraps: Vec::new(),
+    };
+    let mut remaining = expected;
+    let mut start = EditorCell { x: 2, y: first_y };
+    for (offset, &row) in rows.iter().enumerate() {
+        if row.is_empty() || !row.bytes().all(|byte| (b' '..=b'~').contains(&byte)) {
+            return None;
+        }
+        let y = first_y.checked_add(offset)?;
+        let x = row.len().checked_add(2)?;
+        let next = EditorCell {
+            x: 2,
+            y: y.checked_add(1)?,
+        };
+        remaining = remaining.strip_prefix(row)?;
+        if remaining.is_empty() {
+            if offset + 1 != rows.len() || x >= width {
+                return None;
+            }
+            layout.logical_lines.push((start, EditorCell { x, y }));
+            return Some(layout);
+        }
+        if let Some(line) = remaining.strip_prefix('\n') {
+            if x >= width {
+                return None;
+            }
+            layout.logical_lines.push((start, EditorCell { x, y }));
+            remaining = line;
+            start = next;
+        } else {
+            let continuation = remaining.trim_start_matches(' ');
+            let spaces = remaining.len() - continuation.len();
+            let edge = x.checked_add(spaces)?.checked_sub(1)?;
+            if edge >= width {
+                return None;
+            }
+            layout.soft_wraps.push((EditorCell { x: edge, y }, next));
+            remaining = continuation;
+        }
+    }
+    None
+}
+
 /// The captured, non-faint, unwrapped editor must match the exact draft the person is sending.
 /// The boolean says whether the inverse virtual caret appears at the end. Even a true result
 /// before End is not sufficient: trailing blanks can be hidden with a caret to their left.
+/// An empty draft is the bare idle prompt: only faint suggestion text may follow its mark.
 pub fn claude_mirrored_prompt(
     rows: &[String],
     ink: &[String],
@@ -19,48 +101,100 @@ pub fn claude_mirrored_prompt(
     caret: VirtualCaret,
     expected: &str,
 ) -> Option<bool> {
-    if !expected.bytes().all(|byte| (b' '..=b'~').contains(&byte))
-        || expected.trim() != expected
-        || expected.contains("[Pasted ")
-        || expected.contains("[Image ")
-        || caret.width < 24
-        || expected.len().checked_add(3)? >= caret.width
+    if expected.is_empty() {
+        claude_mirrored_frame(rows, ink, inverse_cells, seen, caret, expected)?;
+        return (caret.x == 2 && seen.len() == 4).then_some(true);
+    }
+    if expected.contains('\n') || expected.len().checked_add(3)? >= caret.width {
+        return None;
+    }
+    let layout = claude_mirrored_layout(rows, ink, inverse_cells, seen, caret, expected)?;
+    let [(start, end)] = layout.logical_lines.as_slice() else {
+        return None;
+    };
+    (start.y == end.y && caret.y == end.y && caret.x <= end.x).then_some(caret.x == end.x)
+}
+
+/// Match a complete editor frame and project the caret evidence needed to prove the draft.
+pub fn claude_mirrored_layout(
+    rows: &[String],
+    ink: &[String],
+    inverse_cells: &[(usize, usize)],
+    seen: &[String],
+    caret: VirtualCaret,
+    expected: &str,
+) -> Option<VisibleMirrorLayout> {
+    let (first, body) = claude_mirrored_frame(rows, ink, inverse_cells, seen, caret, expected)?;
+    visible_mirror_layout(
+        &body.iter().map(String::as_str).collect::<Vec<_>>(),
+        first + 1,
+        caret.width,
+        expected,
+    )
+}
+
+/// The ruled editor, its mode footer and the exact visible block, returning the first rule row and the
+/// editor rows without their two-column prefix (none for an empty draft).
+fn claude_mirrored_frame(
+    rows: &[String],
+    ink: &[String],
+    inverse_cells: &[(usize, usize)],
+    seen: &[String],
+    caret: VirtualCaret,
+    expected: &str,
+) -> Option<(usize, Vec<String>)> {
+    if caret.width < 24
         || caret.y == 0
         || caret.y.checked_add(2)? >= caret.height
         || rows.len() != caret.height
         || ink.len() != caret.height
         || inverse_cells != [(caret.x, caret.y)]
-        || !(2..=expected.len() + 2).contains(&caret.x)
+        || !(2..caret.width).contains(&caret.x)
+        || !(4..=caret.height).contains(&seen.len())
     {
         return None;
     }
     let rule = |row: &str| {
         row.chars().count() == caret.width && row.chars().all(|character| character == '─')
     };
-    let first = caret.y - 1;
-    let last = caret.y + 1;
-    if !rule(&rows[first]) || !rule(&rows[last]) {
+    let first = rows[..caret.y].iter().rposition(|row| rule(row))?;
+    let last = first.checked_add(seen.len() - 2)?;
+    if caret.y >= last || !rule(rows.get(last)?) {
         return None;
     }
-    let row = rows[caret.y].trim_end().replace('\u{a0}', " ");
-    let body = ink[caret.y].as_bytes().get(2..).unwrap_or_default();
+    let normalize = |row: &String| row.trim_end().replace('\u{a0}', " ");
+    let mut body = Vec::new();
     if expected.is_empty() {
+        let row = normalize(&rows[caret.y]);
+        let styles = ink[caret.y].as_bytes().get(2..).unwrap_or_default();
         // A ghost suggestion is not a draft. Its text must be faint; a bare prompt has no ink after the mark.
-        if row != "❯"
-            && (!row.starts_with("❯ ")
-                || body.is_empty()
-                || body.iter().any(|style| !matches!(style, b'f' | b' ')))
+        if caret.y != first + 1
+            || (row != "❯"
+                && (!row.starts_with("❯ ")
+                    || styles.is_empty()
+                    || styles.iter().any(|style| !matches!(style, b'f' | b' '))))
         {
             return None;
         }
-    } else if row.strip_prefix("❯ ") != Some(expected)
-        || body.len() != expected.len()
-        || expected
-            .bytes()
-            .zip(body)
-            .any(|(character, style)| *style != if character == b' ' { b' ' } else { b't' })
+    } else if expected.trim() != expected
+        || expected.contains("[Pasted ")
+        || expected.contains("[Image ")
     {
         return None;
+    } else {
+        for (offset, row) in rows[first + 1..last].iter().map(normalize).enumerate() {
+            let row = row.strip_prefix(if offset == 0 { "❯ " } else { "  " })?;
+            let styles = ink[first + 1 + offset].as_bytes().get(2..)?;
+            if styles.len() != row.len()
+                || row
+                    .bytes()
+                    .zip(styles)
+                    .any(|(character, style)| *style != if character == b' ' { b' ' } else { b't' })
+            {
+                return None;
+            }
+            body.push(row.to_owned());
+        }
     }
     let footer = rows[last + 1..]
         .iter()
@@ -90,10 +224,7 @@ pub fn claude_mirrored_prompt(
     }
     // The exact editor and mode footer the native composer saw. Do not match scrollback,
     // clipped or repeated blocks, and do not infer a prompt from a history rule.
-    if !visible_block_once(rows, seen, first, last + 2) {
-        return None;
-    }
-    Some(caret.x == expected.len() + 2)
+    visible_block_once(rows, seen, first, last + 2).then_some((first, body))
 }
 
 pub(crate) fn visible_block_once(
@@ -118,9 +249,188 @@ pub(crate) fn visible_block_once(
             == 1
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct MirroredCaretCheck {
+    pub key: &'static str,
+    pub x: Option<usize>,
+    pub y: usize,
+}
+
+/// These read-only movements reveal logical line ends and absorbed spaces before Enter.
+pub fn mirrored_caret_checks(
+    layout: &VisibleMirrorLayout,
+    initial_y: usize,
+) -> Option<Vec<MirroredCaretCheck>> {
+    let &(first, _) = layout.logical_lines.first()?;
+    let &(_, last) = layout.logical_lines.last()?;
+    if !(first.y..=last.y).contains(&initial_y) {
+        return None;
+    }
+    let mut checks = Vec::new();
+    let at = |key, cell: EditorCell| MirroredCaretCheck {
+        key,
+        x: Some(cell.x),
+        y: cell.y,
+    };
+    let on_row = |key, y| MirroredCaretCheck { key, x: None, y };
+    for y in initial_y + 1..=last.y {
+        checks.push(on_row("Down", y));
+    }
+    // Logical End exposes trailing spaces even when the original caret hides them.
+    checks.push(at("C-e", last));
+    if first.y == last.y {
+        return Some(checks);
+    }
+
+    for &(start, end) in layout.logical_lines.iter().rev() {
+        if end != last {
+            checks.push(on_row("Up", end.y));
+            checks.push(at("C-e", end));
+        }
+        checks.push(at("C-a", start));
+        for &(edge, continuation) in layout
+            .soft_wraps
+            .iter()
+            .filter(|(_, continuation)| (start.y + 1..=end.y).contains(&continuation.y))
+        {
+            checks.push(at("Down", continuation));
+            checks.push(at("Left", edge));
+            checks.push(at("Right", continuation));
+        }
+        if start.y != end.y {
+            checks.push(at("C-a", start));
+        }
+    }
+    for y in first.y + 1..=last.y {
+        checks.push(on_row("Down", y));
+    }
+    checks.push(at("C-e", last));
+    Some(checks)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_visible_rows_require_distinct_logical_and_whitespace_evidence() {
+        let rows = [
+            "A0123456789 balance charlie delta echo foxtrot golf",
+            "hotel india juliet kilo lima november oscar papa quebec",
+            "romeo sierra tango uniform victor",
+        ];
+        let plan = |draft: &str| visible_mirror_layout(&rows, 19, 60, draft).unwrap();
+        let soft = plan(&rows.join(" "));
+        let hard = plan(&rows.join("\n"));
+        let spaces = plan(&format!("{}  {} {}", rows[0], rows[1], rows[2]));
+        let cell = |x, y| EditorCell { x, y };
+        assert_eq!(soft.logical_lines, [(cell(2, 19), cell(35, 21))]);
+        assert_eq!(
+            hard.logical_lines,
+            [
+                (cell(2, 19), cell(53, 19)),
+                (cell(2, 20), cell(57, 20)),
+                (cell(2, 21), cell(35, 21)),
+            ]
+        );
+        assert!(hard.soft_wraps.is_empty());
+        assert_eq!(
+            soft.soft_wraps,
+            [(cell(53, 19), cell(2, 20)), (cell(57, 20), cell(2, 21))]
+        );
+        assert_eq!(spaces.logical_lines, soft.logical_lines);
+        assert_eq!(spaces.soft_wraps[0], (cell(54, 19), cell(2, 20)));
+        assert_eq!(spaces.soft_wraps[1], soft.soft_wraps[1]);
+        let keys = |layout| {
+            mirrored_caret_checks(layout, 21)
+                .unwrap()
+                .into_iter()
+                .map(|probe| (probe.key, probe.x, probe.y))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            keys(&hard),
+            [
+                ("C-e", Some(35), 21),
+                ("C-a", Some(2), 21),
+                ("Up", None, 20),
+                ("C-e", Some(57), 20),
+                ("C-a", Some(2), 20),
+                ("Up", None, 19),
+                ("C-e", Some(53), 19),
+                ("C-a", Some(2), 19),
+                ("Down", None, 20),
+                ("Down", None, 21),
+                ("C-e", Some(35), 21),
+            ]
+        );
+        assert_eq!(
+            keys(&soft),
+            [
+                ("C-e", Some(35), 21),
+                ("C-a", Some(2), 19),
+                ("Down", Some(2), 20),
+                ("Left", Some(53), 19),
+                ("Right", Some(2), 20),
+                ("Down", Some(2), 21),
+                ("Left", Some(57), 20),
+                ("Right", Some(2), 21),
+                ("C-a", Some(2), 19),
+                ("Down", None, 20),
+                ("Down", None, 21),
+                ("C-e", Some(35), 21),
+            ]
+        );
+        assert_eq!(keys(&spaces)[3], ("Left", Some(54), 19));
+        assert!(mirrored_caret_checks(&hard, 22).is_none());
+        assert!(visible_mirror_layout(&rows[..2], 19, 60, &rows.join(" ")).is_none());
+        assert!(visible_mirror_layout(&rows, 19, 60, "another visible draft").is_none());
+        assert!(visible_mirror_layout(&rows, 19, 53, &rows.join("\n")).is_none());
+    }
+
+    #[test]
+    fn guarded_multiline_capture_requires_the_complete_live_ink_frame() {
+        let rule = "─".repeat(28);
+        let ansi = format!(
+            "prior response\n{rule}\n❯ first answer\n  second \x1b[7ma\x1b[27mnswer\n{rule}\n  ⏸ manual mode on"
+        );
+        let caret = VirtualCaret {
+            x: 9,
+            y: 3,
+            width: 28,
+            height: 6,
+        };
+        let screen = crate::terminal_ink::HostScreen::parse(&ansi);
+        let seen = &screen.rows[1..];
+        let observe = |screen: &crate::terminal_ink::HostScreen, seen: &[String]| {
+            claude_mirrored_layout(
+                &screen.rows,
+                &screen.ink,
+                screen.inverse_cells.as_deref().unwrap(),
+                seen,
+                caret,
+                "first answer\nsecond answer",
+            )
+        };
+        let layout = observe(&screen, seen).unwrap();
+        assert_eq!(
+            layout.logical_lines,
+            [
+                (EditorCell { x: 2, y: 2 }, EditorCell { x: 14, y: 2 }),
+                (EditorCell { x: 2, y: 3 }, EditorCell { x: 15, y: 3 }),
+            ]
+        );
+        assert!(observe(&screen, &seen[1..]).is_none());
+        assert!(observe(&screen, &seen[..seen.len() - 1]).is_none());
+        let faint = crate::terminal_ink::HostScreen::parse(
+            &ansi.replace("second ", "\x1b[2msecond \x1b[22m"),
+        );
+        assert!(observe(&faint, seen).is_none());
+        let wrong_footer = crate::terminal_ink::HostScreen::parse(
+            &ansi.replace("manual mode on", "manual mode on · esc to interrupt"),
+        );
+        assert!(observe(&wrong_footer, &wrong_footer.rows[1..]).is_none());
+    }
 
     fn fixture() -> (Vec<String>, Vec<String>, Vec<String>, VirtualCaret) {
         let width = 100;
