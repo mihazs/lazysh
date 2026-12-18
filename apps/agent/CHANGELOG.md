@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.52.0
+
+### Patch Changes
+
+- fix(agents): open fresh Claude Code conversations in Agent view before the first prompt ([#5121](https://github.com/mihazs/lazysh/pull/5121))
+
+  <details><summary>Details</summary>
+
+  A verified Claude Code startup report in a Linux tmux pane opens an empty conversation with an editable draft. Send checks the live pane and Claude editor, and the first reply appears in the same Agent view.
+
+  </details>
+
 ## 2.51.0
 
 No changes in this release.

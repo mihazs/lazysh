@@ -1,0 +1,5 @@
+- navigate Claude Settings tabs in Agent view
+- open fresh Claude Code conversations in Agent view before the first prompt
+- choose Claude’s first-run theme in managed Herdr Agent view
+- recover a mirrored Claude draft without opening Terminal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.52.0
