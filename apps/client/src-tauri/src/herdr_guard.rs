@@ -180,6 +180,7 @@ enum WireResult {
     GuardAsyncOtherCapability { supported: bool },
     GuardFreshCodexUpdateSkipCapability { supported: bool },
     GuardFreshThemeCapability { supported: bool },
+    GuardClaudeSettingsTabsCapability { supported: bool },
     GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
 }
 #[derive(Deserialize)]
@@ -867,6 +868,7 @@ pub enum Action {
     AsyncOtherCapability,
     FreshCodexUpdateSkipCapability,
     FreshThemeCapability,
+    ClaudeSettingsTabsCapability,
     ObserveAsyncOther {
         receipt: String,
         source: Source,
@@ -905,7 +907,7 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         return Err(Fault::Invalid);
     }
     match input {
-        Input::Pick { across: true, .. } if !source.is_codex() || source.is_dialog() => {
+        Input::Pick { across: true, .. } if !source.has_status_tabs() => {
             return Err(Fault::Invalid);
         }
         Input::Send { .. }
@@ -937,6 +939,7 @@ impl Action {
             | Self::AsyncOtherCapability
             | Self::FreshCodexUpdateSkipCapability
             | Self::FreshThemeCapability
+            | Self::ClaudeSettingsTabsCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -1018,6 +1021,9 @@ pub enum Reply {
         supported: bool,
     },
     FreshThemeCapability {
+        supported: bool,
+    },
+    ClaudeSettingsTabsCapability {
         supported: bool,
     },
     AsyncOther {
@@ -1160,6 +1166,7 @@ impl Control {
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
             | Action::FreshThemeCapability
+            | Action::ClaudeSettingsTabsCapability
             | Action::ObserveAsyncOther { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
@@ -1265,7 +1272,8 @@ impl Control {
             | Action::BlockingQuestionPagesCapability
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
-            | Action::FreshThemeCapability => {
+            | Action::FreshThemeCapability
+            | Action::ClaudeSettingsTabsCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
                         "lazysh.guard.blocking_question_capability"
@@ -1278,6 +1286,9 @@ impl Control {
                         "lazysh.guard.fresh_codex_update_skip_capability"
                     }
                     Action::FreshThemeCapability => "lazysh.guard.fresh_theme_capability",
+                    Action::ClaudeSettingsTabsCapability => {
+                        "lazysh.guard.claude_settings_tabs_capability"
+                    }
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1309,6 +1320,14 @@ impl Control {
                         supported: matches!(
                             result,
                             Ok(WireResult::GuardFreshThemeCapability { supported: true })
+                        ),
+                    });
+                }
+                if matches!(action, Action::ClaudeSettingsTabsCapability) {
+                    return Ok(Reply::ClaudeSettingsTabsCapability {
+                        supported: matches!(
+                            result,
+                            Ok(WireResult::GuardClaudeSettingsTabsCapability { supported: true })
                         ),
                     });
                 }

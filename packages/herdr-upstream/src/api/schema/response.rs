@@ -64,6 +64,9 @@ pub enum ResponseResult {
     GuardFreshThemeCapability {
         supported: bool,
     },
+    GuardClaudeSettingsTabsCapability {
+        supported: bool,
+    },
     GuardAsyncOtherObserved {
         editor: Option<crate::guarded_input::protocol::AsyncOtherEditor>,
     },

@@ -293,6 +293,18 @@ fn status_tab_move(seen: &[String], rows: i8) -> bool {
     rows != 0 && (0..=2).contains(&(current + i16::from(rows)))
 }
 
+/// Claude Code's Settings card (`/status`, `/config`, `/usage`): its tab strip, wrapped onto a second row when narrow, heads the
+/// block. Left and Right move one tab, and the screen must still show the block at the end of the pane.
+fn claude_settings_move(seen: &[String], rows: i8) -> bool {
+    let tabs: Vec<_> = seen[0].split_whitespace().collect();
+    matches!(rows, -1 | 1)
+        && matches!(
+            tabs.as_slice(),
+            ["Settings", "Status", "Config", "Usage"]
+                | ["Settings", "Status", "Config", "Usage", "Stats"]
+        )
+}
+
 impl Input {
     /// A fresh receipt can dismiss the exact Codex startup update, answer folder trust or pick
     /// the recorded Claude first-run theme.
@@ -456,7 +468,9 @@ impl Input {
                 seen,
             } => {
                 if *across {
-                    return !(*enter || *space) && seen_valid(seen) && status_tab_move(seen, *rows);
+                    return !(*enter || *space)
+                        && seen_valid(seen)
+                        && (status_tab_move(seen, *rows) || claude_settings_move(seen, *rows));
                 }
                 (-PICK_ROWS..=PICK_ROWS).contains(rows)
                     && (*rows != 0 || *enter || *space)
@@ -1191,6 +1205,51 @@ mod tests {
     }
 
     #[test]
+    fn claude_settings_keys_move_one_tab_at_the_end_of_the_pane() {
+        let card = |text: &str| text.lines().map(String::from).collect::<Vec<_>>();
+        let wide = card(include_str!("fixtures/claude-2.1.326-settings-status.txt"));
+        let narrow = card(include_str!(
+            "fixtures/claude-2.1.326-settings-usage-narrow.txt"
+        ));
+        let pick = |seen: &[String], rows, enter, space| Input::Pick {
+            rows,
+            enter,
+            space,
+            across: true,
+            seen: seen.to_vec(),
+        };
+        for seen in [&wide, &narrow] {
+            for rows in [-1, 1] {
+                let input = pick(seen, rows, false, false);
+                assert!(input.valid() && input.requires_tail());
+            }
+        }
+        assert_eq!(
+            pick(&wide, -1, false, false).dialog_keys(),
+            [DialogKey::Left]
+        );
+        assert_eq!(
+            pick(&wide, 1, false, false).dialog_keys(),
+            [DialogKey::Right]
+        );
+        // One tab a key: no jump, no standing still, and neither Enter nor Space reaches a setting.
+        for rows in [0, 2, -2] {
+            assert!(!pick(&wide, rows, false, false).valid());
+        }
+        assert!(!pick(&wide, 1, true, false).valid());
+        assert!(!pick(&wide, 1, false, true).valid());
+        let mut other = wide.clone();
+        other[0] = "   Settings  Status   Config".into();
+        assert!(!pick(&other, 1, false, false).valid());
+        let screen = wide.join("\n");
+        assert!(dialog_at_end(&screen, &wide));
+        assert!(!dialog_at_end(&format!("{screen}\n❯ Next prompt"), &wide));
+        let mut redrawn = wide.clone();
+        redrawn[0] = redrawn[0].replace("Stats", "");
+        assert!(!dialog_at_end(&screen, &redrawn));
+    }
+
+    #[test]
     fn a_dialog_block_must_show_exactly_once() {
         let seen: Vec<String> = ["Pick one", "1. Yes", "2. No"].map(String::from).to_vec();
         assert!(shows_once("noise\nPick one  \n1. Yes\n2. No\n", &seen));
@@ -1497,6 +1556,7 @@ macro_rules! probe_methods {
             | Method::GuardAsyncOtherCapability(_)
             | Method::GuardFreshCodexUpdateSkipCapability(_)
             | Method::GuardFreshThemeCapability(_)
+            | Method::GuardClaudeSettingsTabsCapability(_)
     };
 }
 pub(crate) use probe_methods;
