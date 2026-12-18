@@ -5,7 +5,7 @@ import type {WorkItem, WorkflowAgent} from './agentWork';
 import {AgentRow, BoundedText, stateText} from './AgentWorkflow';
 import {WorkflowBar} from './AgentWorkflowBadge';
 import {isFinished, workflowName} from './agentWorkflowProgress';
-import {formatNumber, t} from './i18n/core';
+import {formatDate, formatNumber, t} from './i18n/core';
 import {formatCountdown, useNow} from './relativeTime';
 
 type Filter = 'all' | 'running' | 'failed';
@@ -22,6 +22,7 @@ export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen}
   const [filter, setFilter] = useState<Filter>('all'), [opened, setOpened] = useState<Record<string, boolean>>({}), [all, setAll] = useState<Record<string, boolean>>({});
   const body = useRef<HTMLDivElement>(null), top = useRef(0);
   useLayoutEffect(() => {if (!hidden && body.current) body.current.scrollTop = top.current;}, [hidden]);
+  const raw = work.find(candidate => candidate.id === id), started = item?.startedAt === undefined ? undefined : t('agentWorkflowStarted', {time: formatDate(item.startedAt, {hour: 'numeric', minute: '2-digit'})});
   const tree = item?.workflow, name = item ? workflowName(item, t('agentStatusWorkflows', {count: 1})) : '';
   const groups = tree ? [...tree.phases.map(phase => ({title: phase.title, state: phase.state, agents: tree.agents.filter(agent => agent.phase === phase.title)})),
     {title: t('agentWorkflowLoose'), state: 'unknown' as const, agents: tree.agents.filter(agent => !tree.phases.some(phase => phase.title === agent.phase))}].filter((group, index) => index < tree.phases.length || group.agents.length) : [];
@@ -32,6 +33,8 @@ export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen}
       {item && <>
         <p className="agent-workflow-totals">{[t(stateText[item.state]), elapsed, tree && t('agentWorkflowTotals', {agents: tree.totals.agents, tools: tree.totals.toolCalls, tokens: formatNumber(tree.totals.tokens)})].filter(Boolean).join(' · ')}</p>
         <WorkflowBar item={item} />
+        {(raw?.runId || started) && <p className="agent-workflow-detail">{[raw?.runId && t('agentWorkflowRun', {id: raw.runId}), started].filter(Boolean).join(' · ')}</p>}
+        {raw?.resumedFromRunId && <p className="agent-workflow-detail">{t('agentWorkflowResumed', {id: raw.resumedFromRunId})}</p>}
         {tree?.scriptPath && <p className="agent-workflow-detail"><strong>{t('agentWorkflowScript')}</strong> <span>{tree.scriptPath.split(/[\\/]/).pop()}</span></p>}
         {tree?.error && <BoundedText label={t('agentWorkflowError')} text={tree.error} />}
         {tree?.args && <BoundedText label={t('agentWorkflowArgs')} text={tree.args} />}

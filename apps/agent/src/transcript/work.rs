@@ -38,6 +38,8 @@ struct Task {
     tokens: Option<u64>,
     duration_ms: Option<u64>,
     run_id: Option<String>,
+    /// The earlier run a resumed workflow continues, from the call's `resumeFromRunId`; the launch result's run id replaces `run_id` but not this.
+    resumed_from: Option<String>,
 }
 
 fn clip(text: &str, limit: usize) -> String {
@@ -150,6 +152,9 @@ fn start(block: &Value, at: Option<&str>) -> Option<Task> {
         "Workflow" => ("workflow", workflow_title(input), None),
         _ => return None,
     };
+    let resumed_from = (kind == "workflow")
+        .then(|| text(&input["resumeFromRunId"]))
+        .flatten();
     Some(Task {
         id: block["id"].as_str()?.to_owned(),
         kind,
@@ -171,9 +176,8 @@ fn start(block: &Value, at: Option<&str>) -> Option<Task> {
         tokens: None,
         duration_ms: None,
         // A resumed run is known from the call itself; the launch result overrides it with the run it names.
-        run_id: (kind == "workflow")
-            .then(|| input["resumeFromRunId"].as_str().map(str::to_owned))
-            .flatten(),
+        run_id: resumed_from.clone(),
+        resumed_from,
     })
 }
 
@@ -427,6 +431,9 @@ fn render(task: Task) -> Value {
     }
     if let Some(run) = task.run_id {
         out.insert("runId".into(), json!(run));
+    }
+    if let Some(run) = task.resumed_from {
+        out.insert("resumedFromRunId".into(), json!(run));
     }
     Value::Object(out)
 }

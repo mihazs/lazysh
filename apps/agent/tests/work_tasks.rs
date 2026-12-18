@@ -707,6 +707,11 @@ fn redacted_recorded_launch_forms_preserve_titles_and_run_bindings() {
         assert_eq!(work[0]["state"], "running");
         assert_eq!(work[0]["runId"], scenario["expectedRun"]);
         assert_eq!(work[0]["taskId"], scenario["expectedTask"]);
+        // Only a resumed run names the run it continues.
+        assert_eq!(
+            work[0].get("resumedFromRunId"),
+            (form == "resume").then(|| &scenario["input"]["resumeFromRunId"])
+        );
     }
 }
 
@@ -1061,6 +1066,8 @@ fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run()
     let (first, second) = (row(&work, "w1"), row(&work, "w2"));
     assert_eq!(first["title"], "backlog-burner");
     assert_eq!(first["runId"], "wf_old-run");
+    assert_eq!(first["resumedFromRunId"], "wf_old-run");
+    assert!(second.get("resumedFromRunId").is_none());
     assert_eq!(first["workflow"]["agents"][0]["state"], "running");
     assert_eq!(second["title"], "pr-batch");
     assert!(second.get("workflow").is_none());

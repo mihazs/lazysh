@@ -9,13 +9,13 @@ export type WorkflowAgent = {agentId: string; label: string; state: WorkState; p
 export type WorkflowTree = {name?: string; /** How the run was started, what it returned, why it failed and where its script is. */ args?: string; result?: string; error?: string; scriptPath?: string; phases: {title: string; state: WorkState | 'pending'}[]; agents: WorkflowAgent[]; totals: {agents: number; tokens: number; toolCalls: number}};
 export type WorkItem = {
   id: string; kind: WorkKind; title: string; state: WorkState; events: string[];
-  subtitle?: string; command?: string; taskId?: string; runId?: string; workflow?: WorkflowTree; childPath?: string; startedAt?: string; endedAt?: string; last?: string; summary?: string;
+  subtitle?: string; command?: string; taskId?: string; runId?: string; /** The earlier run a resumed workflow continues. */ resumedFromRunId?: string; workflow?: WorkflowTree; childPath?: string; startedAt?: string; endedAt?: string; last?: string; summary?: string;
   timeoutMs?: number; tokens?: number; durationMs?: number;
 };
 
 const states: readonly string[] = ['running', 'done', 'failed', 'stopped', 'unknown'];
 const kinds: readonly string[] = ['agent', 'shell', 'monitor', 'workflow'];
-const optional = ['subtitle', 'command', 'taskId', 'runId', 'childPath', 'startedAt', 'endedAt', 'last', 'summary'] as const;
+const optional = ['subtitle', 'command', 'taskId', 'runId', 'resumedFromRunId', 'childPath', 'startedAt', 'endedAt', 'last', 'summary'] as const;
 const counts = ['timeoutMs', 'tokens', 'durationMs'] as const;
 
 const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;

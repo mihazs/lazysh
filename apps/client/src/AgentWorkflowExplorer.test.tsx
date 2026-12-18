@@ -5,6 +5,7 @@ import AgentWorkflowExplorer from './AgentWorkflowExplorer';
 import {parseWork, type WorkItem, type WorkflowAgent} from './agentWork';
 import recorded from '../../agent/tests/fixtures/claude-stopped-projection.json';
 import {failedRun, largeRun} from './test/workflowRuns';
+import {formatDate} from './i18n/core';
 
 afterEach(() => {cleanup(); vi.useRealTimers();});
 const agent = (index: number, phase: string, state: WorkflowAgent['state'], extra: Partial<WorkflowAgent> = {}): WorkflowAgent => ({agentId: `a${phase}${index}`, label: `${phase}:#${index}`, phase, state, ...extra});
@@ -139,4 +140,18 @@ it('renders a run of 120 agents lazily and keeps its failed agent and totals in 
   fireEvent.click(screen.getByRole('button', {name: 'Failed'}));
   expect(screen.getByText('report:#77')).toBeTruthy();
   expect(screen.getByText('timeout')).toBeTruthy();
+});
+
+it('shows the run id, the start time of day and the run a resumed workflow continues', () => {
+  const startedAt = new Date(2026, 10, 11, 14, 3).toISOString();
+  show(parseWork([{id: 'w', kind: 'workflow', title: 'x', state: 'done', events: [], startedAt, runId: 'wf_new-1', resumedFromRunId: 'wf_old-1',
+    workflow: {name: 'review-fix', phases: [], agents: [], totals: {agents: 0, tokens: 0, toolCalls: 0}}}])!);
+  expect(screen.getByText(`Run wf_new-1 · Started ${formatDate(new Date(startedAt), {hour: 'numeric', minute: '2-digit'})}`)).toBeTruthy();
+  expect(screen.getByText('Resumed from wf_old-1')).toBeTruthy();
+});
+
+it('shows neither a run row nor a resume row for a launch that has no run id yet', () => {
+  open(failedRun, 'failed');
+  expect(screen.queryByText(/^Run /)).toBeNull();
+  expect(screen.queryByText(/^Resumed from/)).toBeNull();
 });
