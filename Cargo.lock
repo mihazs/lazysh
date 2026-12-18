@@ -3974,6 +3974,7 @@ dependencies = [
  "lazysh-et-transport",
  "lazysh-host-base",
  "lazysh-mosh-transport",
+ "lazysh-multiplexer-protocol",
  "lazysh-notification-client",
  "lazysh-parakeet-runtime",
  "lazysh-share",
@@ -4160,6 +4161,17 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "zeroize",
+]
+
+[[package]]
+name = "lazysh-multiplexer-protocol"
+version = "2.49.1"
+dependencies = [
+ "lazysh-common",
+ "lazysh-host-base",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
