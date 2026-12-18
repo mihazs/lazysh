@@ -1,6 +1,6 @@
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {liftClaudeHooks} from './agentDialogLiftHooks';
-import {claudeSettingsTabs, readClaudeSettings} from './claudeSettingsScreen';
+import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig} from './claudeSettingsScreen';
 import type {StyledRun} from './terminalAdapter';
 
 /** A read-only lift of the list dialog Claude Code has open, from the rows of the terminal screen.
@@ -30,6 +30,8 @@ export type LiftedDialog = Readonly<{
   toggle?: 'on' | 'off';
   /** Both focus groups remain visible; a clipped file path never grants a select/toggle action. */
   memory?: MemoryFocus;
+  /** Claude Settings, Config tab: its rows and where the keyboard is, for the switches the card offers. */
+  settingsConfig?: ClaudeConfig;
   /** Horizontal movement activates a status tab immediately, without Enter. */
   statusTabs?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card can indicate that the visible list is partial. */
@@ -77,7 +79,7 @@ export const liftDialog = (screen: readonly string[], styled?: readonly (readonl
     id: 'claude-settings', title: 'Settings', body: settings.body,
     options: claudeSettingsTabs.map(label => ({label})), highlighted: claudeSettingsTabs.indexOf(settings.tab), across: true,
     hint: [], rows: settings.rows, signature: JSON.stringify([settings.tab, settings.rows]),
-    ...settings.navigationReady ? {} : {noCancel: true},
+    ...settings.navigationReady ? {} : {noCancel: true}, ...settings.config && {settingsConfig: settings.config},
   }};
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
