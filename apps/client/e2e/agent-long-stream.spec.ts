@@ -151,26 +151,30 @@ for(const phase of ['accepted','unknown'] as const)
     expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
   });
 
+async function interceptDraftReceipt(page:Page,outcome:'quota'|'delay') {
+  await page.evaluate(outcome=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,key){
+      // Only the state write is the durable receipt; the unload-safe staged copy must not consume the hook.
+      if(this.name==='drafts'&&key==='state'&&Object.values(value??{}).some(row=>(row as {streamReceipt?:{phase:string}}).streamReceipt?.phase==='unknown')){
+        IDBObjectStore.prototype.put=put;
+        if(outcome==='quota')throw new DOMException('owned storage failure','QuotaExceededError');
+        const transaction=this.transaction,complete=transaction.oncomplete;
+        transaction.oncomplete=event=>{
+          document.body.dataset.ownedReceiptWaiting='true';
+          window.addEventListener('owned:release-receipt',()=>complete?.call(transaction,event),{once:true});
+        };
+      }
+      return put.call(this,value,key);
+    };
+  },outcome);
+}
+
 for(const outcome of ['quota','edit','cancel'] as const)
   test(`never commits a staged prompt with an unavailable or superseded durable receipt: ${outcome}`,async({page})=>{
     const text='staged durable input\n'.repeat(4000);
     const {view,field}=await pasteLarge(page,text);
-    await page.evaluate(outcome=>{
-      const put=IDBObjectStore.prototype.put;
-      IDBObjectStore.prototype.put=function(value,key){
-        // Only the state write is the durable receipt; the unload-safe staged copy must not consume the hook.
-        if(this.name==='drafts'&&key==='state'&&Object.values(value??{}).some(row=>(row as {streamReceipt?:{phase:string}}).streamReceipt?.phase==='unknown')){
-          IDBObjectStore.prototype.put=put;
-          if(outcome==='quota')throw new DOMException('owned storage failure','QuotaExceededError');
-          const transaction=this.transaction,complete=transaction.oncomplete;
-          transaction.oncomplete=event=>{
-            document.body.dataset.ownedReceiptWaiting='true';
-            window.addEventListener('owned:release-receipt',()=>complete?.call(transaction,event),{once:true});
-          };
-        }
-        return put.call(this,value,key);
-      };
-    },outcome);
+    await interceptDraftReceipt(page,outcome==='quota'?'quota':'delay');
     await view.getByRole('button',{name:'Send to the agent'}).click();
     if(outcome!=='quota'){
       await expect(page.locator('body')).toHaveAttribute('data-owned-receipt-waiting','true');
@@ -185,6 +189,82 @@ for(const outcome of ['quota','edit','cancel'] as const)
     expect(await field.inputValue()===retained).toBe(true);
     await expect.poll(()=>persistedAgentDraft(page,retained)).toEqual({});
   });
+
+async function interceptReportReads(page:Page) {
+  await page.evaluate(()=>{
+    const invoke=window.nativeFixtureInvoke;
+    window.nativeFixtureInvoke=(command,args)=>{
+      if(command==='agent_snapshot' && document.body.dataset.ownedReportFail==='true')throw new Error('Owned report read unavailable');
+      return invoke(command,args);
+    };
+  });
+  return (fail:boolean)=>page.evaluate(value=>{
+    document.body.dataset.ownedReportFail=String(value);
+  },fail);
+}
+
+for(const transition of ['report recheck','hide the view'] as const)
+  test(`retires a staged prompt when the owner needs to ${transition} before commit`,async({page})=>{
+    const text='owned recheck prompt 🌱\n'.repeat(4000);
+    const {view,field}=await pasteLarge(page,text,'claude',undefined,true);
+    const send=view.getByRole('button',{name:'Send to the agent'});
+    const switcher=page.getByRole('group',{name:'Session view'});
+    const state=page.locator('body');
+    const failReportReads=await interceptReportReads(page);
+    await interceptDraftReceipt(page,'delay');
+    await send.click();
+    await expect(state).toHaveAttribute('data-owned-receipt-waiting','true');
+    const releaseCount=()=>page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='release').length);
+    const releases=await releaseCount();
+    if(transition==='report recheck'){
+      await failReportReads(true);
+      await expect(view.getByText('Rechecking the conversation. You can keep editing your draft.')).toBeVisible({timeout:12000});
+      await expect(send).toBeDisabled();
+    }else{
+      await switcher.getByRole('button',{name:'Terminal',exact:true}).click();
+      await expect(view).toBeHidden();
+    }
+    await expect.poll(releaseCount).toBeGreaterThan(releases);
+    await page.evaluate(()=>window.dispatchEvent(new Event('owned:release-receipt')));
+    await expect.poll(()=>persistedAgentDraft(page,text)).toEqual({});
+    expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+    expect(await page.evaluate(()=>window.agentViewDesign.inputs.some(action=>action.input?.kind==='commit_prompt'))).toBe(false);
+    if(transition==='report recheck')await failReportReads(false);
+    else await switcher.getByRole('button',{name:'Agent',exact:true}).click();
+    await expect(send).toBeEnabled({timeout:12000});
+    await expect(field).toHaveValue(text);
+    expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+    await send.click();
+    await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted.length)).toBe(1);
+    expect(await page.evaluate(()=>window.agentViewDesign.submitted[0])).toBe(text);
+  });
+
+test('keeps a dispatched prompt receipt through a report recheck until transcript proof arrives',async({page})=>{
+  const text='owned dispatched prompt 🌱\n'.repeat(4000);
+  const {view,field}=await pasteLarge(page,text,'claude',undefined,false,30000);
+  const send=view.getByRole('button',{name:'Send to the agent'});
+  const rechecking=view.getByText('Rechecking the conversation. You can keep editing your draft.');
+  const failReportReads=await interceptReportReads(page);
+  await send.click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted.length)).toBe(1);
+  const pending=await persistedAgentDraft(page,text);
+  expect(pending).toMatchObject({phase:'unknown'});
+  await failReportReads(true);
+  await expect(rechecking).toBeVisible({timeout:12000});
+  await expect(send).toBeDisabled();
+  await expect(field).toHaveValue(text);
+  await failReportReads(false);
+  await expect(rechecking).toHaveCount(0,{timeout:12000});
+  await expect(send).toBeDisabled();
+  expect(await persistedAgentDraft(page,text)).toMatchObject({phase:'unknown',sha256:pending?.sha256});
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.watchReady)).toBe(true);
+  await page.evaluate(sha256=>{
+    const message={id:'owned-dispatched-proof',role:'user',promptSha256:sha256,blocks:[{type:'text',text:'recorded confirmation'}]};
+    window.agentViewDesign.emit({type:'delta',gen:1,seq:2,upserts:[{id:message.id,rev:1,message}],drops:[]});
+  },pending?.sha256);
+  await expect(field).toHaveValue('');
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);
+});
 
 test('a stale second native display cannot overwrite another display’s durable prompt receipt',async({page,context})=>{
   test.setTimeout(90000);

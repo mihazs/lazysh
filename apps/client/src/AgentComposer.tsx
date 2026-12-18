@@ -209,10 +209,10 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const commitContext=useRef({key,stored,source,reference:conversation.reference===true,proof,draft,text,promptDigests,queueCount:queuedPrompts.length});commitContext.current={key,stored,source,reference:conversation.reference===true,proof,draft,text,promptDigests,queueCount:queuedPrompts.length};
   const canReadRuntime=shown&&!!control?.ready&&access.current();
   const runtime=useMemo(()=>streamIdentity(source,conversation.reference===true,proof,canReadRuntime?control?.destination:undefined),[source,conversation.reference,proofKey,canReadRuntime,control?.destination]);
-  async function beginCommit(digest:string,destination?:TerminalDestination):Promise<boolean> {
+  async function beginCommit(digest:string,destination:TerminalDestination|undefined,ownsDraft:()=>boolean):Promise<false|(()=>void)> {
     const sameBinding=()=>{
       const context=commitContext.current;
-      return context.key===key&&context.stored===stored&&JSON.stringify(context.proof)===proofKey&&context.source===source&&context.reference===(conversation.reference===true);
+      return ownsDraft()&&context.key===key&&context.stored===stored&&JSON.stringify(context.proof)===proofKey&&context.source===source&&context.reference===(conversation.reference===true);
     };
     const next=commitContext.current;
     if(!sameBinding())return false;
@@ -221,18 +221,22 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     const pending=identity&&makeStreamReceipt(identity,digest,provided,next.promptDigests,next.queueCount);
     if(!pending || !next.promptDigests.latest){setMirrorBlocked(true);return false;}
     const sentRevision=revision.current;
-    const persisted=await beginStreamReceipt(stored,next.draft,pending);
-    if(!sameBinding()||current.current!==key||storedKey.current!==stored||revision.current!==sentRevision){
-      // This callback has not dispatched commit. Only its exact receipt may be cleared, even if a report moved it.
+    const retireUndispatched=()=>{
+      // Only this receipt can be retired before Commit, even if a report moved it.
       finishStreamReceipt(stored,pending.id);
       if(storedKey.current!==stored)finishStreamReceipt(storedKey.current,pending.id);
+      if(streamDispatch.current?.id===pending.id)streamDispatch.current=undefined;
       setSavedStream(previous=>previous.receipt?.phase!=='unverified'&&previous.receipt?.id===pending.id?{key:previous.key}:previous);
       if(current.current===key)setReceipt(previous=>previous?.streamed&&previous.phase==='pending'&&previous.text===next.text?{...previous,phase:'refused'}:previous);
+    };
+    const persisted=await beginStreamReceipt(stored,next.draft,pending);
+    if(!sameBinding()||current.current!==key||storedKey.current!==stored||revision.current!==sentRevision){
+      retireUndispatched();
       return false;
     }
     if(!persisted){setStreamSaveFailed(true);return false;}
     streamDispatch.current={key:stored,id:pending.id};streamRevision.current=sentRevision;
-    setSavedStream({key:stored,receipt:pending});markMirrorDraftRisk(key);return true;
+    setSavedStream({key:stored,receipt:pending});markMirrorDraftRisk(key);return retireUndispatched;
   }
   const committingStream=heldStream&&!!streamDispatch.current&&receipt?.phase==='pending'&&!!control?.busy;
   const retainedSend=(receipt?.mirrored||receipt?.streamed) && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
