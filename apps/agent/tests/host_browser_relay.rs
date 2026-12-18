@@ -31,6 +31,8 @@ mod attach;
 mod attach_firefox;
 #[path = "host_browser_relay/navigation.rs"]
 mod navigation;
+#[path = "host_browser_relay/pacing.rs"]
+mod pacing;
 
 const FAKE: &str = include_str!("support/fake_chrome_pipe.py");
 /// Written beside every stand-in browser, which imports it.
@@ -1413,6 +1415,103 @@ fn data_saver_holds_a_rung_whatever_the_link_does_until_the_client_says_auto() {
     // A rung that does not exist is refused like any other message outside the closed set.
     relay.send(json!({"type": "quality", "rung": "ultra"}));
     assert_eq!(relay.next_json("refused")["reason"], "OperationRefused");
+    relay.stop();
+}
+
+/// The `sessionId` of every `Page.screencastFrameAck` the fake browser received, in order.
+fn acknowledged(fixture: &Fixture) -> Vec<u64> {
+    fixture
+        .commands()
+        .iter()
+        .filter(|command| command["method"] == "Page.screencastFrameAck")
+        .map(|command| command["params"]["sessionId"].as_u64().unwrap())
+        .collect()
+}
+
+/// A relay over the fake animating page, held on the lowest rung and capturing at it.
+fn on_the_lowest_rung(fixture: &Fixture, product: &str) -> Relay {
+    let mut relay = fixture.serve("animate", product);
+    relay.open("about:blank");
+    assert_eq!(relay.next_json("quality")["rung"], "high");
+    relay.send(json!({"type": "quality", "rung": "minimal"}));
+    assert_eq!(relay.next_json("quality")["rung"], "minimal");
+    fixture.screencast_with(35, 1);
+    relay
+}
+
+/// An animating page on the lowest rung, whose frames the relay paces to the device: the acknowledgements the
+/// browser got over one second, and the screencast it was started with.
+fn paced_second(product: &str) -> (usize, Value) {
+    let fixture = Fixture::enabled();
+    let mut relay = on_the_lowest_rung(&fixture, product);
+    let before = acknowledged(&fixture).len();
+    over_link(
+        &mut relay,
+        1000.0,
+        Duration::ZERO,
+        Duration::from_millis(1000),
+    );
+    let acknowledgements = acknowledged(&fixture).len() - before;
+    let screencast = fixture.screencasts().last().unwrap().clone();
+    relay.stop();
+    (acknowledgements, screencast)
+}
+
+#[test]
+fn chromium_154_keeps_one_frame_in_flight_and_its_acknowledgements_follow_the_relay_pacing() {
+    let (paced, screencast) = paced_second("Chrome/157.0.8103.79");
+    assert_eq!(screencast["maxFramesInFlight"], 1, "{screencast}");
+    assert_eq!(screencast["sendLastFrame"], true, "{screencast}");
+    assert_eq!(screencast["everyNthFrame"], 1);
+    // The page repaints 60 times a second; the browser sends only what the relay's cadence lets it.
+    assert!((2..=20).contains(&paced), "{paced} frames left the browser");
+}
+
+#[test]
+fn older_chromium_sends_every_frame_and_the_relay_drops_the_surplus() {
+    let (acknowledged, screencast) = paced_second("Chrome/153.0.7999.0");
+    assert!(
+        screencast.get("maxFramesInFlight").is_none() && screencast.get("sendLastFrame").is_none(),
+        "{screencast}"
+    );
+    assert!(acknowledged >= 40, "{acknowledged} frames left the browser");
+}
+
+#[test]
+fn a_paced_acknowledgement_belongs_to_the_capture_it_answers() {
+    let fixture = Fixture::enabled();
+    let mut relay = on_the_lowest_rung(&fixture, "Chrome/157.0.8103.79");
+    over_link(
+        &mut relay,
+        1000.0,
+        Duration::ZERO,
+        Duration::from_millis(500),
+    );
+    // A hidden view and a shown one restart the capture, and the stream goes on in the new one.
+    relay.send(json!({"type": "pause"}));
+    assert_eq!(relay.next_json("state")["state"], "paused");
+    relay.send(json!({"type": "resume"}));
+    assert_eq!(relay.next_json("state")["state"], "running");
+    relay.send(json!({"type": "quality", "rung": "balanced"}));
+    assert_eq!(relay.next_json("quality")["rung"], "balanced");
+    fixture.screencast_with(50, 1);
+    let captures = fixture.screencasts().len() as u64;
+    let before = acknowledged(&fixture).len();
+    over_link(
+        &mut relay,
+        1000.0,
+        Duration::ZERO,
+        Duration::from_millis(1000),
+    );
+    let after = acknowledged(&fixture);
+    assert!(after.len() > before, "the stream stalled after the restart");
+    // The first of them may answer a frame that was on its way when the capture restarted.
+    assert!(
+        after[before + 1..]
+            .iter()
+            .all(|capture| *capture == captures),
+        "{after:?} after {captures} captures"
+    );
     relay.stop();
 }
 
