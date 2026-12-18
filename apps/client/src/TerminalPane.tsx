@@ -16,6 +16,8 @@ import {slashCommands,slashText} from './agentSlashCommands';
 import { useSoftKeyboard } from "./useSoftKeyboard";
 import {observeHerdrHistory, scrollHerdrHistory} from './herdrTouchHistory';
 import TerminalComposer, {composerDraftReady} from './TerminalComposer';
+import {useTerminalDraftOwner} from './useTerminalPaneIdentity';
+import {useSharedTerminalDraft} from './useSharedTerminalDraft';
 import BottomMenu, {usePhone} from './BottomMenu';
 import TerminalLinkMenu from './TerminalLinkMenu';
 import MultiplexerTabStrip from './MultiplexerTabStrip';
@@ -318,6 +320,12 @@ export default function TerminalPane({ session, active, swiping = false, typingA
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  // A tmux pane that runs a reported agent shares its draft with that conversation's Agent composer; until the pane is verified nothing is sent.
+  const draftOwner = useTerminalDraftOwner(session.id, session.hostId, session.attached, active);
+  const sharedDraft = useSharedTerminalDraft(draftOwner, active, draft, draftAttachments, (text, attachments) => {
+    draftRef.current = text; draftAttachmentsRef.current = attachments;
+    setDraft(text); setDraftAttachments(attachments);
+  });
   function stageShortcut(text:string) {
     if(!activeRef.current || !session.connected || !mounted.current || !access.current() || document.hidden)return;
     const next=draftRef.current+text;
@@ -1402,10 +1410,13 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   /** Send pastes the draft and presses Enter; Insert only pastes it. The draft and composer stay when the write fails. */
   async function submitDraft(enter: boolean) {
     const text = draftRef.current;
-    if (submittingDraft.current || !session.connected || !composerDraftReady(text, enter)) return;
+    if (submittingDraft.current || sharedDraft.pending || !session.connected || !composerDraftReady(text, enter)) return;
     submittingDraft.current = true;
+    const owner = sharedDraft.shown.current;
     try {
-      if (!await pasteLiteral(expandComposerDraft(text, liveAttachmentsRef.current), enter) || !mounted.current || draftRef.current !== text) return;
+      if (!await pasteLiteral(expandComposerDraft(text, liveAttachmentsRef.current), enter)) return;
+      sharedDraft.sent(owner, text);
+      if (!mounted.current || draftRef.current !== text || sharedDraft.shown.current !== owner) return;
       setDraft(""); setDraftAttachments([]); setComposing(false); focusTerminal();
     } finally {submittingDraft.current = false;}
   }
@@ -1474,7 +1485,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     {active && selectionTools && createPortal(<TerminalSelectionTools adapter={session.adapter} handles={selectionTools.handles}
       onCopy={text => void copySelection(text)} onDone={() => setSelectionTools(null)} />, document.body)}
     {composing && <TerminalComposer value={draft} onChange={setDraft} textareaRef={composerInput} attachments={liveAttachments}
-      disabled={!session.connected} sendEnter={preferences.composerSendEnter} floating={floatingComposer} onCollapse={() => focusTerminal()} cursorBand={cursorBand} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, toggle: toggleKeyboard}}
+      disabled={!session.connected || sharedDraft.pending} sendEnter={preferences.composerSendEnter} floating={floatingComposer} onCollapse={() => focusTerminal()} cursorBand={cursorBand} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, toggle: toggleKeyboard}}
       onSubmit={enter => void submitDraft(enter)}
       onClose={() => setComposing(false)}
       onAttach={attachFromComposer ? () => {if (activeRef.current && mounted.current && access.current()) onOpenAttachments?.('composer');} : undefined} />}
