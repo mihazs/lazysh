@@ -1,0 +1,7 @@
+- keep unresolved native transfer holds after draft expiry
+- show Codex's actual prompt limit in borderless Agent view sessions
+- discard oversized rejected Codex input without opening Terminal
+- stream large native tmux prompts without a fixed message cap
+- retain unresolved streamed prompt receipts across reconnects
+- stream native drafts beyond localStorage quota with a durable receipt
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.49.1
