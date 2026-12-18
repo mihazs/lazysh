@@ -762,6 +762,19 @@ fn a_real_firefox_takes_a_tap_typed_text_and_a_scroll_only_while_control_is_on()
     assert_real_browser_is_gone(&profile);
 }
 
+/// The same whole Select drags, across Control changes and a burst, through the real Firefox.
+#[test]
+fn a_real_firefox_takes_whole_select_drags_across_control_changes_and_a_burst() {
+    let Some(binary) = firefox() else {
+        return;
+    };
+    let mut shown = OnFixturePage::start(&binary, DRAG_PAGE);
+    drive_select_drags(&mut shown.relay);
+    let profile = shown.fixture.profiles().remove(0);
+    shown.relay.stop();
+    assert_real_browser_is_gone(&profile);
+}
+
 /// Firefox allows one session. While the relay holds it a second client is refused, however it connects, and the
 /// relay's view is not disturbed. The `Host` and `Origin` rules the relay's own connection depends on are checked
 /// here too, on the Firefox the host has: a version that changed them would fail here, not in the field.
