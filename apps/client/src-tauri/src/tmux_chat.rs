@@ -1106,6 +1106,28 @@ impl Input {
                 return Err(invalid());
             }
         }
+        // Claude's Config list moves the keyboard one key group at a time and flips a switch only from a row its footer says Enter changes.
+        if let Self::Pick {
+            rows,
+            enter,
+            space,
+            across: false,
+            seen,
+        } = self
+        {
+            if source.agent == Agent::Claude
+                && seen.first().is_some_and(|row| claude_settings_heading(row))
+                && (*space
+                    || *enter && *rows != 0
+                    || *enter
+                        && !seen
+                            .last()
+                            .is_some_and(|row| row.contains("Enter/Space to change"))
+                    || !seen.iter().any(|row| row.contains("⌕ Search settings…")))
+            {
+                return Err(invalid());
+            }
+        }
         if matches!(
             self,
             Self::OpenAsyncQuestion { .. }
@@ -3540,6 +3562,53 @@ mod tests {
         assert!(pick(2, false, seen.clone()).validate_for(&source).is_err());
         assert!(pick(1, true, seen).validate_for(&source).is_err());
         assert!(pick(1, false, dialog()).validate_for(&source).is_err());
+    }
+
+    #[test]
+    fn claude_config_picks_move_the_keyboard_or_flip_one_changeable_switch() {
+        let source = ordinary_source_for(Agent::Claude);
+        let config = |footer: &str| {
+            [
+                "   Settings  Status   Config   Usage   Stats",
+                "   │ ⌕ Search settings…        │",
+                "   ❯ Auto-compact                                on",
+                footer,
+            ]
+            .map(String::from)
+            .to_vec()
+        };
+        let pick = |rows, enter, space, seen| Input::Pick {
+            rows,
+            enter,
+            space,
+            across: false,
+            seen,
+        };
+        let list = config("   Enter/Space to change · / to search · Esc to close");
+        assert!(pick(1, false, false, list.clone())
+            .validate_for(&source)
+            .is_ok());
+        assert!(pick(-3, false, false, list.clone())
+            .validate_for(&source)
+            .is_ok());
+        assert!(pick(0, true, false, list.clone())
+            .validate_for(&source)
+            .is_ok());
+        // Enter only from the row the footer says it changes, never together with a move, and no Space or other tab's list.
+        assert!(pick(1, true, false, list.clone())
+            .validate_for(&source)
+            .is_err());
+        assert!(pick(0, false, true, list).validate_for(&source).is_err());
+        let fixed = config("   / to search · Esc to close");
+        assert!(pick(0, true, false, fixed).validate_for(&source).is_err());
+        let usage = [
+            "   Settings  Status   Config   Usage   Stats",
+            "   Usage",
+            "   Esc to cancel",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert!(pick(1, false, false, usage).validate_for(&source).is_err());
     }
 
     /// The text a real tmux pane gives back for a recorded dialog is what the card compared: glyphs, indentation and trailing blanks included.

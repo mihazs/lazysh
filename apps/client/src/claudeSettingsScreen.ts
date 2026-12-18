@@ -5,12 +5,39 @@ export const claudeSettingsTabs = ['Status', 'Config', 'Usage', 'Stats'] as cons
 const claudeSettingsHeader = /^ {2,3}Settings +Status +Config +Usage(?: +Stats)?$/;
 type SettingsTab = typeof claudeSettingsTabs[number];
 
+export type ConfigRow = Readonly<{label: string; value: string; current: boolean}>;
+/** The Config list as Claude Code 2.1.326 draws it in a wide pane: `tabs`, `search` and `list` are the three places the keyboard focus can be (the search box is never typed into). */
+export type ClaudeConfig = Readonly<{focus: 'tabs' | 'search' | 'list'; rows: readonly ConfigRow[]; current: number; changeable: boolean}>;
+
 export type ClaudeSettingsScreen = Readonly<{
   tab: SettingsTab;
   body: readonly string[];
   rows: readonly string[];
   navigationReady: boolean;
+  /** Only an unfiltered, wide Config list with every row on one line. */
+  config?: ClaudeConfig;
 }>;
+
+/** A row Enter flips: Claude Code draws every such setting as exactly `on` or `off`. */
+export const isConfigSwitch = (row?: ConfigRow) => row?.value === 'on' || row?.value === 'off';
+
+const configFooters = {
+  tabs: '←/→/tab to switch · ↓ to return · Esc to close',
+  search: 'Type to filter · Enter/↓ to select · ↑ to tabs · Esc to clear',
+} as const;
+
+function readConfig(lines: readonly string[], box: number, footer: string): ClaudeConfig | undefined {
+  const focus = footer === configFooters.tabs ? 'tabs' : footer === configFooters.search ? 'search'
+    : /^(?:Enter\/Space to change · )?\/ to search · Esc to close$/.test(footer) ? 'list' : undefined;
+  const rows = lines.slice(box + 1, -1).flatMap<ConfigRow>(line => {
+    const row = /^ {3}(?:(❯)| ) (\S.*)$/.exec(line);
+    const [label, value, ...extra] = row?.[2].split(/ {2,}/) ?? [];
+    return value && !extra.length ? [{label, value, current: !!row![1]}] : [];
+  });
+  const current = rows.findIndex(row => row.current);
+  return focus && current >= 0 && rows.filter(row => row.current).length === 1
+    ? {focus, rows, current, changeable: footer.startsWith('Enter/Space')} : undefined;
+}
 
 export function readClaudeSettings(
   screen: readonly string[],
@@ -24,7 +51,7 @@ export function readClaudeSettings(
   const firstBody = top + (wrapped ? 2 : 1);
   const tabRows = styled?.slice(top, firstBody);
   if (tabRows?.some((runs, index) => runs.map(run => run.text).join('').trimEnd() !== lines[top + index])) return undefined;
-  const selected = tabRows?.flatMap(runs => runs.filter(run => run.bold && run.background && run.text.trim()));
+  const selected = tabRows?.flatMap(runs => runs.filter(run => run.bold && (run.background || run.inverse) && run.text.trim()));
   const highlighted = selected?.length === 1 ? claudeSettingsTabs.find(name => name === selected[0].text.trim()) : undefined;
   if (styled && !highlighted) return undefined;
 
@@ -49,5 +76,8 @@ export function readClaudeSettings(
   if (!tab) return undefined;
   const navigationReady = verified.length === 1;
   const body = content.slice(0, escapeFooter ? -1 : undefined).map(clip);
-  return {tab, body, rows: lines.slice(top, last + 1), navigationReady};
+  const box = lines.findIndex((row, index) => index > top && row.trim().startsWith('╰') && lines[index - 2]?.trim().startsWith('╭'));
+  const config = tab === 'Config' && end && box > top && joined.includes('⌕ Search settings…')
+    ? readConfig(lines.slice(0, last + 1), box, end) : undefined;
+  return {tab, body, rows: lines.slice(top, last + 1), navigationReady, ...config && {config}};
 }
