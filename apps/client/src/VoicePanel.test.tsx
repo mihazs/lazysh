@@ -52,27 +52,32 @@ it('releases a microphone granted after the dictation view has closed', async ()
   expect(capture).not.toHaveBeenCalled();
 });
 
-it('requires explicit Apple asset installation and cancels the exact pending request', async () => {
-  let complete: (()=>void)|undefined;
+it('never installs Apple assets from Voice and hands them to Preferences',async()=>{
   vi.mocked(invoke).mockImplementation((command)=>{
     if(command==='voice_models')return Promise.resolve([]) as never;
     if(command==='apple_speech_capability')return Promise.resolve({available:true,reason:'On-device speech',supportedLanguages:['en-US'],installedLanguages:[],reservedLanguages:[]}) as never;
-    if(command==='apple_speech_install')return new Promise<void>(resolve=>{complete=resolve;}) as never;
     return Promise.resolve() as never;
   });
-  render(<VoicePanel/>);
+  const open=vi.fn();render(<VoicePanel onOpenModelSettings={open}/>);
   await waitFor(()=>expect((screen.getByRole('option',{name:'Apple SpeechAnalyzer'}) as HTMLOptionElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Speech engine'),{target:{value:'apple'}});
   expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(invoke).not.toHaveBeenCalledWith('apple_speech_install',expect.anything(), { headers: { "X-Lazysh-Access": expect.any(String) } });
-  fireEvent.click(screen.getByRole('button',{name:'Download Apple speech language'}));
-  const request=vi.mocked(invoke).mock.calls.find(([name])=>name==='apple_speech_install')?.[1];
-  expect(request).toEqual({language:'en-US',requestId:expect.stringMatching(/^[0-9a-f-]{36}$/)});
-  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
-  expect(invoke).toHaveBeenCalledWith('apple_speech_cancel',{requestId:(request as {requestId:string}).requestId}, { headers: { "X-Lazysh-Access": expect.any(String) } });
-  complete?.();
-  await waitFor(()=>expect(screen.queryByText('Downloading Apple speech assets…')).toBeNull());
-  expect(invoke).not.toHaveBeenCalledWith('apple_speech_transcribe',expect.anything(), { headers: { "X-Lazysh-Access": expect.any(String) } });
+  expect(screen.queryByRole('button',{name:'Download Apple speech language'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Release Apple speech language'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Manage models in Preferences'}));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(invoke).mock.calls.some(([name])=>name==='apple_speech_install'||name==='apple_speech_remove')).toBe(false);
+});
+it('rereads Apple language assets when Preferences closes so a fresh install can record',async()=>{
+  const capability={available:true,reason:'On-device speech',supportedLanguages:['en-US'],installedLanguages:[] as string[],reservedLanguages:[] as string[]};
+  vi.mocked(invoke).mockImplementation((command)=>Promise.resolve(command==='apple_speech_capability'?{...capability}:[]) as never);
+  const view=render(<VoicePanel settingsBusy/>);
+  await waitFor(()=>expect((screen.getByRole('option',{name:'Apple SpeechAnalyzer'}) as HTMLOptionElement).disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('Speech engine'),{target:{value:'apple'}});
+  expect(screen.getByText('Download language assets before recording.')).toBeTruthy();
+  capability.installedLanguages=['en-US'];
+  view.rerender(<VoicePanel settingsBusy={false}/>);
+  await screen.findByText('Language assets are installed.');
 });
 it('preserves current-view dictation and cannot refill cleared history from late inference',async()=>{
   const {complete}=speechFixture();

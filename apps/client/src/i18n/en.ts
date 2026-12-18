@@ -2076,6 +2076,7 @@ export const english = {
   voiceDetectLanguage: "Detect language",
   voiceParakeetHint: "Parakeet TDT v3 runs on this device. Audio stays on this device.",
   voiceParakeetSettingsTitle: "Parakeet model",
+  voiceAppleSettingsTitle: "Apple speech language assets",
   voiceParakeetAbout: "About Parakeet",
   voiceParakeetDetails: "Language is detected automatically. There is no forced-language selection or cloud fallback.",
   voiceParakeetWarning: "Downloading contacts the model publisher: {{bytes}} bytes ({{mib}} MiB). Allow {{diskBytes}} bytes ({{gib}} GiB) of peak disk space and substantial memory. The model stays loaded for reuse; cancelling delivery can leave native work finishing.",
