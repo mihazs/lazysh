@@ -18,7 +18,7 @@ test('the workspace loads with its layer and tag constraints satisfied', async (
   expect([...projects.keys()].sort()).toEqual([
     'access-lease', 'account-usage', 'agent', 'ai-usagebar-vendor', 'apple-speech', 'apple-status', 'auth-tab', 'client', 'client-native', 'common',
     'companion-release', 'credential-vault', 'deep-link-vendor', 'display-idle', 'et-transport', 'herdr-guard', 'herdr-upstream', 'host-base', 'mosh-transport',
-    'notification-client', 'notification-service', 'parakeet-runtime', 'portable-pty-vendor', 'push-registration',
+    'multiplexer-protocol', 'notification-client', 'notification-service', 'parakeet-runtime', 'portable-pty-vendor', 'push-registration',
     'share-service', 'ssh-key-vendor', 'terminal-renderer-wgpu', 'terminal-runtime', 'transcription-service', 'wry-vendor',
   ]);
 });

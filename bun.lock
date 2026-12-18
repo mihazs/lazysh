@@ -172,6 +172,10 @@
       "name": "@lazysh/mosh-transport",
       "version": "2.49.1",
     },
+    "packages/multiplexer-protocol": {
+      "name": "@lazysh/multiplexer-protocol",
+      "version": "2.49.1",
+    },
     "packages/notification-client": {
       "name": "@lazysh/notification-client",
       "version": "2.49.1",
@@ -538,6 +542,8 @@
     "@lazysh/host-base": ["@lazysh/host-base@workspace:packages/host-base"],
 
     "@lazysh/mosh-transport": ["@lazysh/mosh-transport@workspace:packages/mosh-transport"],
+
+    "@lazysh/multiplexer-protocol": ["@lazysh/multiplexer-protocol@workspace:packages/multiplexer-protocol"],
 
     "@lazysh/notification-client": ["@lazysh/notification-client@workspace:packages/notification-client"],
 

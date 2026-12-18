@@ -19,6 +19,7 @@ export const ownedWorkspaces = {
   'packages/display-idle': '@lazysh/display-idle',
   'packages/et-transport': '@lazysh/et-transport',
   'packages/host-base': '@lazysh/host-base',
+  'packages/multiplexer-protocol': '@lazysh/multiplexer-protocol',
   'packages/mosh-transport': '@lazysh/mosh-transport',
   'packages/notification-client': '@lazysh/notification-client',
   'packages/parakeet-runtime': '@lazysh/parakeet-runtime',
