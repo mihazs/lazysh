@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {ScreenSource} from '../AgentPickerDock';
+import {rewindRestoreCapture} from './claudeRewindFrames';
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 export const sharedGuardDialogCaptures = join(testDirectory, '../../../../packages/herdr-guard/fixtures');
 /** The recorded screens that live with the Herdr guard fixtures and are read by both test suites. */
@@ -12,6 +13,8 @@ const capturedRows = (name: string) => {
   return readFileSync(join(directory, `${name}.txt`), 'utf8').split('\n');
 };
 export function dialogScreen(name: string): string[] {
+  const rewind = rewindRestoreCapture(name);
+  if (rewind) return rewind;
   const rows = capturedRows(name);
   if (name.startsWith('claude-2.1.326-memory-toggle-')) {
     // Actual 2.1.326 captures differ from the recorded file pane only in the divider, indent and these rows.
