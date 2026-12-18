@@ -83,7 +83,7 @@ pub async fn multiplexer_history(
                 MultiplexerKind::Tmux | MultiplexerKind::Rmux => (
                     crate::multiplexer::history_command(
                         &name,
-                        &crate::tmux_server::TmuxServer::for_session(
+                        &crate::tmux_server::for_session(
                             &session.bindings,
                             tmux_server.as_deref(),
                             Some(if matches!(kind, MultiplexerKind::Rmux) {
