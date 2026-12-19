@@ -1,0 +1,2 @@
+- keep a long first prompt for the new tmux agent pane instead of refusing it
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.54.3

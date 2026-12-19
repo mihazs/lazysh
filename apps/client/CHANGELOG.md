@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.54.3
+
+### Patch Changes
+
+- fix(agents): keep a long first prompt for the new tmux agent pane instead of refusing it ([#5145](https://github.com/mihazs/lazysh/pull/5145))
+
+  <details><summary>Details</summary>
+
+  A Claude Code or Codex prompt beyond the 2,000-byte launch argument no longer stops New agent on tmux. The complete text is saved on this device before the agent starts without it, then appears unsent in that pane's native editor and is sent only when you press Send. A launch whose reply is lost is not repeated, and unclaimed text is offered again in New agent. Herdr, Zellij, new terminals and rmux still show the argument limit.
+
+  </details>
+
 ## 2.54.2
 
 ### Patch Changes
