@@ -212,6 +212,72 @@ fn uninstall_restores_every_startup_file_byte_for_byte() {
     assert!(ok && again["complete"] == true);
 }
 
+/// The managed namespace as an install leaves it: the companion, its kept copy, an update leftover and a stranger.
+fn managed(host: &Host) -> PathBuf {
+    let directory = host.home.join(".local/share/lazysh/companion");
+    fs::create_dir_all(&directory).unwrap();
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+    for name in ["lazysh-agent", "lazysh-agent.previous", ".update-1"] {
+        fs::write(directory.join(name), name).unwrap();
+        fs::set_permissions(directory.join(name), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    directory
+}
+
+#[test]
+fn uninstall_keeps_the_companion_and_purge_deletes_only_what_lazysh_owns() {
+    let host = Host::new();
+    let directory = managed(&host);
+    host.json(&["setup", "--apply", "--json"]);
+    let (ok, report) = host.json(&["uninstall", "--json"]);
+    assert!(ok && report.get("purged").is_none(), "{report}");
+    assert!(directory.join("lazysh-agent").exists());
+
+    host.json(&["setup", "--apply", "--json"]);
+    fs::write(directory.join("notes.txt"), "mine").unwrap();
+    let (ok, report) = host.json(&["uninstall", "--purge", "--json"]);
+    assert!(
+        ok && report["purged"] == true && report["complete"] == true,
+        "{report}"
+    );
+    let left: Vec<_> = fs::read_dir(&directory)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        left,
+        ["notes.txt"],
+        "a file lazysh did not write stays, and so does its directory"
+    );
+    assert!(!host.state().exists());
+}
+
+#[test]
+fn purge_removes_the_managed_directory_when_nothing_else_is_in_it_and_is_repeatable() {
+    let host = Host::new();
+    let directory = managed(&host);
+    let (ok, report) = host.json(&["uninstall", "--purge", "--json"]);
+    assert!(ok && report["purged"] == true, "{report}");
+    assert!(!directory.exists());
+    let (ok, again) = host.json(&["uninstall", "--purge", "--json"]);
+    assert!(ok && again["purged"] == true, "{again}");
+}
+
+#[test]
+fn a_removal_that_failed_deletes_nothing() {
+    let host = Host::new();
+    let directory = managed(&host);
+    let broken = "keep\n# >>> lazysh browser shim >>>\nhand edited\n";
+    host.write(".bashrc", broken);
+    host.json(&["setup", "--apply", "--json"]);
+    let (ok, report) = host.json(&["uninstall", "--purge", "--json"]);
+    assert!(
+        !ok && report["purged"] == false && report["complete"] == false,
+        "{report}"
+    );
+    assert!(directory.join("lazysh-agent").exists());
+}
+
 #[test]
 fn uninstall_leaves_what_setup_never_recorded() {
     let host = Host::new();

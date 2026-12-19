@@ -5,18 +5,22 @@ export type SetupAgent='claude'|'codex'|'droid'|'gemini'|'cursor'|'opencode'|'cl
 export type HostSetupRequest=
   | {action:'check'}
   | {action:'repair'}
+  /** Removes the shim and the recorded hooks and forgets the opt-in; `purge` also deletes the companion from the host. */
+  | {action:'uninstall';purge?:boolean}
   /** Name at least one item: the shim, or the hooks of detected agents. */
   | {action:'apply';shim?:boolean;hooks?:SetupAgent[]};
 export type ShimState='installed'|'partial'|'absent'|'failed'|'unsupported';
 export type HookState='absent'|'prepared'|'configured'|'removed'|'installed'|'conflict'|'unsupported'|'missingProfile'|'failed';
 export type HostSetupReport={
-  schemaVersion:1;action:'check'|'apply'|'repair';
+  schemaVersion:1;action:'check'|'apply'|'repair'|'uninstall';
   /** The companion's version. */
   version:string;
   /** False when an item did not end as asked; the items say which. */
   complete:boolean;
   /** What the user opted into on this host. */
   recorded:{shim:boolean;hooks:SetupAgent[]};
+  /** Only a removal that asked for it says whether the companion's managed directory was deleted. */
+  purged?:boolean;
   items:{
     /** `null` when this run did not touch the shim. */
     shim:{state:ShimState;reason:string|null}|null;
@@ -41,14 +45,15 @@ const text=(value:unknown,max:number):string=>typeof value==='string'&&value.len
 
 export function parseHostSetup(value:unknown):HostSetupOutcome {
   if(typeof value==='object'&&value!==null&&(value as {status?:unknown}).status==='companionTooOld'){record(value,['status']);return {status:'companionTooOld'};}
-  const {status,schemaVersion,action,version,complete,recorded,items}=record(value,['status','schemaVersion','action','version','complete','recorded','items']);
-  if(status!=='report'||schemaVersion!==1||typeof complete!=='boolean')return bad();
+  const keys=['status','schemaVersion','action','version','complete','recorded','items'];
+  const {status,schemaVersion,action,version,complete,recorded,items,purged}=record(value,typeof value==='object'&&value!==null&&'purged' in value?[...keys,'purged']:keys);
+  if(status!=='report'||schemaVersion!==1||typeof complete!=='boolean'||(purged!==undefined&&(action!=='uninstall'||typeof purged!=='boolean')))return bad();
   const known=record(recorded,['shim','hooks']);
   const rows=record(items,['shim','hooks']);
   if(typeof known.shim!=='boolean')return bad();
   const shim=rows.shim===null?null:(()=>{const row=record(rows.shim,['state','reason']);return {state:member<ShimState>(row.state,SHIM),reason:row.reason===null?null:text(row.reason,64)};})();
   return {
-    status:'report',schemaVersion:1,action:member<'check'|'apply'|'repair'>(action,['check','apply','repair']),version:text(version,64),complete,
+    status:'report',schemaVersion:1,action:member<HostSetupReport['action']>(action,['check','apply','repair','uninstall']),version:text(version,64),complete,...(purged===undefined?{}:{purged}),
     recorded:{shim:known.shim,hooks:list(known.hooks,agent=>member<SetupAgent>(agent,AGENTS))},
     items:{shim,hooks:list(rows.hooks,item=>{
       const row=record(item,['agent','state','profileRoot']);

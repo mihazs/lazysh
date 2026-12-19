@@ -755,6 +755,13 @@ async fn real_local_companion_checks_applies_and_repairs_the_host_setup() {
     );
     let repaired = setup(json!({"action": "repair"})).await.unwrap();
     assert_eq!(shim(&repaired), json!("installed"));
+    let removed = setup(json!({"action": "uninstall"})).await.unwrap();
+    assert_eq!(shim(&removed), json!("absent"), "{removed:?}");
+    let after = setup(json!({"action": "check"})).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&after).unwrap()["recorded"]["shim"],
+        json!(false)
+    );
 }
 
 // ---- Host devices on this device, driven through a fake Android SDK.

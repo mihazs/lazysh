@@ -12,12 +12,17 @@ it('reads a setup report with every item state the companion can give',()=>{
   expect(parseHostSetup(report)).toEqual(report);
   expect(parseHostSetup(without(value=>{value.items.shim=null;value.action='apply';}))).toMatchObject({items:{shim:null},action:'apply'});
 });
+it('reads a removal, with or without the purge of the managed directory',()=>{
+  const removed=without(value=>{value.action='uninstall';value.recorded={shim:false,hooks:[]};value.items.shim={state:'absent',reason:null};});
+  expect(parseHostSetup(removed)).toEqual(removed);
+  expect(parseHostSetup({...removed,purged:true})).toMatchObject({action:'uninstall',purged:true});
+});
 it('reads a companion that has no setup yet as its own result',()=>{
   expect(parseHostSetup({status:'companionTooOld'})).toEqual({status:'companionTooOld'});
 });
 it('refuses a response that is not exactly a setup report',()=>{
   for(const value of [
-    null,'report',[],{},{status:'companionTooOld',extra:1},{...report,schemaVersion:2},{...report,extra:true},{...report,complete:'yes'},{...report,action:'uninstall'},
+    null,'report',[],{},{status:'companionTooOld',extra:1},{...report,schemaVersion:2},{...report,extra:true},{...report,complete:'yes'},{...report,action:'remove'},{...report,purged:true},{...report,action:'uninstall',purged:'yes'},
     without(value=>{value.version='';}),
     without(value=>{value.items.shim.state='running';}),
     without(value=>{value.items.shim.reason='x'.repeat(65);}),
