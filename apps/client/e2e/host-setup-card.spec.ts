@@ -4,12 +4,12 @@ import type {mountHostSetup} from './fixtures/HostSetupHarness';
 declare global {interface Window {hostSetup:ReturnType<typeof mountHostSetup>;fakeHost?:unknown;}}
 
 /** A fresh connection to the same host; the stored answer stays in localStorage, the fake host keeps what was installed. */
-async function mount(page:import('@playwright/test').Page,agents:string[]=[]) {
-  await page.evaluate(async a=>{
+async function mount(page:import('@playwright/test').Page,agents:string[]=[],herdr=false) {
+  await page.evaluate(async({agents,herdr})=>{
     window.hostSetup?.dispose();
     const {mountHostSetup}=await import('/e2e/fixtures/HostSetupHarness.tsx');
-    window.hostSetup=mountHostSetup({key:'owned-host',label:'Build box',agents:a});
-  },agents);
+    window.hostSetup=mountHostSetup({key:'owned-host',label:'Build box',agents,herdrRelease:herdr});
+  },{agents,herdr});
   return page.locator('.host-setup-fixture');
 }
 const written=(page:import('@playwright/test').Page)=>page.evaluate(()=>window.hostSetup.calls.filter(call=>call.command==='install_companion'||(call.command==='companion_setup'&&(call.args as {request:{action:string}}).request.action==='apply')).length);
@@ -70,4 +70,21 @@ test('Remove lazysh from this host asks first, removes only what the record name
   await expect(root.getByText('Removed from Build box.')).toBeVisible();
   expect(await uninstalls()).toEqual([{action:'uninstall',purge:false}]);
   expect(await page.evaluate(()=>window.fakeHost)).toEqual({companion:true,shim:false,hooks:[]});
+});
+
+test('the managed Herdr is a box that is off, and is installed and selected only when ticked',async({page},testInfo)=>{
+  await openLocalizedApp(page,'en');
+  const root=await mount(page,[],true);
+  const box=root.getByRole('checkbox',{name:/Herdr/});
+  await expect(box).not.toBeChecked();
+  expect(await root.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('host-setup-card-herdr.png')});
+  await box.check();
+  await root.getByRole('button',{name:'Always'}).click();
+  await expect(root.getByText('Herdr opens the next time you connect to Build box.')).toBeVisible();
+  const outcome=await page.evaluate(()=>({
+    selected:window.hostSetup.fake.defaultMultiplexer,
+    writes:window.hostSetup.calls.map(call=>call.command).filter(command=>command.includes('managed_herdr')&&!command.endsWith('_offer')),
+  }));
+  expect(outcome).toEqual({selected:{kind:'herdr',name:'main',backend:'managed'},writes:['install_setup_managed_herdr']});
 });

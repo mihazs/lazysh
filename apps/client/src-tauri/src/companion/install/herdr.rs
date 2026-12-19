@@ -211,6 +211,46 @@ impl Operation {
         ))
     }
 }
+/// Prints `present` when the host has a Herdr of its own or a managed one, else `absent`. A PATH entry counts only when
+/// it is executable: bash's `command -v` also names a non-executable file, a shell-dependent answer.
+fn presence(unix: &resolve::Unix) -> String {
+    format!(
+        "p=$(command -v herdr 2>/dev/null); if {{ [ -n \"$p\" ] && [ -x \"$p\" ]; }} || test -e {} || test -e \"$HOME/{}\"; then printf present; else printf absent; fi",
+        ssh::quote(&unix.herdr()),
+        crate::herdr_path::MANAGED_EXECUTABLE
+    )
+}
+/// Whether the host can be offered the managed Herdr: a positively identified Unix host whose verified release lists the
+/// managed file for it, with no Herdr of its own (on the PATH or in the official installer's directory) and no managed one.
+/// Reads only; any doubt (no release, no answer, a network failure) is "no offer".
+pub(super) async fn offer(
+    session: Arc<Session>,
+    lease: &AccessLease,
+    publisher: &release::Publisher,
+) -> Result<bool> {
+    let op = Operation::start(Route::Herdr, session, lease, Channel::new(|_| Ok(())), 60)?;
+    op.active(async {
+        let Some(unix) = resolve::detect(&op.session, &op.lease)
+            .await?
+            .and_then(resolve::Host::unix)
+        else {
+            return Ok(false);
+        };
+        if publisher.select(&unix.herdr_target()).await.is_err() {
+            return Ok(false);
+        }
+        match op
+            .command(crate::herdr_path::with_path(&presence(&unix)))
+            .await?
+            .trim()
+        {
+            "absent" => Ok(true),
+            "present" => Ok(false),
+            _ => Err(invalid_reply()),
+        }
+    })
+    .await
+}
 /// Deletes the managed binary and nothing else: no server is stopped and no session or configuration is touched.
 pub(crate) async fn remove(session: Arc<Session>, lease: &AccessLease) -> Result<Removed> {
     let flight = Arc::new(Flight {
@@ -237,6 +277,45 @@ mod tests {
     use super::*;
     fn line(outcome: &str, extra: &str) -> String {
         format!("{{\"schemaVersion\":1,\"action\":\"install\",\"outcome\":\"{outcome}\"{extra}}}\n")
+    }
+    /// The probe as the host runs it, with `bin` leading the PATH and `home` as HOME.
+    fn probed(home: &std::path::Path) -> String {
+        let unix = resolve::Unix {
+            os: "linux",
+            arch: "x64",
+            uid: 1000,
+            home: home.display().to_string(),
+            data: home.join("data").display().to_string(),
+        };
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &crate::herdr_path::with_path(&presence(&unix))])
+            .env_clear()
+            .env("HOME", home)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", home.join("bin").display()),
+            )
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    }
+    #[test]
+    fn only_an_executable_herdr_on_the_path_or_the_managed_file_counts_as_present() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let herdr = home.path().join("bin/herdr");
+        std::fs::create_dir_all(herdr.parent().unwrap()).unwrap();
+        assert_eq!(probed(home.path()), "absent");
+        // dash's `command -v` names a file without checking that it can run; the probe must not.
+        std::fs::write(&herdr, "#!/bin/sh\n").unwrap();
+        assert_eq!(probed(home.path()), "absent");
+        std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(probed(home.path()), "present");
+        std::fs::remove_file(&herdr).unwrap();
+        let managed = home.path().join("data/lazysh/herdr/herdr");
+        std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
+        std::fs::write(managed, "").unwrap();
+        assert_eq!(probed(home.path()), "present");
     }
     #[test]
     fn only_a_zero_exit_with_this_actions_clean_reply_is_a_success() {
