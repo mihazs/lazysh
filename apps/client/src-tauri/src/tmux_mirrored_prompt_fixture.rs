@@ -67,40 +67,51 @@ async fn start_editor(
     profile: &str,
     bracketed: bool,
 ) -> Editor {
+    start_editor_as(f, servers, text, profile, bracketed, false).await
+}
+/// `direct` starts the editor as the pane's own process (argv form, no shell), as `tmux new-window -- claude` does.
+async fn start_editor_as(
+    f: &Fixture,
+    servers: &NamedServers<'_>,
+    text: &str,
+    profile: &str,
+    bracketed: bool,
+    direct: bool,
+) -> Editor {
     let script = f.dir.path().join("editor.py");
     let program = f.dir.path().join(profile);
     let log = f.dir.path().join("input");
     fs::write(&script, include_str!("tmux_mirrored_prompt.py")).unwrap();
     std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
-    let launch = format!(
-        "exec {} {} {} {} {} {}",
-        quote(program.to_str().unwrap()),
-        quote(script.to_str().unwrap()),
-        quote(text),
-        quote(log.to_str().unwrap()),
-        quote(profile),
-        u8::from(bracketed)
-    );
-    assert_eq!(
-        servers.direct(
-            "chat-a",
-            &[
-                "new-session",
-                "-d",
-                "-x",
-                "80",
-                "-y",
-                "24",
-                "-s",
-                "recorded",
-                "-P",
-                "-F",
-                "#{pane_id}",
-                &launch
-            ]
-        ),
-        "%0"
-    );
+    let words = [
+        program.to_str().unwrap(),
+        script.to_str().unwrap(),
+        text,
+        log.to_str().unwrap(),
+        profile,
+        if bracketed { "1" } else { "0" },
+    ];
+    let launch = format!("exec {}", words.map(quote).join(" "));
+    let mut command = vec![
+        "new-session",
+        "-d",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        "-s",
+        "recorded",
+        "-P",
+        "-F",
+        "#{pane_id}",
+    ];
+    if direct {
+        command.push("--");
+        command.extend(words);
+    } else {
+        command.push(&launch);
+    }
+    assert_eq!(servers.direct("chat-a", &command), "%0");
     timeout(BOUND, async {
         while !log.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -935,4 +946,161 @@ async fn discard_probe(case: &str, expected: &[u8]) {
     chat_fixture_bytes(&editor.log, expected).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(fs::read(&editor.log).unwrap(), expected, "{case}");
+}
+
+const FRESH_SEEN: [&str; 4] = [
+    "────────────────────────────────────────────────────────────────────────────────",
+    "❯",
+    "────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on",
+];
+fn fresh_source(pid: &str) -> serde_json::Value {
+    json!({"agent":"claude","path":"","view":"fresh","inlineImages":false,"panePid":pid.parse::<u32>().unwrap()})
+}
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux and Python 3"]
+async fn real_tmux_fresh_pane_takes_one_first_prompt_only_from_its_own_process() {
+    timeout(Duration::from_secs(90), fresh_probe())
+        .await
+        .expect("bounded fresh pane fixture");
+}
+async fn fresh_probe() {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let pane_pid = || {
+        servers.direct(
+            "chat-a",
+            &["display-message", "-p", "-t", "%0", "#{pane_pid}"],
+        )
+    };
+    let mut editor = start_editor_as(&f, &servers, "", "claude", true, true).await;
+    let pid = pane_pid();
+    let call = |action: serde_json::Value| {
+        chat_fixture_call(&editor.app, &editor.lease, &editor.child, action)
+    };
+    let snapshot = call(json!({"kind":"snapshot"})).await.unwrap();
+    assert_eq!(snapshot["freshPid"], pid.parse::<u32>().unwrap());
+    let try_bind = |source: serde_json::Value| {
+        call(json!({"kind":"bind","source":source,"destination":snapshot["destination"]}))
+    };
+    // Another process id, and a view that carries one without being fresh, never bind.
+    for source in [
+        fresh_source(&(pid.parse::<u32>().unwrap() + 1).to_string()),
+        json!({"agent":"claude","path":"/owned/x.jsonl","view":"conversation","inlineImages":false,"panePid":pid.parse::<u32>().unwrap()}),
+    ] {
+        assert!(try_bind(source).await.is_err());
+    }
+    editor.source = fresh_source(&pid);
+    // The fresh view takes the three staged-prompt steps and nothing else.
+    for refused in [
+        json!({"kind":"send","text":"typed"}),
+        json!({"kind":"dismiss","seen":FRESH_SEEN}),
+    ] {
+        let receipt = editor.bind().await;
+        assert!(editor.call(&receipt, 1, refused).await.is_err());
+    }
+    assert_eq!(fs::read(&editor.log).unwrap(), b"");
+    let receipt = editor.bind().await;
+    if !expect_streaming_mode(&servers, true) {
+        // tmux 3.4 cannot prove bracketed paste: refuse before staging and before any key.
+        let refused = editor
+            .call(
+                &receipt,
+                1,
+                json!({"kind":"stage_prompt","text":"first prompt","start":true,"last":true}),
+            )
+            .await;
+        assert!(refused
+            .unwrap_err()
+            .contains("tmux_chat_stream_unavailable"));
+        assert_eq!(fs::read(&editor.log).unwrap(), b"");
+        return;
+    }
+    let operation = stage_owned_text(&editor, &receipt, "first prompt", true).await;
+    let committed = editor
+        .call(
+            &receipt,
+            operation,
+            json!({"kind":"commit_prompt","seen":FRESH_SEEN}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(committed["nextOperation"], operation + 1);
+    let expected = b"\x05\x1b[200~first prompt\x1b[201~\r".to_vec();
+    chat_fixture_bytes(&editor.log, &expected).await;
+    // The first prompt ended the authority: a second one is stale and writes nothing.
+    let second = json!({"kind":"stage_prompt","text":"second","start":true,"last":true});
+    assert!(editor
+        .call(&receipt, operation + 1, second)
+        .await
+        .unwrap_err()
+        .contains("tmux_chat_stale"));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fs::read(&editor.log).unwrap(), expected);
+    assert!(servers
+        .direct("chat-a", &["list-buffers", "-F", "#{buffer_name}"])
+        .is_empty());
+
+    // A pane respawned with a new process is a new runtime: the old identity binds nothing and the new one is offered afresh.
+    let (program, script) = (f.dir.path().join("claude"), f.dir.path().join("editor.py"));
+    let again = f.dir.path().join("input.again");
+    servers.direct(
+        "chat-a",
+        &[
+            "respawn-pane",
+            "-k",
+            "-t",
+            "%0",
+            "--",
+            program.to_str().unwrap(),
+            script.to_str().unwrap(),
+            "",
+            again.to_str().unwrap(),
+            "claude",
+            "1",
+        ],
+    );
+    let replaced = pane_pid();
+    assert_ne!(replaced, pid);
+    assert!(try_bind(editor.source.clone()).await.is_err());
+    timeout(BOUND, async {
+        while !again.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        call(json!({"kind":"snapshot"})).await.unwrap()["freshPid"],
+        replaced.parse::<u32>().unwrap()
+    );
+    assert!(try_bind(fresh_source(&replaced)).await.is_ok());
+}
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux and Python 3"]
+async fn real_tmux_shell_started_pane_has_no_fresh_identity() {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let editor = start_editor(&f, &servers, "", "claude", true).await;
+    let pid = servers.direct(
+        "chat-a",
+        &["display-message", "-p", "-t", "%0", "#{pane_pid}"],
+    );
+    let snapshot = chat_fixture_call(
+        &editor.app,
+        &editor.lease,
+        &editor.child,
+        json!({"kind":"snapshot"}),
+    )
+    .await
+    .unwrap();
+    assert!(snapshot.get("freshPid").is_none());
+    let bound = chat_fixture_call(
+        &editor.app,
+        &editor.lease,
+        &editor.child,
+        json!({"kind":"bind","source":fresh_source(&pid),"destination":snapshot["destination"]}),
+    )
+    .await;
+    assert!(bound.unwrap_err().contains("tmux_chat_stale"));
 }

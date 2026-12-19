@@ -2,11 +2,11 @@ import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
 import {useRewind} from './useRewind';
-import {draftKey,readDraft,saveDraft} from './agentDrafts';
+import {adoptDraft,draftKey,readDraft,saveDraft} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
-import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
+import {latestPromptDigests,noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
 import {AgentLaunch,AgentLaunchFlow,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type OpenTerminal} from './HerdrWorkspaceCreateDialog';
@@ -99,6 +99,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const directScope = tmux && !herdrSession && !zellijSession ? JSON.stringify([sessionId,paneServer,tmuxSession]) : undefined;
   const [paneCommand, setPaneCommand] = useState<string>();
   const [paneId, setPaneId] = useState<string>();
+  const [freshPid, setFreshPid] = useState<number>();
   const [sessions,setSessions] = useState<AgentSession[]>([]);
   const [picked,setPicked] = useState<Selection>();
   const [selecting,setSelecting] = useState(false);
@@ -182,7 +183,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         if (!alive || !access.current()) return;
         if (terminal.status === 'rejected') throw terminal.reason;
         const destination = followsTmuxPane ? parseTerminalSnapshot(terminal.value) : undefined;
-        if (destination) observed = JSON.stringify([destination.destination,destination.paneCommand]);
+        if (destination) observed = JSON.stringify([destination.destination,destination.paneCommand,destination.freshPid]);
         if (snapshot.status === 'rejected') throw snapshot.reason;
         const reports = parseSnapshot(snapshot.value).filter(row => onServer(row, paneServer));
         setSessions(reports.filter(row=>row.agent in conversationAgents && reports.filter(other=>other.sessionId===row.sessionId).length===1));
@@ -241,6 +242,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         }
         setPaneCommand(destination?.paneCommand);
         setPaneId(destination?.destination.paneId);
+        setFreshPid(destination?.freshPid);
         setBinding(previous => {
           if(startup && directScope && observed)return {kind:'startup',tmuxEvidence:{scope:directScope,observed},
             conversation:previous.kind==='startup'&&!previous.checking&&previous.tmuxEvidence.observed===observed
@@ -261,7 +263,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           return {kind:'partial',row};
         });
       } catch {
-        if (alive && access.current()) {setSessions([]);setBinding(previous=>recheckDraft(previous,directScope,observed));setPaneCommand(undefined);setPaneId(undefined);}
+        if (alive && access.current()) {setSessions([]);setBinding(previous=>recheckDraft(previous,directScope,observed));setPaneCommand(undefined);setPaneId(undefined);setFreshPid(undefined);}
       } finally { flight = false; }
     }
     void bind();
@@ -574,6 +576,20 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     const now = parseTerminalSnapshot(await invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}));
     return now.destination.paneId === paneId && paneAgents[now.paneCommand ?? ''] === freshAgent;
   }, [paneId, shown, freshAgent, access, invoke, sessionId]);
+  // A pane tmux started as `claude` or `codex` itself, with nothing reported yet, is that one process: it takes a native draft and one first prompt.
+  // Its dialogs keep their own dialog-only input; the composer holds its binding back while one is open.
+  const freshConversation = useMemo<BoundConversation|undefined>(()=>freshBound && freshName && paneId && freshPid
+    ? Object.freeze({agent:freshName,path:'',fresh:{paneId,panePid:freshPid}}) : undefined,[freshBound,freshName,paneId,freshPid]);
+  const freshDigests = useMemo(()=>latestPromptDigests({key:'fresh',messages:[],queued:[]}),[]);
+  // The first report of the same process keeps the composer, so its field, focus and caret are the ones the person was typing in.
+  const freshComposer = useRef<{id:string;paneId:string;panePid:number;agent:string;stored:string}|undefined>(undefined);
+  if(freshConversation?.fresh)freshComposer.current={id:`composer:fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}`,...freshConversation.fresh,agent:freshConversation.agent,
+    stored:draftKey(hostKey ?? sessionId,freshConversation.agent,`fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}`)};
+  const anchor = freshComposer.current;
+  const promoted = !freshConversation && !selected && !!kept?.report && !!anchor && anchor.paneId===kept.report.paneId
+    && anchor.panePid===freshPid && anchor.agent===kept.agent ? anchor : undefined;
+  if(promoted)adoptDraft(promoted.stored,draftKey(hostKey ?? sessionId,kept!.agent,kept!.report!.sessionId));
+  else if(!freshConversation)freshComposer.current=undefined;
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
     invoke={invoke} access={access} returnFocus={()=>trigger.current}
     close={()=>{setNativeCodex(false);requestAnimationFrame(()=>trigger.current?.focus());}}/>;
@@ -637,7 +653,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {rechecking && <p role="status">{t('agentViewRecheckingDraft')}</p>}
-    {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
+    {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && !freshConversation && <div className="agent-view-fallback">
       {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
       {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
@@ -650,6 +666,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{(names[reportKey(session)] ?? session.title) && <>{names[reportKey(session)] ?? session.title} · </>}{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
     {pending && focus?.agent && !freshDialog && <div className="agent-empty" role="status">
       <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshHint',{agent:agentNames[focus.agent.agent as 'claude'|'codex']})}</p>
+    </div>}
+    {freshConversation && !freshDialog && !childOpen && <div className="agent-empty" role="status">
+      <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshNativeHint',{agent:agentNames[freshConversation.agent as 'claude'|'codex']})}</p>
     </div>}
     {listing && fresh && !choosing && focus && !empty && <p role="status">{focus.agent ? t('agentViewPaneNoConversation',{agent:focus.agent.agent ?? focus.agent.name ?? ''}) : t('agentViewPaneNoAgent')}</p>}
     {listing && empty && navigation.data && <section className="agent-view-fallback" aria-label={t('agentViewStartAgent')}>
@@ -672,7 +691,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh />}
     {freshHerdr && <AgentPickerDock key={`fresh-dialog:${focus?.key}`} sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={freshHerdrScreen} agent={agentNames[freshHerdr.agent]} guard={freshHerdrGuard} answerable={terminalInput?.backend==='herdr'} fresh managedFresh/>}
     {!childOpen && freshHerdr && terminalInput?.backend==='herdr' && <AgentFreshInput key={`fresh-input:${focus?.key}`} sessionId={sessionId} agent={freshHerdr.agent} target={freshHerdr} labels={terminalInput} access={access} invoke={invoke}/>}
-    {!childOpen && freshBound && freshName && tmuxFreshTarget && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} target={tmuxFreshTarget} labels={terminalInput} access={access} invoke={invoke} />}
+    {!childOpen && freshBound && freshName && tmuxFreshTarget && terminalInput && (!freshConversation || freshDialog) && <AgentFreshInput sessionId={sessionId} agent={freshName} target={tmuxFreshTarget} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?reason=>setBinding(previous=>{
         if(previous.kind==='startup'&&previous.conversation===kept)
@@ -695,8 +714,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <label>{t('agentLaunchHeldDraft')}<textarea rows={3} defaultValue={launchDraft.text} readOnly/></label>
     </section>}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
+    {freshConversation && freshComposer.current && !childOpen && terminalInput?.backend==='tmux' && <AgentComposer
+      key={freshComposer.current.id} sessionId={sessionId} hostId={hostKey ?? sessionId}
+      conversation={freshConversation} access={access} invoke={invoke} shown={shown && fresh} rechecking={freshDialog}
+      labels={terminalInput} proof={{kind:'tmux',paneId:freshConversation.fresh!.paneId}} stage={false} promptDigests={freshDigests}
+      holdSend={freshDialog} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={paneScreen} />}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
-      key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
+      key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
       onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}

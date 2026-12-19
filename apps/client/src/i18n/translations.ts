@@ -3157,6 +3157,7 @@ const translations = {
   agentViewPaneNoAgent: ["Nenhum agente roda no painel em foco. Escolha um agente ativo.", "Ningún agente se ejecuta en el panel enfocado. Elige un agente activo."],
   agentViewPaneNoConversation: ["{{agent}} roda no painel em foco, mas o Herdr ainda não informou a conversa. Ela aparece aqui assim que informar; ou escolha outro agente.", "{{agent}} se ejecuta en el panel enfocado, pero Herdr aún no informó la conversación. Aparece aquí en cuanto la informe; o elige otro agente."],
   agentFreshHint: ["Aguardando o {{agent}} iniciar sua sessão ao vivo.", "Esperando a que {{agent}} inicie su sesión en vivo."],
+  agentFreshNativeHint: ["Escreva o primeiro prompt para o {{agent}}. Ele é enviado uma vez, e só enquanto este painel ainda mostra o prompt vazio do {{agent}}.", "Escribe el primer prompt para {{agent}}. Se envía una vez, y solo mientras este panel siga mostrando el prompt vacío de {{agent}}."],
   agentViewNoAgentRunning: ["Nenhum agente está rodando nesta sessão.", "Ningún agente se está ejecutando en esta sesión."],
   agentViewStartAgent: ["Iniciar um agente", "Iniciar un agente"],
   agentViewStartWorktree: ["Iniciar em uma nova worktree", "Iniciar en un nuevo worktree"],
