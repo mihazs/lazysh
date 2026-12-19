@@ -172,6 +172,30 @@ const current=(key:string)=>pending.has(key) ? pending.get(key) ?? undefined : d
 
 export const draftKey=(host:string,agent:string,conversation:string)=>JSON.stringify([host,agent,conversation]);
 
+/** A reviewed launch's unsent first prompt: held under the launch's own id until the launch names its new pane, then under that pane until the pane's own fresh agent claims it. `owner` names the host and the tmux server. */
+export const launchDraftKey=(owner:string,agent:string,id:string)=>JSON.stringify(['initial-launch',owner,agent,id]);
+export const paneDraftKey=(owner:string,agent:string,pane:string)=>JSON.stringify(['initial-pane',owner,agent,pane]);
+
+/** Unclaimed first prompts of this owner, so a launch that failed or lost its reply never strands the text. */
+export function pendingInitialDrafts(owner:string) {
+  return Object.keys(database?memory:load()).flatMap(key=>{
+    try {
+      const [kind,host,agent]=JSON.parse(key) as unknown[];
+      const row=current(key);
+      return (kind==='initial-launch'||kind==='initial-pane')&&host===owner&&(agent==='claude'||agent==='codex')&&row?.text&&!row.streamReceipt?[{key,agent,text:row.text}]:[];
+    } catch {return [];}
+  });
+}
+
+/** Commits the text before anything launches: false when storage refused it, with nothing kept. */
+export async function saveInitialDraft(key:string,text:string):Promise<boolean> {
+  await hydrateDrafts();
+  if(hydration!=='ready')return false;
+  saveDraft(key,{text});
+  if(await flushDrafts()&&current(key)?.text===text)return true;
+  clearDraft(key);return false;
+}
+
 export function readDraft(key:string):Draft|undefined {
   const row=current(key);
   return row && {text:row.text,attachments:row.attachments,...row.streamReceipt&&{streamReceipt:row.streamReceipt}};
@@ -191,9 +215,10 @@ export function saveDraft(key:string,patch:Partial<Draft>) {
 /** A fresh pane's unsent draft becomes the draft of the conversation its agent then reported: moved once, never over a draft that conversation already has, and never a sent one. */
 export function adoptDraft(from:string,to:string) {
   const held=readDraft(from);
-  if(!held || held.streamReceipt || (!held.text && !held.attachments.length) || readDraft(to))return;
+  if(!held || held.streamReceipt || (!held.text && !held.attachments.length) || readDraft(to))return false;
   saveDraft(to,{text:held.text,attachments:held.attachments});
   clearDraft(from);
+  return true;
 }
 
 /** An emptied draft cannot discard unresolved transfer authority. */

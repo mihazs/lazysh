@@ -2,7 +2,7 @@ import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
 import {useRewind} from './useRewind';
-import {adoptDraft,draftKey,readDraft,saveDraft} from './agentDrafts';
+import {adoptDraft,draftKey,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
@@ -537,7 +537,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(multiplexer?.kind==='herdr')focusCreated(id);
     if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
   };
-  const launchProps=launch && {sessionId,lease:access,...launch,tree:navigation.data?.snapshot,projects,onCreated:created};
+  // Only a tmux this view can type into names a fresh pane that claims a first prompt too long for the launch argument.
+  const draftOwner=terminalInput?.backend==='tmux'?JSON.stringify([hostKey??sessionId,paneServer??'tmux:default']):undefined;
+  const launchProps=launch && {sessionId,lease:access,...launch,draftOwner,tree:navigation.data?.snapshot,projects,onCreated:created};
   // A tab for a one-off command is made in the same multiplexer; Herdr also names the workspace of the followed pane (else the focused one).
   const herdrPanes=navigation.data?.snapshot?.panes;
   const quickWorkspace=multiplexer?.kind==='herdr' ? (herdrPanes?.find(pane=>pane.pane_id===selected?.conversation.herdr?.paneId) ?? herdrPanes?.find(pane=>pane.focused))?.workspace_id : undefined;
@@ -583,8 +585,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const freshDigests = useMemo(()=>latestPromptDigests({key:'fresh',messages:[],queued:[]}),[]);
   // The first report of the same process keeps the composer, so its field, focus and caret are the ones the person was typing in.
   const freshComposer = useRef<{id:string;paneId:string;panePid:number;agent:string;stored:string}|undefined>(undefined);
-  if(freshConversation?.fresh)freshComposer.current={id:`composer:fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}`,...freshConversation.fresh,agent:freshConversation.agent,
-    stored:draftKey(hostKey ?? sessionId,freshConversation.agent,`fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}`)};
+  // The launch that started this very pane left its whole first prompt for it: moved once into the pane's own draft, never over one it has, and never sent from here.
+  const claims = useRef(0);
+  const draftsReady = useDraftHydration()==='ready';
+  if(freshConversation?.fresh) {
+    const stored=draftKey(hostKey ?? sessionId,freshConversation.agent,`fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}`);
+    // A composer that mounted before the claim is rebuilt, so its field shows the text.
+    if(draftsReady && draftOwner && adoptDraft(paneDraftKey(draftOwner,freshConversation.agent,freshConversation.fresh.paneId),stored))claims.current++;
+    freshComposer.current={id:`composer:fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}:${claims.current}`,...freshConversation.fresh,agent:freshConversation.agent,stored};
+  }
   const anchor = freshComposer.current;
   const promoted = !freshConversation && !selected && !!kept?.report && !!anchor && anchor.paneId===kept.report.paneId
     && anchor.panePid===freshPid && anchor.agent===kept.agent ? anchor : undefined;

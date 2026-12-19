@@ -6,6 +6,7 @@ import {captureAccess} from './access';
 import {AgentLaunch,AgentResume,resumeRequest,type AgentLaunchRequest,type OpenTerminal} from './HerdrWorkspaceCreateDialog';
 import type {HerdrTree} from './useHerdrNavigation';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
+import {clearDraft,launchDraftKey,paneDraftKey,pendingInitialDrafts,readDraft} from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 const kinds=[
@@ -27,8 +28,8 @@ const created=vi.fn();
 const terminal=vi.fn<OpenTerminal>();
 type Multiplexer=NonNullable<Extract<Parameters<typeof AgentLaunch>[0],{multiplexer:object}>['multiplexer']>;
 /** A session with a multiplexer, or none: then the launch opens a new terminal session. */
-async function open(multiplexer:Multiplexer|'terminal'={kind:'tmux',name:'work'},tree?:HerdrTree) {
-  render(<AgentLaunch sessionId="ssh" lease={captureAccess()} {...(multiplexer==='terminal'?{openTerminal:terminal}:{multiplexer})} tree={tree} disabled={false} label="New agent" onCreated={created}/>);
+async function open(multiplexer:Multiplexer|'terminal'={kind:'tmux',name:'work'},tree?:HerdrTree,draftOwner?:string) {
+  render(<AgentLaunch sessionId="ssh" lease={captureAccess()} {...(multiplexer==='terminal'?{openTerminal:terminal}:{multiplexer})} draftOwner={draftOwner} tree={tree} disabled={false} label="New agent" onCreated={created}/>);
   fireEvent.click(screen.getByRole('button',{name:'New agent'}));
   const dialog=await screen.findByRole('dialog',{name:'New agent'});
   await within(dialog).findByRole('combobox',{name:'Agent'});
@@ -497,5 +498,94 @@ describe('resuming an earlier session',()=>{
       expect(alert.textContent).toContain('Opening terminal timed out');
       expect(created).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a first prompt too long for the launch argument',()=>{
+  const owner='["ssh","tmux:default"]';
+  const text='line 😀 ünï\n'.repeat(400);
+  const start=async(prompt=text)=>{
+    const dialog=await open({kind:'tmux',name:'work'},undefined,owner);
+    choose(dialog);folder(dialog,'/srv/api');
+    typing(within(dialog).getByRole('textbox',{name:'Initial prompt (optional)'}),prompt);
+    return dialog;
+  };
+  afterEach(()=>{vi.restoreAllMocks();for(const saved of pendingInitialDrafts(owner))clearDraft(saved.key);});
+
+  it('starts the agent without it, commits the whole text first, and leaves it with the new pane',async()=>{
+    const dialog=await start();
+    await review(dialog);
+    const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name}};
+    expect(calls('multiplexer_launch_plan')).toEqual([{multiplexer:{kind:'tmux',name:'work'},request}]);
+    expect(within(dialog).getByText(/Nothing is sent until you press Send/)).toBeTruthy();
+    let heldAtLaunch:string[]=[];
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='multiplexer_launch')heldAtLaunch=pendingInitialDrafts(owner).map(saved=>saved.text);
+      return base(command,args);
+    });
+    await confirmed(dialog,request);
+    expect(heldAtLaunch).toEqual([text]);
+    expect(readDraft(paneDraftKey(owner,'codex','%7'))?.text).toBe(text);
+    expect(pendingInitialDrafts(owner).map(saved=>saved.key)).toEqual([paneDraftKey(owner,'codex','%7')]);
+  });
+
+  it('keeps a short prompt as the launch argument',async()=>{
+    const dialog=await start('short prompt');
+    await review(dialog);
+    expect(calls('multiplexer_launch_plan').map(call=>(call as {request:{agent:{prompt:string}}}).request.agent.prompt)).toEqual(['short prompt']);
+    expect(pendingInitialDrafts(owner)).toEqual([]);
+  });
+
+  it('refuses text no native editor can take, and without a claiming view keeps the argument refusal',async()=>{
+    const dialog=await start('x'.repeat(2100)+'\u0007');
+    fireEvent.click(within(dialog).getByRole('button',{name:'Review commands'}));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/control characters other than line breaks and tabs/);
+    expect(calls('multiplexer_launch_plan')).toEqual([]);
+    cleanup();
+    const plain=await open();
+    choose(plain);folder(plain,'/srv/api');
+    typing(within(plain).getByRole('textbox',{name:'Initial prompt (optional)'}),text);
+    fireEvent.click(within(plain).getByRole('button',{name:'Review commands'}));
+    expect((await within(plain).findByRole('alert')).textContent).toMatch(/up to 2,000 UTF-8 bytes/);
+    expect(calls('multiplexer_launch_plan')).toEqual([]);
+  });
+
+  it('starts nothing when the device refuses to keep the text',async()=>{
+    const dialog=await start();
+    await review(dialog);
+    vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/could not be saved on this device/);
+    expect(calls('multiplexer_launch')).toEqual([]);
+  });
+
+  it('never starts a second agent after a lost reply and offers the saved text again',async()=>{
+    const dialog=await start();
+    await review(dialog);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='multiplexer_launch')throw new Error('connection lost');
+      return base(command,args);
+    });
+    const confirm=within(dialog).getByRole('button',{name:'Create and start agent'});
+    fireEvent.click(confirm);
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/may already have started/);
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(calls('multiplexer_launch')).toHaveLength(1);
+    expect(pendingInitialDrafts(owner)).toMatchObject([{agent:'codex',text}]);
+    cleanup();
+    vi.mocked(invoke).mockImplementation(base);
+    const again=await open({kind:'tmux',name:'work'},undefined,owner);
+    choose(again);
+    fireEvent.click(within(again).getByRole('button',{name:/Codex: line/}));
+    expect(within(again).getByRole('textbox',{name:'Initial prompt (optional)'})).toHaveProperty('value',text);
+    folder(again,'/srv/api');
+    await review(again);
+    fireEvent.click(within(again).getByRole('button',{name:'Create and start agent'}));
+    await waitFor(()=>expect(created).toHaveBeenCalledWith('%7',expect.anything()));
+    // The recovered text is held by the new pane alone, not twice.
+    expect(pendingInitialDrafts(owner).map(item=>item.key)).toEqual([paneDraftKey(owner,'codex','%7')]);
   });
 });

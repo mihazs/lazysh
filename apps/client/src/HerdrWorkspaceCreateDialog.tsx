@@ -1,4 +1,6 @@
 import Modal from './Modal';
+import {adoptDraft,clearDraft,flushDrafts,launchDraftKey,paneDraftKey,pendingInitialDrafts,saveInitialDraft,useDraftHydration} from './agentDrafts';
+import {validTerminalDraft} from './ChatTerminalInput';
 import {Ellipsis,FolderPlus,GitBranchPlus,SquarePlus} from 'lucide-react';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {bindProtectedInvoke,type AccessLease} from './access';
@@ -32,7 +34,8 @@ type Location='folder'|'new'|'worktree';
 type Placement='workspace'|'tab';
 type Shared={sessionId:string;server:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane, and what was started there. */onCreated:(id:string,started?:Pick<Starting,'agent'|'folder'>)=>void};
 type Source={workspace_id:string;label:string;directory:string};
-type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt'|'agentLaunchPromptTooLong'|'agentLaunchWindowsPath';
+type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt'|'agentLaunchPromptTooLong'|'agentLaunchInvalidDraft'|'agentLaunchWindowsPath';
+const deferrable=(kind?:string)=>kind==='claude'||kind==='codex';
 
 const stageKeys={folder:'agentLaunchStageFolder',folderCheck:'agentLaunchStageFolderCheck',worktree:'herdrCreateStageWorktree',workspace:'herdrCreateStageWorkspace',tab:'agentLaunchStageTab',window:'agentLaunchStageWindow',pane:'agentLaunchStagePane',terminal:'agentLaunchStageTerminal',agentCheck:'herdrCreateStageAgentCheck',agent:'herdrCreateStageAgent'} as const;
 const placementKeys={workspace:'agentLaunchPlacementWorkspace',tab:'agentLaunchPlacementTab'} as const;
@@ -60,7 +63,8 @@ export function HerdrWorktreeCreate({label,tree,...props}:Shared&{tree:HerdrTree
 }
 /** The session's multiplexer as the flow addresses it: Herdr by `server`, tmux and Zellij by `multiplexer`. */
 const flowHost=(multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string})=>({server:multiplexer.name,multiplexer:multiplexer.kind==='herdr'?undefined:{kind:multiplexer.kind,name:multiplexer.name}});
-type LaunchProps=Omit<Shared,'server'|'disabled'>&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
+/** `draftOwner`: the host and tmux server whose fresh Claude Code or Codex pane can claim a first prompt too long for the launch argument; only the Agent view that can claim it passes one. */
+type LaunchProps=Omit<Shared,'server'|'disabled'>&{draftOwner?:string}&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
 /** The Agent view's New agent flow: the attached multiplexer, or a new terminal session when there is none (`openTerminal`), an existing or new folder or a new worktree, and an agent that must be chosen. Nothing runs before the reviewed commands are confirmed. */
 export function AgentLaunchFlow({multiplexer,openTerminal,close,...props}:LaunchProps&{close:()=>void}) {
   return <CreateFlow {...props} disabled={false} {...(multiplexer?flowHost(multiplexer):{server:''})} openTerminal={openTerminal} launcher close={close}/>;
@@ -113,7 +117,7 @@ export function HerdrSpaceActions({workspace,open,onOpenChange,...props}:Shared&
 }
 
 
-function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,onCreated,close,agentFirst,multiplexer,openTerminal,launcher,resume}:Shared&{source?:Source;close:()=>void;agentFirst?:boolean;multiplexer?:Multiplexer;openTerminal?:OpenTerminal;launcher?:boolean;/** A launch that is already chosen: the flow starts at its review. */resume?:Request}) {
+function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,onCreated,close,agentFirst,multiplexer,openTerminal,launcher,resume,draftOwner}:Shared&{draftOwner?:string;source?:Source;close:()=>void;agentFirst?:boolean;multiplexer?:Multiplexer;openTerminal?:OpenTerminal;launcher?:boolean;/** A launch that is already chosen: the flow starts at its review. */resume?:Request}) {
   useUi();
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
   const alive=useRef(true);
@@ -138,9 +142,12 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   const [kinds,setKinds]=useState<Load<AgentKind[]>>();
   const [kind,setKind]=useState('');
   const [prompt,setPrompt]=useState('');
+  const unclaimed=useDraftHydration()==='ready'&&draftOwner?pendingInitialDrafts(draftOwner):[];
+  // A recovered text is discarded from storage once the launch holds it again.
+  const recovered=useRef<string|undefined>(undefined);
   const [options,setOptions]=useState(noOptions);
   const [argumentProblem,setArgumentProblem]=useState<ArgumentProblem>();
-  const [review,setReview]=useState<{request:Request;steps:Step[];draft?:string}>();
+  const [review,setReview]=useState<{request:Request;steps:Step[];draft?:string;held?:boolean}>();
   const [outcome,setOutcome]=useState<Outcome>();
   // One Herdr agent name per kind, so reviewing again shows the same command.
   const names=useRef(new Map<string,string>());
@@ -209,7 +216,9 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   async function submit(event:FormEvent) {
     event.preventDefault();
     const value=target();
-    const promptIssue:Invalid|undefined=selected?.prompt && !shim
+    // Too long for the argument: tmux starts Claude Code or Codex without it and keeps the whole text as an unsent draft of that pane.
+    const held=!!draftOwner && multiplexer?.kind==='tmux' && deferrable(selected?.kind) && !!selected?.prompt && launchPromptTooLarge(prompt);
+    const promptIssue:Invalid|undefined=held?(validTerminalDraft(prompt,Infinity)?undefined:'agentLaunchInvalidDraft'):selected?.prompt && !shim
       ? launchPromptTooLarge(prompt)?'agentLaunchPromptTooLong':!validPrompt(prompt,multiline)?(multiline?'agentLaunchInvalidPrompt':'herdrCreateInvalidPrompt'):undefined
       : undefined;
     const choice:Invalid|undefined=!startAgent?undefined:!selected?(launcher?'agentLaunchAgentRequired':'herdrCreateAgentRequired'):promptIssue;
@@ -221,22 +230,33 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     if(check || typeof value==='string' || (launch && 'problem' in launch))return;
     // An old request has no `args`: they are sent only when there are some.
     const args=launch && 'args' in launch && launch.args.length>0 ? {args:launch.args} : {};
-    const request:Request={target:value,...(tabbed?{placement:{type:'tab',workspace:tabWorkspace}}:{}),...(startAgent && selected?{agent:{kind:selected.kind,name:nameFor(selected.kind),...(!shim && selected.prompt && prompt.trim()?{prompt}:{}),...args}}:{}),...(openTerminal?{terminalId:newTerminalId()}:{})};
-    await showPlan(request,shim && prompt.trim()?prompt:undefined);
+    const request:Request={target:value,...(tabbed?{placement:{type:'tab',workspace:tabWorkspace}}:{}),...(startAgent && selected?{agent:{kind:selected.kind,name:nameFor(selected.kind),...(!shim && !held && selected.prompt && prompt.trim()?{prompt}:{}),...args}}:{}),...(openTerminal?{terminalId:newTerminalId()}:{})};
+    await showPlan(request,shim && prompt.trim() || held?prompt:undefined,held);
   }
-  async function showPlan(request:Request,draft?:string) {
+  async function showPlan(request:Request,draft?:string,held?:boolean) {
     setProblem('');
     try {
       const plan=await invoke<{steps:Step[]}>(openTerminal?'terminal_launch_plan':multiplexer?'multiplexer_launch_plan':'herdr_workspace_plan',openTerminal?{request,...(nativeWindows?{sessionId}:{})}:multiplexer?{multiplexer,request}:{name:server,request});
-      if(owns()){setReview({request,steps:plan.steps,draft});setPhase('review');}
+      if(owns()){setReview({request,steps:plan.steps,draft,held});setPhase('review');}
     } catch(error){if(owns())setProblem(captureUiError(error));}
   }
   useEffect(()=>{if(resume)void showPlan(resume);},[]);
   const running=useRef(false);
+  /** The launch whose reply was lost: its text stays saved, and the same review never starts a second agent. */
+  const dispatched=useRef<Request|undefined>(undefined);
   async function confirm() {
-    if(!review || phase!=='review' || running.current)return;
+    if(!review || phase!=='review' || running.current || dispatched.current===review.request)return;
     running.current=true;setPhase('running');setProblem('');
+    const agent=review.request.agent?.kind;
+    const launchKey=review.held && draftOwner && agent ? launchDraftKey(draftOwner,agent,newTerminalId()) : undefined;
     try {
+      // The whole text is committed before anything starts, so a failed launch or a reload never loses it.
+      if(launchKey && !await saveInitialDraft(launchKey,review.draft!)) {
+        if(owns()){setProblem(t('agentLaunchDraftNotSaved'));setPhase('review');}
+        return;
+      }
+      if(launchKey)dispatched.current=review.request;
+      if(launchKey && recovered.current){clearDraft(recovered.current);recovered.current=undefined;}
       const result=await invoke<Outcome>(openTerminal?'terminal_launch_prepare':multiplexer?'multiplexer_launch':'herdr_workspace_create',openTerminal?{sessionId,request:review.request}:multiplexer?{sessionId,multiplexer,request:review.request}:{sessionId,name:server,request:review.request});
       if(!owns())return;
       // The folder and worktree exist; the new terminal session is the last step, run by the app.
@@ -246,6 +266,10 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
         return;
       }
       const created=result.workspaceId??result.paneId;
+      if(launchKey && !result.failure && result.paneId && draftOwner && agent) {
+        // The new pane's own fresh agent claims the text; nothing is typed or sent from here.
+        adoptDraft(launchKey,paneDraftKey(draftOwner,agent,result.paneId));await flushDrafts();
+      }
       if(!result.failure && created){
         const {target,agent}=review.request;
         const label=agent && (kinds?.state==='ready'?kinds.value.find(item=>item.kind===agent.kind)?.label:undefined) || (agent && agent.kind in agentNames?agentNames[agent.kind as keyof typeof agentNames]:agent?.kind) || '';
@@ -262,6 +286,8 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     {kinds?.state==='ready' && (!kinds.value.some(item=>item.installed)?<p role="status">{t('herdrCreateNoAgents')}</p>:<>
       <label>{t('herdrCreateAgent')}<select required value={kind} onChange={event=>{setKind(event.target.value);setInvalid(undefined);setArgumentProblem(undefined);setOptions(value=>({...value,yolo:initialOptions(event.target.value).yolo}));}}><option value="">{t('herdrCreateChooseAgent')}</option>{kinds.value.filter(item=>launcher || item.installed).map(item=><option key={item.kind} value={item.kind} disabled={!item.installed}>{item.label} ({item.executable}){item.installed?'':` · ${t('agentLaunchNotInstalled')}`}</option>)}</select></label>
       {(selected?.prompt || shim) && <label>{t('herdrCreatePrompt')}{multiline?<textarea rows={3} value={prompt} onChange={event=>setPrompt(event.target.value)}/>:<input value={prompt} onChange={event=>setPrompt(event.target.value)}/>}</label>}
+      {unclaimed.length>0 && <div className="form-stack"><p className="muted">{t('agentLaunchDraftRecover')}</p>{unclaimed.map(saved=>
+        <button key={saved.key} type="button" className="subtle-button" disabled={!!prompt} onClick={()=>{setKind(saved.agent);setOptions(noOptions);setPrompt(saved.text);setInvalid(undefined);recovered.current=saved.key;}}>{agentNames[saved.agent as 'claude'|'codex']}: {saved.text.slice(0,80)}</button>)}</div>}
       {shim && <p className="muted">{t('agentLaunchShimDraft')}</p>}
       {selected && !shim && <AgentLaunchOptionsFields agent={selected.kind} name={selected.label} value={options} problem={argumentProblem} onChange={setOptions}/>}
     </>)}
@@ -320,10 +346,11 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
       <p>{t('herdrCreateConfirmIntro')}</p>
       <ol>{review.steps.map((step,index)=><li key={index}><strong>{t(step.stage==='agent' && review.request.placement?'agentLaunchStageAgentTab':stageKeys[step.stage])}</strong><pre className="herdr-create-output"><code>{step.command}</code></pre></li>)}</ol>
       {!shim && options.yolo && review.request.agent && yoloFlags[review.request.agent.kind] && <YoloNote agent={review.request.agent.kind} name={selected?.label ?? review.request.agent.kind}/>}
+      {review.held && <p role="status">{t('agentLaunchDraftReview')}</p>}
       {review.request.agent?<p className="muted">{review.request.placement?t('agentLaunchNoteTab'):stepNote}</p>:<p><strong>{t('herdrCreateNoAgentNote')}</strong></p>}
       {phase==='running' && busy(t('herdrCreateRunning'))}
-      {problem && <div role="alert"><p>{t('herdrCreateFailedNothing')}</p><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>}
-      <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running'} aria-busy={phase==='running'} onClick={()=>void confirm()}>{phase==='running'?<><Spinner/>{t('herdrCreateStarting')}</>:t(resume?openTerminal?'agentHistoryResumeChild':'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
+      {problem && <div role="alert"><p>{t(dispatched.current===review.request?'agentLaunchDraftDispatched':'herdrCreateFailedNothing')}</p><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>}
+      <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running' || dispatched.current===review.request} aria-busy={phase==='running'} onClick={()=>void confirm()}>{phase==='running'?<><Spinner/>{t('herdrCreateStarting')}</>:t(resume?openTerminal?'agentHistoryResumeChild':'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
     </div>}
     {phase==='result' && outcome?.failure && <div className="form-stack herdr-create-review" role="alert">
       {outcome.folder && <p>{t('agentLaunchKeptFolder',{path:outcome.folder})}</p>}
