@@ -168,3 +168,12 @@ it.each([['Claude Code','claude-input-empty','❯'],['Codex','codex-input-empty'
   const first=rows.findIndex(row=>row.trim()===mark)-1;
   expect(emptyAgentPromptSeen(screen,agent)).toEqual(rows.slice(first,first+4));
 });
+
+
+it('takes only OpenCode’s recorded empty normal Build editor, never a home or pasted placeholder',()=>{
+  const rows=dialogScreen('opencode-2.3.2-stream-editor'),screen=fakeTerminal(onTmux(rows)).terminal;
+  expect(emptyAgentPromptSeen(screen,'OpenCode')).toEqual(rows.slice(21,27));
+  for(const changed of [dialogScreen('opencode-input-empty-h'),rows.map((row,index)=>index===22?'  ┃  [Pasted ~2836 lines]':row),rows.map(row=>row.replace('Build ·','Plan ·'))]){
+    expect(emptyAgentPromptSeen(fakeTerminal(onTmux(changed)).terminal,'OpenCode')).toBeUndefined();
+  }
+});

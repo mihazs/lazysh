@@ -1,7 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import {openAgentView,pasteAgentDraft,persistedAgentDraft,restoreAgentView} from './fixtures/agentViewHost';
 
-async function pasteLarge(page:Page,text:string,agent:'claude'|'codex'='claude',slow?:number,echoStream=false,commitDelay?:number){
+async function pasteLarge(page:Page,text:string,agent:'claude'|'codex'|'opencode'='claude',slow?:number,echoStream=false,commitDelay?:number){
   const view=await openAgentView(page,{agent,messages:[],box:'',slow,echoStream,commitDelay});
   const field=view.getByRole('textbox',{name:'Draft for this terminal'});
   await page.context().grantPermissions(['clipboard-read','clipboard-write']);
@@ -11,9 +11,10 @@ async function pasteLarge(page:Page,text:string,agent:'claude'|'codex'='claude',
   return {view,field};
 }
 
-for(const [agent,repeat] of [['claude',90],['codex',18]] as const)
-  test(`streams a large ${agent} prompt once with no partial editor writes`,async({page})=>{
-    const text=('x'.repeat(4095)+'🌱\n界\t').repeat(repeat);
+for(const [agent,repeat,shape] of [['claude',90,'multiline'],['codex',18,'multiline'],['opencode',18,'multiline'],['opencode',18,'single line']] as const)
+  test(`streams a large ${agent} ${shape} prompt once with no partial editor writes`,async({page})=>{
+    const repeated=('x'.repeat(4095)+'🌱\n界\t').repeat(repeat);
+    const text=shape==='single line'?'界α'.repeat(15000):agent==='opencode'?repeated.trimEnd():repeated;
     const {view,field}=await pasteLarge(page,text,agent,undefined,true);
     const send=view.getByRole('button',{name:'Send to the agent'});
     await expect(send).toBeEnabled();
@@ -122,10 +123,11 @@ test('keeps the draft in Agent view when tmux cannot prove bracketed paste',asyn
   expect(evidence.actions).toEqual(['stage_prompt']);
 });
 
-for(const phase of ['accepted','unknown'] as const)
-  test(`a ${phase} streamed draft stays blocked after a real page reload until receipt settlement`,async({page})=>{
-    const text='owned unresolved\n'.repeat(5000);
-    const {view,field}=await pasteLarge(page,text,'claude',undefined,false,phase==='unknown'?30000:undefined);
+for(const [agent,phase] of [['claude','accepted'],['claude','unknown'],['opencode','accepted'],['opencode','unknown']] as const)
+  test(`a ${phase} ${agent} streamed draft stays blocked after a real page reload until receipt settlement`,async({page})=>{
+    const repeated='owned unresolved\n'.repeat(5000);
+    const text=agent==='opencode'?repeated.trimEnd():repeated;
+    const {view,field}=await pasteLarge(page,text,agent,undefined,false,phase==='unknown'?30000:undefined);
     const status=phase==='accepted'?'The transfer reached the agent input. Send remains blocked until the conversation confirms it.':'Delivery could not be confirmed. Send remains blocked until the transfer is resolved; nothing is sent automatically.';
     await view.getByRole('button',{name:'Send to the agent'}).click();
     await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted.length)).toBe(1);

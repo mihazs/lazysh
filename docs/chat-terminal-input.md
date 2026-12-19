@@ -280,6 +280,8 @@ without the final carriage return, so the text lands on the input line and is no
 submitted. It passes the same live-runtime check as Send, so a pane replaced after the
 binding receives nothing, and it is refused on stock Herdr, which has no such check.
 
+A managed Linux Herdr host with the separate positive prompt_stream_capability can stage a normal Claude/Codex conversation prompt in 4 KiB UTF-8 chunks, under the same original source and receipt. Each chunk is only host staging: it writes nothing into the pane. The final sealed SHA-256 is checked by the native adapter against all acknowledged chunks. Commit requires the currently bound runtime and original foreground agent process, the exact empty editor's styled rows and cursor, and bracketed paste enabled. A bare Claude editor with no positive empty hint is ambiguous (trailing spaces can be hidden behind its caret); it stays read-only for large submission instead of guessing. The actor queues one paste and an Enter after the paste boundary. The draft and uncertain receipt remain native until the verified conversation confirms the exact digest; cancellation before commit discards only the staged buffer. Older or stock hosts retain the draft and do not acquire this capability. No Terminal switch is required.
+
 A managed guarded host also takes the Agent view's dialog answers with the same receipt, queue and
 live-runtime check as Send: `select` (`option`, `of`; the digit alone), `submit` (`of`; Down for each
 option and the extra row, then Enter), `pick` (`rows`, `enter`, `seen`; Up or Down, then Enter) and
@@ -287,9 +289,9 @@ option and the extra row, then Enter), `pick` (`rows`, `enter`, `seen`; Up or Do
 encoding the arrows and Enter for the cursor-key mode the pane has at that moment, and for `pick` and
 `dismiss` it compares the pane's visible rows with `seen` first: the block must appear exactly once
 (rows compared without trailing blanks), otherwise nothing is written and the reply is `guard_stale`.
-`cycle_mode`, `clear_input`, `type` and `send_long` have no guarded Herdr form, and a source with no
-transcript (the dialog view) is refused because only the program a pane runs ties it to its agent,
-which the guard does not read. A typed free-text answer still goes through Herdr's own `pane send-text`.
+`cycle_mode`, `clear_input`, `type` and `send_long` have no guarded Herdr form. A source with no
+transcript (the dialog view) can only answer the exact fresh folder-trust dialog; prompt staging
+requires a conversation source. A typed free-text answer still goes through Herdr's own `pane send-text`.
 
 An unconfirmed preparation candidate is already native-owned authority. Cancel,
 Clear, source/selector/view/image changes, transcript refresh, session/backend

@@ -56,6 +56,19 @@ impl TryFrom<String> for Secret {
 mod hex_digest;
 pub(crate) use hex_digest::valid_sha256 as canonical_digest;
 
+/// An exact prompt digest is receipt evidence, not a credential and not log text.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "String")]
+pub struct PromptDigest(String);
+impl TryFrom<String> for PromptDigest {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        canonical_digest(&value)
+            .then_some(Self(value))
+            .ok_or("guard_invalid")
+    }
+}
+
 /// A dialog-only preparation names the expected program, never a transcript or user-supplied PID.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -77,6 +90,8 @@ pub struct Target {
     pub(crate) runtime_generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dialog_process: Option<DialogProcess>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) prompt_process: Option<DialogProcess>,
     pub(crate) viewport: Viewport,
 }
 
@@ -99,9 +114,11 @@ impl Target {
             self.runtime_generation,
             self.viewport.width,
             self.viewport.height,
-        ) && self
-            .dialog_process
-            .is_none_or(|(_, group, pid, start)| group > 0 && pid > 0 && start > 0)
+        ) && guarded_target::valid_guarded_process(
+            self.dialog_process.as_ref(),
+            self.prompt_process.as_ref(),
+            |_| true,
+        )
     }
 }
 
@@ -138,6 +155,19 @@ pub enum Input {
     Insert {
         text: String,
     },
+    /// Managed-only bytes held under the original bound receipt; no PTY input.
+    StagePrompt {
+        agent: DialogAgent,
+        text: String,
+        start: bool,
+        last: bool,
+    },
+    /// The sole text submission after the host proves this normal empty editor.
+    CommitPrompt {
+        seen: Vec<String>,
+    },
+    /// Drop the owned stage without touching the editor.
+    CancelPrompt {},
     RequestStop,
     /// One option of a numbered dialog: its digit alone, no Enter.
     Select {
@@ -448,7 +478,7 @@ impl Input {
 
     pub(crate) fn valid(&self) -> bool {
         match self {
-            Self::Send { text } | Self::Insert { text } => {
+            Self::Send { text } | Self::Insert { text } | Self::StagePrompt { text, .. } => {
                 !text.is_empty()
                     && text.len() <= MAX_TEXT
                     && !text.chars().any(|character| {
@@ -456,7 +486,8 @@ impl Input {
                             || matches!(character, '\u{2028}' | '\u{2029}')
                     })
             }
-            Self::RequestStop => true,
+            Self::CommitPrompt { seen } => seen_valid(seen),
+            Self::CancelPrompt {} | Self::RequestStop => true,
             // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
             Self::Select { option, of } => (1..=9).contains(of) && (1..=*of).contains(option),
             Self::Submit { of } => (1..=8).contains(of),
@@ -521,11 +552,18 @@ impl Input {
         }
     }
 
+    pub(crate) fn is_prompt_stage(&self) -> bool {
+        matches!(
+            self,
+            Self::StagePrompt { .. } | Self::CommitPrompt { .. } | Self::CancelPrompt {}
+        )
+    }
+
     /// The keys of a dialog answer, as a person presses them. Empty for any other input.
     pub(crate) fn dialog_keys(&self) -> Vec<DialogKey> {
         let (key, count, enter) = match self {
             Self::OpenAsyncQuestion { .. } | Self::NavigateAsyncQuestion { next: true, .. } => {
-                return vec![DialogKey::ShiftLeft]
+                return vec![DialogKey::ShiftLeft];
             }
             Self::NavigateAsyncQuestion { next: false, .. } => return vec![DialogKey::ShiftRight],
             Self::SkipAsyncQuestion { .. } => return vec![DialogKey::SkipQuestion],
@@ -535,7 +573,7 @@ impl Input {
                     OtherEditKey::End => DialogKey::EndOther,
                     OtherEditKey::Clear => DialogKey::ClearQuestion,
                     OtherEditKey::Submit => DialogKey::Enter,
-                }]
+                }];
             }
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
@@ -544,7 +582,7 @@ impl Input {
                     DialogKey::Right
                 } else {
                     DialogKey::Left
-                }]
+                }];
             }
             Self::ToggleBlockingNotes { .. } => return vec![DialogKey::Tab],
             Self::Pick {
@@ -724,6 +762,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn staged_prompt_wire_accepts_bounded_literal_utf8_without_a_total_message() {
+        let valid = |text: String| {
+            serde_json::from_value::<Input>(serde_json::json!({
+                "kind":"stage_prompt","agent":"claude","text":text,
+                "start":true,"last":false
+            }))
+            .is_ok_and(|input| input.valid())
+        };
+        assert!(valid("é".repeat(2048)));
+        assert!(!valid("é".repeat(2049)));
+        assert!(!valid("bad\u{1b}key".into()));
+        assert!(valid("one\ntwo\t🙂".into()));
+    }
+
+    #[test]
     fn blocking_question_notes_have_only_exact_guarded_moves_and_tab() {
         let choices = [
             "  Question 1/1 (1 unanswered)",
@@ -874,6 +927,7 @@ mod tests {
         let seen="• Queued follow-up inputs\n\n  1 of 2\n  Which color?\n\n    1. Red\n    2. Green\n  › 3. Mosaic\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question"
             .lines().map(str::to_owned).collect::<Vec<_>>();
         let snapshot = |x, y, visible| crate::pane::VisibleCaretSnapshot {
+            bracketed_paste: true,
             text: format!("noise\n{}", seen.join("\n")),
             cursor: crate::pane::TerminalCursorState {
                 x,
@@ -1443,6 +1497,8 @@ guard_parameters! { PrepareParams {
     pub(crate) source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dialog_agent: Option<DialogAgent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) prompt_agent: Option<DialogAgent>,
     #[serde(skip)]
     #[schemars(skip)]
     pub(crate) cancellation: Cancellation,
@@ -1470,7 +1526,10 @@ fn redacted(formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 
 impl PrepareParams {
     pub(crate) fn valid(&self) -> bool {
-        canonical_digest(&self.source) && valid_operation(self.preparation)
+        canonical_digest(&self.source)
+            && valid_operation(self.preparation)
+            && !(self.dialog_agent.is_some() && self.prompt_agent.is_some())
+            && (self.prompt_agent.is_none() || super::prompt::STREAM_SUPPORTED)
     }
 }
 impl InputParams {
@@ -1533,6 +1592,7 @@ macro_rules! redacted_debug {
 redacted_debug!(
     PrepareParams,
     ObserveParams,
+    PromptDigest,
     ObserveAsyncOtherParams,
     AsyncOtherEditor,
     ScrollHistoryParams,
@@ -1557,6 +1617,7 @@ macro_rules! probe_methods {
             | Method::GuardFreshCodexUpdateSkipCapability(_)
             | Method::GuardFreshThemeCapability(_)
             | Method::GuardClaudeSettingsTabsCapability(_)
+            | Method::GuardPromptStreamCapability(_)
     };
 }
 pub(crate) use probe_methods;

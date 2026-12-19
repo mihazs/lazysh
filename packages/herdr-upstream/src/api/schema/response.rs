@@ -67,6 +67,15 @@ pub enum ResponseResult {
     GuardClaudeSettingsTabsCapability {
         supported: bool,
     },
+    GuardPromptStreamCapability {
+        supported: bool,
+    },
+    GuardPromptStaged {
+        staged_sha256: Option<crate::guarded_input::protocol::PromptDigest>,
+    },
+    GuardPromptCommitted {
+        prompt_sha256: crate::guarded_input::protocol::PromptDigest,
+    },
     GuardAsyncOtherObserved {
         editor: Option<crate::guarded_input::protocol::AsyncOtherEditor>,
     },

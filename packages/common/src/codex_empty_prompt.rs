@@ -1,3 +1,4 @@
+// Copyright 2026 lazysh contributors. SPDX-License-Identifier: GPL-3.0-or-later
 //! Positive proof of the pinned Codex normal idle editor, never a question or literal placeholder.
 use super::claude_mirrored_prompt::{visible_block_once, VirtualCaret};
 
@@ -122,7 +123,7 @@ mod tests {
     }
     #[test]
     fn real_codex_placeholder_style_is_not_the_literal_prompt() {
-        use crate::terminal_ink::HostScreen;
+        use super::super::terminal_ink::HostScreen;
         let rule = "─".repeat(100);
         let footer = "  gpt-5.4 default · /owned";
         let shortcut = "  ← for agents · ? for shortcuts";

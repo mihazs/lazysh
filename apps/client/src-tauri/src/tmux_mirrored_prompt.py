@@ -20,10 +20,30 @@ if claude_clear:
         text = text.removeprefix("change:")
 line = text.count("\n")
 caret = 0 if rejection else min(5, len(text.split("\n")[line]))
+opencode_behavior = text if profile == "opencode" else ""
+opencode_marker = ""
+opencode_separator = False
+opencode_pending = bytearray()
+opencode_pasting = False
+if profile == "opencode":
+    text = "changed draft" if opencode_behavior == "changed" else ""
 
 
 def repaint(*_):
-    width = os.get_terminal_size().columns
+    size = os.get_terminal_size()
+    width = size.columns
+    if profile == "opencode":
+        y = size.lines - 6
+        body = opencode_marker or text
+        x = 5 + len(body) + int(opencode_separator)
+        box = ["  ┃", "  ┃  " + body + (" " if opencode_separator else ""), "  ┃",
+               "  ┃  Build · Owned model Owned local", "  ╹" + "▀" * (width - 5),
+               "  /owned/project   ctrl+p commands"]
+        screen = "\x1b[2J\x1b[?25h" + bracketed
+        screen += "".join(f"\x1b[{y + offset};1H{row}" for offset, row in enumerate(box))
+        screen += f"\x1b[{y + 1};{x + 1}H"
+        os.write(1, screen.encode())
+        return
     rule = "─" * width
     top = bottom = rule
     shift = 0
@@ -83,6 +103,35 @@ repaint()
 with open(log, "wb", buffering=0) as delivered:
     while key := os.read(0, 65536):
         delivered.write(key)
+        if profile == "opencode":
+            opencode_pending.extend(key)
+            start, end = b"\x1b[200~", b"\x1b[201~"
+            while opencode_pending:
+                if opencode_pasting:
+                    at = opencode_pending.find(end)
+                    if at < 0:
+                        break
+                    payload = opencode_pending[:at]
+                    del opencode_pending[:at + len(end)]
+                    opencode_pasting = False
+                    lines = payload.count(b"\n") + 1 + int(opencode_behavior == "wrong-marker")
+                    opencode_marker = f"[Pasted ~{lines} lines]"
+                    opencode_separator = True
+                    repaint()
+                elif start.startswith(opencode_pending):
+                    if len(opencode_pending) < len(start):
+                        break
+                    del opencode_pending[:len(start)]
+                    opencode_pasting = True
+                elif opencode_pending.startswith(start):
+                    del opencode_pending[:len(start)]
+                    opencode_pasting = True
+                else:
+                    byte = opencode_pending.pop(0)
+                    if byte == 127 and opencode_behavior != "separator-stuck":
+                        opencode_separator = False
+                    repaint()
+            continue
         if key in (b"\x01", b"\x1b[A", b"\x1b[B"):
             line = min(max(line + (key == b"\x1b[B") - (key == b"\x1b[A"), 0), text.count("\n"))
             caret = 0 if key == b"\x01" else min(caret, len(text.split("\n")[line]))

@@ -83,6 +83,37 @@ fn fresh_dialog_requires_positive_private_process_proof_and_never_exports_it() {
 }
 
 #[test]
+fn managed_prompt_runtime_receipt_is_opaque_stable_and_changes_on_replacement() {
+    let boot = Secret::try_from("ab".repeat(32)).unwrap();
+    let other_boot = Secret::try_from("cd".repeat(32)).unwrap();
+    let mut owned = target();
+    assert!(owned.public_prompt(&boot).prompt_runtime.is_none());
+    owned.prompt_process = Some(("codex".into(), 2, 3, 4));
+    let original = owned.public_prompt(&boot).prompt_runtime.unwrap();
+    assert!(lazysh_common::valid_sha256(&original));
+    let public = serde_json::to_value(owned.public_prompt(&boot)).unwrap();
+    assert_eq!(public["promptRuntime"], original);
+    assert!(!public.to_string().contains(&boot.0));
+    assert!(public.get("prompt_process").is_none() && public.get("promptProcess").is_none());
+    owned.viewport.width += 1;
+    assert_eq!(
+        owned.public_prompt(&boot).prompt_runtime.as_deref(),
+        Some(original.as_str())
+    );
+    assert_ne!(
+        owned.public_prompt(&other_boot).prompt_runtime.as_deref(),
+        Some(original.as_str())
+    );
+    owned.prompt_process.as_mut().unwrap().3 += 1;
+    assert_ne!(
+        owned.public_prompt(&boot).prompt_runtime.as_deref(),
+        Some(original.as_str())
+    );
+    owned.prompt_process.as_mut().unwrap().3 = 0;
+    assert!(owned.public_prompt(&boot).prompt_runtime.is_none());
+}
+
+#[test]
 fn observed_reply_names_the_attached_server_beside_the_exact_destination() {
     let value = serde_json::to_value(Reply::Observed {
         server: "original".into(),
@@ -385,6 +416,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         blocking_notes: false,
         blocking_pages: false,
         async_other: false,
+        prompt_stream: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -393,6 +425,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
             owner,
             next: 1,
             confirmed: true,
+            prompt: None,
         }),
     };
     assert!(!control.affects_binding(&Action::Observe {}));
@@ -1158,4 +1191,91 @@ fn claude_settings_tabs_capability_is_an_independent_exact_wire_result() {
     let mut extra = result;
     extra["result"]["unexpected"] = json!(true);
     assert!(response(Some(0), &serde_json::to_vec(&extra).unwrap(), b"").is_err());
+}
+
+#[test]
+fn managed_prompt_wire_derives_the_agent_and_checks_each_seal_before_commit() {
+    let capability =
+        br#"{"id":"guard","result":{"type":"guard_prompt_stream_capability","supported":true}}"#;
+    assert!(matches!(
+        response(Some(0), capability, b""),
+        Ok(WireResult::GuardPromptStreamCapability { supported: true })
+    ));
+    let malformed =
+        br#"{"id":"guard","result":{"type":"guard_prompt_stream_capability","supported":"true"}}"#;
+    assert!(response(Some(0), malformed, b"").is_err());
+    let conversation: Source = serde_json::from_value(json!({"agent":"claude","path":"/owned/a.jsonl","view":"conversation","inlineImages":false})).unwrap();
+    let mut prepared = target();
+    assert!(prepared.prompt_process.is_none());
+    prepared.prompt_process = Some(("claude".into(), 1, 2, 3));
+    assert!(prepared.proves_source(&conversation));
+    assert!(!prepared.proves_source(&source("records")));
+    assert!(serde_json::to_value(prepared.public())
+        .unwrap()
+        .get("prompt_process")
+        .is_none());
+    assert!(serde_json::to_value(prepared.public())
+        .unwrap()
+        .get("promptProcess")
+        .is_none());
+    let stage = Input::StagePrompt {
+        text: "one\n🙂".into(),
+        start: true,
+        last: true,
+    };
+    assert!(guarded_input(&stage, &conversation).is_ok());
+    assert_eq!(
+        serde_json::to_value(GuardInput::from_source(&stage, &conversation).unwrap()).unwrap(),
+        json!({"kind":"stage_prompt","agent":"claude","text":"one\n🙂","start":true,"last":true})
+    );
+    let mut transfer = None;
+    let digest = format!("{:x}", Sha256::digest("one\n🙂".as_bytes()));
+    let ack = WireResult::GuardPromptStaged {
+        staged_sha256: Some(digest.clone()),
+    };
+    assert_eq!(
+        acknowledge_prompt(&mut transfer, &stage, ack).unwrap(),
+        (Some(digest.clone()), None)
+    );
+    assert_eq!(
+        serde_json::to_value(Reply::Delivered {
+            next_operation: 2,
+            staged_sha256: Some(digest.clone()),
+            prompt_sha256: None
+        })
+        .unwrap(),
+        json!({"kind":"delivered","nextOperation":2,"stagedSha256":digest})
+    );
+    let commit = Input::CommitPrompt {
+        seen: vec!["top".into(), "editor".into(), "footer".into()],
+    };
+    assert_eq!(
+        acknowledge_prompt(
+            &mut transfer,
+            &commit,
+            WireResult::GuardPromptCommitted {
+                prompt_sha256: digest.clone()
+            }
+        )
+        .unwrap(),
+        (None, Some(digest))
+    );
+    assert!(transfer.is_none());
+    assert_eq!(
+        acknowledge_prompt(
+            &mut transfer,
+            &stage,
+            WireResult::GuardPromptStaged {
+                staged_sha256: None
+            }
+        )
+        .err(),
+        Some(Fault::Protocol)
+    );
+    assert!(guarded_input(&stage, &source("records")).is_err());
+    let reply=br#"{"id":"guard","error":{"code":"guard_prompt_refused","message":"guard_prompt_refused"}}"#;
+    assert_eq!(
+        response(Some(1), &[], reply).err(),
+        Some(Fault::PromptRefused)
+    );
 }

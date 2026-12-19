@@ -10,6 +10,7 @@ pub(crate) fn target() -> Target {
         terminal: "terminal".into(),
         runtime_generation: 1,
         dialog_process: None,
+        prompt_process: None,
         viewport: Viewport {
             x: 0,
             y: 0,
@@ -75,6 +76,15 @@ pub(crate) fn prepare(
         .unwrap()
 }
 fn prepared(now: Instant) -> (Registry, OwnershipReply, Prepared, String) {
+    prepared_for(now, target())
+}
+fn prompt_target(process: DialogProcess) -> Target {
+    Target {
+        prompt_process: Some(process),
+        ..target()
+    }
+}
+fn prepared_for(now: Instant, target: Target) -> (Registry, OwnershipReply, Prepared, String) {
     let (mut registry, owner, _) = claimed(now, Cancellation::default());
     let source = "ab".repeat(32);
     let binding = prepare(
@@ -82,7 +92,7 @@ fn prepared(now: Instant) -> (Registry, OwnershipReply, Prepared, String) {
         &owner,
         1,
         &source,
-        target(),
+        target,
         Cancellation::default(),
         now,
     );
@@ -640,4 +650,268 @@ fn edited_other_observation_does_not_consume_or_retire_the_original_binding() {
     assert!(registry
         .observe_binding(&binding.boot, &binding.receipt, &source, now)
         .is_ok_and(|value| value == (7, target())));
+}
+
+#[test]
+fn a_prompt_stage_is_bound_to_one_receipt_process_and_idle_lease() {
+    use crate::guarded_input::protocol::DialogAgent;
+    let now = Instant::now();
+    let process = (DialogAgent::Claude, 4, 5, 6);
+    let (mut registry, _, binding, source) = prepared_for(now, prompt_target(process));
+    let step = |registry: &mut Registry, operation, input, at| {
+        let challenge = registry.admit(
+            &binding.boot,
+            &binding.receipt,
+            &source,
+            operation,
+            input,
+            at,
+        )?;
+        registry.commit(
+            challenge.client,
+            &binding.boot,
+            &challenge.nonce,
+            &binding.target,
+            at,
+        )?;
+        Ok::<u64, &'static str>(challenge.client)
+    };
+    let stage = |start, last, text: &str| Input::StagePrompt {
+        agent: process.0,
+        text: text.into(),
+        start,
+        last,
+    };
+    let first = now + std::time::Duration::from_secs(30);
+    let client = step(&mut registry, 1, stage(true, false, "one"), first).unwrap();
+    assert_eq!(
+        registry
+            .stage_prompt(client, process, "one", true, false, first)
+            .unwrap(),
+        None
+    );
+    let blocked = registry.admit(
+        &binding.boot,
+        &binding.receipt,
+        &source,
+        2,
+        Input::RequestStop,
+        first,
+    );
+    assert_eq!(blocked.err(), Some("guard_busy"));
+    // The original receipt's absolute age exceeds 60s, but owned stage activity
+    // keeps only the staging lease alive: the original access cancellation still owns it.
+    let later = now + std::time::Duration::from_secs(70);
+    assert_eq!(
+        step(&mut registry, 2, stage(false, true, " two"), later),
+        Ok(client)
+    );
+    assert!(registry
+        .stage_prompt(client, (process.0, 4, 5, 9), " two", false, true, later)
+        .is_err());
+    let digest = registry
+        .stage_prompt(client, process, " two", false, true, later)
+        .unwrap()
+        .unwrap();
+    assert!(registry.staged_process(client) == Some(process));
+    let commit = Input::CommitPrompt {
+        seen: vec!["top".into(), "editor".into(), "footer".into()],
+    };
+    assert_eq!(step(&mut registry, 3, commit, later), Ok(client));
+    let (frame, sealed) = registry.consume_prompt(client, process).unwrap();
+    assert_eq!(frame.as_ref(), b"\x1b[200~one two\x1b[201~");
+    assert_eq!(sealed, digest);
+    assert!(registry.consume_prompt(client, process).is_err());
+    // Ordinary binding lifetime was not renewed by staging.
+    assert!(registry
+        .observe_binding(&binding.boot, &binding.receipt, &source, later)
+        .is_err());
+}
+
+#[test]
+fn cancel_expiry_source_and_runtime_change_discard_stages() {
+    use crate::guarded_input::protocol::DialogAgent;
+    let now = Instant::now();
+    for action in ["cancel", "expiry", "source", "target"] {
+        let process = (DialogAgent::Codex, 1, 2, 3);
+        let (mut registry, _, binding, source) = prepared_for(now, prompt_target(process));
+        let input = Input::StagePrompt {
+            agent: process.0,
+            text: "owned".into(),
+            start: true,
+            last: false,
+        };
+        let challenge = registry
+            .admit(&binding.boot, &binding.receipt, &source, 1, input, now)
+            .unwrap();
+        registry
+            .commit(
+                challenge.client,
+                &binding.boot,
+                &challenge.nonce,
+                &binding.target,
+                now,
+            )
+            .unwrap();
+        registry
+            .stage_prompt(challenge.client, process, "owned", true, false, now)
+            .unwrap();
+        if action == "cancel" {
+            let pending = registry
+                .admit(
+                    &binding.boot,
+                    &binding.receipt,
+                    &source,
+                    2,
+                    Input::CancelPrompt {},
+                    now,
+                )
+                .unwrap();
+            registry
+                .commit(
+                    pending.client,
+                    &binding.boot,
+                    &pending.nonce,
+                    &binding.target,
+                    now,
+                )
+                .unwrap();
+            registry.cancel_prompt(pending.client).unwrap();
+            assert!(registry
+                .observe_binding(&binding.boot, &binding.receipt, &source, now)
+                .is_ok());
+        } else if action == "expiry" {
+            registry.expire(now + BINDING_TTL);
+            assert!(registry
+                .observe_binding(&binding.boot, &binding.receipt, &source, now + BINDING_TTL)
+                .is_err());
+        } else {
+            let append = Input::StagePrompt {
+                agent: process.0,
+                text: "tail".into(),
+                start: false,
+                last: true,
+            };
+            if action == "source" {
+                assert_eq!(
+                    registry
+                        .admit(
+                            &binding.boot,
+                            &binding.receipt,
+                            &"cd".repeat(32),
+                            2,
+                            append,
+                            now
+                        )
+                        .err(),
+                    Some("guard_stale")
+                );
+            } else {
+                let pending = registry
+                    .admit(&binding.boot, &binding.receipt, &source, 2, append, now)
+                    .unwrap();
+                let mut replaced = binding.target.clone();
+                replaced.runtime_generation += 1;
+                assert_eq!(
+                    registry
+                        .commit(
+                            pending.client,
+                            &binding.boot,
+                            &pending.nonce,
+                            &replaced,
+                            now
+                        )
+                        .err(),
+                    Some("guard_stale")
+                );
+            }
+        }
+        assert!(registry.staged_process(challenge.client).is_none());
+        assert!(registry.consume_prompt(challenge.client, process).is_err());
+    }
+}
+
+#[test]
+fn a_stage_never_renews_original_ownership_or_allows_other_managed_inputs() {
+    use crate::guarded_input::protocol::DialogAgent;
+    let now = Instant::now();
+    let ownership = Cancellation::default();
+    let (mut registry, owner, _) = claimed(now, ownership.clone());
+    let source = "ac".repeat(32);
+    let binding = prepare(
+        &mut registry,
+        &owner,
+        1,
+        &source,
+        prompt_target((DialogAgent::Claude, 1, 2, 3)),
+        Cancellation::default(),
+        now,
+    );
+    let other = 8;
+    registry
+        .register(other, Secret::generate().unwrap(), now)
+        .unwrap();
+    let ack = registry.take_ack(other, now).unwrap();
+    let competing = registry
+        .claim(&ack.boot, &ack.ticket, Cancellation::default(), now)
+        .unwrap();
+    let foreign = prepare(
+        &mut registry,
+        &competing,
+        1,
+        &source,
+        target(),
+        Cancellation::default(),
+        now,
+    );
+    let stage = Input::StagePrompt {
+        agent: DialogAgent::Claude,
+        text: "owned".into(),
+        start: true,
+        last: true,
+    };
+    let pending = registry
+        .admit(
+            &binding.boot,
+            &binding.receipt,
+            &source,
+            1,
+            stage.clone(),
+            now,
+        )
+        .unwrap();
+    let competing_input = |registry: &mut Registry, input| {
+        registry
+            .admit(&foreign.boot, &foreign.receipt, &source, 1, input, now)
+            .err()
+    };
+    assert_eq!(
+        competing_input(&mut registry, Input::RequestStop),
+        Some("guard_busy")
+    );
+    registry
+        .commit(
+            pending.client,
+            &binding.boot,
+            &pending.nonce,
+            &binding.target,
+            now,
+        )
+        .unwrap();
+    registry
+        .stage_prompt(
+            pending.client,
+            (DialogAgent::Claude, 1, 2, 3),
+            "owned",
+            true,
+            true,
+            now,
+        )
+        .unwrap();
+    assert_eq!(competing_input(&mut registry, stage), Some("guard_busy"));
+    ownership.cancel();
+    registry.expire(now);
+    assert!(registry.staged_process(pending.client).is_none());
+    // The other client did not consume its operation number while blocked.
+    assert_eq!(competing_input(&mut registry, Input::RequestStop), None);
 }

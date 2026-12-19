@@ -76,21 +76,21 @@ afterEach(()=>{
   vi.useRealTimers();
 });
 
-it('reports exact receipt identities from newest watch frames and replaces them on a branch change',async()=>{
+it.each(['claude','opencode'] as const)('reports exact %s receipt identities from newest watch frames and replaces them on a branch change',async agent=>{
   const hash='a'.repeat(64), other='b'.repeat(64), onPrompts=vi.fn<(...args:unknown[])=>void>();
   const prompt={...first[0],promptSha256:hash}, next={...text('p2','user','Same clipped text'),promptSha256:hash};
-  const bound={agent:'claude' as const,path:'/host/session.jsonl'};
-  poll=polled(prompt,first[1]);
+  const bound=agent==='opencode'?{agent,path:opencodeDatabase,transcriptSessionId:opencodeSession}:{agent,path:'/host/session.jsonl'};
+  poll={...polled(prompt,first[1]),agent,...agent==='opencode'&&{branchId:opencodeSession,truncated:false}};
   const view=render(<ChatPanel sessionId="host" bound={bound} timeline onPrompts={onPrompts}/>);
   const proof=()=>onPrompts.mock.lastCall?.[2];
   await advance(0);
   expect(proof()).toEqual({latest:true,prompts:[{id:'p1',sha256:hash}],messageIds:['p1','a1'],queued:[]});
-  await send(hello);
-  await send({...snapshot(1,1,[entry(prompt),entry(first[1])]),queued:[{text:'queued',promptSha256:other}]});
+  await send({...hello,agent});
+  await send({...snapshot(1,1,[entry(prompt),entry(first[1])]),queued:agent==='claude'?[{text:'queued',promptSha256:other}]:[]});
   await send(delta(1,2,[entry(next)]));
-  expect(proof()).toEqual({latest:true,prompts:[{id:'p1',sha256:hash},{id:'p2',sha256:hash}],messageIds:['p1','a1','p2'],queued:[other]});
+  expect(proof()).toEqual({latest:true,prompts:[{id:'p1',sha256:hash},{id:'p2',sha256:hash}],messageIds:['p1','a1','p2'],queued:agent==='claude'?[other]:[]});
   await send(delta(1,3,[],{drops:['p1']}));
-  expect(proof()).toEqual({latest:true,prompts:[{id:'p2',sha256:hash}],messageIds:['a1','p2'],queued:[other]});
+  expect(proof()).toEqual({latest:true,prompts:[{id:'p2',sha256:hash}],messageIds:['a1','p2'],queued:agent==='claude'?[other]:[]});
   await send(snapshot(2,4,[entry({...text('new','user','New branch'),promptSha256:other})]));
   expect(proof()).toEqual({latest:true,prompts:[{id:'new',sha256:other}],messageIds:['new'],queued:[]});
   view.rerender(<ChatPanel sessionId="host" bound={bound} timeline shown={false} onPrompts={onPrompts}/>);

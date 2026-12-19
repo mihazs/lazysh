@@ -43,7 +43,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
   await page.addInitScript(({snapshot,bound,reference,options,opencodeDiscovery,opencodePage,opencodeSession})=>{
     const agent=options.agent??'claude',opencode=agent==='opencode';
     const rule='─'.repeat(30);
-    const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:agent==='codex'?['',rule,`› ${text||'\x1b[2mAsk Codex to do anything\x1b[0m'}`,rule,'  gpt-5.4 default · /owned','  ← for agents · ? for shortcuts']:['',rule,...text.split('\n').map((line,index)=>`${index===0?'❯ ':'  '}${line}`),rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
+    const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','  ┃',...(text?text.split('\n').map(line=>`  ┃  ${line}`):['  ┃']),'  ┃','  ┃  Build · Big Pickle OpenCode',`  ╹${'▀'.repeat(29)}`,'  /owned   ctrl+p commands']:agent==='codex'?['',rule,`› ${text||'\x1b[2mAsk Codex to do anything\x1b[0m'}`,rule,'  gpt-5.4 default · /owned','  ← for agents · ? for shortcuts']:['',rule,...text.split('\n').map((line,index)=>`${index===0?'❯ ':'  '}${line}`),rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
     const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],watchReady:false,screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
     let connections=0,pageReads=0,staged:string|undefined,watchSequence=0,stagedSealed=false;

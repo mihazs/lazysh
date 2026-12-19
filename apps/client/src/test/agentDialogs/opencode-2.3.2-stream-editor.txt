@@ -1,0 +1,28 @@
+ • OWNED_OK                      +
+
+  ┃
+  ┃  owned seed
+  ┃
+
+     OWNED_OK
+
+     Build · Owned model · 49ms
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · Owned model Owned local
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/lazysh-driver/oc-4605/project                             shift+tab agents  ctrl+p commands
+

@@ -1,10 +1,9 @@
 import {MAX_QUEUED_PROMPTS,promptSha256,type PromptDigests} from './agentPromptDigests';
 
-/** Only the bound tmux runtime and exact conversation source may settle a retained transfer. */
-export type StreamIdentity=Readonly<{
-  agent:'claude'|'codex';path:string;reference:boolean;
-  generation:string;sessionId:string;windowId:string;paneId:string;serverInstance:string|null;
-}>;
+/** Only the exact bound runtime and conversation source may settle a retained transfer. */
+type ManagedRuntime=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;promptRuntime:string}>;
+type TmuxRuntime=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string;serverInstance:string|null;herdr?:never}>;
+export type StreamIdentity=Readonly<{path:string;reference:boolean}&({agent:'claude'|'codex';transcriptSessionId?:never}|{agent:'opencode';transcriptSessionId:string})>&(TmuxRuntime|Readonly<{herdr:ManagedRuntime;serverInstance?:never}>);
 export type StreamReceipt=Readonly<{
   id:string;phase:'unknown'|'accepted';sha256:string;provided:number;identity:StreamIdentity;
   /** False means no verified latest window at commit; null means a verified empty window. */
@@ -20,8 +19,20 @@ const integer=(value:unknown):value is number=>typeof value==='number' && Number
 const uuid=(value:unknown):value is string=>typeof value==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 function identity(value:unknown):StreamIdentity|undefined {
   const row=object(value);
-  if(!row || !keys(row,['agent','path','reference','generation','sessionId','windowId','paneId','serverInstance']))return;
-  if((row.agent!=='claude'&&row.agent!=='codex') || !text(row.path,4096) || typeof row.reference!=='boolean' || !uuid(row.generation)
+  if(!row || (row.agent!=='claude'&&row.agent!=='codex'&&row.agent!=='opencode') || !text(row.path,4096) || typeof row.reference!=='boolean')return;
+  if(Object.hasOwn(row,'herdr')){
+    if(row.agent==='opencode')return;
+    const target=object(row.herdr);
+    if(!keys(row,['agent','path','reference','herdr'])||!target||!keys(target,['workspace','tab','pane','terminal','runtimeGeneration','promptRuntime']))return;
+    for(const key of ['workspace','tab','pane','terminal']){
+      const id=target[key];if(!text(id,128)||new TextEncoder().encode(id).length>128)return;
+    }
+    if(typeof target.runtimeGeneration!=='string'||! /^[1-9][0-9]{0,19}$/.test(target.runtimeGeneration)||BigInt(target.runtimeGeneration)>0xffffffffffffffffn||!promptSha256(target.promptRuntime))return;
+    return row as StreamIdentity;
+  }
+  const base=['agent','path','reference','generation','sessionId','windowId','paneId','serverInstance'];
+  if(row.agent==='opencode'?!keys(row,[...base,'transcriptSessionId'])||!text(row.transcriptSessionId,256):!keys(row,base))return;
+  if(!uuid(row.generation)
     || typeof row.sessionId!=='string' || !/^\$\d{1,22}$/.test(row.sessionId) || typeof row.windowId!=='string' || !/^@\d{1,22}$/.test(row.windowId)
     || typeof row.paneId!=='string' || !/^%\d{1,22}$/.test(row.paneId) || (row.serverInstance!==null&&!promptSha256(row.serverInstance)))return;
   return row as StreamIdentity;
@@ -44,10 +55,16 @@ export function streamReceipt(identity:StreamIdentity,sha256:string,provided:num
   const parsed=parseStreamReceipt(receipt);
   return parsed?.phase==='unknown'?parsed:undefined;
 }
-/** A display generation is connection-local; after reconnect require positive stable server identity. */
+/** A display generation is connection-local. Managed prompts require their exact process and boot fingerprint; tmux reconnects require stable server identity. */
 function sameRuntime(original:StreamIdentity,current:StreamIdentity):boolean {
-  return original.agent===current.agent && original.path===current.path && original.reference===current.reference
-    && original.sessionId===current.sessionId && original.windowId===current.windowId && original.paneId===current.paneId
+  if(original.agent!==current.agent || original.transcriptSessionId!==current.transcriptSessionId || original.path!==current.path || original.reference!==current.reference)return false;
+  const one=original.herdr,two=current.herdr;
+  if(one||two){
+    if(!one||!two)return false;
+    return one.workspace===two.workspace&&one.tab===two.tab&&one.pane===two.pane&&one.terminal===two.terminal
+      &&one.runtimeGeneration===two.runtimeGeneration&&one.promptRuntime===two.promptRuntime;
+  }
+  return original.sessionId===current.sessionId && original.windowId===current.windowId && original.paneId===current.paneId
     && (original.generation===current.generation
       ? !original.serverInstance || !current.serverInstance || original.serverInstance===current.serverInstance
       : original.serverInstance!==null && original.serverInstance===current.serverInstance);
