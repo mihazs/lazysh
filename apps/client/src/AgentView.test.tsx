@@ -13,7 +13,7 @@ import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencode
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
-import {draftKey,saveDraft} from './agentDrafts';
+import {draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
 import {attachmentFile} from './test/attachmentData';
 import {recordedCodexQuestionsPage} from '../e2e/fixtures/interactionPages';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -3467,6 +3467,62 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
     expect(draft.value).toBe('Keep this draft');expect([draft.selectionStart,draft.selectionEnd]).toEqual([2,5]);
     // The ordinary conversation editor mirrors its draft into the agent's box; nothing is submitted.
     expect(inputs().filter(action=>['send','send_long','stage_prompt','commit_prompt'].includes(action.input?.kind??''))).toEqual([]);
+  });
+
+  describe('the first prompt a launch kept for its new pane',()=>{
+    const owner='["ssh","tmux:default"]',long='A long first prompt 😀\nsecond line\n'.repeat(3000);
+    const keep=(pane:string,agent='claude')=>{saveDraft(paneDraftKey(owner,agent,pane),{text:long});flushDrafts();};
+    const sent=()=>inputs().filter(action=>['send','send_long','stage_prompt','commit_prompt'].includes(action.input?.kind??''));
+
+    it('is moved once into the empty editor of the pane the launch named, and is not sent',async()=>{
+      const {terminal}=freshHost();
+      keep('%3');
+      await mount(terminal);
+      expect(draftBox().value).toBe(long);
+      expect(readDraft(paneDraftKey(owner,'claude','%3'))).toBeUndefined();
+      await advance(5000);
+      expect(draftBox().value).toBe(long);
+      expect(sent()).toEqual([]);
+    });
+
+    it('appears in an editor that was already open when the launch finished saving it',async()=>{
+      const {terminal}=freshHost();
+      await mount(terminal);
+      expect(draftBox().value).toBe('');
+      keep('%3');
+      await advance(5000);
+      expect(draftBox().value).toBe(long);
+      expect(sent()).toEqual([]);
+    });
+
+    it.each([['another pane','%9','claude'],['another agent','%3','codex']])('is not given to %s',async(_name,pane,agent)=>{
+      const {terminal}=freshHost();
+      keep(pane,agent);
+      await mount(terminal);
+      expect(draftBox().value).toBe('');
+      expect(readDraft(paneDraftKey(owner,agent,pane))?.text).toBe(long);
+    });
+
+    it('never replaces what the pane already has',async()=>{
+      const {terminal}=freshHost();
+      saveDraft(draftKey('ssh','claude',`fresh:%3:${pid}`),{text:'typed here first'});flushDrafts();
+      keep('%3');
+      await mount(terminal);
+      expect(draftBox().value).toBe('typed here first');
+      expect(readDraft(paneDraftKey(owner,'claude','%3'))?.text).toBe(long);
+    });
+
+    it('goes with the conversation when the agent reports, still unsent',async()=>{
+      const {state,terminal}=freshHost();
+      keep('%3');
+      await mount(terminal);
+      state.lifecycle=true;
+      await advance(5000);
+      await advance(2000);
+      expect(screen.getByText('First answer')).toBeTruthy();
+      expect(draftBox().value).toBe(long);
+      expect(sent()).toEqual([]);
+    });
   });
 
   it('gives a different process of the same pane an empty editor and never its predecessor draft',async()=>{
