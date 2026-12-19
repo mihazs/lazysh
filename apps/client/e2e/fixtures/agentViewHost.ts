@@ -33,8 +33,10 @@ export type AgentViewOptions={
   echoStream?:boolean;
   /** Hold the host's final acknowledgement while the browser reloads. */
   commitDelay?:number;
+  /** The pane is the agent's own process (`freshPid`) and reports nothing until `reportFresh` is called. */
+  fresh?:{pid:number};
 };
-declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** Quick-command calls. The run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];watchReady:boolean;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
+declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** Quick-command calls. The run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];watchReady:boolean;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void;/** The fresh pane's agent reports its conversation, as its hook would. */reportFresh:()=>void;/** The pane's process is replaced by another one. */replaceFreshProcess:(pid:number)=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -45,7 +47,8 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
     const rule='─'.repeat(30);
     const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','  ┃',...(text?text.split('\n').map(line=>`  ┃  ${line}`):['  ┃']),'  ┃','  ┃  Build · Big Pickle OpenCode',`  ╹${'▀'.repeat(29)}`,'  /owned   ctrl+p commands']:agent==='codex'?['',rule,`› ${text||'\x1b[2mAsk Codex to do anything\x1b[0m'}`,rule,'  gpt-5.4 default · /owned','  ← for agents · ? for shortcuts']:['',rule,...text.split('\n').map((line,index)=>`${index===0?'❯ ':'  '}${line}`),rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
-    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],watchReady:false,screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
+    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],watchReady:false,screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');},reportFresh:()=>{reported=true;},replaceFreshProcess:pid=>{freshPid=pid;}};
+    let reported=!options.fresh,freshPid=options.fresh?.pid;
     let connections=0,pageReads=0,staged:string|undefined,watchSequence=0,stagedSealed=false;
     const digestOf=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),byte=>byte.toString(16).padStart(2,'0')).join('');
     // Keep the top bar so the same header shows on a phone and on the desktop project.
@@ -111,12 +114,13 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
             }
             if(action.input?.kind==='send'||action.input?.kind==='send_long'){design.submitted.push((design.box===options.suggestion?'':design.box)+action.input.text);redraw('');}
           }
-          if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'}};
+          if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'},...(options.fresh?{paneCommand:agent,freshPid}:{})};
           if(action.kind==='bind')return bound;
           if(action.kind==='release'){staged=undefined;stagedSealed=false;return {kind:'released'};}
           return {kind:'delivered',nextOperation:action.operation!+1};
         }
-        case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
+        case 'agent_reported_startup':return {schemaVersion:1,status:'missing'};
+        case 'agent_snapshot':if(!reported)return {schemaVersion:1,sessions:[]};return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
         case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'design-thread',status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'};
         case 'agent_transcripts':if(opencode)return opencodeDiscovery;throw new Error('Unexpected transcript discovery');
         case 'agent_transcript':if(opencode)return {...opencodePage,messages:options.messages};throw new Error('Unexpected transcript read');
