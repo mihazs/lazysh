@@ -58,7 +58,7 @@ export default function HostSetupCard({sessionId,host,label,visible}:{sessionId:
       // A host that had no companion could not name its agents before; ask it now. Otherwise only the unasked ones stay on offer.
       const next=plan.companion?await readHostSetup(api,sessionId):hooks===undefined?plan:undefined;
       if(!mounted.current)return;
-      setPlan({companion:false,shim:false,hooks:next?.hooks??[],conflicts:next?.conflicts??[]});setPhase('done');
+      setPlan({companion:false,shim:false,hooks:next?.hooks??[],conflicts:next?.conflicts??[]});setPhase('done');baseSetupComplete.current=false;
     } catch(cause) {
       if(!mounted.current)return;
       setFallback(!baseSetupComplete.current && route==='host' && plan.companion && fallbackKinds.includes(companionInstallFailure(cause).failure));
