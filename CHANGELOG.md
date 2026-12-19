@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.55.0] - 2026-12-19
+
+### New
+
+- **multiplexer:** offer managed Herdr in the host setup card, off by default ([#4912](https://github.com/mihazs/lazysh/pull/4912))
+
 ## [2.54.3] - 2026-12-19
 
 ### Fixed

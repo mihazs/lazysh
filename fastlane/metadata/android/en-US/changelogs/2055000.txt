@@ -1,0 +1,2 @@
+- offer managed Herdr in the host setup card, off by default
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.55.0
