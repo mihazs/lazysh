@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.54.2
+
+### Patch Changes
+
+- fix(agents): write and send the first prompt natively in a fresh agent pane that has not reported yet ([#5140](https://github.com/mihazs/lazysh/pull/5140))
+
+  <details><summary>Details</summary>
+
+  A tmux pane started as `claude` or `codex` itself shows a native editor before the agent reports. The one first prompt is staged and committed only into that agent's exact empty editor, and only for the same process. A replaced process, a shell-started pane or a held dialog writes nothing. When the agent reports, the same field, focus, caret and draft move to its conversation.
+
+  </details>
+
 ## 2.54.1
 
 ### Patch Changes
