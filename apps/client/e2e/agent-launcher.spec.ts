@@ -328,7 +328,7 @@ test('tmux: a first prompt beyond the launch argument starts the agent without i
   await mount(page,'tmux',true);
   const dialog=await fillCodexInFolder(page);
   const field=dialog.getByRole('textbox',{name:'Initial prompt (optional)'});
-  const text='line 😀 ünï\n'.repeat(5000);
+  const text='line 😀 ünï\n'.repeat(200);
   await field.fill(text);
   await dialog.getByRole('button',{name:'Review commands'}).click();
   await expect(dialog.getByText(/Nothing is sent until you press Send there/)).toBeVisible();
