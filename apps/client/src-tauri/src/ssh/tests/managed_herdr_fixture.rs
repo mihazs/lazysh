@@ -357,6 +357,41 @@ async fn refusal(
         .kind()
         .to_owned()
 }
+/// What decides whether the host has a Herdr, for a failed assertion: the PATH the host session gets, the
+/// owner, mode and links of every directory from the stock file up, and the umask this test runs under.
+fn host_state(directory: &Path) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let mut rows = vec![format!("test umask {:03o}", umask())];
+    for path in [
+        directory.join("bin/herdr"),
+        directory.join(".local/bin/herdr"),
+    ]
+    .iter()
+    .flat_map(|file| file.ancestors().collect::<Vec<_>>())
+    .filter(|path| path.starts_with("/") && path.parent().is_some())
+    {
+        rows.push(match fs::symlink_metadata(path) {
+            Ok(meta) => format!(
+                "{} uid={} mode={:o} links={}",
+                path.display(),
+                meta.uid(),
+                meta.mode() & 0o7777,
+                meta.nlink()
+            ),
+            Err(error) => format!("{} {error}", path.display()),
+        });
+    }
+    rows.push(format!("test uid {}", unsafe { libc::geteuid() }));
+    rows.join("; ")
+}
+fn umask() -> u32 {
+    // SAFETY: umask only reads and restores the process-wide mask.
+    unsafe {
+        let mask = libc::umask(0o022);
+        libc::umask(mask);
+        mask as u32
+    }
+}
 pub(super) async fn verify(
     app: &tauri::App<tauri::test::MockRuntime>,
     id: &str,
@@ -401,7 +436,12 @@ pub(super) async fn verify(
     // A preview checks release metadata and the connected host without writing the managed binary.
     if !live {
         super::companion_fixture::settled(&session).await;
-        assert!(owned.offer(session.clone(), &lease).await.unwrap());
+        let offered = owned.offer(session.clone(), &lease).await.unwrap();
+        assert!(
+            offered,
+            "nothing executable named herdr is on the host: {}",
+            host_state(directory)
+        );
         assert!(!binary.exists());
         assert_eq!(owned.downloads(), 0);
         let stock_on_path = directory.join(".local/bin/herdr");
@@ -409,7 +449,12 @@ pub(super) async fn verify(
         fs::copy(&candidate, &stock_on_path).unwrap();
         fs::set_permissions(&stock_on_path, fs::Permissions::from_mode(0o700)).unwrap();
         super::companion_fixture::settled(&session).await;
-        assert!(!owned.offer(session.clone(), &lease).await.unwrap());
+        let offered = owned.offer(session.clone(), &lease).await.unwrap();
+        assert!(
+            !offered,
+            "an owned ~/.local/bin/herdr must count as Herdr: {}",
+            host_state(directory)
+        );
         super::companion_fixture::settled(&session).await;
         let state = app.state::<AppState>();
         let error = owned
