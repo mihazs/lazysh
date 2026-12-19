@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.55.0
+
+### Minor Changes
+
+- feat(multiplexer): offer managed Herdr in the host setup card, off by default ([#4912](https://github.com/mihazs/lazysh/pull/4912))
+
+  <details><summary>Details</summary>
+
+  When a host has no Herdr, no default multiplexer and the release lists a managed Herdr for it, the first-connect setup card shows an unchecked box to install it and open it when you connect. Tick the box before choosing Always to install Herdr after the companion and browser shim. A confirmed install selects the managed backend for future connections if the host's default is still empty.
+
+  </details>
+
 ## 2.54.3
 
 ### Patch Changes
