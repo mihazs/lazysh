@@ -613,6 +613,23 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   The PTY actor queues one bracketed paste plus Enter. Older managed/stock Herdr, Zellij and
   other unsupported runtimes retain their existing delivery limits.
 
+  **Stock Herdr 0.9.5 qualification ([#4603](https://github.com/mihazs/lazysh/issues/4603)).** The
+  stock server's request framing was measured on the installed binary (SHA-256
+  `14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d`) with an isolated private
+  `HOME`, config, runtime directory and session, the caller proved by Linux `SO_PEERCRED` PID and
+  UID, and only `agent.prompt` requests for a nonexistent agent (so no pane was written). Requests
+  of 71,798 and 921,718 bytes reached the agent lookup and answered `agent_not_found`; a
+  1,049,206-byte request was closed before any lookup. That matches the pinned source
+  (`packages/herdr-upstream/src/api/server.rs`, `MAX_INITIAL_REQUEST_BYTES` of 1 MiB): the bound is the
+  vendor wire frame, not an application cap. `AgentPromptParams` carries one `text` string, and the
+  stock server has no staged transaction method and no expected-terminal-revision check, so a
+  larger prompt cannot be split without independent writes to a foreground process that may have
+  been replaced. Herdr's own `agent prompt` and `pane send-text` take the whole text as one argv
+  argument, which the host's argument limit bounds far below 1 MiB. So a stock Herdr pane keeps
+  the 4,096-byte send limit: a longer draft stays in the native composer with its recovery, and
+  nothing is written. Arbitrary-size delivery needs an upstream or managed primitive; a one-request
+  adapter below the 1 MiB bound is tracked on the issue.
+
 ### HTML in messages
 
 Agent output and pasted text are Markdown that may carry HTML (`ChatRich.tsx`, `chatHtml.ts`).
