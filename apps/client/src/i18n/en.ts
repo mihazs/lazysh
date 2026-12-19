@@ -3151,6 +3151,7 @@ export const english = {
   agentViewPaneNoAgent: "No agent runs in the focused pane. Choose a live agent.",
   agentViewPaneNoConversation: "{{agent}} runs in the focused pane, but Herdr has not reported its conversation yet. It appears here as soon as it does, or choose another agent.",
   agentFreshHint: "Waiting for {{agent}} to start its live session.",
+  agentFreshNativeHint: "Write the first prompt for {{agent}}. It is sent once, and only while this pane still shows {{agent}}'s empty prompt.",
   agentViewNoAgentRunning: "No agent is running in this session.",
   agentViewStartAgent: "Start an agent",
   agentViewStartWorktree: "Start in a new worktree",

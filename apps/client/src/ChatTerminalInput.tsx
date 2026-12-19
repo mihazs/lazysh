@@ -12,7 +12,9 @@ export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';i
   {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
   | {agent:'hermes'|'opencode';transcriptSessionId:string}
 ) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}
-  | {agent:'claude';path:string;view:'conversation';inlineImages:false;startup:true;transcriptSessionId?:never}>;
+  | {agent:'claude';path:string;view:'conversation';inlineImages:false;startup:true;transcriptSessionId?:never}
+  /** A direct-exec pane whose agent has not reported: its own process id names the runtime, and only one staged first prompt is taken. */
+  | {agent:'claude'|'codex';path:'';view:'fresh';inlineImages:false;panePid:number;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux, Zellij, and Herdr with its pane target): Ctrl+U for each of `lines` lines (Ctrl+E first with `end`), and one bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
@@ -27,7 +29,7 @@ export type AsyncOtherEditor=Readonly<{value:string;atEnd:boolean}>;
 export type TerminalInputLabels=Readonly<{backend:'tmux'|'rmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
 type Destination=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string}>;
 /** `paneCommand`: the program the pane runs (a host that predates it sends none), which names an agent that has not reported yet. */
-type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
+type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string;/** The pane's own process while it is a direct exec of `claude` or `codex`: the identity of a fresh pane. */freshPid?:number}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;promptRuntime?:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination;promptStream?:boolean}>;
 type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean;freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;promptStream?:boolean}>;
@@ -117,6 +119,8 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
   if(typeof source.agent!=='string' || !Object.hasOwn(transcriptAgents,source.agent))return false;
   if(Object.hasOwn(source,'startup'))return Object.keys(source).length===5 && source.startup===true &&
     source.agent==='claude' && source.view==='conversation' && source.inlineImages===false && uuid(source.path);
+  if(source.view==='fresh')return Object.keys(value).length===5 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex')
+    && typeof source.panePid==='number' && Number.isInteger(source.panePid) && source.panePid>1 && source.panePid<=0xffffffff;
   // A pane with no transcript yet: the host takes only a guarded dialog pick or dismiss for it.
   if(source.view==='dialog')return Object.keys(value).length===4 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex');
   const database=source.agent==='hermes'||source.agent==='opencode';
@@ -141,11 +145,12 @@ export function validTerminalDraft(text:string,limit=SEND_BYTES):boolean {
 }
 export function parseTerminalSnapshot(value:unknown):Snapshot {
   const keys=['kind','destination','sessionName','windowName','paneIndex'];
-  const row=record(value,value && typeof value==='object' && Object.hasOwn(value,'paneCommand')?[...keys,'paneCommand']:keys);
-  const command=row.paneCommand;
-  if(row.kind!=='destination' || !uint32(row.paneIndex) || (command!==undefined && (typeof command!=='string' || !wellFormed(command) || utf8(command)>256 || /[\x00-\x1f\x7f-\x9f]/.test(command)))
+  const optional=value && typeof value==='object'?['paneCommand','freshPid'].filter(key=>Object.hasOwn(value,key)):[];
+  const row=record(value,[...keys,...optional]);
+  const command=row.paneCommand,pid=row.freshPid;
+  if(row.kind!=='destination' || !uint32(row.paneIndex) || (pid!==undefined && (!uint32(pid) || pid<2)) || (command!==undefined && (typeof command!=='string' || !wellFormed(command) || utf8(command)>256 || /[\x00-\x1f\x7f-\x9f]/.test(command)))
     || [row.sessionName,row.windowName].some(label=>typeof label!=='string' || !wellFormed(label) || utf8(label)>1024 || /[\x00-\x1f\x7f-\x9f]/.test(label)))throw invalid();
-  return Object.freeze({kind:'destination',destination:parseTmuxDestination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{})});
+  return Object.freeze({kind:'destination',destination:parseTmuxDestination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{}),...(pid?{freshPid:pid as number}:{})});
 }
 export function parseTerminalBinding(value:unknown,expected:Destination|HerdrDestination):Binding {
   const row=record(value,['kind','receipt','destination','nextOperation']);
@@ -236,6 +241,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const [status,setStatus]=useState<''|'chatTerminalSent'|'chatTerminalStopRequested'|'chatHerdrSent'|'chatHerdrStopRequested'>('');
   const sourceValid=validTerminalSource(source);
   const startup='startup' in source;
+  // A fresh pane takes the staged first prompt alone, and a dialog pane takes dialog keys alone: neither is a followed conversation.
+  const fresh=source.view==='fresh',noConversation=fresh||source.view==='dialog';
   const current=(original:string)=>alive.current && latest.current.context===original && access.current();
   function beginFlight() {
     const token=Symbol();
@@ -394,16 +401,16 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const ready=!!binding,mismatch=auto && !!snapshot && !proven && !binding,refused=!binding && !busy && (!!error || mismatch);
   const problem:TerminalProblem|undefined=error?{key:'key' in error?error.key:'chatHerdrRejected',raw:error.raw,uncertain}:mismatch?{key:'agentComposerWrongPane',uncertain:''}:undefined;
   const problemKey=problem&&JSON.stringify(problem);
-  const asyncQuestions=ready && source.view!=='dialog' && source.agent==='codex' && !binding?.stock &&
+  const asyncQuestions=ready && !noConversation && source.agent==='codex' && !binding?.stock &&
     (labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true));
   const advancedAsyncQuestions=asyncQuestions&&(labels.backend==='tmux'||binding?.managedFeatures?.advancedAsyncQuestions===true);
   const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend==='tmux'||binding?.managedFeatures?.asyncOther===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
   const memoryFocus=ready&&!startup&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
-  const secretText=source.agent==='claude'&&source.view!=='records'&&labels.backend==='tmux'&&!binding?.stock;
-  const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
+  const secretText=source.agent==='claude'&&source.view!=='records'&&!fresh&&labels.backend==='tmux'&&!binding?.stock;
+  const blockingNotes=!noConversation&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
-  const claudeSettingsTabs=source.agent==='claude'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.claudeSettingsTabs===true));
+  const claudeSettingsTabs=!fresh&&source.agent==='claude'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.claudeSettingsTabs===true));
   const freshCodexUpdateSkip=binding?.managedFeatures?.freshCodexUpdateSkip;
   const freshTheme=binding?.managedFeatures?.freshTheme===true;
   const promptStream=source.view==='conversation'&&['claude','codex'].includes(source.agent)&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.promptStream===true));
@@ -432,7 +439,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(flight.current || !permission || !current(context) || composing.current)return false;
     const streamed=body.kind==='stream_prompt';
     const composerSend=kind==='send'||body.kind==='submit_mirrored_prompt'||streamed;
-    if(streamed && (!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.promptStream===true))||(!['claude','codex'].includes(source.agent)&&!(source.agent==='opencode'&&labels.backend==='tmux'&&!!source.transcriptSessionId&&opencodeStreamText(body.text)))||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
+    if(streamed && (!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.promptStream===true))||(!['claude','codex'].includes(source.agent)&&!(source.agent==='opencode'&&labels.backend==='tmux'&&!!source.transcriptSessionId&&opencodeStreamText(body.text)))||(source.view!=='conversation'&&!fresh)||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
     if(body.kind==='submit_mirrored_prompt' && (labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text)||!body.seen.length)){
       onFailed?.('refused');return false;
     }
@@ -441,15 +448,16 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(body.kind==='discard_rejected_codex_input'&&(labels.backend!=='tmux'||source.agent!=='codex'||source.view!=='conversation'||permission.stock))return false;
     if(body.kind==='claude_rewind'&&(!claudeRewind||permission.stock||!draftEmpty))return false;
     if(startup&&(labels.backend!=='tmux'||kind!=='send'))return false;
+    if(fresh&&(labels.backend!=='tmux'||!streamed))return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
-      (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
+      (noConversation || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
     if((body.kind==='navigate_async_question'||body.kind==='skip_async_question'||body.kind==='clear_async_question')&&
        labels.backend==='herdr'&&!permission.managedFeatures?.advancedAsyncQuestions)return false;
     if(body.kind==='edit_async_other'&&(source.agent!=='codex'||source.view!=='conversation'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.asyncOther))))return false;
     if(body.kind==='pick'&&body.space&&labels.backend==='herdr'&&!permission.stock&&!permission.managedFeatures?.pickSpace)return false;
     if(body.kind==='pick_blocking_question'||body.kind==='navigate_blocking_question'||body.kind==='toggle_blocking_notes'||body.kind==='type_blocking_notes'){
-      if(source.view==='dialog'||source.agent!=='codex'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.blockingNotes)))return false;
+      if(noConversation||source.agent!=='codex'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.blockingNotes)))return false;
       if(labels.backend==='herdr'&&!permission.managedFeatures?.blockingPages&&(body.kind==='navigate_blocking_question'||body.seen[0]!=='  Question 1/1 (1 unanswered)'))return false;
     }
     if(body.kind==='type_blocking_notes'&&!validTerminalDraft(body.text,1000))return false;

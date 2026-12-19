@@ -36,6 +36,9 @@ pub struct Source {
     inline_images: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     startup: bool,
+    /// The process id of a fresh pane's own program, observed by the view and proven again at bind and before every key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pane_pid: Option<u32>,
     #[serde(
         default,
         deserialize_with = "present_selector",
@@ -50,6 +53,8 @@ enum View {
     Conversation,
     /// A pane whose agent has no transcript yet (a first-run dialog): only `Pick` and `Dismiss`, only while the pane still runs the agent.
     Dialog,
+    /// A direct-exec pane whose agent has not reported or written anything: one first prompt, staged and committed into the empty editor.
+    Fresh,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -128,6 +133,7 @@ impl Source {
     pub(crate) fn validate(&self) -> Result<()> {
         if self.startup {
             return if self.agent == Agent::Claude
+                && self.pane_pid.is_none()
                 && self.view == View::Conversation
                 && !self.inline_images
                 && self.transcript_session_id.is_none()
@@ -137,6 +143,22 @@ impl Source {
             } else {
                 Err(invalid())
             };
+        }
+        if self.view == View::Fresh {
+            // No transcript and no report: only the exact process of a direct-exec pane names the agent.
+            return if self.path.is_empty()
+                && !self.inline_images
+                && self.transcript_session_id.is_none()
+                && self.pane_pid.is_some_and(|pid| pid > 1)
+                && self.agent.pane_program().is_some()
+            {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
+        }
+        if self.pane_pid.is_some() {
+            return Err(invalid());
         }
         if self.view == View::Dialog {
             // No transcript: nothing but the agent names what the pane runs.
@@ -1142,8 +1164,11 @@ impl Input {
         {
             return Err(invalid());
         }
+        if source.view == View::Fresh && !self.prompt_stage() {
+            return Err(invalid());
+        }
         if self.prompt_stage()
-            && (source.view != View::Conversation
+            && (!matches!(source.view, View::Conversation | View::Fresh)
                 || source.agent.stream_program().is_none()
                 || source.agent == Agent::Opencode && source.transcript_session_id.is_none())
         {
@@ -1563,6 +1588,9 @@ pub enum Reply {
         pane_index: u32,
         /// The program the pane runs (`#{pane_current_command}`), which names the agent of a pane that has not reported yet.
         pane_command: String,
+        /// The pane's own process, only while the pane is a direct exec of one agent program with no arguments: the identity of a fresh pane.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fresh_pid: Option<u32>,
     },
     Bound {
         receipt: String,
@@ -1822,13 +1850,46 @@ impl Control {
         } else {
             String::new()
         };
+        let (session_name, window_name) = (session.name.clone(), window.name.clone());
+        let fresh_pid = self.direct_exec_pid(&destination.pane_id, budget).await?;
         Ok(Reply::Destination {
             destination,
-            session_name: session.name.clone(),
-            window_name: window.name.clone(),
+            session_name,
+            window_name,
             pane_index,
             pane_command,
+            fresh_pid,
         })
+    }
+    /// The pid of the pane's own process when tmux started the pane with `claude` or `codex` itself as the command (a bare program,
+    /// then any arguments). A shell, a wrapper or a quoted shell line stands between the pane and the program in no other case, so the
+    /// pid names the one runtime of the agent; anything else has no fresh identity and is never offered the first-prompt input.
+    async fn direct_exec_pid(&mut self, pane: &str, budget: &mut usize) -> Result<Option<u32>> {
+        let rows = self
+            .command(
+                &format!(
+                    "display-message -p -t {pane} '#{{pane_dead}}|#{{pane_pid}}|#{{pane_current_command}}|#{{pane_start_command}}'"
+                ),
+                budget,
+            )
+            .await?;
+        let [row] = rows.as_slice() else {
+            return Err(protocol());
+        };
+        let mut fields = row.splitn(4, '|');
+        let (Some("0"), Some(pid), Some(current), Some(start)) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Ok(None);
+        };
+        let first = start.split(' ').next().unwrap_or_default();
+        let program = first.rsplit('/').next().unwrap_or_default();
+        let direct = matches!(program, "claude" | "codex")
+            && first
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-'))
+            && current == program;
+        Ok(pid.parse().ok().filter(|pid| *pid > 1 && direct))
     }
     async fn chat_server_instance(&mut self, budget: &mut usize) -> Result<Reply> {
         let rows = self
@@ -1895,6 +1956,14 @@ impl Control {
         }
         destination.validate()?;
         self.chat_ready(&destination, budget).await?;
+        if source.view == View::Fresh
+            && (self.binary != Binary::Tmux
+                || self.direct_exec_pid(&destination.pane_id, budget).await? != source.pane_pid
+                || self.pane_program(&destination.pane_id, budget).await?
+                    != source.agent.pane_program().unwrap_or_default())
+        {
+            return Err(stale());
+        }
         if self.binary == Binary::Rmux
             && self.pane_program(&destination.pane_id, budget).await?
                 != source.agent.pane_program().unwrap_or_default()
@@ -2371,6 +2440,19 @@ impl Control {
         key: &str,
         budget: &mut usize,
     ) -> Result<()> {
+        self.pinned_prompt_key(target, agent, None, caret, key, budget)
+            .await
+    }
+    /// The same guarded key, also tied to the one process of a fresh pane when the binding names it.
+    async fn pinned_prompt_key(
+        &mut self,
+        target: &Destination,
+        agent: &Agent,
+        pane_pid: Option<u32>,
+        caret: VirtualCaret,
+        key: &str,
+        budget: &mut usize,
+    ) -> Result<()> {
         let guard = input_guard_for(
             &self.identity,
             &target.session_id,
@@ -2379,7 +2461,7 @@ impl Control {
             *agent == Agent::Opencode,
             Some(caret),
             agent.stream_program(),
-            None,
+            pane_pid,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let key = format!("send-keys -t {} {key}", target.pane_id);
@@ -2595,7 +2677,7 @@ impl Control {
             false,
             None,
             bound.source.agent.stream_program(),
-            None,
+            bound.source.pane_pid,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let command = append_command(&guard, &buffer, text.as_bytes(), &marker, !start)?;
@@ -2760,7 +2842,7 @@ impl Control {
                 true,
                 caret,
                 bound.source.agent.pane_program(),
-                None,
+                bound.source.pane_pid,
             )
         };
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
@@ -3180,9 +3262,10 @@ impl Control {
                                     self.commit_prompt(&mut bound, caret, budget).await?
                                 });
                             } else {
-                                self.mirrored_prompt_key(
+                                self.pinned_prompt_key(
                                     &bound.destination,
                                     &bound.source.agent,
+                                    bound.source.pane_pid,
                                     caret,
                                     "C-e",
                                     budget,
@@ -3207,7 +3290,9 @@ impl Control {
                 };
                 bound.owner.check()?;
                 let next_operation = bound.next;
-                if bound.startup.is_none() {
+                // A reported startup and a fresh pane take one first prompt: the commit ends the authority.
+                let committed = matches!(input, Input::CommitPrompt { .. });
+                if bound.startup.is_none() && !(committed && bound.source.view == View::Fresh) {
                     self.chat = Some(bound);
                 }
                 Ok(Reply::Delivered {
@@ -3708,6 +3793,7 @@ mod tests {
             view: View::Records,
             inline_images: false,
             startup: false,
+            pane_pid: None,
             transcript_session_id: None,
         }
     }
@@ -3735,7 +3821,78 @@ mod tests {
             view: View::Dialog,
             inline_images: false,
             startup: false,
+            pane_pid: None,
             transcript_session_id: None,
+        }
+    }
+    fn fresh_source(agent: Agent) -> Source {
+        Source {
+            agent,
+            path: String::new(),
+            view: View::Fresh,
+            inline_images: false,
+            startup: false,
+            pane_pid: Some(4242),
+            transcript_session_id: None,
+        }
+    }
+    /// A fresh pane takes only the staged first prompt, and only for a named process of the two recorded agents.
+    #[test]
+    fn a_fresh_source_names_one_process_and_takes_only_the_staged_prompt() {
+        let stage = Input::StagePrompt {
+            text: "first".into(),
+            start: true,
+            last: true,
+        };
+        let rows = ["rule", "❯", "rule", "  footer"].map(String::from).to_vec();
+        let commit = Input::CommitPrompt { seen: rows.clone() };
+        for agent in [Agent::Claude, Agent::Codex] {
+            let source = fresh_source(agent);
+            assert!(source.validate().is_ok());
+            assert!(stage.validate_for(&source).is_ok());
+            assert!(Input::CancelPrompt {}.validate_for(&source).is_ok());
+            assert!(commit.validate_for(&source).is_ok());
+            for refused in [
+                Input::Send {
+                    text: "typed".into(),
+                },
+                Input::Dismiss { seen: rows.clone() },
+            ] {
+                assert!(refused.validate_for(&source).is_err());
+            }
+        }
+        for broken in [
+            Source {
+                pane_pid: None,
+                ..fresh_source(Agent::Claude)
+            },
+            Source {
+                pane_pid: Some(1),
+                ..fresh_source(Agent::Claude)
+            },
+            Source {
+                path: "/owned/x.jsonl".into(),
+                ..fresh_source(Agent::Claude)
+            },
+            Source {
+                inline_images: true,
+                ..fresh_source(Agent::Claude)
+            },
+            Source {
+                startup: true,
+                ..fresh_source(Agent::Claude)
+            },
+            fresh_source(Agent::Opencode),
+            Source {
+                pane_pid: Some(4242),
+                ..dialog_source(Agent::Claude)
+            },
+            Source {
+                pane_pid: Some(4242),
+                ..ordinary_source()
+            },
+        ] {
+            assert!(broken.validate().is_err());
         }
     }
     /// A pane with no transcript is answered by `Pick` and `Dismiss` alone, for the two agents whose first-run dialogs were recorded.

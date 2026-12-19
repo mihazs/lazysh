@@ -3267,6 +3267,15 @@ it('rejects an unsolicited Antigravity resume receipt',async()=>{
   expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
 });
 
+/** Types a draft with a selected caret, then lets the agent report its conversation: the same field must carry both over. */
+async function typeThenReport(draft:HTMLTextAreaElement,report:()=>void) {
+  fireEvent.change(draft,{target:{value:'Keep this draft'}});
+  draft.focus();draft.setSelectionRange(2,5);
+  report();
+  await advance(5000);
+  await advance(2000);
+}
+
 describe('a pane-scoped Claude startup',()=>{
   const sessionId='55a7bd46-3b79-4e5c-88aa-12c856f17436';
   function startupHost(){
@@ -3306,11 +3315,7 @@ describe('a pane-scoped Claude startup',()=>{
     expect(calls('agent_reported_startup').length).toBeGreaterThanOrEqual(3);
     expect(calls('agent_reported_conversation')).toEqual([{sessionId:'ssh',agent:'claude',reference,startup:true,inlineImages:true}]);
     const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
-    fireEvent.change(draft,{target:{value:'Keep this draft'}});
-    draft.focus();draft.setSelectionRange(2,5);
-    state.lifecycle=true;
-    await advance(5000);
-    await advance(2000);
+    await typeThenReport(draft,()=>{state.lifecycle=true;});
     expect(screen.getByText('First answer')).toBeTruthy();
     expect(calls('agent_reported_conversation').at(-1)).toEqual({sessionId:'ssh',agent:'claude',reference,inlineImages:true});
     expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(draft);
@@ -3378,5 +3383,107 @@ describe('a pane-scoped Claude startup',()=>{
     expect(send.disabled).toBe(true);
     expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
     expect(inputs()).toHaveLength(1);
+  });
+});
+
+describe('a fresh pane started as the agent itself, before any report',()=>{
+  const sessionId='55a7bd46-3b79-4e5c-88aa-12c856f17436',rule='─'.repeat(100);
+  // Each case is another pane process, as drafts of one process are kept apart from every other.
+  let pid=4000;
+  beforeEach(()=>{pid+=10;});
+  const empty=['',rule,'❯ ',rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'];
+  // The host's tmux names the pane's own process in `freshPid` only for a pane it started as `claude` or `codex` with nothing between them.
+  function freshHost(){
+    const state={freshPid:pid as number|undefined,paneCommand:'claude',lifecycle:false,rows:empty};
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='tmux_chat'){
+        const {action}=args as {action:{kind:string;input?:{kind:string;last?:boolean}}};
+        if(action.kind==='snapshot')return {...tmuxChatSnapshot,paneCommand:state.paneCommand,...(state.freshPid?{freshPid:state.freshPid}:{})};
+        if(action.input?.kind==='commit_prompt')return {kind:'delivered',nextOperation:(action as unknown as {operation:number}).operation+1,promptSha256:'a'.repeat(64)};
+        if(action.input?.kind==='stage_prompt'&&action.input.last)return {kind:'delivered',nextOperation:(action as unknown as {operation:number}).operation+1,stagedSha256:'a'.repeat(64)};
+        return tmuxChatReply(command,args);
+      }
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:state.lifecycle?[{...row('Claude Code','%3','done'),sessionId}]:[]};
+      if(command==='agent_reported_startup')return {schemaVersion:1,status:'missing'};
+      if(command==='agent_reported_history_reference')return {schemaVersion:1,status:'available',sessionId,reference,paneId:'%3',reportedAt:'2026-11-09T10:05:00Z'};
+      if(command==='agent_reported_conversation')return page('claude',state.lifecycle?turn('First request','First answer'):[]);
+      if(command==='agent_approvals')return {schemaVersion:1,requests:[]};
+      throw new Error(`Unexpected ${command}`);
+    });
+    const listeners=new Set<()=>void>();
+    const terminal={cursor:()=>({x:2,y:2}),size:()=>({rows:state.rows.length,columns:100}),readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>state.rows[first+index]??''),
+      viewport:()=>({top:0,rows:state.rows.length,length:state.rows.length,following:true}),
+      subscribe:(listener:(event:{type:'output'})=>void)=>{const notify=()=>listener({type:'output'});listeners.add(notify);return {dispose:()=>void listeners.delete(notify)};}} as unknown as NonNullable<Parameters<typeof AgentView>[0]['terminal']>;
+    return {state,terminal};
+  }
+  const mount=async(terminal:NonNullable<Parameters<typeof AgentView>[0]['terminal']>)=>{
+    render(<AgentView sessionId="ssh" shown tmux terminal={terminal} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await advance(0);
+  };
+  const inputs=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;source?:unknown;input?:{kind:string}}}).action).filter(action=>action.kind==='input');
+  const draftBox=()=>screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+
+  it('offers the native editor for the pane process and binds only that process',async()=>{
+    const {terminal}=freshHost();
+    await mount(terminal);
+    expect(draftBox()).toBeTruthy();
+    expect(screen.queryByText('No agent conversation for this terminal.')).toBeNull();
+    expect(calls('tmux_chat')).toContainEqual({sessionId:'ssh',action:expect.objectContaining({kind:'bind',source:{agent:'claude',path:'',view:'fresh',inlineImages:false,panePid:pid}})});
+    expect(transcriptReads()).toEqual([]);
+  });
+
+  it.each([['a pane the host did not start as the agent itself',undefined],['an unknown program','bash']] as const)('offers no editor for %s',async(_name,paneCommand)=>{
+    const {state,terminal}=freshHost();
+    state.freshPid=undefined;
+    if(paneCommand)state.paneCommand=paneCommand;
+    await mount(terminal);
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(calls('tmux_chat')).not.toContainEqual({sessionId:'ssh',action:expect.objectContaining({source:expect.objectContaining({view:'fresh'})})});
+  });
+
+  it('sends one first prompt from the empty editor as a staged commit, never as typed keys',async()=>{
+    const {terminal}=freshHost();
+    await mount(terminal);
+    fireEvent.change(draftBox(),{target:{value:'First prompt'}});
+    await advance(0);
+    fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));
+    await advance(50);
+    expect(inputs().map(action=>action.input?.kind)).toEqual(['stage_prompt','commit_prompt']);
+    expect(inputs().every(action=>JSON.stringify(action.source)===JSON.stringify({agent:'claude',path:'',view:'fresh',inlineImages:false,panePid:pid}))).toBe(true);
+    fireEvent.change(draftBox(),{target:{value:'Second prompt'}});
+    await advance(0);
+    expect(screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'}).disabled).toBe(true);
+    expect(inputs()).toHaveLength(2);
+  });
+
+  it('keeps the same editor, focus, caret and draft when the process reports its conversation',async()=>{
+    const {state,terminal}=freshHost();
+    await mount(terminal);
+    const draft=draftBox();
+    await typeThenReport(draft,()=>{state.lifecycle=true;});
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(draftBox()).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.value).toBe('Keep this draft');expect([draft.selectionStart,draft.selectionEnd]).toEqual([2,5]);
+    // The ordinary conversation editor mirrors its draft into the agent's box; nothing is submitted.
+    expect(inputs().filter(action=>['send','send_long','stage_prompt','commit_prompt'].includes(action.input?.kind??''))).toEqual([]);
+  });
+
+  it('gives a different process of the same pane an empty editor and never its predecessor draft',async()=>{
+    const {state,terminal}=freshHost();
+    await mount(terminal);
+    const draft=draftBox();
+    fireEvent.change(draft,{target:{value:'For the first process'}});
+    await advance(0);
+    state.freshPid=pid+1;
+    await advance(5000);
+    expect(draftBox()).not.toBe(draft);
+    expect(draftBox().value).toBe('');
+    // A report that arrives for the new process cannot adopt the old process's draft either.
+    state.lifecycle=true;
+    await advance(5000);
+    await advance(2000);
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(draftBox().value).toBe('');
   });
 });

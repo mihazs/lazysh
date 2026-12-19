@@ -277,6 +277,15 @@ it('accepts a dialog-only source for Claude Code and Codex alone, with no transc
   expect(validTerminalSource({...dialog,agent:'codex'})).toBe(true);
   for(const change of [{agent:'gemini'},{agent:'opencode',transcriptSessionId:'id'},{path:'/owned'},{inlineImages:true},{transcriptSessionId:'id'}])expect(validTerminalSource({...dialog,...change})).toBe(false);
 });
+it('accepts a fresh source for Claude Code and Codex with one real process id, and reads the pane process the host names',()=>{
+  const fresh={agent:'claude',path:'',view:'fresh',inlineImages:false,panePid:4242};
+  expect(validTerminalSource(fresh)).toBe(true);
+  expect(validTerminalSource({...fresh,agent:'codex'})).toBe(true);
+  for(const change of [{agent:'gemini'},{agent:'opencode',transcriptSessionId:'id'},{path:'/owned'},{inlineImages:true},{transcriptSessionId:'id'},{panePid:1},{panePid:0},{panePid:-3},{panePid:1.5},{panePid:'4242'},{panePid:2**32},{panePid:undefined},{startup:true}])expect(validTerminalSource({...fresh,...change})).toBe(false);
+  expect(parseTerminalSnapshot({...snapshot,freshPid:4242}).freshPid).toBe(4242);
+  expect(parseTerminalSnapshot(snapshot).freshPid).toBeUndefined();
+  for(const freshPid of [0,1,-1,1.5,'4242',null])expect(()=>parseTerminalSnapshot({...snapshot,freshPid})).toThrow();
+});
 
 const herdrLabels={backend:'herdr' as const,hostLabel:'Original host',terminalLabel:'Original Herdr display'};
 function herdrFixture(overrides:Partial<ComponentProps<typeof ChatTerminalInput>>={}) {

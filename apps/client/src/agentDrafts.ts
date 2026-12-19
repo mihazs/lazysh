@@ -188,6 +188,14 @@ export function saveDraft(key:string,patch:Partial<Draft>) {
   if(database&&existing)void flushDrafts();
 }
 
+/** A fresh pane's unsent draft becomes the draft of the conversation its agent then reported: moved once, never over a draft that conversation already has, and never a sent one. */
+export function adoptDraft(from:string,to:string) {
+  const held=readDraft(from);
+  if(!held || held.streamReceipt || (!held.text && !held.attachments.length) || readDraft(to))return;
+  saveDraft(to,{text:held.text,attachments:held.attachments});
+  clearDraft(from);
+}
+
 /** An emptied draft cannot discard unresolved transfer authority. */
 export function clearDraft(key:string) {
   saveDraft(key,{text:'',attachments:[]});flushDrafts();
