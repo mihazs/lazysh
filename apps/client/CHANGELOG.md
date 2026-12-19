@@ -1,5 +1,34 @@
 # @lazysh/client
 
+## 2.53.0
+
+### Minor Changes
+
+- feat(agents): flip Claude Config on/off settings from Agent view ([#5124](https://github.com/mihazs/lazysh/pull/5124))
+
+  <details><summary>Details</summary>
+
+  The Claude Settings card lists the Config rows of a wide pane and offers each on/off setting as a switch. Every key is guarded by a fresh pane read, and the card reports the setting only once Claude Code shows the new value; Claude Code saves it immediately.
+
+  </details>
+- feat(agents): navigate Claude Settings tabs on managed Herdr ([#5126](https://github.com/mihazs/lazysh/pull/5126))
+
+  <details><summary>Details</summary>
+
+  Status, Config, Usage and Stats switch natively in a managed Herdr pane when its guard advertises it. Each key is written only while the pane still ends with the Settings card it was read from; an older guard and stock Herdr keep the tabs read-only.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): verify clipped Claude drafts before sending once ([#5125](https://github.com/mihazs/lazysh/pull/5125))
+
+  <details><summary>Details</summary>
+
+  The native composer asks the tmux host to prove a clipped mirrored draft before submitting. A changed or unreadable draft stays in the composer without another paste.
+
+  </details>
+
 ## 2.52.0
 
 ### Minor Changes
