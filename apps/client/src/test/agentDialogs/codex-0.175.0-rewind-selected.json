@@ -1,0 +1,12 @@
+{
+  "unselected": [
+    "\u001b[1;2m› \u001b[0m\u001b[38;5;255m\u001b[48;5;238mReply with just the word ALPHA",
+    "\u001b[1;2m› \u001b[0m\u001b[38;5;255m\u001b[48;5;238mReply with just the word BRAVO",
+    "\u001b[1;2m› \u001b[0m\u001b[38;5;255m\u001b[48;5;238mReply with just the word CHARLIE",
+    "  \u001b[38;5;75mBrowsing transcript\u001b[2m\u001b[39m · \u001b[0;1m↑↓/jk\u001b[0;2m scroll · \u001b[0;1m←→/hl\u001b[0;2m prompts · \u001b[0;1m^t\u001b[0;2m details · \u001b[0;1m↵\u001b[0;2m rewind · \u001b[0;1mesc\u001b[0;2m back\u001b[0m"
+  ],
+  "selected": {
+    "bravo": "\u001b[1;2m› \u001b[0;7m\u001b[38;5;255m\u001b[48;5;238mReply with just the word BRAVO\u001b[0m\u001b[38;5;255m\u001b[48;5;238m",
+    "charlie": "\u001b[1;2m› \u001b[0;7m\u001b[38;5;255m\u001b[48;5;238mReply with just the word CHARLIE\u001b[0m\u001b[38;5;255m\u001b[48;5;238m"
+  }
+}

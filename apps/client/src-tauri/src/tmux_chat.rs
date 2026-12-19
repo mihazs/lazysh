@@ -556,6 +556,9 @@ pub enum Input {
     Rewind {
         key: RewindKey,
         seen: Vec<String>,
+        /// Exact recorded selected prompt for native tmux confirmation; other keys never take text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected: Option<String>,
     },
     /// A semantic Claude picker or restore operation, only on the exact selected row.
     ClaudeRewind {
@@ -620,6 +623,7 @@ impl Input {
     pub(crate) fn rewind_for_test(key: RewindKey) -> Self {
         Self::Rewind {
             key,
+            expected: None,
             seen: match key {
                 RewindKey::Open => ["─".repeat(20).as_str(), "› ", "─".repeat(20).as_str()]
                     .map(String::from)
@@ -899,6 +903,40 @@ fn rewind_cancel_screen(screen: &[String], seen: &[String]) -> bool {
             .map(|row| row.trim_end())
             == seen.last().map(|row| row.trim_end())
 }
+fn valid_rewind_expected(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= 4096 && !text.chars().any(char::is_control)
+}
+/// 0.175.0 marks only the selected prompt's complete visible body with reverse. A clipped,
+/// wrapped, duplicated, or unstyled prompt is not positive pre-confirmation evidence.
+fn rewind_selection_matches(styled: &[String], seen: &[String], expected: &str) -> bool {
+    if !valid_rewind_expected(expected) {
+        return false;
+    }
+    let screen = lazysh_common::terminal_ink::HostScreen::parse(&styled.join("\n"));
+    if screen.inverse_cells.is_none() || !rewind_cancel_screen(&screen.rows, seen) {
+        return false;
+    }
+    let mut selected = false;
+    let mut occurrences = 0;
+    for (row, reverse) in screen.rows.iter().zip(&screen.reverse) {
+        let body = row.trim_end().strip_prefix("› ");
+        if body == Some(expected) {
+            occurrences += 1;
+        }
+        if reverse.contains('r') {
+            if selected
+                || body != Some(expected)
+                || reverse.len() != 2 + expected.chars().count()
+                || !reverse.starts_with("  ")
+                || !reverse[2..].bytes().all(|byte| byte == b'r')
+            {
+                return false;
+            }
+            selected = true;
+        }
+    }
+    selected && occurrences == 1
+}
 impl Input {
     pub(crate) fn validate(&self) -> Result<()> {
         if let Self::Send { text }
@@ -1053,7 +1091,16 @@ impl Input {
             {
                 return Err(invalid())
             }
-            Self::Rewind { key, seen } if !seen_valid(seen) || !rewind_screen_valid(*key, seen) => {
+            Self::Rewind {
+                key,
+                seen,
+                expected,
+            } if !seen_valid(seen)
+                || !rewind_screen_valid(*key, seen)
+                || expected.as_ref().is_some_and(|text| {
+                    *key != RewindKey::Confirm || !valid_rewind_expected(text)
+                }) =>
+            {
                 return Err(invalid())
             }
             Self::ClaudeRewind { key, seen }
@@ -1204,11 +1251,11 @@ impl Input {
             _ => false,
         }
     }
-    fn rewind_cancel(&self) -> bool {
+    fn rewind_requires_program(&self) -> bool {
         matches!(
             self,
             Self::Rewind {
-                key: RewindKey::Cancel,
+                key: RewindKey::Confirm | RewindKey::Cancel,
                 ..
             }
         )
@@ -1851,7 +1898,7 @@ impl Control {
                     && (input.long_text().is_some() || input.paste_text().is_some())),
             editor_cursor,
             if self.binary == Binary::Rmux
-                || input.rewind_cancel()
+                || input.rewind_requires_program()
                 || matches!(input, Input::ClaudeRewind { .. })
             {
                 bound.source.agent.pane_program()
@@ -1945,17 +1992,39 @@ impl Control {
         &mut self,
         pane: &str,
         seen: &[String],
-        cancel: bool,
+        input: &Input,
         budget: &mut usize,
     ) -> Result<bool> {
+        if let Input::Rewind {
+            key: RewindKey::Confirm,
+            expected,
+            ..
+        } = input
+        {
+            let Some(expected) = expected else {
+                return Ok(false);
+            };
+            let styled = self
+                .command(&format!("capture-pane -ep -t {pane}"), budget)
+                .await?;
+            return Ok(rewind_selection_matches(&styled, seen, expected));
+        }
         let rows = self
             .command(&format!("capture-pane -p -t {pane}"), budget)
             .await?;
-        Ok(if cancel {
-            rewind_cancel_screen(&rows, seen)
-        } else {
-            shows_once(&rows, seen)
-        })
+        Ok(
+            if matches!(
+                input,
+                Input::Rewind {
+                    key: RewindKey::Cancel,
+                    ..
+                }
+            ) {
+                rewind_cancel_screen(&rows, seen)
+            } else {
+                shows_once(&rows, seen)
+            },
+        )
     }
     // Same exact bound pane, with the visible caret sampled on both sides of the screen read.
     async fn observe_claude_rewind(
@@ -2810,7 +2879,7 @@ impl Control {
                 {
                     // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
                     let program = bound.source.agent.pane_program();
-                    if (bound.source.view == View::Dialog || input.rewind_cancel())
+                    if (bound.source.view == View::Dialog || input.rewind_requires_program())
                         && self
                             .pane_program(&bound.destination.pane_id, budget)
                             .await?
@@ -2820,12 +2889,7 @@ impl Control {
                         return Err(screen());
                     }
                     if !self
-                        .screen_shows(
-                            &bound.destination.pane_id,
-                            seen,
-                            input.rewind_cancel(),
-                            budget,
-                        )
+                        .screen_shows(&bound.destination.pane_id, seen, &input, budget)
                         .await?
                     {
                         self.chat = Some(bound);
@@ -4196,6 +4260,7 @@ mod tests {
         };
         Input::Rewind {
             key,
+            expected: None,
             seen: recorded_tail(screen, count),
         }
     }
@@ -4660,7 +4725,15 @@ mod tests {
                 .is_err());
         }
         // Left and Enter need the transcript's footer, Escape the idle input box: a block of another screen is refused.
-        let wrong = |key, seen: Vec<String>| Input::Rewind { key, seen }.validate().is_err();
+        let wrong = |key, seen: Vec<String>| {
+            Input::Rewind {
+                key,
+                seen,
+                expected: None,
+            }
+            .validate()
+            .is_err()
+        };
         assert!(wrong(RewindKey::Back, recorded_tail(REWIND_HINT, 5)));
         assert!(wrong(RewindKey::Confirm, recorded_tail(REWIND_HINT, 5)));
         assert!(wrong(RewindKey::Open, recorded_tail(REWIND_TRANSCRIPT, 4)));
@@ -4688,6 +4761,84 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Input>(&wire).is_err(), "{wire}");
         }
+    }
+
+    #[test]
+    fn rewind_confirm_wire_names_the_exact_chosen_prompt_before_dispatch() {
+        let wire = serde_json::json!({"kind":"rewind","key":"confirm",
+            "seen":recorded_tail(REWIND_TRANSCRIPT,4),
+            "expected":"Reply with just the word BRAVO"});
+        let input = serde_json::from_value::<Input>(wire).unwrap();
+        assert!(input
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        for (key, expected) in [("back", "BRAVO"), ("confirm", ""), ("confirm", "BRAVO\n")] {
+            let input: Input = serde_json::from_value(serde_json::json!({
+                "kind":"rewind","key":key,"seen":recorded_tail(REWIND_TRANSCRIPT,4),"expected":expected
+            })).unwrap();
+            assert!(input.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn codex_rewind_does_not_confirm_plain_or_mismatched_selected_ink() {
+        use lazysh_common::terminal_ink::{HostScreen, SCREEN_COLUMNS, SCREEN_ROWS};
+        #[derive(Deserialize)]
+        struct Captured {
+            unselected: Vec<String>,
+            selected: std::collections::HashMap<String, String>,
+        }
+        let fixture: Captured = serde_json::from_str(include_str!(
+            "../../src/test/agentDialogs/codex-0.175.0-rewind-selected.json"
+        ))
+        .unwrap();
+        let seen = HostScreen::parse(&fixture.unselected.join("\n")).rows;
+        let expected = [
+            "Reply with just the word BRAVO",
+            "Reply with just the word CHARLIE",
+        ];
+        let mut earlier = fixture.unselected.clone();
+        earlier[1] = fixture.selected["bravo"].clone();
+        let mut latest = fixture.unselected.clone();
+        latest[2] = fixture.selected["charlie"].clone();
+        for (styled, selected) in [(&earlier, 0), (&latest, 1)] {
+            assert_eq!(HostScreen::parse(&styled.join("\n")).rows, seen);
+            assert!(rewind_selection_matches(styled, &seen, expected[selected]));
+            assert!(!rewind_selection_matches(
+                styled,
+                &seen,
+                expected[1 - selected]
+            ));
+        }
+        let mut color_only = earlier.clone();
+        color_only[1] = color_only[1].replace("[0;7m", "[0m\x1b[38;5;7m");
+        let mut partial = earlier.clone();
+        partial[1] = partial[1].replace("word BRAVO", "word \x1b[27mBRAVO");
+        for styled in [&fixture.unselected, &color_only, &partial] {
+            assert!(!rewind_selection_matches(styled, &seen, expected[0]));
+        }
+        // Even outside the four-row seen block, a duplicate, a second selection,
+        // a clipped capture or a non-overlay tail makes identity ambiguous.
+        for prefix in [
+            fixture.unselected[1].clone(),
+            "\x1b[7mcontinuation\x1b[0m".into(),
+            "x".repeat(SCREEN_COLUMNS + 1),
+        ] {
+            let mut styled = earlier.clone();
+            styled.insert(0, prefix);
+            assert!(!rewind_selection_matches(&styled, &seen, expected[0]));
+        }
+        let mut too_tall = vec![String::new(); SCREEN_ROWS];
+        too_tall.extend(earlier.iter().cloned());
+        assert!(!rewind_selection_matches(&too_tall, &seen, expected[0]));
+        let mut stale = earlier;
+        stale.push("different editor".into());
+        assert!(!rewind_selection_matches(&stale, &seen, expected[0]));
+        assert!(!rewind_selection_matches(
+            &latest,
+            &seen,
+            "Reply\nwith just the word CHARLIE"
+        ));
     }
 
     #[test]
@@ -4772,6 +4923,7 @@ mod tests {
             ));
             assert!(Input::Rewind {
                 key,
+                expected: None,
                 seen: recorded_tail(confirm, 8)
             }
             .validate()
