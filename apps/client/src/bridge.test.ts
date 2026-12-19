@@ -93,6 +93,14 @@ it('sends the managed Herdr install and removal as protected commands that carry
   await expect(api.removeManagedHerdr('local:owned')).rejects.toThrow('SSH connection');
   expect(invoke).not.toHaveBeenCalled();
 });
+it('asks whether the managed Herdr may be offered with only the session, and reads a strict boolean',async()=>{
+  invoke.mockResolvedValueOnce({offered:true}).mockResolvedValueOnce({offered:'yes'});
+  expect(await api.managedHerdrOffer('ssh-herdr')).toBe(true);
+  expect(invoke).toHaveBeenCalledWith('managed_herdr_offer',{sessionId:'ssh-herdr'},expect.anything());
+  await expect(api.managedHerdrOffer('ssh-herdr')).rejects.toThrow('Invalid managed Herdr offer');
+  invoke.mockClear();await expect(api.managedHerdrOffer('local:owned')).rejects.toThrow('SSH connection');
+  expect(invoke).not.toHaveBeenCalled();
+});
 it('submits a complete sequence through one protected native request for either transport',async()=>{
   for (const [id,command] of [['local:sequence','local_write'],['ssh-sequence','write_stdin']]) {
     await api.writeSequence(id,['\x02','T']);
