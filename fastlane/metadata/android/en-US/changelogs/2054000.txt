@@ -1,0 +1,5 @@
+- repair a host's setup after a companion update and remove lazysh from a host
+- stream large managed Herdr prompts with exact guarded receipts
+- verify the selected Codex rewind prompt on tmux before confirming
+- stream large OpenCode prompts from Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.54.0

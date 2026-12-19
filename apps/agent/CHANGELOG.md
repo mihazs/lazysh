@@ -1,5 +1,27 @@
 # @lazysh/agent
 
+## 2.54.0
+
+### Minor Changes
+
+- feat(client): repair a host's setup after a companion update and remove lazysh from a host ([#5117](https://github.com/mihazs/lazysh/pull/5117))
+
+  <details><summary>Details</summary>
+
+  After a host's companion is updated, the app re-runs its setup repair, so the browser shim and the hooks you opted into work again without a click. Settings, General, Sign-in on hosts, now shows "On this host" for a host lazysh set up, with Repair when part of it went stale and "Remove lazysh from this host", which puts your shell startup files back byte for byte and removes only the hook entries lazysh added. A separate, unticked choice also deletes the companion from the host (`lazysh-agent uninstall --purge`). Nothing changes on a host that never opted in.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): stream large OpenCode prompts from Agent view ([#5133](https://github.com/mihazs/lazysh/pull/5133))
+
+  <details><summary>Details</summary>
+
+  For a positively verified normal OpenCode conversation on tmux, single-line and multiline prompts without outer whitespace now stage without the former 64 KiB transport cap. A verified paste separator is removed before one submit, and the exact database digest confirms delivery before the draft clears. Because OpenCode trims leading and trailing whitespace, the composer keeps those drafts and names that runtime constraint. Unqualified editors retain the draft without a Terminal handoff.
+
+  </details>
+
 ## 2.53.0
 
 No changes in this release.

@@ -10,6 +10,18 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.54.0] - 2026-12-19
+
+### New
+
+- **client:** repair a host's setup after a companion update and remove lazysh from a host ([#5117](https://github.com/mihazs/lazysh/pull/5117))
+- **agents:** stream large managed Herdr prompts with exact guarded receipts ([#5133](https://github.com/mihazs/lazysh/pull/5133))
+
+### Fixed
+
+- **agents:** verify the selected Codex rewind prompt on tmux before confirming ([#5120](https://github.com/mihazs/lazysh/pull/5120))
+- **agents:** stream large OpenCode prompts from Agent view ([#5133](https://github.com/mihazs/lazysh/pull/5133))
+
 ## [2.53.0] - 2026-12-18
 
 ### New
