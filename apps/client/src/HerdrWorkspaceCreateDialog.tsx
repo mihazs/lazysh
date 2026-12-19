@@ -1,5 +1,5 @@
 import Modal from './Modal';
-import {adoptDraft,clearDraft,flushDrafts,launchDraftKey,paneDraftKey,pendingInitialDrafts,saveInitialDraft,useDraftHydration} from './agentDrafts';
+import {adoptDraft,clearDraft,flushDrafts,herdrRuntimeId,launchDraftKey,paneDraftKey,pendingInitialDrafts,saveInitialDraft,useDraftHydration} from './agentDrafts';
 import {validTerminalDraft} from './ChatTerminalInput';
 import {Ellipsis,FolderPlus,GitBranchPlus,SquarePlus} from 'lucide-react';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
@@ -22,7 +22,7 @@ type AgentKind={kind:string;label:string;executable:string;prompt:boolean;instal
 type Repository={root:string;main:string;head:string;detached:boolean;worktrees:string[]};
 type Stage='folder'|'folderCheck'|'worktree'|'workspace'|'tab'|'window'|'pane'|'terminal'|'agentCheck'|'agent';
 type Step={stage:Stage;argv:string[];command:string};
-type Outcome={folder?:string;worktree?:string;workspaceId?:string;tabId?:string;paneId?:string;agent?:string;failure?:{stage:Stage;message:string}};
+type Outcome={folder?:string;worktree?:string;workspaceId?:string;tabId?:string;paneId?:string;terminalId?:string;agent?:string;failure?:{stage:Stage;message:string}};
 type Target={type:'directory';label:string;directory:string;create?:boolean}|{type:'worktree';repository:string;branch:string;base:string;path:string};
 type Request={target:Target;/** Herdr only: a new tab of this workspace instead of a new workspace. */placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;resume?:string;args?:string[]};/** A new terminal session only: the identifier the agent's hooks report back. */terminalId?:string};
 export type AgentLaunchRequest=Request;
@@ -32,7 +32,7 @@ export type OpenTerminal=(request:Request,draft?:string)=>Promise<void>;
 type Multiplexer={kind:'tmux'|'zellij';name:string};
 type Location='folder'|'new'|'worktree';
 type Placement='workspace'|'tab';
-type Shared={sessionId:string;server:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane, and what was started there. */onCreated:(id:string,started?:Pick<Starting,'agent'|'folder'>)=>void};
+type Shared={sessionId:string;server:string;/** The host and multiplexer server whose fresh Claude Code or Codex pane can claim a first prompt too long for the launch argument; only the Agent view that can claim it passes one. */draftOwner?:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane, and what was started there. */onCreated:(id:string,started?:Pick<Starting,'agent'|'folder'>)=>void};
 type Source={workspace_id:string;label:string;directory:string};
 type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt'|'agentLaunchPromptTooLong'|'agentLaunchInvalidDraft'|'agentLaunchWindowsPath';
 const deferrable=(kind?:string)=>kind==='claude'||kind==='codex';
@@ -63,8 +63,7 @@ export function HerdrWorktreeCreate({label,tree,...props}:Shared&{tree:HerdrTree
 }
 /** The session's multiplexer as the flow addresses it: Herdr by `server`, tmux and Zellij by `multiplexer`. */
 const flowHost=(multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string})=>({server:multiplexer.name,multiplexer:multiplexer.kind==='herdr'?undefined:{kind:multiplexer.kind,name:multiplexer.name}});
-/** `draftOwner`: the host and tmux server whose fresh Claude Code or Codex pane can claim a first prompt too long for the launch argument; only the Agent view that can claim it passes one. */
-type LaunchProps=Omit<Shared,'server'|'disabled'>&{draftOwner?:string}&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
+type LaunchProps=Omit<Shared,'server'|'disabled'>&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
 /** The Agent view's New agent flow: the attached multiplexer, or a new terminal session when there is none (`openTerminal`), an existing or new folder or a new worktree, and an agent that must be chosen. Nothing runs before the reviewed commands are confirmed. */
 export function AgentLaunchFlow({multiplexer,openTerminal,close,...props}:LaunchProps&{close:()=>void}) {
   return <CreateFlow {...props} disabled={false} {...(multiplexer?flowHost(multiplexer):{server:''})} openTerminal={openTerminal} launcher close={close}/>;
@@ -117,7 +116,7 @@ export function HerdrSpaceActions({workspace,open,onOpenChange,...props}:Shared&
 }
 
 
-function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,onCreated,close,agentFirst,multiplexer,openTerminal,launcher,resume,draftOwner}:Shared&{draftOwner?:string;source?:Source;close:()=>void;agentFirst?:boolean;multiplexer?:Multiplexer;openTerminal?:OpenTerminal;launcher?:boolean;/** A launch that is already chosen: the flow starts at its review. */resume?:Request}) {
+function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,onCreated,close,agentFirst,multiplexer,openTerminal,launcher,resume,draftOwner}:Shared&{source?:Source;close:()=>void;agentFirst?:boolean;multiplexer?:Multiplexer;openTerminal?:OpenTerminal;launcher?:boolean;/** A launch that is already chosen: the flow starts at its review. */resume?:Request}) {
   useUi();
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
   const alive=useRef(true);
@@ -142,6 +141,8 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   const [kinds,setKinds]=useState<Load<AgentKind[]>>();
   const [kind,setKind]=useState('');
   const [prompt,setPrompt]=useState('');
+  // A Herdr flow names its session by `server`; tmux and Zellij name theirs by `multiplexer`, and a new terminal has neither.
+  const herdrFlow=!multiplexer && !openTerminal;
   const unclaimed=useDraftHydration()==='ready'&&draftOwner?pendingInitialDrafts(draftOwner):[];
   // A recovered text is discarded from storage once the launch holds it again.
   const recovered=useRef<string|undefined>(undefined);
@@ -216,8 +217,8 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   async function submit(event:FormEvent) {
     event.preventDefault();
     const value=target();
-    // Too long for the argument: tmux starts Claude Code or Codex without it and keeps the whole text as an unsent draft of that pane.
-    const held=!!draftOwner && multiplexer?.kind==='tmux' && deferrable(selected?.kind) && !!selected?.prompt && launchPromptTooLarge(prompt);
+    // Too long for the argument (or, on Herdr, over several lines): tmux or a managed Herdr starts Claude Code or Codex without it and keeps the whole text as an unsent draft of that pane.
+    const held=!!draftOwner && (multiplexer?.kind==='tmux' || herdrFlow) && deferrable(selected?.kind) && !!selected?.prompt && (launchPromptTooLarge(prompt) || herdrFlow && /[\r\n]/.test(prompt));
     const promptIssue:Invalid|undefined=held?(validTerminalDraft(prompt,Infinity)?undefined:'agentLaunchInvalidDraft'):selected?.prompt && !shim
       ? launchPromptTooLarge(prompt)?'agentLaunchPromptTooLong':!validPrompt(prompt,multiline)?(multiline?'agentLaunchInvalidPrompt':'herdrCreateInvalidPrompt'):undefined
       : undefined;
@@ -266,9 +267,11 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
         return;
       }
       const created=result.workspaceId??result.paneId;
-      if(launchKey && !result.failure && result.paneId && draftOwner && agent) {
-        // The new pane's own fresh agent claims the text; nothing is typed or sent from here.
-        adoptDraft(launchKey,paneDraftKey(draftOwner,agent,result.paneId));await flushDrafts();
+      // A tmux pane is named by its id; a Herdr runtime also needs the terminal it reported, or the text stays unclaimed in New agent.
+      const runtime=herdrFlow ? result.paneId && result.terminalId ? herdrRuntimeId(result.paneId,result.terminalId) : undefined : result.paneId;
+      if(launchKey && !result.failure && runtime && draftOwner && agent) {
+        // The new pane's own agent claims the text; nothing is typed or sent from here.
+        adoptDraft(launchKey,paneDraftKey(draftOwner,agent,runtime));await flushDrafts();
       }
       if(!result.failure && created){
         const {target,agent}=review.request;
@@ -285,7 +288,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     {kinds?.state==='failed' && <p className="inline-error" role="alert">{uiErrorText(kinds.cause)}</p>}
     {kinds?.state==='ready' && (!kinds.value.some(item=>item.installed)?<p role="status">{t('herdrCreateNoAgents')}</p>:<>
       <label>{t('herdrCreateAgent')}<select required value={kind} onChange={event=>{setKind(event.target.value);setInvalid(undefined);setArgumentProblem(undefined);setOptions(value=>({...value,yolo:initialOptions(event.target.value).yolo}));}}><option value="">{t('herdrCreateChooseAgent')}</option>{kinds.value.filter(item=>launcher || item.installed).map(item=><option key={item.kind} value={item.kind} disabled={!item.installed}>{item.label} ({item.executable}){item.installed?'':` · ${t('agentLaunchNotInstalled')}`}</option>)}</select></label>
-      {(selected?.prompt || shim) && <label>{t('herdrCreatePrompt')}{multiline?<textarea rows={3} value={prompt} onChange={event=>setPrompt(event.target.value)}/>:<input value={prompt} onChange={event=>setPrompt(event.target.value)}/>}</label>}
+      {(selected?.prompt || shim) && <label>{t('herdrCreatePrompt')}{multiline||herdrFlow&&!!draftOwner?<textarea rows={3} value={prompt} onChange={event=>setPrompt(event.target.value)}/>:<input value={prompt} onChange={event=>setPrompt(event.target.value)}/>}</label>}
       {unclaimed.length>0 && <div className="form-stack"><p className="muted">{t('agentLaunchDraftRecover')}</p>{unclaimed.map(saved=>
         <button key={saved.key} type="button" className="subtle-button" disabled={!!prompt} onClick={()=>{setKind(saved.agent);setOptions(noOptions);setPrompt(saved.text);setInvalid(undefined);recovered.current=saved.key;}}>{agentNames[saved.agent as 'claude'|'codex']}: {saved.text.slice(0,80)}</button>)}</div>}
       {shim && <p className="muted">{t('agentLaunchShimDraft')}</p>}

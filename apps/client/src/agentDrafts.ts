@@ -175,6 +175,8 @@ export const draftKey=(host:string,agent:string,conversation:string)=>JSON.strin
 /** A reviewed launch's unsent first prompt: held under the launch's own id until the launch names its new pane, then under that pane until the pane's own fresh agent claims it. `owner` names the host and the tmux server. */
 export const launchDraftKey=(owner:string,agent:string,id:string)=>JSON.stringify(['initial-launch',owner,agent,id]);
 export const paneDraftKey=(owner:string,agent:string,pane:string)=>JSON.stringify(['initial-pane',owner,agent,pane]);
+/** A managed Herdr launch names its one runtime by the pane it made and the terminal Herdr reported there. */
+export const herdrRuntimeId=(paneId:string,terminalId:string)=>JSON.stringify([paneId,terminalId]);
 
 /** Unclaimed first prompts of this owner, so a launch that failed or lost its reply never strands the text. */
 export function pendingInitialDrafts(owner:string) {
