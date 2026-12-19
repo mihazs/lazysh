@@ -1,0 +1,2 @@
+- write and send the first prompt natively in a fresh agent pane that has not reported yet
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.54.2
