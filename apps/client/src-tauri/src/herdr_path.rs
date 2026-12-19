@@ -4,9 +4,12 @@ use crate::ssh::quote;
 // The official installer defaults to ~/.local/bin. Only admit that fallback on
 // positively identified Unix hosts when the entire path is owner-controlled.
 // A pre-existing PATH command always wins. No renderer value enters this script.
-const SYSTEM: [&str; 3] = [
-    // Bash's `command -v` also names a non-executable file, which would hide the fallback below.
-    "\nfound=$(command -v herdr 2>/dev/null)\ncase $found in /*) [ -x \"$found\" ] || found=;; esac\nif [ -z \"$found\" ]; then\n  candidate=\"$HOME/.local/bin/herdr\"\n",
+/// Defines `herdr_on_path`, which succeeds only for an executable file named `herdr` on the PATH. `command -v` is not
+/// used: bash and dash 0.5.11 (Ubuntu 22.04) name a non-executable file and stop at it, hiding a later executable one.
+const ON_PATH: &str = "\nherdr_on_path() (\n  IFS=:; set -f\n  for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/herdr\" ] && [ -x \"$d/herdr\" ] && exit 0; done\n  exit 1\n)\n";
+const SYSTEM: [&str; 4] = [
+    ON_PATH,
+    "if ! herdr_on_path; then\n  candidate=\"$HOME/.local/bin/herdr\"\n",
     OWNED,
     "  if [ \"$candidate_ok\" = 1 ]; then PATH=\"${PATH:+$PATH:}$HOME/.local/bin\"; export PATH; fi\nfi\n",
 ];

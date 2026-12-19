@@ -212,10 +212,10 @@ impl Operation {
     }
 }
 /// Prints `present` when the host has a Herdr of its own or a managed one, else `absent`. A PATH entry counts only when
-/// it is executable: bash's `command -v` also names a non-executable file, a shell-dependent answer.
+/// it is executable; `herdr_path::with_path` defines `herdr_on_path` for that (`command -v` names non-executable files).
 fn presence(unix: &resolve::Unix) -> String {
     format!(
-        "p=$(command -v herdr 2>/dev/null); if {{ [ -n \"$p\" ] && [ -x \"$p\" ]; }} || test -e {} || test -e \"$HOME/{}\"; then printf present; else printf absent; fi",
+        "if herdr_on_path || test -e {} || test -e \"$HOME/{}\"; then printf present; else printf absent; fi",
         ssh::quote(&unix.herdr()),
         crate::herdr_path::MANAGED_EXECUTABLE
     )
@@ -311,6 +311,15 @@ mod tests {
         assert_eq!(probed(home.path()), "absent");
         std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(probed(home.path()), "present");
+        std::fs::remove_file(&herdr).unwrap();
+        // A non-executable one ahead on the PATH must not hide the owner-controlled default (dash 0.5.11 stops at it).
+        std::fs::write(&herdr, "#!/bin/sh\n").unwrap();
+        let owned = home.path().join(".local/bin/herdr");
+        std::fs::create_dir_all(owned.parent().unwrap()).unwrap();
+        std::fs::write(&owned, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&owned, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(probed(home.path()), "present");
+        std::fs::remove_dir_all(home.path().join(".local")).unwrap();
         std::fs::remove_file(&herdr).unwrap();
         let managed = home.path().join("data/lazysh/herdr/herdr");
         std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
