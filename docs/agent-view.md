@@ -798,9 +798,18 @@ The dialog asks for, in this order:
    host selectable and the others marked "not installed". An optional initial prompt appears for
    Claude Code and Codex, the agents that take one; under tmux and Zellij it may span lines.
    The initial launch argument is bounded to 2,000 UTF-8 bytes by the native plan.
-   The editor no longer clips longer text: review reports the limit and leaves the complete
-   text in the field, with no host launch request. Durable handoff of an arbitrary-size
-   initial draft to its verified new conversation is tracked by #4632.
+   The editor never clips longer text. On a tmux this view can type into, a Claude Code or Codex
+   prompt beyond that limit is not an argument at all: review shows the launch without it, and
+   confirming first commits the complete text to this device's draft storage (a refusal starts
+   nothing), then starts the agent as the pane's own process with no prompt. The reply names the
+   new pane, and the text is kept for that pane alone. When the view sees that pane as the exact
+   fresh process of `claude` or `codex` (the pane's own pid, see the fresh native composer above),
+   the text moves once into that process's empty editor, never over a draft it already has. It is
+   never typed or sent by the launch: the first Send uses the same guarded streaming path as any
+   other long prompt, after any trust or login dialog is answered. A launch whose reply is lost
+   is never repeated from the same review, and any text not yet claimed is listed in New agent to
+   start again. Herdr, Zellij, new terminals and rmux keep the review message, because they have no
+   verified fresh-pane claim yet (remaining under #4632).
 2. **Where it runs.** **An existing folder** (typed, a known folder, or browsed over SFTP; a folder that
    does not exist stops the launch before anything starts), **A new folder** (created with its
    parents by `mkdir -p`; the path must be absolute without `.` or `..`) or **A new Git worktree**

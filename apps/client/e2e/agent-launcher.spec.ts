@@ -8,9 +8,9 @@ declare global {interface Window {agentLauncher:ReturnType<typeof mountAgentLaun
 // spec holds is the screen: the request each choice sends, the plan it shows before anything runs, the single
 // confirmation, and that the new agent is followed in the Agent view while the terminal stays one tap away.
 // The words of the real plans are asserted against real tmux, Zellij and Herdr by `herdr_create` in the cargo tests.
-const mount=async(page:Page,kind:Kind)=>{
+const mount=async(page:Page,kind:Kind,input=false)=>{
   await openLocalizedApp(page,'en');
-  await page.evaluate(async kind=>{const{mountAgentLauncher}=await import('/e2e/fixtures/AgentLauncherHarness.tsx');window.agentLauncher=mountAgentLauncher(kind);},kind);
+  await page.evaluate(async ([kind,input])=>{const{mountAgentLauncher}=await import('/e2e/fixtures/AgentLauncherHarness.tsx');window.agentLauncher=mountAgentLauncher(kind as Kind,input as boolean);},[kind,input] as const);
   await expect(page.getByRole('region',{name:'Agent view'})).toBeVisible();
 };
 const calls=(page:Page,command:string)=>page.evaluate(command=>window.agentLauncher.calls.filter(call=>call.command===command).map(call=>call.args),command);
@@ -322,4 +322,26 @@ for(const kind of ['tmux','herdr'] as const)test(`${kind}: an oversized initial 
   await expect(dialog.getByRole('alert')).toHaveText('The initial launch argument can carry up to 2,000 UTF-8 bytes. Your full text is still in this editor.');
   await expect(field).toHaveValue(text);
   expect(await calls(page,kind==='tmux'?'multiplexer_launch_plan':'herdr_workspace_plan')).toEqual([]);
+});
+
+test('tmux: a first prompt beyond the launch argument starts the agent without it and keeps every character for the new pane',async({page})=>{
+  await mount(page,'tmux',true);
+  const dialog=await fillCodexInFolder(page);
+  const field=dialog.getByRole('textbox',{name:'Initial prompt (optional)'});
+  const text='line 😀 ünï\n'.repeat(5000);
+  await field.fill(text);
+  await dialog.getByRole('button',{name:'Review commands'}).click();
+  await expect(dialog.getByText(/Nothing is sent until you press Send there/)).toBeVisible();
+  await fitsWidth(page);
+  const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/) as unknown as string}};
+  expect(await calls(page,'multiplexer_launch_plan')).toEqual([{multiplexer:{kind:'tmux',name:'work'},request}]);
+  expect(await commands(dialog)).toEqual(expect.not.arrayContaining([expect.stringContaining('line')]));
+  expect(await calls(page,'multiplexer_launch')).toEqual([]);
+  await dialog.getByRole('button',{name:'Create and start agent'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await calls(page,'multiplexer_launch')).toEqual([{sessionId:'launcher-host',multiplexer:{kind:'tmux',name:'work'},request}]);
+  // The whole text is committed for the pane the launch named, and nothing was typed into any pane.
+  const held=await page.evaluate(async()=>{const drafts=await import('/src/agentDrafts.ts');return drafts.readDraft(drafts.paneDraftKey(JSON.stringify(['launcher-host','tmux:default']),'codex','%7'))?.text;});
+  expect(held===text).toBe(true);
+  expect((await calls(page,'tmux_chat')).filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
 });

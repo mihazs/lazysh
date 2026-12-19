@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {openAgentView} from './fixtures/agentViewHost';
+import {openAgentView,restoreAgentView} from './fixtures/agentViewHost';
 
 test.describe.configure({timeout:60000});
 const fresh={pid:4242};
@@ -43,4 +43,38 @@ test('gives a replaced process of the same pane an empty editor, not the draft o
   await expect(field).toHaveValue('',{timeout:15000});
   await expect(view.getByRole('button',{name:'Send to the agent'})).toBeDisabled();
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
+// The text a launch kept for its new pane: larger than any launch argument, with Unicode and line breaks.
+const kept='initial prompt 😀 ünï\nsecond line\n'.repeat(3000);
+const owner=JSON.stringify(['fixture','tmux:default']);
+const seedFor=(pane:string)=>async(page:import('@playwright/test').Page)=>page.addInitScript(({key,text})=>{
+  if(sessionStorage.getItem('seeded'))return;
+  sessionStorage.setItem('seeded','1');
+  localStorage.setItem('lazysh.agentDrafts.v1',JSON.stringify({[key]:{text,attachments:[],at:Date.now()}}));
+},{key:JSON.stringify(['initial-pane',owner,'claude',pane]),text:kept});
+
+test('shows the whole first prompt its launch kept for this pane, keeps it across a reload and sends it only on Send',async({page})=>{
+  await seedFor('%3')(page);
+  const view=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  await expect.poll(async()=>(await field.inputValue()).length,{timeout:15000}).toBe(kept.length);
+  expect(await field.inputValue()===kept).toBe(true);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  expect(await page.evaluate(inputKinds)).toEqual([]);
+  await page.reload();await restoreAgentView(page);
+  await expect.poll(async()=>(await field.inputValue()).length,{timeout:15000}).toBe(kept.length);
+  expect(await field.inputValue()===kept).toBe(true);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted.length),{timeout:30000}).toBe(1);
+  expect(await page.evaluate(text=>window.agentViewDesign.submitted[0]===text,kept)).toBe(true);
+});
+
+test('leaves a first prompt kept for another pane out of this pane\'s editor',async({page})=>{
+  await seedFor('%9')(page);
+  const view=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+  await expect(view.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('');
+  expect(await page.evaluate(inputKinds)).toEqual([]);
 });
