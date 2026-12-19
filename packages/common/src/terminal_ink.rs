@@ -17,6 +17,8 @@ pub struct HostScreen {
     pub inverse_cells: Option<Vec<(usize, usize)>>,
     /// Red/cyan foreground per character, retained only for guarded editor proofs.
     pub colors: Vec<String>,
+    /// Per character: `r` where reverse video (SGR 7) is on, a space otherwise; trailing blanks trimmed. Codex marks its selected rewind prompt this way (#4601).
+    pub reverse: Vec<String>,
 }
 
 impl HostScreen {
@@ -25,6 +27,7 @@ impl HostScreen {
     pub fn parse(output: &str) -> Self {
         let (mut faint, mut inverse, mut color) = (false, false, 't');
         let mut colors = Vec::new();
+        let mut reverse = Vec::new();
         let mut inverse_cells = Vec::new();
         let mut complete = !output.is_empty() && output.lines().count() <= SCREEN_ROWS;
         let (rows, ink) = output
@@ -33,7 +36,7 @@ impl HostScreen {
             .enumerate()
             .map(|(y, line)| {
                 let (mut text, mut ink, mut width) = (String::new(), String::new(), 0);
-                let mut colored = String::new();
+                let (mut colored, mut reversed) = (String::new(), String::new());
                 let mut chars = line.chars().peekable();
                 while let Some(c) = chars.next() {
                     if c == '\u{1b}' {
@@ -79,6 +82,7 @@ impl HostScreen {
                     let c = if c.is_control() { ' ' } else { c };
                     text.push(c);
                     colored.push(if c.is_whitespace() { ' ' } else { color });
+                    reversed.push(if inverse { 'r' } else { ' ' });
                     ink.push(match (c.is_whitespace(), faint) {
                         (true, _) => ' ',
                         (false, true) => 'f',
@@ -87,6 +91,7 @@ impl HostScreen {
                 }
                 ink.truncate(ink.trim_end().len());
                 colors.push(colored.trim_end().into());
+                reverse.push(reversed.trim_end().into());
                 (text, ink)
             })
             .unzip();
@@ -95,6 +100,7 @@ impl HostScreen {
             ink,
             inverse_cells: complete.then_some(inverse_cells),
             colors,
+            reverse,
         }
     }
 }
@@ -204,6 +210,15 @@ mod tests {
             HostScreen::parse("x\u{1b}]8;;truncated").inverse_cells,
             None
         );
+    }
+
+    #[test]
+    fn reverse_selection_is_independent_of_faint_and_color_parameters() {
+        let screen =
+            HostScreen::parse("\x1b[38;5;7mA\x1b[2;7mB C\x1b[22mD\x1b[27mE\x1b[7mF\x1b[0mG");
+        assert_eq!(screen.rows, ["AB CDEFG"]);
+        assert_eq!(screen.ink, ["tf ftttt"]);
+        assert_eq!(screen.reverse, [" rrrr r"]);
     }
 
     #[test]

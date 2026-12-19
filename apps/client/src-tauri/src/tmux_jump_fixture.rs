@@ -2862,6 +2862,11 @@ async fn real_tmux_chat_original_display_namespace_bytes_and_retirement() {
 #[tokio::test]
 #[ignore = "requires owned OpenSSH and tmux 3.4+; native rewind cancellation"]
 async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
+    rewind_does_not_reach_a_replaced_program(false).await;
+    rewind_does_not_reach_a_replaced_program(true).await;
+}
+
+async fn rewind_does_not_reach_a_replaced_program(replace_during_confirm: bool) {
     use serde_json::json;
     let f = Fixture::new().await;
     let servers = NamedServers {
@@ -2948,11 +2953,44 @@ async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
     )
     .await;
     chat_fixture_rejected(&app, &lease, &child, cancel(2), &output, b"\x1b").await;
-    paint(&servers, &tty, &seen).await;
+    let transcript = ["› Recorded prompt one", "› Recorded prompt two", seen[2]];
+    let styled = [
+        "› \x1b[7mRecorded prompt one\x1b[0m",
+        transcript[1],
+        transcript[2],
+    ];
+    paint(&servers, &tty, &styled).await;
+    let confirm = |operation, expected| {
+        json!({
+            "kind":"input", "receipt":bound["receipt"], "source":source, "operation":operation,
+            "input":{"kind":"rewind","key":"confirm","seen":transcript,"expected":expected}
+        })
+    };
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &child,
+        confirm(2, "Recorded prompt two"),
+        &output,
+        b"\x1b",
+    )
+    .await;
+    let delivered = chat_fixture_call(&app, &lease, &child, confirm(2, "Recorded prompt one"))
+        .await
+        .unwrap();
+    assert_eq!(delivered, json!({"kind":"delivered","nextOperation":3}));
+    chat_fixture_bytes(&output, b"\x1b\r").await;
+    let action = if replace_during_confirm {
+        paint(&servers, &tty, &styled).await;
+        confirm(3, "Recorded prompt one")
+    } else {
+        paint(&servers, &tty, &seen).await;
+        cancel(3)
+    };
     let native = state.session(&child).await.unwrap();
     let binding = native.bindings.tmux.lock().unwrap().clone().unwrap();
     let (release, pending) = binding
-        .fixture_held_input(&lease, native.cancel.subscribe(), cancel(2))
+        .fixture_held_input(&lease, native.cancel.subscribe(), action)
         .await;
     let replacement = f.dir.path().join("replacement");
     servers.direct(
@@ -2984,7 +3022,7 @@ async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
     .await
     .unwrap();
     release_refused_input(release, pending, &replacement).await;
-    chat_fixture_bytes(&output, b"\x1b").await;
+    chat_fixture_bytes(&output, b"\x1b\r").await;
     disconnect(app.state(), child).await.unwrap();
 }
 
