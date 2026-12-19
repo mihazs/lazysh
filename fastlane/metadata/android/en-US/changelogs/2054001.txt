@@ -1,0 +1,2 @@
+- keep managed Herdr from interrupting long native Sends with a background check
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.54.1
