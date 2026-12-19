@@ -38,6 +38,9 @@ pub struct SetupArgs {
 }
 #[derive(Args)]
 pub struct UninstallArgs {
+    /// Also delete the companion and its leftovers from the managed directory, once everything else is removed.
+    #[arg(long)]
+    pub purge: bool,
     /// Print the machine-readable report the app reads.
     #[arg(long)]
     pub json: bool,
@@ -330,7 +333,7 @@ pub fn repair_after_update(directory: &Path) {
 }
 
 /// Remove exactly the recorded items. What fails stays recorded, so a second run finishes it.
-pub fn uninstall() -> Result<Value> {
+pub fn uninstall(purge: bool) -> Result<Value> {
     let directory = crate::state_directory()?;
     let mut record = Record::load(&directory)?;
     let (shim, mut complete) = if record.shim {
@@ -365,6 +368,14 @@ pub fn uninstall() -> Result<Value> {
     );
     value["complete"] = json!(complete);
     record.store(&directory)?;
+    // Only a removal that ended as asked deletes the companion, so a failed one can still be finished by it.
+    if purge && complete {
+        let purged = crate::installation::purge().is_ok();
+        value["complete"] = json!(purged);
+        value["purged"] = json!(purged);
+    } else if purge {
+        value["purged"] = json!(false);
+    }
     Ok(value)
 }
 

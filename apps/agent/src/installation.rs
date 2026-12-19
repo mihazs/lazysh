@@ -40,6 +40,19 @@ pub fn run(command: Command) -> Result<Value> {
     }
 }
 
+/// Deletes what lazysh itself put in the managed namespace (`<user data>/lazysh/companion`): the companion, its kept
+/// previous copy, update leftovers and the lock; then the directory when that leaves it empty. Anything else in it stays.
+pub fn purge() -> Result<Value> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        unix::purge()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Err(Error::Installation("windowsInstallerUnsupported"))
+    }
+}
+
 /// The managed namespace on Windows, admitted by owner, DACL and reparse point before it is reported or used.
 #[cfg(windows)]
 mod windows {
@@ -282,6 +295,33 @@ mod unix {
         value["supported"] = json!(true);
         value["planSha256"] = json!(plan_hash(plan)?);
         Ok(value)
+    }
+    /// Names this module and the updater create in the namespace; nothing else is ever deleted.
+    fn owned(name: &str) -> bool {
+        [NAME, crate::update::store::PREVIOUS].contains(&name)
+            || name.starts_with(".update-")
+            || name.starts_with(".previous-")
+    }
+    pub(super) fn purge() -> Result<Value> {
+        let destination = destination()?;
+        let parent = destination.parent().unwrap();
+        if !parent.try_exists()? {
+            return Ok(json!({"removed": 0, "directoryRemoved": false}));
+        }
+        let directory = Directory::open(parent)?;
+        let held = lock(&directory)?;
+        directory.check()?;
+        let mut removed = 0;
+        for entry in fs::read_dir(parent)? {
+            if let Some(name) = entry?.file_name().to_str().filter(|name| owned(name)) {
+                directory.remove(name, false)?;
+                removed += 1;
+            }
+        }
+        // The lock file goes last, under its own lock.
+        directory.remove("installation.lock", false)?;
+        drop(held);
+        Ok(json!({"removed": removed, "directoryRemoved": fs::remove_dir(parent).is_ok()}))
     }
     pub(super) fn run(command: Command) -> Result<Value> {
         if let Command::Install { expected_plan } = &command {

@@ -5,6 +5,7 @@ import {cycleFocus, focusableWithin} from './focus';
 import {announceAuthHint, onAuthHint, type AuthHint} from './authHints';
 import {signIn} from './authSignIn';
 import {AuthSignInSettings} from './AuthSignInSettings';
+import {useRepairAfterCompanionUpdate} from './hostSetupRepair';
 import {setHostAuthChoice,useAuthPolicy} from './authPolicy';
 import {browserWatches} from './browserWatch';
 import {SideMenuChoices} from './SideMenuChoices';
@@ -1453,6 +1454,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const authPolicy = useAuthPolicy();
   useEffect(() => browserWatches.sync(sessions.filter(session => !session.disposed).map(session => ({id: session.id, hostId: session.hostId, hostName: hostsRef.current.find(host => host.id === session.hostId)?.name ?? session.destination, connected: session.connected, ...session.local ? {local: true as const} : {}}))), [sessions, authPolicy]);
   useEffect(() => () => browserWatches.stopAll(), []);
+  useRepairAfterCompanionUpdate();
   const [reportedHistory,setReportedHistory]=useState<ReportedHistorySource>();
   const currentView = useRef({activeId,view});
   currentView.current = {activeId,view};
