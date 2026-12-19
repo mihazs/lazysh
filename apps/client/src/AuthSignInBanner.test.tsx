@@ -276,14 +276,16 @@ const shimReport = {status: 'report' as const, schemaVersion: 1 as const, action
 it('settings enable the shim from the app and say to restart the shell, with no command to type', async () => {
   const status = vi.spyOn(api, 'browserShimStatus').mockResolvedValue({installed: false, attached: false});
   vi.spyOn(api, 'startBrowserWatch').mockResolvedValue('watch');
-  const setup = vi.spyOn(api, 'companionSetup').mockResolvedValue(shimReport);
+  // The host-setup group reads the host with a check; only the apply calls are the shim's.
+  const setup = vi.spyOn(api, 'companionSetup').mockImplementation(async (_id, request) => request.action === 'check' ? {status: 'companionTooOld'} : shimReport);
+  const applied = () => setup.mock.calls.filter(([, request]) => request.action === 'apply');
   const install = vi.spyOn(api, 'installCompanion');
   render(<AuthSignInSettings hosts={[]} session={{id: 'session-1', hostName: 'Build box'}}/>);
   await screen.findByText('Not enabled on Build box.');
   status.mockResolvedValue({installed: true, attached: false});
   fireEvent.click(screen.getByRole('button', {name: 'Enable'}));
   expect(await screen.findByText('Restart your shell on Build box to apply it.')).toBeTruthy();
-  expect(setup).toHaveBeenCalledExactlyOnceWith('session-1', {action: 'apply', shim: true});
+  expect(applied()).toEqual([['session-1', {action: 'apply', shim: true}]]);
   expect(install).not.toHaveBeenCalled();
   expect(await screen.findByText(/Enabled on Build box/)).toBeTruthy();
   expect(screen.getByRole('button', {name: 'Repair'})).toBeTruthy();
@@ -293,12 +295,12 @@ it('settings install the companion first when the host has none, and show why a 
   vi.spyOn(api, 'browserShimStatus').mockResolvedValue(null);
   vi.spyOn(api, 'startBrowserWatch').mockResolvedValue('watch');
   const install = vi.spyOn(api, 'installCompanion').mockRejectedValue({kind: 'companion_host_network'});
-  const setup = vi.spyOn(api, 'companionSetup');
+  const setup = vi.spyOn(api, 'companionSetup').mockResolvedValue({status: 'companionTooOld'});
   render(<AuthSignInSettings hosts={[]} session={{id: 'session-1', hostName: 'Build box'}}/>);
   fireEvent.click(await screen.findByRole('button', {name: 'Set up this host'}));
   expect((await screen.findByRole('alert')).textContent).toMatch(/download/i);
   expect(install).toHaveBeenCalledOnce();
-  expect(setup).not.toHaveBeenCalled();
+  expect(setup.mock.calls.filter(([, request]) => request.action === 'apply')).toEqual([]);
 });
 
 it('settings say whether this device receives the host\'s requests, and offer to take them back', async () => {

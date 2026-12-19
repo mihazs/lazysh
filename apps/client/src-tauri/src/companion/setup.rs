@@ -27,6 +27,12 @@ pub enum Request {
     },
     /// Re-applies only what the record names and went stale.
     Repair {},
+    /// Removes the shim and the recorded hooks and forgets the opt-in; `purge` then also deletes the companion's
+    /// own managed directory, which the user confirmed separately.
+    Uninstall {
+        #[serde(default)]
+        purge: bool,
+    },
 }
 impl Request {
     /// The one command line and the `action` its report must carry.
@@ -34,6 +40,13 @@ impl Request {
         Ok(match self {
             Self::Check {} => ("lazysh-agent setup --check --json".into(), "check"),
             Self::Repair {} => ("lazysh-agent setup --repair --json".into(), "repair"),
+            Self::Uninstall { purge } => (
+                format!(
+                    "lazysh-agent uninstall --json{}",
+                    if *purge { " --purge" } else { "" }
+                ),
+                "uninstall",
+            ),
             Self::Apply { shim, hooks } => {
                 let mut names: Vec<&str> = hooks.iter().map(|agent| agent.name()).collect();
                 names.sort_unstable();
@@ -137,6 +150,9 @@ pub struct Report {
     complete: bool,
     recorded: Recorded,
     items: Items,
+    /// Only an `uninstall --purge` says whether the managed directory was deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    purged: Option<bool>,
 }
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -264,11 +280,21 @@ mod tests {
             line(json!({"action": "apply", "shim": true, "hooks": ["claude"]})),
             "lazysh-agent setup --apply --json --shim --hooks claude"
         );
+        assert_eq!(
+            line(json!({"action": "uninstall"})),
+            "lazysh-agent uninstall --json"
+        );
+        assert_eq!(
+            line(json!({"action": "uninstall", "purge": true})),
+            "lazysh-agent uninstall --json --purge"
+        );
     }
     #[test]
     fn a_request_outside_the_closed_set_is_refused() {
         for value in [
-            json!({"action": "uninstall"}),
+            json!({"action": "uninstall", "purge": "yes"}),
+            json!({"action": "uninstall", "hooks": ["claude"]}),
+            json!({"action": "check", "purge": true}),
             json!({"action": "check", "shim": true}),
             json!({"action": "apply", "hooks": ["claude; id"]}),
             json!({"action": "apply", "agent": "claude"}),
@@ -301,6 +327,21 @@ mod tests {
                 }
             })
         );
+    }
+    #[test]
+    fn a_purged_removal_says_so_and_nothing_else_may_add_fields() {
+        let mut value = report("uninstall");
+        value["purged"] = json!(true);
+        let shown = serde_json::to_value(parsed(&value, "uninstall").unwrap()).unwrap();
+        assert_eq!(shown["purged"], true);
+        assert!(
+            serde_json::to_value(parsed(&report("check"), "check").unwrap())
+                .unwrap()
+                .get("purged")
+                .is_none()
+        );
+        value["purged"] = json!("yes");
+        assert!(parsed(&value, "uninstall").is_err());
     }
     #[test]
     fn a_run_that_left_the_shim_alone_has_no_shim_item() {

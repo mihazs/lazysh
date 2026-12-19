@@ -25,7 +25,7 @@ pub(crate) mod state;
 // Descriptor-relative operations on Linux and macOS; plain paths on Windows. Under test the path
 // version also runs on Unix, where its logic can be exercised without a Windows host.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-mod store;
+pub(crate) mod store;
 #[cfg(any(windows, test))]
 #[path = "store_windows.rs"]
 #[cfg_attr(not(windows), allow(dead_code))]
