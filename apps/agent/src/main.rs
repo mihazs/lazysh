@@ -669,7 +669,10 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             return print_setup(&report, arguments.json);
         }
         Command::Uninstall(arguments) => {
-            return print_setup(&lazysh_agent::setup::uninstall()?, arguments.json);
+            return print_setup(
+                &lazysh_agent::setup::uninstall(arguments.purge)?,
+                arguments.json,
+            );
         }
         Command::HerdrFocusPane { session, pane } => {
             Some(lazysh_agent::herdr::focus_pane(&session, &pane)?)

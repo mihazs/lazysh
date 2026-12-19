@@ -250,11 +250,19 @@ async fn verify_setup(app: &App, id: &str, directory: &Path) {
         (repaired["complete"].clone(), shim(&repaired)),
         (true.into(), "installed".into())
     );
-    let removed =
-        crate::companion::exec(&session, "lazysh-agent uninstall --json".into(), &lease).await;
-    assert!(removed.is_ok(), "{removed:?}");
+    let removed = setup(serde_json::json!({"action": "uninstall"})).await;
     assert_eq!(
-        setup(serde_json::json!({"action": "check"})).await["recorded"]["shim"],
-        false
+        (
+            removed["complete"].clone(),
+            shim(&removed),
+            removed.get("purged")
+        ),
+        (true.into(), "absent".into(), None),
+        "{removed}"
+    );
+    let after = setup(serde_json::json!({"action": "check"})).await;
+    assert_eq!(
+        (after["recorded"]["shim"].clone(), shim(&after)),
+        (false.into(), "absent".into())
     );
 }

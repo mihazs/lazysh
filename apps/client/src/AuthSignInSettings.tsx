@@ -8,6 +8,7 @@ import {browserWatches, useBrowserWatchStates, type WatchState} from './browserW
 import {companionInstallError} from './CompanionInstallPanel';
 import {setUpHost} from './hostSetupFlow';
 import {uiErrorText, type UiErrorCause} from './i18n/localError';
+import HostSetupSection from './HostSetupSection';
 
 const choiceKeys = {ask: 'authChoiceAsk', always: 'authChoiceAlways', never: 'authChoiceNever'} as const satisfies Record<AuthChoice, UiKey>;
 /** The target stores Ask for this device and Always for the Host browser, and has no Never (see `AuthPolicyKind`). */
@@ -91,6 +92,7 @@ export function AuthSignInSettings({hosts, session}: {hosts: readonly {id: strin
     </Fragment>)}
     <h3 className="settings-group-title">{t('authShimTitle')}</h3>
     <ShimState session={session}/>
+    <HostSetupSection session={session}/>
     <h3 className="settings-group-title">{t('authAuditTitle')}</h3>
     <p>{t('authAuditPrivacy')}</p>
     {audit.blocked > 0 && <p>{t('authAuditBlocked', {count: audit.blocked})}</p>}
