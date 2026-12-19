@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {act,cleanup,configure,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {invoke} from '@tauri-apps/api/core';
 import AgentComposer from './AgentComposer';
@@ -1951,4 +1951,80 @@ it('keeps a clipped long Claude draft in the native composer without writing any
   type(draft);
   expect(await screen.findByText(t('agentMirrorUnverified'))).toBeTruthy();
   expect(box().value).toBe(draft);expect(inputs()).toEqual([]);
+});
+
+describe('a fresh pane that has reported nothing',()=>{
+  const pid=4242,freshOf=(agent:'claude'|'codex',panePid=pid)=>({agent,path:'',fresh:{paneId:'%3',panePid}});
+  const rule='─'.repeat(100),codexEmpty=['',rule,'› Ask Codex to do anything',rule,'  gpt-5.4 default · /owned'];
+  const baseline={latest:true,prompts:[],messageIds:[],queued:[]};
+  const kinds=()=>inputs().map(action=>(action.input as {kind:string}).kind);
+
+  it.each([['claude',claudeBox('')],['codex',codexEmpty]] as const)('stages and commits one first %s prompt from the exact empty editor, naming the pane process',async(agent,rows)=>{
+    const pane=paneScreen(rows,undefined,{x:2,y:2}),draft='Explain this repository\nand its tests';
+    streamReply('a'.repeat(64));
+    mount({conversation:freshOf(agent),screen:pane.source,promptDigests:baseline,stage:false});
+    await waitFor(()=>expect(actions().find(action=>action.kind==='bind')).toMatchObject({source:{agent,path:'',view:'fresh',inlineImages:false,panePid:pid}}));
+    await sendTyped(draft);
+    await waitFor(()=>expect(kinds().at(-1)).toBe('commit_prompt'));
+    expect(kinds()).not.toContain('send');
+    expect(inputs().filter(action=>(action.input as {kind:string}).kind==='stage_prompt').map(action=>(action.input as {text:string}).text).join('')).toBe(draft);
+    expect(inputs().every(action=>JSON.stringify((action as unknown as {source:unknown}).source)===JSON.stringify({agent,path:'',view:'fresh',inlineImages:false,panePid:pid}))).toBe(true);
+    // The first prompt is the only one: nothing more is sent from this pane process, and the draft stays until the conversation echoes it.
+    await settled();
+    type('A second prompt');
+    expect(sendButton().disabled).toBe(true);
+    expect(kinds().filter(kind=>kind==='commit_prompt')).toHaveLength(1);
+  });
+
+  it('refuses to send while the editor holds text or a dialog, and writes nothing',async()=>{
+    const pane=paneScreen(claudeBox('typed in the terminal'),undefined,{x:2,y:2});
+    streamReply('a'.repeat(64));
+    mount({conversation:freshOf('claude'),screen:pane.source,promptDigests:baseline,stage:false});
+    await waitFor(()=>expect(actions().some(action=>action.kind==='bind')).toBe(true));
+    await sendTyped('First prompt');
+    await settled();
+    expect(inputs()).toEqual([]);
+    expect(box().value).toBe('First prompt');
+    pane.show(['','Do you trust the files in this folder?','','❯ 1. Yes, proceed','  2. No, exit']);
+    fireEvent.click(sendButton());
+    await settled();
+    expect(inputs()).toEqual([]);
+  });
+
+  it('keeps the draft of one process and gives another process of the same pane an empty editor',async()=>{
+    const pane=paneScreen(claudeBox(''),undefined,{x:2,y:2});
+    const first=mount({conversation:freshOf('claude'),screen:pane.source,promptDigests:baseline,stage:false});
+    type('Held for the first process');
+    act(flushDrafts);
+    first.view.unmount();
+    mount({conversation:freshOf('claude',pid+1),screen:pane.source,promptDigests:baseline,stage:false});
+    expect(box().value).toBe('');
+    cleanup();
+    mount({conversation:freshOf('claude'),screen:pane.source,promptDigests:baseline,stage:false});
+    expect(box().value).toBe('Held for the first process');
+  });
+
+  it('does not write to a pane whose host refuses the process id, and may be tried again once nothing was written',async()=>{
+    const pane=paneScreen(claudeBox(''),undefined,{x:2,y:2});
+    let refuse=true;
+    streamReply('a'.repeat(64));
+    const prior=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command,args)=>{
+      const action=(args as {action:{kind:string;input?:{kind:string}}}).action;
+      if(refuse&&action.input?.kind==='stage_prompt')return Promise.reject({kind:'tmux_chat_stale'});
+      return prior(command,args);
+    });
+    mount({conversation:freshOf('claude'),screen:pane.source,promptDigests:baseline,stage:false});
+    await waitFor(()=>expect(actions().some(action=>action.kind==='bind')).toBe(true));
+    await sendTyped('First prompt');
+    await waitFor(()=>expect(kinds()).toEqual(['stage_prompt']));
+    expect(kinds()).not.toContain('commit_prompt');
+    refuse=false;
+    // The refusal retired the host's authority: only a new bind, which proves the process id again, takes the prompt.
+    fireEvent.click(await screen.findByRole('button',{name:t('agentReceiptInputReconnect')}));
+    await waitFor(()=>expect(actions().filter(action=>action.kind==='bind')).toHaveLength(2));
+    await waitFor(()=>expect(sendButton().disabled).toBe(false));
+    fireEvent.click(sendButton());
+    await waitFor(()=>expect(kinds()).toContain('commit_prompt'));
+  });
 });

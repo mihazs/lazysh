@@ -56,7 +56,8 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 
 function streamIdentity(source:TerminalSource|undefined,reference:boolean,proof:ComposerProof|undefined,destination:TerminalDestination|undefined):StreamIdentity|undefined {
   if(!source || !destination)return;
-  const base={path:source.path,reference};
+  // A fresh pane has no file: the process id of the pane is the part of the identity a retained transfer is compared with.
+  const base={path:source.view==='fresh'?`fresh:${source.panePid}`:source.path,reference};
   if(proof?.kind==='herdr'&&(source.agent==='claude'||source.agent==='codex')&&'pane' in destination&&destination.pane===proof.pane&&destination.terminal===proof.terminal&&destination.promptRuntime){
     const {workspace,tab,pane,terminal,runtimeGeneration,promptRuntime}=destination;
     return {...base,agent:source.agent,herdr:{workspace,tab,pane,terminal,runtimeGeneration,promptRuntime}};
@@ -108,11 +109,16 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
 }) {
   useUi();
   // The agent's own session names the conversation, so a transcript that moves to a new file keeps its draft.
-  const key=JSON.stringify([sessionId,conversation.agent,conversation.report?.sessionId??conversation.path]);
+  // A fresh pane has no report or file: its process names it, so another process of the same pane never inherits the draft.
+  const fresh=conversation.fresh;
+  const name=fresh?`fresh:${fresh.paneId}:${fresh.panePid}`:conversation.report?.sessionId??conversation.path;
+  const key=JSON.stringify([sessionId,conversation.agent,name]);
   // The stored draft is named without the live session, so it survives a reload and a reconnect.
-  const stored=draftKey(hostId,conversation.agent,conversation.report?.sessionId??conversation.path);
+  const stored=draftKey(hostId,conversation.agent,name);
   const startup=!!conversation.startup;
-  const startupKey=startup?JSON.stringify([key,conversation.path,conversation.startup]):undefined;
+  // A reported startup and a fresh pane each take one first prompt: nothing else of a followed conversation is offered.
+  const first=startup||!!fresh;
+  const startupKey=first?JSON.stringify([key,conversation.path,conversation.startup,fresh]):undefined;
   const [firstAttempt,setFirstAttempt]=useState<string>();
   const [draft,setDraft]=useState(()=>readDraft(stored)?.text??'');
   const storageFailed=useDraftStorageFailure();
@@ -177,9 +183,10 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
   const source=useMemo<TerminalSource|undefined>(()=>{
-    const value={agent:conversation.agent,path:conversation.path,view:'conversation' as const,inlineImages:false,...(conversation.transcriptSessionId?{transcriptSessionId:conversation.transcriptSessionId}:{}),...(startup?{startup:true}:{})};
+    const value=fresh?{agent:conversation.agent,path:'',view:'fresh' as const,inlineImages:false,panePid:fresh.panePid}
+      :{agent:conversation.agent,path:conversation.path,view:'conversation' as const,inlineImages:false,...(conversation.transcriptSessionId?{transcriptSessionId:conversation.transcriptSessionId}:{}),...(startup?{startup:true}:{})};
     return validTerminalSource(value)?Object.freeze(value):undefined;
-  },[conversation.agent,conversation.path,conversation.transcriptSessionId,startup]);
+  },[conversation.agent,conversation.path,conversation.transcriptSessionId,startup,fresh?.panePid]);
   // The Herdr and Zellij commands know Claude Code and Codex only; any other agent never reaches them.
   const guarded=conversation.agent==='claude'||conversation.agent==='codex' ? conversation.agent : undefined;
   const automatic=!!proof && !!labels && proof.kind===labels.backend;
@@ -208,9 +215,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // Agent to TUI goes through the guarded keys and paste of tmux, or the pane-checked commands of Zellij and of Herdr's own agent input, for the text the agent
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
-  const boxWriter=useMemo(()=>!startup && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
+  const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
-    [startup,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
+    [first,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const [recovered,setRecovered]=useState(false);
   const [discardConfirmation,setDiscardConfirmation]=useState<{target:string;id:string;input:RejectedCodexInput}>();
   const [discardAttempt,setDiscardAttempt]=useState<string>();
@@ -256,7 +263,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const committingStream=heldStream&&!!streamDispatch.current&&receipt?.phase==='pending'&&!!control?.busy;
   const retainedSend=(receipt?.mirrored||receipt?.streamed) && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
   const retainedMirror=retainedSend && receipt?.mirrored;
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -274,12 +281,14 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const retryDraftChanged=()=>!!receipt && (receipt.revision!==revision.current || receipt.text!==text);
   const canRetryCurrentDraft=()=>!blocked && !uncertainDraft && !retryDraftChanged();
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
+  // A fresh pane's refusal proves nothing was written (the host retired no keys), so its one attempt is still unspent.
+  useEffect(()=>{if(fresh&&receipt?.phase==='refused')setFirstAttempt(undefined);},[fresh,receipt?.phase]);
   const sendable=ready && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
-  const stoppable=ready && backend!=='rmux' && !startup && agent!=='grok-acp';
+  const stoppable=ready && backend!=='rmux' && !first && agent!=='grok-acp';
   // Stop shows on positive evidence of a running turn only; it hands focus to the message box when it goes while it has focus.
   // The grace never outlives the terminal binding or a dialog: those hide it at once.
   const showStop=useStopVisible(stopWanted({stoppable,running,dialog:holdSend})) && stoppable && !holdSend;
@@ -294,7 +303,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(!showStop && stopHadFocus.current){stopHadFocus.current=false;field.current?.focus({preventScroll:true});}
   },[running,showStop]);
   // Shift+Tab has a verified key profile for Claude Code on tmux only; every other terminal hides the button.
-  const modeSwitch=useModeSwitch(control,!startup && labels?.backend==='tmux' && agent==='claude',key);
+  const modeSwitch=useModeSwitch(control,!first && labels?.backend==='tmux' && agent==='claude',key);
   // Skills and custom commands are Claude Code's: its session roster and its .claude folders. Nothing else is read for another agent.
   const folders=useAgentCommandFolders({sessionId,invoke,cwd,wanted:agent==='claude' && draft.startsWith('/')});
   const extra=useMemo<SlashCommand[]>(()=>agent==='claude' ? [...(roster?.skills??[]).filter(slashName).map(name=>({name,kind:'skill' as const})),...folders] : [],[agent,roster,folders]);
@@ -459,11 +468,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
       const reading=screen && readScreenBox(screen,agentNames[agent]),box=reading?.box;
-      const mirrored=!startup&&(box?.kind==='text'||!!reading?.clipped||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
+      const mirrored=!first&&(box?.kind==='text'||!!reading?.clipped||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
       const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':agent==='opencode'?'OpenCode':'Codex');
-      const streamed=!startup&&canStream&&(recovered||!validTerminalDraft(text,singleLimit)||agent==='claude'&&backend==='tmux'&&!!candidateEmpty&&(mirrored||retainedMirror));
+      const streamed=!startup&&canStream&&(!!fresh||recovered||!validTerminalDraft(text,singleLimit)||agent==='claude'&&backend==='tmux'&&!!candidateEmpty&&(mirrored||retainedMirror));
       // Managed Claude must show its own positive empty-editor marker, not just a bare caret.
       const positiveClaude=backend!=='herdr'||agent!=='claude'||(!!candidateEmpty&&!!screen&&(!!readScreenBox(screen,'Claude Code').suggestion||!!candidateEmpty.at(-1)?.includes(' · ← for agents')));
       const emptySeen=streamed&&positiveClaude&&candidateEmpty;
@@ -476,7 +485,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   }
   // Compare what reaches the host so an unchanged attachment token can retry without being replaced by its path. One explicit second try authorizes only the revision that failed.
   function retry() {
-    if(startup || !control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
+    if(first || !control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
     if(receipt && text!==receipt.text){edit(receipt.text);return;}
     if(canStream&&!validTerminalDraft(text,singleLimit)||retainedMirror || mirrorMayContainDraft(key) || (editor=>editor?.box.kind==='text'||!!editor?.clipped)(screen&&readScreenBox(screen,agentNames[agent]))){
       if(control.ready)submit();else control.rebind?.();
@@ -572,7 +581,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       </div>
       {(automatic || stage) && <button type="submit" className="primary-button agent-composer-send" disabled={!sendable || !access.current()} aria-label={t('agentComposerSend')} title={t('agentComposerSend')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>
-    {live && labels && source && <ChatTerminalInput key={startup?'startup':'conversation'} sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
+    {live && labels && source && <ChatTerminalInput key={startup?'startup':fresh?'fresh':'conversation'} sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition} screen={screen}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onCommitStarted={beginCommit}
@@ -598,7 +607,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       ? <QuickTerminalOutput key={currentLaunch.outputReceipt} sessionId={sessionId} invoke={invoke} access={access} started={currentLaunch}/>
       : <QuickTerminalStarted key={quickScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={currentLaunch} onOpenTerminal={onOpenTerminal}/>)}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
-    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!startup&&canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
+    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!first&&canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
       onDismiss={()=>setDismissed(problem)}/>}
     {heldStream && <p role="status" className="agent-composer-note">{runtimeLimit!==undefined?t('agentRuntimePromptLimit',{limit:formatNumber(runtimeLimit)}):t(committingStream?'agentReceiptSending':stream?.phase==='accepted'?'agentStreamReceiptAwaited':'agentStreamReceiptUnknown')}</p>}
     {(canDiscard || canDiscardClaude) && !discardConfirmation && !claudeConfirmation && <button type="button" className="subtle-button" onClick={canDiscard?armDiscard:armClaudeDiscard}>{t('agentDiscardCurrentInput')}</button>}
@@ -612,7 +621,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     {heldStream && control?.failed && reconnect && <button type="button" className="subtle-button" disabled={control.busy} onClick={reconnect}>{t('agentStreamReceiptReconnect')}</button>}
     {streamSaveFailed && <p role="status" className="agent-composer-note">{t('agentStreamReceiptStorageFailed')}</p>}
     {!heldStream && state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
-      {!startup && canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
+      {!first && canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
     {control?.cancelStream && <button type="button" className="subtle-button" onClick={control.cancelStream}>{t('agentPromptCancelStream')}</button>}
     {modeSwitch.note}
     {attach.cancelled && <p role="status" className="agent-composer-note">{t('uploadCancelledWarning')}</p>}
