@@ -123,7 +123,7 @@ function createRemoteSession(command:string,args:{sessionId:string}&Record<strin
   if(args.sessionId.startsWith('local:'))return Promise.reject(new Error('This tool requires an SSH connection.'));
   return createSession(command,args,onEvent);
 }
-function installCompanionVia(command:'install_companion'|'install_companion_from_device'|'install_managed_herdr'|'rollback_companion',sessionId:string,onProgress:(value:unknown)=>void,extra:Record<string,string>={}) {
+function installCompanionVia(command:'install_companion'|'install_companion_from_device'|'install_managed_herdr'|'install_setup_managed_herdr'|'rollback_companion',sessionId:string,onProgress:(value:unknown)=>void,extra:Record<string,string>={}) {
   // Only the host route reaches a local session: a WSL distribution installs the companion itself.
   if(sessionId.startsWith('local:') && command!=='install_companion')return Promise.reject(new Error('This tool requires an SSH connection.'));
   const progress=new Channel<unknown>();progress.onmessage=guardAccessCallback(onProgress);
@@ -193,6 +193,13 @@ export const api = {
   installCompanionFromDevice: (sessionId:string,onProgress:(value:unknown)=>void) => installCompanionVia('install_companion_from_device',sessionId,onProgress),
   /** Uploads the verified managed Herdr for this host over the connected session; the system Herdr, its configuration and its servers are untouched. */
   installManagedHerdr: (sessionId:string,onProgress:(value:unknown)=>void) => installCompanionVia('install_managed_herdr',sessionId,onProgress),
+  /** Whether the host has no Herdr and the verified release lists the managed one for it; reads only. */
+  managedHerdrOffer: async (sessionId:string) => {
+    const value=await remoteInvoke<unknown>('managed_herdr_offer',{sessionId}) as {offered?:unknown}|null;
+    if(!value || typeof value!=='object' || Object.keys(value).join()!=='offered' || typeof value.offered!=='boolean')throw new Error('Invalid managed Herdr offer');
+    return value.offered;
+  },
+  installSetupManagedHerdr: (sessionId:string,onProgress:(value:unknown)=>void) => installCompanionVia('install_setup_managed_herdr',sessionId,onProgress),
   /** Deletes only the managed Herdr binary: never a server, a session or the system Herdr. */
   removeManagedHerdr: (sessionId:string) => remoteInvoke<unknown>('remove_managed_herdr',{sessionId}),
   clipboardIsAndroid: () => invoke<boolean>('clipboard_is_android'),

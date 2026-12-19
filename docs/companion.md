@@ -1510,6 +1510,16 @@ Nothing is written before an answer. **Always** runs the rows above in order (ho
 
 A companion too old to have `setup` is replaced by this install, so the question [Update the host companion to match this app?](how-to/configure-companion.md#keep-the-companion-current) waits while the card may still install it and is not shown for the same host in the same connection. **Preferences → Sign-in on hosts** offers the same actions for the open session's host (**Set up this host**, **Enable**, **Repair**). Repair after an update and removal are described in [Repair and remove from the app](#repair-and-remove-from-the-app).
 
+### Managed Herdr in the card
+
+Tracking: [#3943](https://github.com/mihazs/lazysh/issues/3943). When the card is shown, the app also asks the closed native command `managed_herdr_offer` (session only, reads only). The card then adds one box, **Also install Herdr for lazysh and open it when you connect**, **unchecked** every time. The box appears only when all of these hold; any doubt (no answer, no release, a network failure) shows no box:
+
+- the host is a positively identified Linux or macOS SSH shell, and the verified release lists the managed Herdr file for its system and CPU (see [Managed Herdr install and removal](herdr-managed-install.md));
+- the host has no Herdr: none on the `PATH` or in the official installer's directory, and no managed one already installed;
+- the saved host has no default multiplexer, so nothing you chose is replaced.
+
+Not now and Never ignore the box, and a host that already said Always is never given a Herdr on its own. **Always** with the box ticked installs the managed Herdr after the companion and the shim, with the same verified install as the **Managed Herdr on this host** section (which still installs and removes it by hand), then saves the host's default multiplexer as Herdr, backend **Managed Herdr**, session `main`. It opens the next time you connect; the system Herdr, its servers and its sessions are never touched. An unconfirmed install is shown as an error. If the saved multiplexer changes during installation, the card preserves that choice and reports that Herdr was installed. The box is only offered while the card is, so a host with the companion and the shim already set up shows no card and no box.
+
 ## Built-in host setup (planned)
 
 Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup) and [ADR 0003](architecture/adr-0003-host-side-companion-update.md#amendment-first-install-and-repair-as-part-of-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). The first-connect card is written; the rest is not yet. After one consent per host (Always, Not now, Never) the app installs the companion, the browser shim, and hooks and skills for detected agents, so nobody types a host command. The sections below are outlines; each slice writes its final text.
@@ -1520,7 +1530,7 @@ Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.
 | The Set up this host card | Written: [The Set up this host card](#the-set-up-this-host-card) | [#3940](https://github.com/mihazs/lazysh/issues/3940) |
 | Hooks and skills in the card | Written: [The Set up this host card](#the-set-up-this-host-card) | [#3941](https://github.com/mihazs/lazysh/issues/3941) |
 | Repair after an update, Remove lazysh from this host | Written: [Repair and remove from the app](#repair-and-remove-from-the-app) | [#3942](https://github.com/mihazs/lazysh/issues/3942) |
-| Managed Herdr offer | Off by default, only where a verified release exists | [#3943](https://github.com/mihazs/lazysh/issues/3943) |
+| Managed Herdr offer | Written: [Managed Herdr in the card](#managed-herdr-in-the-card) | [#3943](https://github.com/mihazs/lazysh/issues/3943) |
 | Limits | Non-interactive shells, `ssh host command`, a cleaned `PATH`, open shells, Windows | [#3938](https://github.com/mihazs/lazysh/issues/3938), final check in [#3944](https://github.com/mihazs/lazysh/issues/3944) |
 
 Until then, the shim section below describes the manual commands, which stay as the scripting interface.

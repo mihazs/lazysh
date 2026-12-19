@@ -4,8 +4,12 @@ use crate::ssh::quote;
 // The official installer defaults to ~/.local/bin. Only admit that fallback on
 // positively identified Unix hosts when the entire path is owner-controlled.
 // A pre-existing PATH command always wins. No renderer value enters this script.
-const SYSTEM: [&str; 3] = [
-    "\nif ! command -v herdr >/dev/null 2>&1; then\n  candidate=\"$HOME/.local/bin/herdr\"\n",
+/// Defines `herdr_on_path`, which succeeds only for an executable file named `herdr` on the PATH. `command -v` is not
+/// used: bash and dash 0.5.11 (Ubuntu 22.04) name a non-executable file and stop at it, hiding a later executable one.
+const ON_PATH: &str = "\nherdr_on_path() (\n  IFS=:; set -f\n  for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/herdr\" ] && [ -x \"$d/herdr\" ] && exit 0; done\n  exit 1\n)\n";
+const SYSTEM: [&str; 4] = [
+    ON_PATH,
+    "if ! herdr_on_path; then\n  candidate=\"$HOME/.local/bin/herdr\"\n",
     OWNED,
     "  if [ \"$candidate_ok\" = 1 ]; then PATH=\"${PATH:+$PATH:}$HOME/.local/bin\"; export PATH; fi\nfi\n",
 ];
@@ -227,7 +231,10 @@ mod tests {
     use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
     fn run(home: &str, path: &str, command: &str) -> std::process::Output {
-        Command::new("/bin/sh")
+        run_in("/bin/sh", home, path, command)
+    }
+    fn run_in(shell: &str, home: &str, path: &str, command: &str) -> std::process::Output {
+        Command::new(shell)
             .args(["-c", &with_path(command)])
             .env_clear()
             .env("HOME", home)
@@ -238,6 +245,44 @@ mod tests {
     fn executable(path: &std::path::Path, content: &str) {
         fs::write(path, content).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    /// A non-executable `herdr` ahead on the PATH must not hide the owner-controlled default: bash names such a
+    /// file from `command -v` (dash does not), so the admission has to check the executable bit itself.
+    #[test]
+    fn a_non_executable_herdr_on_the_path_does_not_hide_the_trusted_default() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(temp.path()).unwrap();
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+        let (stock, local) = (home.join("bin"), home.join(".local/bin"));
+        fs::create_dir_all(&stock).unwrap();
+        fs::create_dir_all(&local).unwrap();
+        fs::write(stock.join("herdr"), "#!/bin/sh\necho stock\n").unwrap();
+        executable(&local.join("herdr"), "#!/bin/sh\necho default\n");
+        // `with_path` runs its script under `sh`; the shim makes that `sh` a plain (non-POSIX-mode) bash.
+        let shim = home.join("shim");
+        fs::create_dir(&shim).unwrap();
+        executable(&shim.join("sh"), "#!/bin/bash\nexec bash \"$@\"\n");
+        for name in ["system sh", "bash"] {
+            if name == "bash" && !std::path::Path::new("/bin/bash").exists() {
+                continue;
+            }
+            let lead = if name == "bash" {
+                format!("{}:", shim.display())
+            } else {
+                String::new()
+            };
+            let path = format!("{lead}{}:/usr/bin:/bin", stock.display());
+            let out = run(home.to_str().unwrap(), &path, "herdr");
+            assert_eq!(
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+                ),
+                (true, "default".to_owned()),
+                "{name}: stderr {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
     }
     #[test]
     fn optional_probe_falls_back_without_swallowing_retired_sessions() {

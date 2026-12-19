@@ -212,6 +212,8 @@
     "allow-rollback-companion",
     "allow-install-managed-herdr",
     "allow-remove-managed-herdr",
+    "allow-managed-herdr-offer",
+    "allow-install-setup-managed-herdr",
     "allow-companion-version",
     "allow-companion-hooks",
     "allow-companion-hook-discovery",

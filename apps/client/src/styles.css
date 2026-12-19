@@ -1954,3 +1954,5 @@ button svg {
 .host-setup-items { display: grid; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
 .host-setup-items svg { flex: none; }
 .host-setup .tool-bar { flex-wrap: wrap; }
+.host-setup-herdr { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.host-setup-herdr svg { flex: none; }
