@@ -12,3 +12,6 @@ packages/herdr-upstream/vendor/patches/portable-pty/0004-skip-directories-when-r
 
 # Shell scripts run in WSL and on Linux runners, so a Windows checkout must keep LF.
 .github/scripts/*.sh text eol=lf
+
+# The captured OpenCode editor screen keeps its final blank terminal row.
+apps/client/src/test/agentDialogs/opencode-2.3.2-stream-editor.txt whitespace=-blank-at-eof

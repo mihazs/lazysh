@@ -266,7 +266,7 @@ The Agent view is built on these; it is not a parallel implementation.
 | --- | --- | --- |
 | Recorded conversation reader | `ChatPanel.tsx`, `ChatInteraction.tsx`, `ChatMarkdown`, `transcriptSources.ts` | A **chat** tool view. The user picks agent, transcript and Records/Conversation; follow polls every 2 s and replaces the page. |
 | Transcript adapters | `apps/agent/src/transcript.rs`, `transcript/*.rs` | `TranscriptPage` schema 1: typed blocks (text, thinking, tool_use, tool_result, image), cards (plan, proposed plan, question), recorded activity. Conversation views for Claude, Codex, OpenCode, Gemini CLI and Grok; other agents are records-only. |
-| Confirmed terminal input | `ChatTerminalInput.tsx`, `src-tauri/tmux_chat.rs`, `herdr_guard.rs`, [Confirmed terminal input](chat-terminal-input.md) | After an explicit bind: `send` (text plus CR, at most 4096 bytes), `send_long` (tmux only, 4097 to 65,536 bytes as one bounded paste plus CR) and `request_stop` (Escape). tmux and guarded Herdr on native builds only. |
+| Confirmed terminal input | `ChatTerminalInput.tsx`, `src-tauri/tmux_chat.rs`, `herdr_guard.rs`, [Confirmed terminal input](chat-terminal-input.md) | After an explicit bind: `send` (text plus CR, at most 4096 bytes), `send_long` (tmux only, 4097 to 65,536 bytes as one bounded paste plus CR) and `request_stop` (Escape). Larger native prompts use the staged stream on supported tmux and managed Linux Herdr; see below. tmux and guarded Herdr on native builds only. |
 | Stage | `lazysh-prompt-draft` event, `TerminalComposer` | Puts a draft, with `[Image #n]`/`[File #n]` tokens, into the terminal composer sheet. |
 | Hooks and board | `apps/agent/src/hooks.rs`, `AgentPanel.tsx`, `AgentStatus.tsx`, `HerdrAgentsPanel` | Hook-reported state (needs attention, working, done) and Herdr live status (idle, working, blocked, done). |
 | Approvals | `ApprovalPanel.tsx`, `apps/agent/src/approvals.rs`, [Remote decisions](approvals.md) | Hash-bound allow/deny for the Claude Code and Codex `PermissionRequest` hooks and the Copilot CLI `permissionRequest` hook, plus the permission updates Claude suggests (each behind a confirmation showing the exact rule) and deny with a message. |
@@ -588,6 +588,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   receipt, then rechecks the editor at logical End and pastes once with one Enter.
   Cancel prompt transfer is available until the final paste. The draft stays in the
   composer until the current conversation or queue confirms the exact staged digest.
+  The normal Build editor of a recorded OpenCode session on tmux also supports
+  streaming single-line and multiline drafts without outer whitespace. OpenCode 2.3.2
+  adds a separator after its opaque paste marker. The host proves the exact marker
+  and caret, removes the one separator, proves the resulting caret again, and sends
+  one Enter. The selected database session supplies the exact prompt digest before
+  display clipping. The start screen does not yet have a verified large-paste path. OpenCode
+  removes both leading and trailing whitespace from its large paste token, so
+  such drafts remain intact and the native composer explains how to trim them.
   If Codex reports a length refusal, the native status names its limit. A separately
   confirmed **Discard current agent input** removes whatever occupies the verified
   Codex editor (an equal character count does not establish its hidden contents).
@@ -597,8 +605,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   partially mirrored editor keeps the draft natively; no blind resend occurs. For a visible normal Claude Code editor whose exact text cannot be verified, explicitly confirm discarding the current editor. The native draft and attachments remain; each clear step proves progress and Send is restored only after a verified empty editor. A separate Send is always required.
   Streaming requires an observable bracketed-paste mode (verified on tmux 3.8;
   tmux 3.4 cannot report it). If the pane cannot prove that mode, the native draft
-  stays intact and no staging or editor input occurs. Herdr, Zellij and other
-  agent runtimes retain their existing delivery limits.
+  stays intact and no staging or editor input occurs. Managed Linux Herdr has a separate,
+  positive running-server capability for Claude Code and Codex: prompts over 4,096 bytes
+  use the same staged digest and native receipt under its exact runtime and foreground process.
+  Its final proof requires a known positively empty editor (Claude's empty navigation hint or
+  faint ghost, Codex's faint placeholder), not a bare caret with potentially hidden whitespace.
+  The PTY actor queues one bracketed paste plus Enter. Older managed/stock Herdr, Zellij and
+  other unsupported runtimes retain their existing delivery limits.
 
 ### HTML in messages
 

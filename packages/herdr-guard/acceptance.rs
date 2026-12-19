@@ -458,10 +458,11 @@ impl Fixture {
             .stderr(Stdio::piped());
         for key in ["boot", "ticket", "ownership", "receipt"] {
             if let Some(secret) = params[key].as_str() {
-                assert!(!command.as_std().get_args().any(|arg| arg
-                    .as_encoded_bytes()
-                    .windows(secret.len())
-                    .any(|bytes| bytes == secret.as_bytes())));
+                assert!(!command.as_std().get_args().any(|arg| {
+                    arg.as_encoded_bytes()
+                        .windows(secret.len())
+                        .any(|bytes| bytes == secret.as_bytes())
+                }));
             }
         }
         let mut child = command.spawn().unwrap();
@@ -790,12 +791,27 @@ impl Peer {
         Fixture::answer(pending)
     }
 
+    fn guarded_input(
+        &mut self,
+        fixture: &Fixture,
+        session: &str,
+        binding: &Value,
+        operation: u64,
+        input: Value,
+    ) -> Value {
+        self.send_guarded(fixture, session, answer(binding, operation, input))
+    }
+
     fn commit(&mut self, challenge: &Value) {
         self.control(
             "lazysh.guard.commit.v1",
             json!({"boot":challenge["boot"],"challenge":challenge["nonce"],"accepted":true}),
         );
     }
+}
+
+fn wait_owned_agent_generation(fixture: &Fixture) {
+    wait_replacement(&fixture.base.join("left/guard-generation"));
 }
 
 fn wait_bytes(fixture: &Fixture, session: &str, expected: &[u8]) {
@@ -1753,6 +1769,185 @@ fn fresh_dialog_through_process_replacement(theme: bool) {
     );
 }
 
+/// The actual managed server, raw terminal cell parser and PTY actor, with an
+/// owned no-network editor stand-in named as the foreground agent.
+#[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
+#[test]
+fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
+    use sha2::{Digest, Sha256};
+    for (agent, chunks) in [("claude", 17usize), ("codex", 257)] {
+        let mut fixture = Fixture::new();
+        let program = fixture.base.join(agent);
+        let editor = fixture.base.join("owned-stream.py");
+        fs::write(&editor, r#"import os, select, signal, sys, tty
+tty.setraw(0)
+profile=sys.argv[1]
+def draw(*_):
+    rule='─'*os.get_terminal_size().columns
+    if profile=='claude':
+        row='❯\u00a0\x1b[7m \x1b[0m'
+        footer='  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'
+        visibility='\x1b[?25l'
+    else:
+        row='› \x1b[2mAsk Codex to do anything\x1b[0m'
+        footer='  gpt-5.4 default · /owned'
+        visibility='\x1b[?25h'
+    os.write(1,(visibility+'\x1b[?2004h\x1b[2J\x1b[2;1H'+rule+'\x1b[3;1H'+row+'\x1b[4;1H'+rule+'\x1b[5;1H'+footer+'\x1b[3;3H').encode())
+signal.signal(signal.SIGWINCH,draw)
+with open('guard-bytes','ab',buffering=0) as log:
+    draw()
+    generation=0 if not os.path.exists('guard-generation') else os.stat('guard-generation').st_size
+    with open('guard-generation','ab') as marker:marker.write(b'x')
+    open('guard-ready','wb').close()
+    while True:
+        if generation==0 and os.path.exists('replace-agent'):break
+        if select.select([0],[],[],0.05)[0]:
+            data=os.read(0,65536)
+            if not data:break
+            log.write(data)
+"#).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
+        let launch = format!("'{}' '{}' '{}'", program.display(), editor.display(), agent);
+        fixture.start_with("left", &format!("{launch}; {launch}; "));
+        let mut peer = Peer::attach(&fixture, "left", &"11".repeat(32));
+        let prepare = |peer: &mut Peer| {
+            peer.preparation += 1;
+            let result=fixture.api("left","lazysh.guard.prepare",
+                json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"],"preparation":peer.preparation,"source":SOURCE,"prompt_agent":agent}));
+            assert!(
+                result.get("error").is_none(),
+                "owned prompt preparation: {result}"
+            );
+            let binding = result["result"]["guard"].clone();
+            assert_eq!(binding["target"]["prompt_process"][0], agent);
+            binding
+        };
+        let mut binding = prepare(&mut peer);
+        let width = binding["target"]["viewport"]["width"].as_u64().unwrap() as usize;
+        let rule = "─".repeat(width);
+        let (editor, footer) = if agent == "claude" {
+            ("❯", "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents")
+        } else {
+            ("› Ask Codex to do anything", "  gpt-5.4 default · /owned")
+        };
+        let seen = [&rule, editor, &rule, footer];
+        let chunk = "é".repeat(2048);
+        let stage = |text: &str, start, last| json!({"kind":"stage_prompt","agent":agent,"text":text,"start":start,"last":last});
+        let probe = fixture.api(
+            "left",
+            "lazysh.guard.prompt_stream_capability",
+            json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"]}),
+        );
+        assert_eq!(probe["result"]["supported"], true);
+        // Replacing the program inside the same PTY before the first chunk
+        // must not establish a new process under the original receipt.
+        fs::write(fixture.base.join("left/replace-agent"), b"").unwrap();
+        wait_owned_agent_generation(&fixture);
+        let stale = fixture.api(
+            "left",
+            "lazysh.guard.input",
+            answer(&binding, 1, stage("must not stage", true, true)),
+        );
+        assert_eq!(stale["error"]["code"], "guard_stale");
+        assert!(fixture.bytes("left").is_empty());
+        let previous = binding;
+        binding = prepare(&mut peer);
+        assert_eq!(
+            binding["target"]["runtime_generation"],
+            previous["target"]["runtime_generation"]
+        );
+        assert_ne!(
+            binding["target"]["prompt_process"],
+            previous["target"]["prompt_process"]
+        );
+        let first = peer.guarded_input(&fixture, "left", &binding, 1, stage(&chunk, true, false));
+        assert_eq!(
+            first["result"],
+            json!({"type":"guard_prompt_staged","staged_sha256":null})
+        );
+        assert!(fixture.bytes("left").is_empty());
+        let early = fixture.api(
+            "left",
+            "lazysh.guard.input",
+            answer(&binding, 2, json!({"kind":"commit_prompt","seen":seen})),
+        );
+        assert_eq!(early["error"]["code"], "guard_busy");
+        let cancelled = peer.guarded_input(
+            &fixture,
+            "left",
+            &binding,
+            2,
+            json!({"kind":"cancel_prompt"}),
+        );
+        assert!(cancelled.get("error").is_none());
+        assert!(fixture.bytes("left").is_empty());
+        let doomed =
+            peer.guarded_input(&fixture, "left", &binding, 3, stage("changed", true, true));
+        assert_eq!(doomed["result"]["type"], "guard_prompt_staged");
+        let wrong = peer.guarded_input(
+            &fixture,
+            "left",
+            &binding,
+            4,
+            json!({"kind":"commit_prompt","seen":[&rule,editor,&rule,"  changed footer"]}),
+        );
+        assert_eq!(wrong["error"]["code"], "guard_prompt_refused");
+        assert!(fixture.bytes("left").is_empty());
+        binding = prepare(&mut peer);
+        let mut operation = 0u64;
+        for index in 0..chunks {
+            operation += 1;
+            let staged = peer.guarded_input(
+                &fixture,
+                "left",
+                &binding,
+                operation,
+                stage(&chunk, index == 0, false),
+            );
+            assert_eq!(staged["result"]["type"], "guard_prompt_staged");
+        }
+        let tail = "\n\t🙂";
+        let raw = chunk.repeat(chunks) + tail;
+        operation += 1;
+        let seal = peer.guarded_input(
+            &fixture,
+            "left",
+            &binding,
+            operation,
+            stage(tail, false, true),
+        );
+        let digest = format!("{:x}", Sha256::digest(raw.as_bytes()));
+        assert_eq!(seal["result"]["staged_sha256"], digest);
+        assert!(fixture.bytes("left").is_empty());
+        operation += 1;
+        let commit = peer.guarded_input(
+            &fixture,
+            "left",
+            &binding,
+            operation,
+            json!({"kind":"commit_prompt","seen":seen}),
+        );
+        assert_eq!(
+            commit["result"],
+            json!({"type":"guard_prompt_committed","prompt_sha256":digest}),
+            "managed proof and admission ({agent}): {commit}"
+        );
+        let expected = [b"\x1b[200~".as_slice(), raw.as_bytes(), b"\x1b[201~\r"].concat();
+        wait_bytes(&fixture, "left", &expected);
+        let replay = fixture.api(
+            "left",
+            "lazysh.guard.input",
+            answer(
+                &binding,
+                operation,
+                json!({"kind":"commit_prompt","seen":seen}),
+            ),
+        );
+        assert!(replay.get("error").is_some());
+        assert_eq!(fixture.bytes("left"), expected);
+    }
+}
+
 struct TerminalClient {
     _master: Box<dyn MasterPty + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -1923,7 +2118,9 @@ async fn stock_public_focus_moves_both_clients_for_shell_and_agent_without_input
         .iter()
         .enumerate()
     {
-        let script=format!("printf '\\033[2J\\033[H{marker}\\n'; stty raw -echo; : > ready-{index}; exec cat > bytes-{index}");
+        let script = format!(
+            "printf '\\033[2J\\033[H{marker}\\n'; stty raw -echo; : > ready-{index}; exec cat > bytes-{index}"
+        );
         let pane = fixture.workload(
             "shared",
             &format!("Space-{index}"),
@@ -2192,10 +2389,11 @@ async fn actual_session_terminal_client_private_join_and_copy_barrier() {
             .bytes
             .windows(secret.len())
             .any(|bytes| bytes == secret));
-        assert!(!client.arguments.iter().any(|arg| arg
-            .as_encoded_bytes()
-            .windows(secret.len())
-            .any(|bytes| bytes == secret)));
+        assert!(!client.arguments.iter().any(|arg| {
+            arg.as_encoded_bytes()
+                .windows(secret.len())
+                .any(|bytes| bytes == secret)
+        }));
         for name in ["herdr.log", "herdr-client.log", "herdr-server.log"] {
             if let Ok(file) = fs::File::open(fixture.data("terminal").join(name)) {
                 let mut bytes = Vec::new();

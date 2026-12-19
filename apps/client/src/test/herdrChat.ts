@@ -8,7 +8,8 @@ export const herdrCapabilities={kind:"capabilities",pickSpace:true,asyncQuestion
 export const herdrBlockingQuestionCapability={kind:"blocking_question_capability",supported:true};
 export const herdrBlockingQuestionPagesCapability={kind:"blocking_question_pages_capability",supported:true};
 export const herdrAsyncOtherCapability={kind:"async_other_capability",supported:true};
+export const herdrPromptStreamCapability={kind:"prompt_stream_capability",supported:false};
 export function herdrChatReply(_command:string,args:unknown) {
   const action=(args as {action:{kind:string;operation?:number}}).action;
-  return Promise.resolve(action.kind==='status'?{kind:'status',available:true}:action.kind==='prepare'?herdrPrepared:action.kind==='confirm'?herdrBound:action.kind==='capabilities'?herdrCapabilities:action.kind==='blocking_question_capability'?herdrBlockingQuestionCapability:action.kind==='blocking_question_pages_capability'?herdrBlockingQuestionPagesCapability:action.kind==='async_other_capability'?herdrAsyncOtherCapability:action.kind==='release'?{kind:'released'}:{kind:'delivered',nextOperation:action.operation!+1});
+  return Promise.resolve(action.kind==='status'?{kind:'status',available:true}:action.kind==='prepare'?herdrPrepared:action.kind==='confirm'?herdrBound:action.kind==='capabilities'?herdrCapabilities:action.kind==='blocking_question_capability'?herdrBlockingQuestionCapability:action.kind==='blocking_question_pages_capability'?herdrBlockingQuestionPagesCapability:action.kind==='async_other_capability'?herdrAsyncOtherCapability:action.kind==='prompt_stream_capability'?herdrPromptStreamCapability:action.kind==='release'?{kind:'released'}:{kind:'delivered',nextOperation:action.operation!+1});
 }

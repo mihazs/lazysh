@@ -66,6 +66,8 @@ pub enum Method {
     GuardFreshThemeCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.claude_settings_tabs_capability")]
     GuardClaudeSettingsTabsCapability(crate::guarded_input::protocol::ObserveParams),
+    #[serde(rename = "lazysh.guard.prompt_stream_capability")]
+    GuardPromptStreamCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.observe_async_other")]
     GuardObserveAsyncOther(crate::guarded_input::protocol::ObserveAsyncOtherParams),
     #[serde(rename = "lazysh.guard.observe")]

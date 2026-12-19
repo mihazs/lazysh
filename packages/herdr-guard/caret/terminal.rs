@@ -4,6 +4,7 @@ pub(crate) struct VisibleCaretSnapshot {
     pub cursor: TerminalCursorState,
     pub width: u16,
     pub height: u16,
+    pub bracketed_paste: bool,
 }
 
 impl GhosttyPaneTerminal {
@@ -19,6 +20,10 @@ impl GhosttyPaneTerminal {
         }
         let width = core.terminal.cols().ok()?;
         let height = core.terminal.rows().ok()?;
+        let bracketed_paste = core
+            .terminal
+            .mode_get(crate::ghostty::MODE_BRACKETED_PASTE)
+            .ok()?;
         let cursor = current_cursor_state(&mut core)?;
         let text = ghostty_visible_ansi(&core).ok()?;
         Some(VisibleCaretSnapshot {
@@ -26,6 +31,7 @@ impl GhosttyPaneTerminal {
             cursor,
             width,
             height,
+            bracketed_paste,
         })
     }
 }
