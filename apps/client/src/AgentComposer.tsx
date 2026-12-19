@@ -15,7 +15,7 @@ import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
 import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
-import ChatTerminalInput,{draftLimit,LONG_SEND_BYTES,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
+import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
 import type {AccessLease,bindProtectedInvoke} from './access';
 import {formatNumber,t,useUi} from './i18n/core';
@@ -35,6 +35,7 @@ import {agentNames} from './agentImagePreferences';
 import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,useInputMirror} from './useInputMirror';
 import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
+import {opencodeStreamText} from './agentPromptChunks';
 import {useComposerExpand} from './useComposerExpand';
 import {stopWanted,useStopVisible} from './useStopVisible';
 import {usePromptSuggestion} from './usePromptSuggestion';
@@ -54,8 +55,16 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
   : 'pane' in destination && destination.pane===proof.pane && destination.terminal===proof.terminal;
 
 function streamIdentity(source:TerminalSource|undefined,reference:boolean,proof:ComposerProof|undefined,destination:TerminalDestination|undefined):StreamIdentity|undefined {
-  if(!source || (source.agent!=='claude'&&source.agent!=='codex') || proof?.kind!=='tmux' || !destination || !('generation' in destination) || destination.paneId!==proof.paneId)return;
-  return {agent:source.agent,path:source.path,reference,...destination,serverInstance:proof.serverInstance??null};
+  if(!source || !destination)return;
+  const base={path:source.path,reference};
+  if(proof?.kind==='herdr'&&(source.agent==='claude'||source.agent==='codex')&&'pane' in destination&&destination.pane===proof.pane&&destination.terminal===proof.terminal&&destination.promptRuntime){
+    const {workspace,tab,pane,terminal,runtimeGeneration,promptRuntime}=destination;
+    return {...base,agent:source.agent,herdr:{workspace,tab,pane,terminal,runtimeGeneration,promptRuntime}};
+  }
+  if(proof?.kind!=='tmux' || !('generation' in destination) || destination.paneId!==proof.paneId)return;
+  const common={...base,...destination,serverInstance:proof.serverInstance??null};
+  if(source.agent==='opencode')return source.view==='conversation'&&source.transcriptSessionId?{agent:'opencode',...common,transcriptSessionId:source.transcriptSessionId}:undefined;
+  return source.agent==='claude'||source.agent==='codex'?{agent:source.agent,...common}:undefined;
 }
 
 /** The message box of the Agent view: always present under a followed conversation.
@@ -255,9 +264,10 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const useSuggestion=()=>{if(!suggestion)return;edit(suggestion);wantCaret.current=suggestion.length;field.current?.focus({preventScroll:true});};
   const live=shown && !rechecking && !!labels && !!source && access.current();
   const ready=!!control?.ready;
-  // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
-  const canStream=backend==='tmux'&&(conversation.agent==='claude'||conversation.agent==='codex');
-  const bytes=canStream?Infinity:draftLimit(labels?.backend??'tmux',true);
+  // tmux takes a long prompt as one bounded paste; a managed Herdr stream is available only after an exact running-guard probe.
+  const canStream=(backend==='tmux'&&(conversation.agent==='claude'||conversation.agent==='codex'||conversation.agent==='opencode'&&!!conversation.transcriptSessionId&&opencodeStreamText(text)))||(backend==='herdr'&&control?.promptStream===true&&(conversation.agent==='claude'||conversation.agent==='codex'));
+  const singleLimit=draftLimit(labels?.backend??'tmux',true);
+  const bytes=canStream?Infinity:singleLimit;
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
   const blocked=problem?.key==='chatHerdrBlocked'||problem?.key==='chatTerminalStreamUnavailable';
@@ -266,7 +276,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
   const sendable=ready && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
-    ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
+    ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
   const stoppable=ready && backend!=='rmux' && !startup && agent!=='grok-acp';
@@ -452,9 +462,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       const mirrored=!startup&&(box?.kind==='text'||!!reading?.clipped||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
-      const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':'Codex');
-      const streamed=!startup&&canStream&&(recovered||!validTerminalDraft(text,LONG_SEND_BYTES)||agent==='claude'&&!!candidateEmpty&&(mirrored||retainedMirror));
-      const emptySeen=streamed&&candidateEmpty;
+      const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':agent==='opencode'?'OpenCode':'Codex');
+      const streamed=!startup&&canStream&&(recovered||!validTerminalDraft(text,singleLimit)||agent==='claude'&&backend==='tmux'&&!!candidateEmpty&&(mirrored||retainedMirror));
+      // Managed Claude must show its own positive empty-editor marker, not just a bare caret.
+      const positiveClaude=backend!=='herdr'||agent!=='claude'||(!!candidateEmpty&&!!screen&&(!!readScreenBox(screen,'Claude Code').suggestion||!!candidateEmpty.at(-1)?.includes(' · ← for agents')));
+      const emptySeen=streamed&&positiveClaude&&candidateEmpty;
       if(streamed&&!emptySeen||!emptySeen&&(mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
       setMirrorBlocked(false);setStreamSaveFailed(false);streamDispatch.current=undefined;
       if(startupKey)setFirstAttempt(startupKey);
@@ -466,7 +478,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   function retry() {
     if(startup || !control || holdSend || heldStream || readDraft(stored)?.streamReceipt || !canRetryCurrentDraft() || ((receipt?.mirrored||receipt?.streamed)&&receipt.phase==='unknown') || !validTerminalDraft(text,bytes))return;
     if(receipt && text!==receipt.text){edit(receipt.text);return;}
-    if(canStream&&!validTerminalDraft(text,LONG_SEND_BYTES)||retainedMirror || mirrorMayContainDraft(key) || (editor=>editor?.box.kind==='text'||!!editor?.clipped)(screen&&readScreenBox(screen,agentNames[agent]))){
+    if(canStream&&!validTerminalDraft(text,singleLimit)||retainedMirror || mirrorMayContainDraft(key) || (editor=>editor?.box.kind==='text'||!!editor?.clipped)(screen&&readScreenBox(screen,agentNames[agent]))){
       if(control.ready)submit();else control.rebind?.();
       return;
     }

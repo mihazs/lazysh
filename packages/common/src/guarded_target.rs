@@ -8,9 +8,40 @@ pub fn valid_guarded_target(ids: [&str; 4], generation: u64, width: u16, height:
         && height > 0
 }
 
+/// A binding is either ordinary or bound to exactly one live agent process.
+pub fn valid_guarded_process<T>(
+    dialog: Option<&(T, u32, u32, u64)>,
+    prompt: Option<&(T, u32, u32, u64)>,
+    valid_agent: impl Fn(&T) -> bool,
+) -> bool {
+    !(dialog.is_some() && prompt.is_some())
+        && dialog.or(prompt).is_none_or(|(agent, group, pid, start)| {
+            valid_agent(agent) && *group > 0 && *pid > 0 && *start > 0
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::valid_guarded_target;
+    use super::{valid_guarded_process, valid_guarded_target};
+
+    #[test]
+    fn bound_process_must_be_positive_known_and_exclusive() {
+        let known = |agent: &&str| matches!(*agent, "claude" | "codex");
+        let valid = ("claude", 1, 2, 3);
+        assert!(valid_guarded_process(None, None, known));
+        assert!(valid_guarded_process(Some(&valid), None, known));
+        assert!(valid_guarded_process(None, Some(&valid), known));
+        assert!(!valid_guarded_process(Some(&valid), Some(&valid), known));
+        for bad in [
+            ("other", 1, 2, 3),
+            ("claude", 0, 2, 3),
+            ("claude", 1, 0, 3),
+            ("claude", 1, 2, 0),
+        ] {
+            assert!(!valid_guarded_process(Some(&bad), None, known));
+            assert!(!valid_guarded_process(None, Some(&bad), known));
+        }
+    }
 
     #[test]
     fn every_identity_and_runtime_dimension_keeps_the_existing_boundary() {

@@ -38,8 +38,9 @@ impl HeadlessServer {
         &self,
         client_id: u64,
         dialog_agent: Option<DialogAgent>,
+        prompt_agent: Option<DialogAgent>,
     ) -> Option<crate::guarded_input::protocol::Target> {
-        self.guard_display_target(client_id, false, dialog_agent)
+        self.guard_display_target(client_id, false, dialog_agent, prompt_agent)
     }
 
     fn guard_display_target(
@@ -47,6 +48,7 @@ impl HeadlessServer {
         client_id: u64,
         allow_history: bool,
         dialog_agent: Option<DialogAgent>,
+        prompt_agent: Option<DialogAgent>,
     ) -> Option<crate::guarded_input::protocol::Target> {
         use crate::guarded_input::protocol::{Target, Viewport};
         if self.shutting_down || self.handoff_in_progress {
@@ -145,6 +147,10 @@ impl HeadlessServer {
                 Some(agent) => Some(dialog_process(runtime.child_pid()?, agent)?),
                 None => None,
             },
+            prompt_process: match prompt_agent {
+                Some(agent) => Some(dialog_process(runtime.child_pid()?, agent)?),
+                None => None,
+            },
             viewport: Viewport {
                 x: info.inner_rect.x,
                 y: info.inner_rect.y,
@@ -160,7 +166,7 @@ use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, Succe
 use crate::guarded_input::protocol::{
     dialog_at_end, observed_async_other, observed_empty_other_for_text, shows_once, Cancellation,
     ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess, Input, OtherEditKey,
-    PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
+    PreparedReply, PromptDigest, CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -192,6 +198,7 @@ pub(super) struct PendingReply {
     receipt: Secret,
     challenge: Secret,
     dialog_agent: Option<DialogAgent>,
+    prompt_agent: Option<DialogAgent>,
 }
 
 fn response(id: String, outcome: Result<ResponseResult, &'static str>) -> String {
@@ -213,16 +220,17 @@ fn response(id: String, outcome: Result<ResponseResult, &'static str>) -> String
 
 impl HeadlessServer {
     pub(super) fn guard_finish(&mut self, client: u64, outcome: Result<(), &'static str>) {
+        self.guard_finish_result(client, outcome.map(|()| ResponseResult::Ok {}));
+    }
+
+    fn guard_finish_result(&mut self, client: u64, outcome: Result<ResponseResult, &'static str>) {
         if let Some(pending) = self.guard_replies.remove(&client) {
             if outcome.is_err() {
                 if let Some(registry) = &mut self.guarded_input {
                     registry.release(&pending.boot, &pending.receipt, Instant::now());
                 }
             }
-            let _ = pending.sender.send(response(
-                pending.id,
-                outcome.map(|()| ResponseResult::Ok {}),
-            ));
+            let _ = pending.sender.send(response(pending.id, outcome));
         }
     }
 
@@ -253,6 +261,10 @@ impl HeadlessServer {
         self.guard_expire();
         let mut publication: Option<Cancellation> = None;
         let scroll = matches!(&message.request.method, Method::GuardScrollHistory(_));
+        let stream_probe = matches!(
+            &message.request.method,
+            Method::GuardPromptStreamCapability(_)
+        );
         let async_other_probe = matches!(
             &message.request.method,
             Method::GuardAsyncOtherCapability(_)
@@ -299,7 +311,8 @@ impl HeadlessServer {
             | Method::GuardAsyncOtherCapability(params)
             | Method::GuardFreshCodexUpdateSkipCapability(params)
             | Method::GuardFreshThemeCapability(params)
-            | Method::GuardClaudeSettingsTabsCapability(params) => self
+            | Method::GuardClaudeSettingsTabsCapability(params)
+            | Method::GuardPromptStreamCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -307,7 +320,11 @@ impl HeadlessServer {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
                 .map(|_| {
-                    if fresh_update_skip_probe {
+                    if stream_probe {
+                        ResponseResult::GuardPromptStreamCapability {
+                            supported: crate::guarded_input::prompt::STREAM_SUPPORTED,
+                        }
+                    } else if fresh_update_skip_probe {
                         ResponseResult::GuardFreshCodexUpdateSkipCapability { supported: true }
                     } else if fresh_theme_probe {
                         ResponseResult::GuardFreshThemeCapability { supported: true }
@@ -334,7 +351,7 @@ impl HeadlessServer {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
                 .and_then(|client| {
-                    self.guard_display_target(client, true, None)
+                    self.guard_display_target(client, true, None, None)
                         .ok_or("guard_stale")
                 })
                 .map(|target| ResponseResult::GuardObserved {
@@ -356,7 +373,14 @@ impl HeadlessServer {
                             )
                         })
                         .and_then(|(client, target)| {
-                            if self.guard_display_target(client, true, None).as_ref()
+                            if self
+                                .guard_display_target(
+                                    client,
+                                    true,
+                                    None,
+                                    target.prompt_process.map(|process| process.0),
+                                )
+                                .as_ref()
                                 != Some(&target)
                             {
                                 return Err("guard_stale");
@@ -395,7 +419,7 @@ impl HeadlessServer {
                         })
                         .and_then(|client| {
                             let current = self
-                                .guard_display_target(client, true, None)
+                                .guard_display_target(client, true, None, None)
                                 .ok_or("guard_stale")?;
                             if current != params.target {
                                 return Err("guard_stale");
@@ -448,7 +472,8 @@ impl HeadlessServer {
                     .and_then(|client| {
                         // Spending the number and retiring the prior B precedes
                         // lookup, so a failed explicit preparation cannot replay it.
-                        let target = self.guard_target(client, params.dialog_agent);
+                        let target =
+                            self.guard_target(client, params.dialog_agent, params.prompt_agent);
                         self.guarded_input
                             .as_mut()
                             .ok_or("guard_unavailable")?
@@ -497,6 +522,13 @@ impl HeadlessServer {
                 Ok(ResponseResult::Ok {})
             }
             Method::GuardInput(params) => {
+                if params.input.is_prompt_stage() && !crate::guarded_input::prompt::STREAM_SUPPORTED
+                {
+                    let _ = message
+                        .respond_to
+                        .send(response(message.request.id, Err("guard_invalid")));
+                    return false;
+                }
                 let now = Instant::now();
                 let admitted = self
                     .guarded_input
@@ -532,6 +564,10 @@ impl HeadlessServer {
                                     .target
                                     .dialog_process
                                     .map(|process| process.0),
+                                prompt_agent: challenge
+                                    .target
+                                    .prompt_process
+                                    .map(|process| process.0),
                             },
                         );
                         if params.cancellation.cancelled()
@@ -539,6 +575,7 @@ impl HeadlessServer {
                                 .guard_target(
                                     client,
                                     challenge.target.dialog_process.map(|process| process.0),
+                                    challenge.target.prompt_process.map(|process| process.0),
                                 )
                                 .as_ref()
                                 != Some(&challenge.target)
@@ -606,7 +643,11 @@ impl HeadlessServer {
             .guard_replies
             .get(&client)
             .and_then(|pending| pending.dialog_agent);
-        let Some(target) = self.guard_target(client, dialog_agent) else {
+        let prompt_agent = self
+            .guard_replies
+            .get(&client)
+            .and_then(|pending| pending.prompt_agent);
+        let Some(target) = self.guard_target(client, dialog_agent, prompt_agent) else {
             self.guard_finish(client, Err("guard_stale"));
             return;
         };
@@ -626,6 +667,85 @@ impl HeadlessServer {
                 .state
                 .runtime_for_pane_in_workspace(&self.app.terminal_runtimes, workspace, pane)
                 .ok_or("guard_stale")?;
+            match &input {
+                Input::StagePrompt {
+                    agent,
+                    text,
+                    start,
+                    last,
+                } => {
+                    if !runtime.bracketed_paste_enabled() {
+                        return Err("guard_prompt_refused");
+                    }
+                    let process = runtime
+                        .child_pid()
+                        .and_then(|shell| dialog_process(shell, *agent))
+                        .ok_or("guard_stale")?;
+                    let sealed = self
+                        .guarded_input
+                        .as_mut()
+                        .ok_or("guard_unavailable")?
+                        .stage_prompt(client, process, text, *start, *last, now)?
+                        .map(PromptDigest::try_from)
+                        .transpose()?;
+                    return Ok(ResponseResult::GuardPromptStaged {
+                        staged_sha256: sealed,
+                    });
+                }
+                Input::CancelPrompt {} => {
+                    self.guarded_input
+                        .as_mut()
+                        .ok_or("guard_unavailable")?
+                        .cancel_prompt(client)?;
+                    return Ok(ResponseResult::Ok {});
+                }
+                Input::CommitPrompt { seen } => {
+                    use crate::guarded_input::prompt::positive_empty_prompt;
+                    let registry = self.guarded_input.as_mut().ok_or("guard_prompt_refused")?;
+                    let process = registry
+                        .staged_process(client)
+                        .ok_or("guard_prompt_refused")?;
+                    let still_agent = || {
+                        runtime
+                            .child_pid()
+                            .and_then(|shell| dialog_process(shell, process.0))
+                            == Some(process)
+                    };
+                    if !still_agent()
+                        || !runtime.visible_caret_snapshot().is_some_and(|snapshot| {
+                            positive_empty_prompt(snapshot, process.0, seen)
+                        })
+                    {
+                        return Err("guard_prompt_refused");
+                    }
+                    let (frame, digest) = registry
+                        .consume_prompt(client, process)
+                        .map_err(|_| "guard_prompt_refused")?;
+                    let digest =
+                        PromptDigest::try_from(digest).map_err(|_| "guard_prompt_refused")?;
+                    if runtime.validate_input_submission(&frame).is_err()
+                        || !still_agent()
+                        || !runtime.bracketed_paste_enabled()
+                    {
+                        return Err("guard_prompt_refused");
+                    }
+                    // Single actual queue admission; the PTY actor owns paste then delayed
+                    // Enter, without another caller's keys entering between those parts.
+                    // Success is an admission receipt, not a claim that the agent persisted it.
+                    runtime
+                        .queue_user_input_submission(
+                            frame,
+                            bytes::Bytes::from_static(b"\r"),
+                            std::time::Duration::from_millis(300),
+                            None,
+                        )
+                        .map_err(|_| "guard_prompt_refused")?;
+                    return Ok(ResponseResult::GuardPromptCommitted {
+                        prompt_sha256: digest,
+                    });
+                }
+                _ => {}
+            }
             // A dialog the screen no longer shows exactly once is not the one the answer was read from: nothing is written.
             if let Input::EditAsyncOther { key, seen } = &input {
                 let editor = runtime
@@ -676,7 +796,7 @@ impl HeadlessServer {
                     .collect(),
                 _ => return Err("guard_invalid"),
             };
-            if let Some(expected) = target.dialog_process {
+            if let Some(expected) = target.dialog_process.or(target.prompt_process) {
                 if runtime
                     .child_pid()
                     .and_then(|shell| dialog_process(shell, expected.0))
@@ -688,8 +808,9 @@ impl HeadlessServer {
             runtime
                 .try_send_bytes(bytes::Bytes::from(bytes))
                 .map_err(|_| "guard_uncertain")
+                .map(|()| ResponseResult::Ok {})
         });
-        self.guard_finish(client, outcome);
+        self.guard_finish_result(client, outcome);
     }
 }
 

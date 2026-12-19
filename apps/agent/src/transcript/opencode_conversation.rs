@@ -502,6 +502,32 @@ pub(super) fn normalize(
     let mut messages = Vec::new();
     if !blocks.is_empty() {
         let mut message = json!({"id":id,"role":if role=="user" {"user"}else{"assistant"},"blocks":blocks,"timestamp":timestamp});
+        if role == "user" {
+            let exact_text = match kind {
+                Schema::V2
+                    if super::prompt_receipt::empty_or_absent(&data["files"])
+                        && super::prompt_receipt::empty_or_absent(&data["agents"])
+                        && parts.is_none_or(|parts| parts.is_empty())
+                        && data["synthetic"] != true =>
+                {
+                    data["text"].as_str()
+                }
+                Schema::V1 => match parts {
+                    Some([part])
+                        if part["type"] == "text"
+                            && part["synthetic"] != true
+                            && super::prompt_receipt::empty_or_absent(&part["text_elements"]) =>
+                    {
+                        part["text"].as_str()
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(text) = exact_text {
+                super::prompt_receipt::annotate(&mut message, text);
+            }
+        }
         database::opencode_usage(&mut message, data);
         messages.push(message);
     } else if compacted {

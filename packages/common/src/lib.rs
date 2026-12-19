@@ -56,8 +56,9 @@ pub mod codex_async_question;
 pub mod codex_blocking_question;
 pub mod codex_empty_prompt;
 mod guarded_target;
+pub mod opencode_stream_prompt;
 pub mod terminal_ink;
-pub use guarded_target::valid_guarded_target;
+pub use guarded_target::{valid_guarded_process, valid_guarded_target};
 
 mod windows_profile_path;
 pub use windows_profile_path::valid_windows_profile_path;

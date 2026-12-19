@@ -18,6 +18,16 @@ it('requires a new exact receipt after the verified frontier in the exact source
   expect(streamSettled(receipt,identity,{...baseline,messageIds:[],queued:[digest,digest]})).toBe(false);
 });
 
+it('retains an OpenCode transfer until the exact database session confirms it',()=>{
+  const open:StreamIdentity={...tmuxChatTarget,agent:'opencode',path:'/owned/opencode.db',reference:false,serverInstance:'c'.repeat(64),transcriptSessionId:'ses_original'};
+  const receipt=streamReceipt(open,digest,70000,baseline)!;
+  const latest={...baseline,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]};
+  expect(streamSettled(receipt,open,latest)).toBe(true);
+  expect(streamSettled(receipt,{...open,transcriptSessionId:'ses_other'},latest)).toBe(false);
+  const {transcriptSessionId:_,...without}=open;
+  expect(parseStreamReceipt({...receipt,identity:without})).toEqual({phase:'unverified'});
+});
+
 it('requires a stable server identity across display binding generations',()=>{
   const newDisplay={...identity,generation:'32345678-1234-4234-8234-123456789abc'};
   const latest={...baseline,queued:[digest,digest]};
@@ -44,4 +54,16 @@ it('does not treat a partially digested or possibly clipped queue as new receipt
   expect(streamReceipt(identity,digest,70000,atCap)?.beforeQueued).toBeNull();
   expect(streamSettled(full,identity,atCap)).toBe(false);
   expect(streamSettled(incomplete,identity,{...latest,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]})).toBe(true);
+});
+
+it('settles a managed stream only for the same server-boot and foreground-process fingerprint and exact source',()=>{
+  const herdr={workspace:'owned',tab:'tab',pane:'pane',terminal:'terminal',runtimeGeneration:'18446744073709551615',promptRuntime:'c'.repeat(64)};
+  const managed:StreamIdentity={agent:'claude',path:'/owned/managed.jsonl',reference:false,herdr};
+  const receipt=streamReceipt(managed,digest,70000,baseline)!;
+  const latest={...baseline,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]};
+  expect(streamSettled(receipt,managed,latest)).toBe(true);
+  for(const current of [identity,{...managed,path:'/other'},{...managed,herdr:{...herdr,promptRuntime:'d'.repeat(64)}},{...managed,herdr:{...herdr,runtimeGeneration:'2'}},{...managed,herdr:{...herdr,terminal:'changed'}}])
+    expect(streamSettled(receipt,current,latest)).toBe(false);
+  for(const bad of [{...herdr,promptRuntime:'unverified'},{...herdr,runtimeGeneration:'18446744073709551616'},{...herdr,pid:42}])
+    expect(parseStreamReceipt({...receipt,identity:{...managed,herdr:bad}})).toEqual({phase:'unverified'});
 });
