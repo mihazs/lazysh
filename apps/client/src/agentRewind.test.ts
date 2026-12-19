@@ -72,6 +72,20 @@ describe('rewindCodex', () => {
     expect(codex.pressed).toEqual(['open', 'open', 'back', 'back', 'confirm']);
     expect(result).toEqual({ok: true, text: 'Reply with only the word alpha', same: true});
   });
+  it('names the exact chosen prompt on the guarded confirmation before Enter',async()=>{
+    const codex=fakeCodex(),inputs:unknown[]=[];
+    await rewindCodex({...codex,answer:async input=>{inputs.push(input);return codex.answer(input);}},1,'Reply with only the word bravo');
+    expect(inputs.at(-1)).toMatchObject({kind:'rewind',key:'confirm',expected:'Reply with only the word bravo'});
+  });
+  it.each(['one\ntwo','x'.repeat(4097),'é'.repeat(2049),'a\u0007b'])('leaves an unprovable selected body to host refusal, not a guessed text proof',async expected=>{
+    const codex=fakeCodex();
+    const result=await rewindCodex({...codex,answer:async input=>{
+      if(input.key==='confirm'){expect(input.expected).toBeUndefined();return false;}
+      return codex.answer(input);
+    }},1,expected);
+    expect(result).toEqual({ok:false,reason:'refused'});
+    expect(codex.pressed).toEqual(['open','open','back']);
+  });
   it('presses no Left for the last prompt', async () => {
     const codex = fakeCodex();
     await rewindCodex(codex, 0, 'Reply with only the word charlie');

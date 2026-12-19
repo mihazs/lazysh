@@ -6,8 +6,8 @@ import type {DialogAnswer} from './ChatTerminalInput';
  * (`Browsing transcript · ←→/hl prompts · ↵ rewind`) with the last prompt selected, Left selects the one before it, and Enter puts the selected prompt back in the input box and says
  * `Conversation reverted to this point. File changes are unchanged.` Codex has no code restore, so the plan has no key that could ask for one.
  *
- * The transcript marks the selected prompt by colour only, which the rows do not carry: the plan counts the steps from the conversation, reads the screen before and after every key,
- * and checks the prompt that came back against the one that was chosen. A key is sent only with the rows it was read from; the host presses it only if the pane still shows them. */
+ * The plain transcript rows do not carry selection ink: the plan counts steps from the conversation, and tmux requires the chosen visible prompt's reverse ink before confirming.
+ * Every key carries the observed rows, and the returned prompt is compared with the one that was chosen. */
 export type RewindScreen =
   | {kind: 'idle'; empty: boolean; hint: boolean; rows: readonly string[]}
   | {kind: 'transcript'; rows: readonly string[]}
@@ -46,7 +46,7 @@ export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that cam
 type RewindKey = Extract<DialogAnswer, {kind: 'rewind'}>['key'];
 export type Dependencies<K extends RewindKey = RewindKey> = Readonly<{
   /** The pane's rows, read again from the host. */ read: () => Promise<readonly string[]>;
-  /** One guarded key: false when the host did not press it. */ answer: (answer: {kind: 'rewind'; key: K; seen: readonly string[]}) => Promise<boolean>;
+  /** One guarded key: false when the host did not press it. */ answer: (answer: {kind: 'rewind'; key: K; seen: readonly string[]; expected?: string}) => Promise<boolean>;
   pause?: (milliseconds: number) => Promise<void>;
 }>;
 const normal = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -72,7 +72,8 @@ export async function rewindCodex({read, answer, pause = ms => new Promise(resol
     if (next?.kind !== 'transcript') return {ok: false, reason: 'screen'};
     page = next;
   }
-  if (!await answer({kind: 'rewind', key: 'confirm', seen: page.rows})) return {ok: false, reason: 'refused'};
+  const selected=expected!==undefined&&expected.trim()&&new TextEncoder().encode(expected).length<=4096&&!/\p{Cc}/u.test(expected)?expected:undefined;
+  if (!await answer({kind: 'rewind', key: 'confirm', seen: page.rows,...selected===undefined?{}:{expected:selected}})) return {ok: false, reason: 'refused'};
   // Codex takes a moment to rebuild its history: the prompt is in the box once the transcript is gone.
   for (let attempt = 0; attempt < 60; attempt++) {
     const rows = await read();
