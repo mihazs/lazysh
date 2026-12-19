@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import AgentView from './AgentView';
-import {beforeAll,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeAll,describe,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import {herdrNavigationTree} from './test/herdrNavigation';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
@@ -8,6 +8,7 @@ import {advance,ask,calls,color,typeOwnAnswer,useAgentViewHarness} from './test/
 import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrChat';
 import {dialogScreen,modelScreen,onTmux,withoutSeen} from './test/agentDialogScreens';
 import {screenOf,styledScreen} from './test/openCodeScreens';
+import {clearDraft,draftKey,flushDrafts,herdrRuntimeId,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 const SESSION='00000001-0000-4000-8000-000000000000';
@@ -155,6 +156,60 @@ describe('startup dialogs before a Herdr transcript exists',()=>{
     host.pane='w2E:pG'; // The fresh observe reply changes before the next navigation poll.
     await act(async()=>{fireEvent.click(decline);await vi.advanceTimersByTimeAsync(0);});
     expect(inputs()).toEqual([]);
+  });
+});
+
+describe('the first prompt a managed Herdr launch kept for the runtime it made',()=>{
+  const owner='["ssh","herdr:owned"]',long='A long first prompt 😀\nsecond line\n'.repeat(3000);
+  const runtime=herdrRuntimeId('w2E:pF','term-one');
+  const keep=(id=runtime,agent='claude')=>{saveDraft(paneDraftKey(owner,agent,id),{text:long});flushDrafts();};
+  const field=()=>screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+  const sent=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:{kind:string}}}).action)
+    .filter(action=>action.kind==='input'&&action.input?.kind!=='pick'&&action.input?.kind!=='dismiss'||['stage_prompt','commit_prompt'].includes(action.kind));
+  const reports=async(host:ReturnType<typeof herdr>)=>{host.session=SESSION;host.waiting=false;await advance(3400);await advance(3400);};
+  afterEach(()=>{for(const id of [runtime,herdrRuntimeId('w2E:pF','term-two'),herdrRuntimeId('w2E:pZ','term-one')])for(const agent of ['claude','codex'])clearDraft(paneDraftKey(owner,agent,id));clearDraft(draftKey('ssh','claude',SESSION));});
+
+  it('says it is saved while the agent has not reported, then moves it once, unsent, into that conversation',async()=>{
+    const host=herdr({guard:true,session:undefined,messages:[],screen:[]});
+    keep();
+    await mount();await advance(3400);
+    expect(screen.getByText(/Your first prompt is saved on this device/)).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    await reports(host);
+    expect(field().value).toBe(long);
+    expect(readDraft(paneDraftKey(owner,'claude',runtime))).toBeUndefined();
+    await advance(6000);
+    expect(field().value).toBe(long);
+    expect(sent()).toEqual([]);
+    expect(calls('herdr_agent_input')).toEqual([]);
+  });
+
+  it.each([['another terminal',herdrRuntimeId('w2E:pF','term-two'),'claude'],['another pane',herdrRuntimeId('w2E:pZ','term-one'),'claude'],['another agent',runtime,'codex']])('is not given to %s',async(_name,id,agent)=>{
+    const host=herdr({guard:true,session:undefined,messages:[],screen:[]});
+    keep(id,agent);
+    await mount();await advance(3400);
+    expect(screen.queryByText(/Your first prompt is saved on this device/)).toBeNull();
+    await reports(host);
+    expect(field().value).toBe('');
+    expect(readDraft(paneDraftKey(owner,agent,id))?.text).toBe(long);
+  });
+
+  it('never replaces what the conversation already has',async()=>{
+    const host=herdr({guard:true,session:undefined,messages:[],screen:[]});
+    saveDraft(draftKey('ssh','claude',SESSION),{text:'typed here first'});flushDrafts();
+    keep();
+    await mount();await advance(3400);
+    await reports(host);
+    expect(field().value).toBe('typed here first');
+    expect(readDraft(paneDraftKey(owner,'claude',runtime))?.text).toBe(long);
+  });
+
+  it('is not claimed on a host without the managed input',async()=>{
+    const host=herdr({guard:false,session:undefined,messages:[],screen:[]});
+    keep();
+    render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" onShowTerminal={()=>{}}/>);await advance(0);await advance(3400);
+    await reports(host);
+    expect(readDraft(paneDraftKey(owner,'claude',runtime))?.text).toBe(long);
   });
 });
 

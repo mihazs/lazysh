@@ -33,7 +33,7 @@ const page={schemaVersion:1,agent:'codex',view:'active_branch',nextOffset:0,hasM
 ]};
 
 /** The real Agent view over a recorded synthetic bridge for one multiplexer: starting an agent makes the next reads report it where the terminal is. */
-/** `input` lets the Agent view type into its tmux pane, which is what lets a fresh pane claim a first prompt too long for the launch argument. */
+/** `input` lets the Agent view type into its tmux pane or managed Herdr pane, which is what lets a fresh pane claim a first prompt too long for the launch argument. */
 export function mountAgentLauncher(kind:Kind,input=false) {
   const calls:{command:string;args:Record<string,unknown>}[]=[];
   const terminal={shown:0};
@@ -79,7 +79,7 @@ export function mountAgentLauncher(kind:Kind,input=false) {
         const target=request!.target;
         if(gate.launch)await new Promise<void>(resolve=>{gate.release=resolve;});
         launched={directory:String(target.type==='worktree'?target.path:target.directory)};
-        return kind==='herdr'?{workspaceId:request!.placement?.workspace??'wNEW',...(request!.placement?{tabId:`${request!.placement.workspace}:t9`}:{}),paneId:pane}:{paneId:kind==='tmux'?pane:'terminal_4',...(target.type==='worktree'?{worktree:launched.directory}:{}),...(target.create?{folder:launched.directory}:{})};
+        return kind==='herdr'?{workspaceId:request!.placement?.workspace??'wNEW',...(request!.placement?{tabId:`${request!.placement.workspace}:t9`}:{}),paneId:pane,terminalId:'term-new'}:{paneId:kind==='tmux'?pane:'terminal_4',...(target.type==='worktree'?{worktree:launched.directory}:{}),...(target.create?{folder:launched.directory}:{})};
       }
       default:throw new Error(`Unexpected launcher fixture command: ${command}`);
     }
@@ -88,7 +88,7 @@ export function mountAgentLauncher(kind:Kind,input=false) {
   Object.assign(host.style,{position:'fixed',inset:'0',display:'grid',zIndex:'20',background:'var(--background)'});
   document.body.append(host);
   const root=createRoot(host);
-  const view=(launchedTerminal?:string)=><AgentView key={launchedTerminal??"parent"} sessionId="launcher-host" shown tmux={kind==='tmux'} terminalInput={input&&kind==='tmux'?{backend:'tmux',hostLabel:'host',terminalLabel:'work'}:undefined} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
+  const view=(launchedTerminal?:string)=><AgentView key={launchedTerminal??"parent"} sessionId="launcher-host" shown tmux={kind==='tmux'} terminalInput={input&&kind==='tmux'?{backend:'tmux',hostLabel:'host',terminalLabel:'work'}:input&&kind==='herdr'?{backend:'herdr',hostLabel:'host',terminalLabel:'work',herdrSession:session.herdr}:undefined} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
     herdrSession={kind==='herdr'?session.herdr:undefined} herdrLaunch={kind==='herdr'} onEnterHerdr={async()=>{}} onShowTerminal={()=>{terminal.shown++;}}
     launchedTerminal={launchedTerminal}
     onOpenTerminal={kind==='terminal'?async request=>{

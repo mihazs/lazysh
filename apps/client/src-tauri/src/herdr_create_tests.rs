@@ -282,6 +282,156 @@ fn tab_placement_plans_a_tab_in_the_chosen_workspace_and_runs_the_agent_in_its_r
     assert!(outcome.failure.is_none());
 }
 
+const NOT_READY: &str = r#"{"id":"cli:agent:start","error":{"code":"agent_not_ready","message":"agent claude-1a2b is blocked during startup and is not ready for prompts"}}"#;
+fn agent_info(name: &str, kind: &str, pane: &str) -> String {
+    serde_json::json!({"result":{"type":"agent_info","agent":{"name":name,"agent":kind,"pane_id":pane,"terminal_id":"w7:t4","agent_status":"blocked"}}}).to_string()
+}
+fn blank_claude() -> CreateRequest {
+    request(serde_json::json!({
+        "target":{"type":"directory","label":"api","directory":"/srv/api"},
+        "agent":{"kind":"claude","name":"claude-1a2b"},
+    }))
+}
+fn launch_waiting_at_startup(
+    request: &CreateRequest,
+    seen: Option<(i32, String)>,
+    refusal: &str,
+) -> (Outcome, Vec<Vec<String>>) {
+    let mut remote = Scripted {
+        replies: [(0, String::new()), (0, CREATED.into()), (1, refusal.into())]
+            .into_iter()
+            .chain(seen)
+            .collect(),
+        ..Default::default()
+    };
+    let outcome = now(execute(&mut remote, &Host::Herdr("s"), request)).unwrap();
+    (outcome, remote.calls)
+}
+
+#[test]
+fn a_blank_launch_waiting_at_a_startup_choice_is_the_agent_in_the_pane_it_made() {
+    let seen = Some((0, agent_info("claude-1a2b", "claude", "w7:p1")));
+    let (outcome, calls) = launch_waiting_at_startup(&blank_claude(), seen, NOT_READY);
+    assert!(outcome.failure.is_none());
+    assert_eq!(outcome.agent.as_deref(), Some("claude-1a2b"));
+    assert_eq!(outcome.pane_id.as_deref(), Some("w7:p1"));
+    assert_eq!(outcome.terminal_id.as_deref(), Some("w7:t4"));
+    assert_eq!(
+        calls[3],
+        args(&["herdr", "--session", "s", "agent", "get", "claude-1a2b"])
+    );
+}
+
+#[test]
+fn a_startup_wait_is_acknowledged_only_for_the_blank_agent_the_launch_made() {
+    let get = |name, kind, pane| Some((0, agent_info(name, kind, pane)));
+    let prompted = request(serde_json::json!({
+        "target":{"type":"directory","label":"api","directory":"/srv/api"},
+        "agent":{"kind":"claude","name":"claude-1a2b","prompt":"go"},
+    }));
+    let with_arguments = request(serde_json::json!({
+        "target":{"type":"directory","label":"api","directory":"/srv/api"},
+        "agent":{"kind":"claude","name":"claude-1a2b","args":["--model","x"]},
+    }));
+    let opencode = request(serde_json::json!({
+        "target":{"type":"directory","label":"api","directory":"/srv/api"},
+        "agent":{"kind":"opencode","name":"claude-1a2b"},
+    }));
+    let cases = [
+        // Not blank, or not an agent with a startup screen of its own: the launch keeps failing as before, with no second look.
+        (
+            prompted,
+            get("claude-1a2b", "claude", "w7:p1"),
+            NOT_READY,
+            0,
+        ),
+        (
+            with_arguments,
+            get("claude-1a2b", "claude", "w7:p1"),
+            NOT_READY,
+            0,
+        ),
+        (
+            opencode,
+            get("claude-1a2b", "opencode", "w7:p1"),
+            NOT_READY,
+            0,
+        ),
+        // Another refusal is not a wait.
+        (
+            blank_claude(),
+            get("claude-1a2b", "claude", "w7:p1"),
+            r#"{"error":{"code":"agent_name_not_found","message":"gone"}}"#,
+            0,
+        ),
+        // The look must find this agent, of this kind, in this pane.
+        (
+            blank_claude(),
+            get("claude-9z", "claude", "w7:p1"),
+            NOT_READY,
+            1,
+        ),
+        (
+            blank_claude(),
+            get("claude-1a2b", "codex", "w7:p1"),
+            NOT_READY,
+            1,
+        ),
+        (
+            blank_claude(),
+            get("claude-1a2b", "claude", "w7:p2"),
+            NOT_READY,
+            1,
+        ),
+        (
+            blank_claude(),
+            Some((
+                1,
+                r#"{"error":{"code":"agent_not_found","message":"gone"}}"#.into(),
+            )),
+            NOT_READY,
+            1,
+        ),
+        (blank_claude(), Some((0, "not json".into())), NOT_READY, 1),
+    ];
+    for (request, seen, refusal, looks) in cases {
+        let looked = seen.clone();
+        let (outcome, calls) = launch_waiting_at_startup(&request, seen, refusal);
+        let failure = outcome
+            .failure
+            .unwrap_or_else(|| panic!("{request:?} {looked:?}"));
+        assert_eq!(failure.stage, "agent");
+        let code = if refusal == NOT_READY {
+            "agent_not_ready"
+        } else {
+            "agent_name_not_found"
+        };
+        assert!(failure.message.starts_with(code), "{}", failure.message);
+        assert_eq!(calls.len(), 3 + looks);
+        assert_eq!((outcome.agent, outcome.terminal_id), (None, None));
+        // The worktree and pane that exist are still reported.
+        assert_eq!(outcome.pane_id.as_deref(), Some("w7:p1"));
+    }
+}
+
+#[test]
+fn a_started_agent_reports_the_terminal_it_runs_in() {
+    let reply = r#"{"result":{"type":"agent_started","agent":{"name":"claude-1a2b","pane_id":"w7:p1","terminal_id":"w7:t4"}}}"#;
+    for (reply, terminal) in [
+        (reply.to_owned(), Some("w7:t4")),
+        (reply.replace("w7:t4", "t4; rm -rf"), None),
+        (reply.replace(r#","terminal_id":"w7:t4""#, ""), None),
+    ] {
+        let mut remote = Scripted {
+            replies: [(0, String::new()), (0, CREATED.into()), (0, reply)].into(),
+            ..Default::default()
+        };
+        let outcome = now(execute(&mut remote, &Host::Herdr("s"), &blank_claude())).unwrap();
+        assert!(outcome.failure.is_none());
+        assert_eq!(outcome.terminal_id.as_deref(), terminal);
+    }
+}
+
 #[test]
 fn tab_placement_rejects_bad_workspace_other_multiplexers_and_a_reply_for_another_workspace() {
     for bad in ["", "w2;rm", "w2:p1", "x2"] {

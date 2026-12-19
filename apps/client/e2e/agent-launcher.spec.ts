@@ -324,8 +324,9 @@ for(const kind of ['tmux','herdr'] as const)test(`${kind}: an oversized initial 
   expect(await calls(page,kind==='tmux'?'multiplexer_launch_plan':'herdr_workspace_plan')).toEqual([]);
 });
 
-test('tmux: a first prompt beyond the launch argument starts the agent without it and keeps every character for the new pane',async({page})=>{
-  await mount(page,'tmux',true);
+// A tmux pane names its first prompt by its id; a managed Herdr runtime by its pane and the terminal the launch reported, and it is claimed once its agent reports.
+for(const kind of ['tmux','herdr'] as const)test(`${kind}: a first prompt beyond the launch argument starts the agent without it and keeps every character for the new runtime`,async({page})=>{
+  await mount(page,kind,true);
   const dialog=await fillCodexInFolder(page);
   const field=dialog.getByRole('textbox',{name:'Initial prompt (optional)'});
   const text='line 😀 ünï\n'.repeat(200);
@@ -334,14 +335,21 @@ test('tmux: a first prompt beyond the launch argument starts the agent without i
   await expect(dialog.getByText(/Nothing is sent until you press Send there/)).toBeVisible();
   await fitsWidth(page);
   const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/) as unknown as string}};
-  expect(await calls(page,'multiplexer_launch_plan')).toEqual([{multiplexer:{kind:'tmux',name:'work'},request}]);
+  const [plan,launch]=kind==='tmux'?['multiplexer_launch_plan','multiplexer_launch']:['herdr_workspace_plan','herdr_workspace_create'];
+  const host=kind==='tmux'?{multiplexer:{kind:'tmux',name:'work'}}:{name:'default'};
+  expect(await calls(page,plan)).toEqual([{...host,request}]);
   expect(await commands(dialog)).toEqual(expect.not.arrayContaining([expect.stringContaining('line')]));
-  expect(await calls(page,'multiplexer_launch')).toEqual([]);
+  expect(await calls(page,launch)).toEqual([]);
   await dialog.getByRole('button',{name:'Create and start agent'}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await calls(page,'multiplexer_launch')).toEqual([{sessionId:'launcher-host',multiplexer:{kind:'tmux',name:'work'},request}]);
-  // The whole text is committed for the pane the launch named, and nothing was typed into any pane.
-  const held=await page.evaluate(async()=>{const drafts=await import('/src/agentDrafts.ts');return drafts.readDraft(drafts.paneDraftKey(JSON.stringify(['launcher-host','tmux:default']),'codex','%7'))?.text;});
-  expect(held===text).toBe(true);
-  expect((await calls(page,'tmux_chat')).filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+  expect(await calls(page,launch)).toEqual([{sessionId:'launcher-host',...host,request}]);
+  // Nothing was typed into any pane.
+  expect((await calls(page,kind==='tmux'?'tmux_chat':'herdr_chat')).filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+  const read=(key:string)=>page.evaluate(async([kind,key])=>{
+    const drafts=await import('/src/agentDrafts.ts');
+    return drafts.readDraft(kind==='tmux'?drafts.paneDraftKey(JSON.stringify(['launcher-host','tmux:default']),'codex','%7'):drafts.draftKey('launcher-host','codex',key))?.text;
+  },[kind,key]);
+  // tmux keeps the whole text for the pane; the Herdr agent that reports from the runtime the launch made has taken it into its conversation, unsent.
+  await expect.poll(async()=>(await read('session-new'))?.length,{timeout:15000}).toBe(text.length);
+  expect((await read('session-new'))===text).toBe(true);
 });

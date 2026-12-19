@@ -818,6 +818,9 @@ pub struct Outcome {
     tab_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pane_id: Option<String>,
+    /// The terminal Herdr reported for the started agent: with `pane_id`, the one runtime the launch made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -851,6 +854,26 @@ fn tab_created(text: &str, workspace: &str) -> Option<(String, String)> {
         && pane.split(':').next() == Some(workspace))
     .then(|| (tab.to_owned(), pane.to_owned()))
 }
+/// The agent a reply of `result_type` names `name`, as its (bounded) terminal and the pane that terminal is in.
+fn agent_of(text: &str, result_type: &str, name: &str) -> Option<(String, String, String)> {
+    let value = json(text)?;
+    let field = |key| value.pointer(&format!("/result/agent/{key}"))?.as_str();
+    let terminal = field("terminal_id")?;
+    (value.pointer("/result/type")?.as_str()? == result_type
+        && field("name")? == name
+        && !terminal.is_empty()
+        && terminal.len() <= 64
+        && terminal
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b":-_".contains(&b)))
+    .then(|| {
+        (
+            terminal.to_owned(),
+            field("pane_id").unwrap_or("").to_owned(),
+            field("agent").unwrap_or("").to_owned(),
+        )
+    })
+}
 fn started(text: &str, name: &str) -> bool {
     json(text).is_some_and(|value| {
         value.pointer("/result/type").and_then(|v| v.as_str()) == Some("agent_started")
@@ -858,6 +881,24 @@ fn started(text: &str, name: &str) -> bool {
     })
 }
 
+/// A start without arguments, prompt or resume of an agent that waits at its own first screen.
+fn is_blank_managed_start(agent: &AgentRequest) -> bool {
+    matches!(agent.kind.as_str(), "claude" | "codex")
+        && agent.prompt.is_none()
+        && agent.resume.is_none()
+        && agent.args.is_empty()
+}
+/// `herdr agent start` answers `agent_not_ready` while the new agent waits at a startup choice (folder trust, login),
+/// though the agent runs in the pane. Only that answer of a blank start is looked at again.
+fn waits_at_startup(output: &Output, request: &CreateRequest) -> bool {
+    request.agent.as_ref().is_some_and(is_blank_managed_start)
+        && json(&output.text).and_then(|value| {
+            value
+                .pointer("/error/code")?
+                .as_str()
+                .map(|code| code == "agent_not_ready")
+        }) == Some(true)
+}
 /// The new tmux (`%<n>`) or Zellij (`terminal_<n>`) pane as the last line of a
 /// launch reply, which merges stderr into stdout.
 fn new_pane(text: &str, prefix: &str) -> Option<String> {
@@ -976,7 +1017,29 @@ pub(crate) async fn execute(
                 return fail(stage, message, outcome, first);
             }
             "agent" if output.status == 0 && started(&output.text, &steps[index].argv[5]) => {
+                outcome.terminal_id =
+                    agent_of(&output.text, "agent_started", &steps[index].argv[5])
+                        .map(|(terminal, ..)| terminal);
                 outcome.agent = Some(steps[index].argv[5].clone());
+            }
+            "agent" if waits_at_startup(&output, request) => {
+                // Not an error of the launch: look once at the exact agent in the pane this launch made.
+                let (session, name, kind, pane) = (
+                    &steps[index].argv[2],
+                    &steps[index].argv[5],
+                    &steps[index].argv[7],
+                    &steps[index].argv[9],
+                );
+                let get = args(&["herdr", "--session", session, "agent", "get", name]);
+                let seen = match remote.run(&get, Duration::from_secs(20)).await {
+                    Ok(seen) if seen.status == 0 => agent_of(&seen.text, "agent_info", name),
+                    _ => None,
+                };
+                let Some((terminal, ..)) = seen.filter(|(_, p, k)| p == pane && k == kind) else {
+                    return fail(stage, failed(&output), outcome, first);
+                };
+                outcome.terminal_id = Some(terminal);
+                outcome.agent = Some(name.clone());
             }
             _ => return fail(stage, failed(&output), outcome, first),
         }

@@ -808,8 +808,20 @@ The dialog asks for, in this order:
    never typed or sent by the launch: the first Send uses the same guarded streaming path as any
    other long prompt, after any trust or login dialog is answered. A launch whose reply is lost
    is never repeated from the same review, and any text not yet claimed is listed in New agent to
-   start again. Herdr, Zellij, new terminals and rmux keep the review message, because they have no
-   verified fresh-pane claim yet (remaining under #4632).
+   start again. A managed Herdr that this view can type into does the same for Claude Code and
+   Codex, and also for a prompt over several lines, which a Herdr argument cannot take. The launch
+   reply names the pane it made and the terminal Herdr reported there, and the text is kept for
+   that pair alone. The first report (hook-reported session) of exactly that pane, terminal and
+   agent moves the text once into that conversation's own draft, never over one it has; until
+   then the pane says the first prompt is saved. A launch whose reply names no terminal leaves
+   the text unclaimed in New agent. Stock Herdr, Zellij, new terminals and rmux keep the review
+   message, because they have no verified claim yet (remaining under #4632).
+   A blank Claude Code or Codex launch on Herdr whose new agent waits at a startup choice
+   (folder trust, login) is not a failed launch: `herdr agent start` answers `agent_not_ready`, and
+   the app then asks the same server once for that exact agent. When it is the same kind in the
+   pane the launch made, New agent closes and the pane's native dialog card answers the choice
+   (nothing is typed before you confirm it). Launches with a prompt, arguments or a resume id keep
+   the failure (#4655).
 2. **Where it runs.** **An existing folder** (typed, a known folder, or browsed over SFTP; a folder that
    does not exist stops the launch before anything starts), **A new folder** (created with its
    parents by `mkdir -p`; the path must be absolute without `.` or `..`) or **A new Git worktree**

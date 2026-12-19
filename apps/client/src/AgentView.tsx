@@ -2,7 +2,7 @@ import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
 import {useRewind} from './useRewind';
-import {adoptDraft,draftKey,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
+import {adoptDraft,draftKey,herdrRuntimeId,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
@@ -537,8 +537,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(multiplexer?.kind==='herdr')focusCreated(id);
     if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
   };
-  // Only a tmux this view can type into names a fresh pane that claims a first prompt too long for the launch argument.
-  const draftOwner=terminalInput?.backend==='tmux'?JSON.stringify([hostKey??sessionId,paneServer??'tmux:default']):undefined;
+  // Only a tmux or managed Herdr this view can type into names a fresh pane that claims a first prompt too long for the launch argument.
+  const draftOwner=terminalInput?.backend==='tmux'?JSON.stringify([hostKey??sessionId,paneServer??'tmux:default'])
+    : terminalInput?.backend==='herdr'&&herdrSession?JSON.stringify([hostKey??sessionId,`herdr:${herdrSession}`]):undefined;
   const launchProps=launch && {sessionId,lease:access,...launch,draftOwner,tree:navigation.data?.snapshot,projects,onCreated:created};
   // A tab for a one-off command is made in the same multiplexer; Herdr also names the workspace of the followed pane (else the focused one).
   const herdrPanes=navigation.data?.snapshot?.panes;
@@ -594,6 +595,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(draftsReady && draftOwner && adoptDraft(paneDraftKey(draftOwner,freshConversation.agent,freshConversation.fresh.paneId),stored))claims.current++;
     freshComposer.current={id:`composer:fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}:${claims.current}`,...freshConversation.fresh,agent:freshConversation.agent,stored};
   }
+  // A managed Herdr launch left its first prompt for the one runtime it made (pane and terminal): the first report of exactly that runtime takes it into its conversation once, never over a draft that conversation has, and never sends it.
+  const herdrClaims = useRef(0);
+  const reported = selected?.linked && selected.conversation.herdr && (selected.conversation.agent==='claude'||selected.conversation.agent==='codex') ? selected.conversation : undefined;
+  if(draftsReady && draftOwner && reported?.herdr && adoptDraft(paneDraftKey(draftOwner,reported.agent,herdrRuntimeId(reported.herdr.paneId,reported.herdr.terminalId)),draftKey(hostKey ?? sessionId,reported.agent,reported.path)))herdrClaims.current++;
+  // The text waits for the agent's first report; until then say so, so a started pane is not taken for a lost prompt.
+  const heldForReport = draftsReady && !!draftOwner && !!freshHerdr && !!readDraft(paneDraftKey(draftOwner,freshHerdr.agent,herdrRuntimeId(freshHerdr.pane,freshHerdr.terminal)))?.text;
   const anchor = freshComposer.current;
   const promoted = !freshConversation && !selected && !!kept?.report && !!anchor && anchor.paneId===kept.report.paneId
     && anchor.panePid===freshPid && anchor.agent===kept.agent ? anchor : undefined;
@@ -675,6 +682,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{(names[reportKey(session)] ?? session.title) && <>{names[reportKey(session)] ?? session.title} · </>}{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
     {pending && focus?.agent && !freshDialog && <div className="agent-empty" role="status">
       <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshHint',{agent:agentNames[focus.agent.agent as 'claude'|'codex']})}</p>
+      {heldForReport && <p>{t('agentFreshDraftHeld')}</p>}
     </div>}
     {freshConversation && !freshDialog && !childOpen && <div className="agent-empty" role="status">
       <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshNativeHint',{agent:agentNames[freshConversation.agent as 'claude'|'codex']})}</p>
@@ -685,8 +693,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <div className="button-row">
         {viewFolder && !history && <button type="button" onClick={()=>setHistory(viewFolder)}>{t('agentHistoryOpen')}</button>}
         {herdrLaunch ? <>
-          <HerdrWorkspaceCreate sessionId={sessionId} server={navigation.data.server} lease={navigation.lease} tree={navigation.data.snapshot} disabled={!shown} label={t('agentViewStartAgent')} agentFirst onCreated={focusCreated}/>
-          {navigation.data.snapshot && <HerdrWorktreeCreate sessionId={sessionId} server={navigation.data.server} lease={navigation.lease} tree={navigation.data.snapshot} disabled={!shown} label={t('agentViewStartWorktree')} onCreated={focusCreated}/>}
+          <HerdrWorkspaceCreate sessionId={sessionId} server={navigation.data.server} draftOwner={draftOwner} lease={navigation.lease} tree={navigation.data.snapshot} disabled={!shown} label={t('agentViewStartAgent')} agentFirst onCreated={focusCreated}/>
+          {navigation.data.snapshot && <HerdrWorktreeCreate sessionId={sessionId} server={navigation.data.server} draftOwner={draftOwner} lease={navigation.lease} tree={navigation.data.snapshot} disabled={!shown} label={t('agentViewStartWorktree')} onCreated={focusCreated}/>}
         </> : launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}
       </div>
     </section>}
@@ -729,7 +737,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       labels={terminalInput} proof={{kind:'tmux',paneId:freshConversation.fresh!.paneId}} stage={false} promptDigests={freshDigests}
       holdSend={freshDialog} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={paneScreen} />}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
-      key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
+      key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
       onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
