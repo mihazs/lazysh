@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.54.1
+
+### Patch Changes
+
+- fix(agents): keep managed Herdr from interrupting long native Sends with a background check ([#5138](https://github.com/mihazs/lazysh/pull/5138))
+
+  <details><summary>Details</summary>
+
+  A staged prompt can wait for its current editor observation to finish before the next chunk is sent. It is never resent after dispatch.
+
+  </details>
+
 ## 2.54.0
 
 ### Minor Changes
