@@ -1,3 +1,4 @@
+// Copyright 2026 lazysh contributors. SPDX-License-Identifier: GPL-3.0-or-later
 //! Proof of the visible Claude editor before submitting already mirrored text.
 //! The host must confirm the logical boundaries with live caret observations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -444,6 +444,7 @@
           }
         ],
         "id": "msg_fixture_1",
+        "promptSha256": "55075f6b19dbfbe9caa4a92cf7d80281affb7540dbc69baad47da1e853824e72",
         "role": "user",
         "timestamp": "2026-11-04T10:00:00+00:00"
       },
