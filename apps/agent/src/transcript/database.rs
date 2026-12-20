@@ -285,6 +285,14 @@ pub(super) fn opencode_usage(message: &mut Value, data: &Value) {
     }
 }
 
+/// OpenCode's own database under its XDG data directory.
+pub(super) fn opencode_database() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))
+        .map(|data| data.join("opencode").join("opencode.db"))
+}
+
 pub(super) fn discover_database(
     agent: TranscriptAgent,
     root: Option<&Path>,
@@ -320,12 +328,7 @@ pub(super) fn discover_database(
                     .ok_or(Error::InvalidArgument)?;
                 home.join(filename)
             }
-            TranscriptAgent::Opencode => std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))
-                .ok_or(Error::InvalidArgument)?
-                .join("opencode")
-                .join(filename),
+            TranscriptAgent::Opencode => opencode_database().ok_or(Error::InvalidArgument)?,
             _ => return Err(Error::InvalidArgument),
         },
     };

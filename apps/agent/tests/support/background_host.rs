@@ -15,20 +15,24 @@ pub struct Host {
     agent: Option<Child>,
 }
 
+/// The `Stop` hook of a Codex or Grok Build session.
+pub fn stop(session: &str) -> Value {
+    json!({"hook_event_name":"Stop","session_id":session,"cwd":"/work/project"})
+}
+
 impl Host {
-    /// `launcher` is the agent's executable name, `ingest_agent` its `--agent` value, `home_variable` the variable naming
-    /// the directory `write_records` fills with the session's records.
+    /// `launcher` is the agent's executable name, `ingest_agent` its `--agent` value, `payload` the hook payload that
+    /// reports the turn's end, `home_variable` the variable naming the directory `write_records` fills with the records.
     pub fn new(
         launcher: &str,
         ingest_agent: &str,
         home_variable: &'static str,
-        session: &str,
+        payload: Value,
         write_records: impl FnOnce(&Path),
     ) -> Self {
         let home = tempfile::tempdir().unwrap();
         write_records(home.path());
         let state = tempfile::tempdir().unwrap();
-        let payload = json!({"hook_event_name":"Stop","session_id":session,"cwd":"/work/project"});
         let agent = reporting_agent::spawn(
             state.path(),
             state.path(),

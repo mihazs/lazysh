@@ -5,6 +5,7 @@ use super::{
     block, database, interaction, open_transcript, Error, Result, SourceSnapshot, TranscriptAgent,
     TranscriptPage, MAX_PAGE,
 };
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::{
@@ -261,6 +262,54 @@ pub fn conversation_window(
         work: super::opencode_work::tasks(tool_parts),
         session: session_info,
     })
+}
+
+/// How many sub-agents (`task` calls) the session's own database shows launched at or after `since` and not ended, or
+/// `None` when the database or its records cannot be read. Only messages created since then are read, and a task that began
+/// before them is never seen, so the count is a lower bound. A revert is not applied: the process proof bounds it.
+pub(crate) fn running_tasks(session: &str, since: DateTime<Utc>) -> Option<usize> {
+    let db = database::open_database_with_length(&database::opencode_database()?, MAX_INPUT as i32)
+        .ok()?;
+    let parts = recent_parts(&db, session, since.timestamp_millis()).ok()?;
+    let running = super::opencode_work::tasks(&parts)?
+        .iter()
+        .filter(|task| {
+            task["state"] == "running"
+                && task["startedAt"]
+                    .as_str()
+                    .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                    .is_some_and(|at| at >= since)
+        })
+        .count();
+    Some(running)
+}
+
+/// The parts that can carry a `task` launch, its `background_output` result or a completion reminder, in conversation order.
+fn recent_parts(db: &Connection, session: &str, since_ms: i64) -> Result<Vec<Value>> {
+    const WANTED: &str = "(instr(p.data,'\"task\"')>0 OR instr(p.data,'\"background_output\"')>0 OR instr(p.data,'[BACKGROUND TASK COMPLETED]')>0)";
+    let kind = schema(db, session)?;
+    let inline = kind == Schema::V2 && !table(db, "session_part")?;
+    let sql = match (kind, inline) {
+        (Schema::V1, _) => "SELECT p.data FROM part p JOIN message m ON m.id=p.message_id WHERE p.session_id=?1 AND m.time_created>=?2 AND {p} ORDER BY m.time_created,m.id,p.id LIMIT 400001",
+        (Schema::V2, false) => "SELECT p.data FROM session_part p JOIN session_message m ON m.id=p.message_id WHERE p.session_id=?1 AND m.time_created>=?2 AND {p} ORDER BY m.seq,p.ordinal LIMIT 400001",
+        (Schema::V2, true) => "SELECT p.data FROM session_message p WHERE p.session_id=?1 AND p.time_created>=?2 AND {p} ORDER BY p.seq LIMIT 400001",
+    }
+    .replace("{p}", WANTED);
+    let mut query = db.prepare(&sql)?;
+    let mut cursor = query.query(rusqlite::params![session, since_ms])?;
+    let (mut parts, mut bytes) = (Vec::new(), 0);
+    while let Some(row) = cursor.next()? {
+        if parts.len() == MAX_PARTS {
+            return Err(Error::TooLarge);
+        }
+        let data = decoded(&row.get::<_, String>(0)?, &mut bytes)?;
+        // OpenCode 2.2 keeps a message's parts inline in its `content`.
+        if inline {
+            parts.extend(data["content"].as_array().into_iter().flatten().cloned());
+        }
+        parts.push(data);
+    }
+    Ok(parts)
 }
 
 // OpenCode's goal plugin uses a private, namespaced KV key per session. Older databases have no such table.

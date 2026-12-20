@@ -1,0 +1,5 @@
+[
+  {"type":"tool","tool":"task","callID":"call-done","state":{"status":"completed","input":{"description":"Map the module layout","subagent_type":"explore","run_in_background":true},"output":"Background task launched.","metadata":{"backgroundTaskId":"bg_done"},"time":{"start":{LAUNCH}}}},
+  {"type":"tool","tool":"background_output","callID":"out-done","state":{"status":"completed","input":{"task_id":"bg_done"},"output":"Task ID: bg_done\nStatus: completed\n","time":{"end":{LAUNCH}}}},
+  {"type":"tool","tool":"task","callID":"call-open","state":{"status":"completed","input":{"description":"Survey the tests","subagent_type":"explore","run_in_background":true},"output":"Background task launched.","metadata":{"backgroundTaskId":"bg_open"},"time":{"start":{LAUNCH}}}}
+]
