@@ -1,0 +1,5 @@
+- show file cards for Cursor, Amp, Droid and Kimi edits in the Agent view
+- say when Claude's own editor holds a long draft that is partly hidden
+- show Grok Build updates of an unknown type as a "Not shown natively" line in the Agent view
+- keep an OpenCode row working while a background task it launched still runs
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.56.0

@@ -1,5 +1,9 @@
 # @lazysh/companion-release
 
+## 2.56.0
+
+No changes in this release.
+
 ## 2.55.4
 
 No changes in this release.
