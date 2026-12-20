@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.55.4
+
+### Patch Changes
+
+- feat(agent): keep a Grok Build row working while a sub-agent or background command it launched still runs ([#5165](https://github.com/mihazs/lazysh/pull/5165))
+
+  <details><summary>Details</summary>
+
+  A Grok Build session whose turn ended but whose sub-agent or background command has not finished now reads as working, when its agent process is still alive.
+
+  </details>
+
 ## 2.55.3
 
 No changes in this release.

@@ -1,5 +1,9 @@
 # @lazysh/host-base
 
+## 2.55.4
+
+No changes in this release.
+
 ## 2.55.3
 
 No changes in this release.
