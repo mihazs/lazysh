@@ -20,8 +20,33 @@ pub fn codex_empty_prompt_block(
     inverses: &[(usize, usize)],
     caret: VirtualCaret,
 ) -> Option<(usize, usize)> {
+    codex_prompt_block(rows, ink, inverses, caret, "")
+}
+
+/// Exact normal single-line input and physical End caret, for a fresh literal-only send.
+pub fn codex_typed_prompt(
+    rows: &[String],
+    ink: &[String],
+    inverses: &[(usize, usize)],
+    seen: &[String],
+    caret: VirtualCaret,
+    expected: &str,
+) -> bool {
+    !expected.is_empty()
+        && codex_prompt_block(rows, ink, inverses, caret, expected)
+            .is_some_and(|(first, end)| visible_block_once(rows, seen, first, end))
+}
+
+fn codex_prompt_block(
+    rows: &[String],
+    ink: &[String],
+    inverses: &[(usize, usize)],
+    caret: VirtualCaret,
+    expected: &str,
+) -> Option<(usize, usize)> {
     if caret.width < 24
-        || caret.x != 2
+        || caret.x != expected.len().checked_add(2)?
+        || expected.len().checked_add(3)? >= caret.width
         || caret.y == 0
         || rows.len() != caret.height
         || ink.len() != caret.height
@@ -32,17 +57,25 @@ pub fn codex_empty_prompt_block(
     }
     let y = caret.y;
     let row = rows[y].trim_end();
-    if !matches!(
-        row,
-        "› Ask Codex to do anything" | "› Ask a follow-up question"
-    ) {
-        return None;
-    }
     let body = ink[y].as_bytes().get(2..)?;
-    if body.is_empty()
-        || body.len() != row.chars().count() - 2
-        || body.iter().any(|style| !matches!(style, b'f' | b' '))
-    {
+    let valid_body = if expected.is_empty() {
+        matches!(
+            row,
+            "› Ask Codex to do anything" | "› Ask a follow-up question"
+        ) && !body.is_empty()
+            && body.len() == row.chars().count() - 2
+            && body.iter().all(|style| matches!(style, b'f' | b' '))
+    } else {
+        expected.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+            && expected.trim() == expected
+            && row.strip_prefix("› ") == Some(expected)
+            && body.len() == expected.len()
+            && expected
+                .bytes()
+                .zip(body)
+                .all(|(byte, style)| *style == if byte == b' ' { b' ' } else { b't' })
+    };
+    if !valid_body {
         return None;
     }
     let rule = |row: &str| row.chars().count() == caret.width && row.chars().all(|c| c == '─');
@@ -277,6 +310,29 @@ mod tests {
         let mut literal = ink.clone();
         literal[1] = literal[1].replace('f', "t");
         assert!(!codex_empty_prompt(&rows, &literal, &[], &rows, caret));
+        let value = "Ask Codex to do anything";
+        let end = VirtualCaret {
+            x: value.len() + 2,
+            ..caret
+        };
+        assert!(codex_typed_prompt(&rows, &literal, &[], &rows, end, value));
+        assert!(!codex_typed_prompt(&rows, &ink, &[], &rows, end, value));
+        assert!(!codex_typed_prompt(
+            &rows,
+            &literal,
+            &[],
+            &rows,
+            caret,
+            value
+        ));
+        assert!(!codex_typed_prompt(
+            &rows,
+            &literal,
+            &[],
+            &rows,
+            end,
+            "another value"
+        ));
         let mut changed = rows.clone();
         changed[4] = "  1 question · Shift+Left".into();
         assert!(!codex_empty_prompt(&changed, &ink, &[], &changed, caret));

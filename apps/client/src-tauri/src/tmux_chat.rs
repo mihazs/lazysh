@@ -1702,6 +1702,8 @@ struct StagedPrompt {
     newlines: u64,
     starts_nonspace: bool,
     ends_nonspace: bool,
+    /// A bounded printable line staged for typing where tmux cannot prove bracketed paste.
+    literal: Option<String>,
 }
 fn opencode_nonspace(ch: char) -> bool {
     !ch.is_whitespace() && ch != '\u{feff}'
@@ -1756,10 +1758,25 @@ fn invalid() -> SshError {
 fn stale() -> SshError {
     SshError::new("tmux_chat_stale", "Confirm the terminal destination again")
 }
+/// The one prompt tmux 3.4 may type without bracketed-paste proof: a short printable line the editor cannot wrap or abbreviate.
+fn literal_first_prompt(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 128
+        && text.trim() == text
+        && text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+        && !text.contains("[Pasted ")
+        && !text.contains("[Image ")
+}
 fn stream_unavailable() -> SshError {
     SshError::new(
         "tmux_chat_stream_unavailable",
         "This pane cannot verify bracketed paste",
+    )
+}
+fn literal_uncertain() -> SshError {
+    SshError::new(
+        "tmux_chat_uncertain",
+        "First prompt editor could not be verified; draft retained",
     )
 }
 fn opencode_uncertain() -> SshError {
@@ -2343,7 +2360,10 @@ impl Control {
                     )
                     .then_some((true, None))
                 } else {
-                    None
+                    lazysh_common::codex_empty_prompt::codex_typed_prompt(
+                        rows, ink, inverse, seen, caret, text,
+                    )
+                    .then_some((true, None))
                 }
             })
             .await?;
@@ -2723,6 +2743,7 @@ impl Control {
             newlines: 0,
             starts_nonspace: text.chars().next().is_some_and(opencode_nonspace),
             ends_nonspace: false,
+            literal: None,
         });
         stage.digest.update(text.as_bytes());
         stage.bytes = stage
@@ -2889,6 +2910,93 @@ impl Control {
             .await?
             .then(|| format!("{:x}", stage.digest.finalize()))
             .ok_or_else(stale)
+    }
+
+    /// tmux 3.4 cannot prove bracketed paste, so the one bounded line is typed, read back exactly
+    /// with the caret at its logical End, and only then submitted. The receipt is already spent:
+    /// any refusal after the write leaves the typed line alone and is never retried.
+    async fn commit_literal_prompt(
+        &mut self,
+        bound: &mut Receipt,
+        lease: &AccessLease,
+        caret: VirtualCaret,
+        seen: &[String],
+        budget: &mut usize,
+    ) -> Result<String> {
+        let stage = bound.staged.take().ok_or_else(stale)?;
+        let text = stage.literal.clone().ok_or_else(stale)?;
+        let target = bound.destination.clone();
+        let (agent, pid) = (bound.source.agent.clone(), bound.source.pane_pid);
+        let program = agent.pane_program();
+        let mark = if program == Some("claude") {
+            "❯"
+        } else {
+            "›"
+        };
+        let mut typed = seen.to_vec();
+        let mut rows = typed
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.starts_with(mark))
+            .map(|(index, _)| index);
+        // Refuse before any pane write when the line could wrap or the editor row is ambiguous.
+        let row = rows.next().filter(|_| rows.next().is_none());
+        let (Some(row), true) = (row, text.len() + 3 < caret.width) else {
+            self.discard_prompt(Some(stage), budget).await?;
+            return Err(screen());
+        };
+        typed[row] = format!("{mark} {text}");
+        let guard = |identity: &Identity, caret| {
+            input_guard_for(
+                identity,
+                &target.session_id,
+                &target.window_id,
+                &target.pane_id,
+                false,
+                Some(caret),
+                program,
+                pid,
+            )
+        };
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let command = bounded(format!(
+            "if-shell -F {} {{ paste-buffer -r -d -b {} -t {}; {} }} {{ delete-buffer -b {}; {} }}",
+            ssh::quote(&guard(&self.identity, caret)),
+            stage.buffer,
+            ssh::quote(&target.pane_id),
+            report(&marker, "ok"),
+            stage.buffer,
+            report(&marker, "gone")
+        ))?;
+        if !self.marked_dispatch(&command, &marker, budget).await? {
+            return Err(stale());
+        }
+        for _ in 0..4 {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            self.chat_ready(&target, budget)
+                .await
+                .map_err(|_| literal_uncertain())?;
+            let observed = self
+                .observe_mirrored_prompt(&target.pane_id, &agent, &typed, &text, None, budget)
+                .await
+                .map_err(|_| literal_uncertain())?;
+            if let Some((after, true, _)) = observed {
+                let end = VirtualCaret {
+                    x: text.len() + 2,
+                    ..caret
+                };
+                if after != end {
+                    return Err(literal_uncertain());
+                }
+                bound.owner.check()?;
+                lease.check()?;
+                self.pinned_prompt_key(&target, &agent, pid, after, "-H 0d", budget)
+                    .await
+                    .map_err(|_| literal_uncertain())?;
+                return Ok(format!("{:x}", stage.digest.finalize()));
+            }
+        }
+        Err(literal_uncertain())
     }
 
     async fn submit_mirrored_prompt(
@@ -3090,23 +3198,36 @@ impl Control {
                 if !matches!(input, Input::CancelPrompt {}) {
                     self.ready_with_stage(&mut bound, budget).await?;
                 }
+                let mut literal_stage = false;
                 if matches!(
                     input,
                     Input::StagePrompt { start: true, .. } | Input::CommitPrompt { .. }
-                ) && self
-                    .command(
-                        &format!(
-                            "display-message -p -t {} '#{{bracket_paste_flag}}'",
-                            bound.destination.pane_id
-                        ),
-                        budget,
-                    )
-                    .await?
-                    != ["1"]
-                {
-                    self.discard_prompt(bound.staged.take(), budget).await?;
-                    self.chat = Some(bound);
-                    return Err(stream_unavailable());
+                ) {
+                    let mode = self
+                        .command(
+                            &format!(
+                                "display-message -p -t {} '#{{version}}|#{{bracket_paste_flag}}'",
+                                bound.destination.pane_id
+                            ),
+                            budget,
+                        )
+                        .await?;
+                    let bracketed = matches!(mode.as_slice(), [row] if row.ends_with("|1"));
+                    // Only a fresh direct launch on the pinned tmux 3.4 may type one bounded line without that proof.
+                    let legacy = self.binary == Binary::Tmux
+                        && mode == ["3.4|"]
+                        && bound.source.view == View::Fresh;
+                    let literal = bound
+                        .staged
+                        .as_ref()
+                        .is_some_and(|stage| stage.literal.is_some());
+                    literal_stage = legacy
+                        && matches!(&input, Input::StagePrompt { text, start: true, last: true } if literal_first_prompt(text));
+                    if !(literal_stage || legacy && literal || bracketed && !literal) {
+                        self.discard_prompt(bound.staged.take(), budget).await?;
+                        self.chat = Some(bound);
+                        return Err(stream_unavailable());
+                    }
                 }
                 if self.binary == Binary::Rmux
                     && self
@@ -3214,6 +3335,9 @@ impl Control {
                         staged_sha256 = self
                             .append_prompt(&mut bound, text, *start, *last, budget)
                             .await?;
+                        if let Some(stage) = bound.staged.as_mut() {
+                            stage.literal = literal_stage.then(|| text.clone());
+                        }
                     }
                     Input::CancelPrompt {} => {
                         self.discard_prompt(bound.staged.take(), budget).await?
@@ -3261,7 +3385,15 @@ impl Control {
                     }
                     Input::CommitPrompt { seen } => {
                         // End is necessary even when the visible caret appears at the end: it can hide trailing blanks.
+                        let literal = bound
+                            .staged
+                            .as_ref()
+                            .is_some_and(|stage| stage.literal.is_some());
                         for submit in [false, true] {
+                            // A typed line has no End to press first: the exact empty editor is its only precondition.
+                            if literal && !submit {
+                                continue;
+                            }
                             self.ready_with_stage(&mut bound, budget).await?;
                             let observed = self
                                 .observe_mirrored_prompt(
@@ -3287,6 +3419,11 @@ impl Control {
                                     let stage = bound.staged.take().ok_or_else(stale)?;
                                     self.commit_opencode_prompt(
                                         &bound, stage, lease, caret, seen, budget,
+                                    )
+                                    .await?
+                                } else if literal {
+                                    self.commit_literal_prompt(
+                                        &mut bound, lease, caret, seen, budget,
                                     )
                                     .await?
                                 } else {
@@ -3865,6 +4002,27 @@ mod tests {
             startup: false,
             pane_pid: Some(4242),
             transcript_session_id: None,
+        }
+    }
+    /// tmux 3.4 types only a short printable line a TUI editor cannot wrap, pad or abbreviate.
+    #[test]
+    fn only_a_short_printable_unpadded_line_is_typed_without_bracketed_paste() {
+        for text in ["a", "first prompt", &"x".repeat(128)] {
+            assert!(literal_first_prompt(text), "{text:?}");
+        }
+        for text in [
+            "",
+            "a\nb",
+            "tab\t",
+            "caf\u{e9}",
+            " lead",
+            "trail ",
+            "[Pasted text]",
+            "see [Pasted x",
+            "[Image 1]",
+            &"x".repeat(129),
+        ] {
+            assert!(!literal_first_prompt(text), "{text:?}");
         }
     }
     /// A fresh pane takes only the staged first prompt, and only for a named process of the two recorded agents.
