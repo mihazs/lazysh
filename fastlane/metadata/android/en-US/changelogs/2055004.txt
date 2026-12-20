@@ -1,0 +1,3 @@
+- send a short first prompt natively to a fresh agent pane on tmux 3.4
+- keep a Grok Build row working while a sub-agent or background command it launched still runs
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.55.4
