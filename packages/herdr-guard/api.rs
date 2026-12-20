@@ -48,6 +48,7 @@ pub(super) fn serve(
             Method::GuardCancelPreparation(params) => valid_operation(params.preparation),
             probe_methods!() => true,
             Method::GuardObserveAsyncOther(params) => params.valid(),
+            Method::GuardObserveRejectedCodex(params) => params.valid(),
             Method::GuardScrollHistory(params) => params.valid(),
             Method::GuardPrepare(params) => params.valid(),
             Method::GuardInput(params) => params.valid(),

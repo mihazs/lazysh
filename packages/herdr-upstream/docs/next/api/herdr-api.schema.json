@@ -2300,6 +2300,55 @@
             },
             {
               "additionalProperties": false,
+              "description": "Discard only a confirmed opaque Codex editor on its original staged receipt.",
+              "properties": {
+                "kind": {
+                  "const": "rejected_codex_recovery",
+                  "type": "string"
+                },
+                "phase": {
+                  "$ref": "#/schemas/request/$defs/RejectedCodexPhase"
+                },
+                "provided": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "width": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "x": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "y": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "phase",
+                "seen",
+                "provided",
+                "x",
+                "y",
+                "width"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "properties": {
                 "kind": {
                   "const": "request_stop",
@@ -2972,6 +3021,32 @@
           "required": [
             "boot",
             "ownership"
+          ],
+          "type": "object"
+        },
+        "ObserveRejectedCodexParams": {
+          "additionalProperties": false,
+          "properties": {
+            "boot": {
+              "$ref": "#/schemas/request/$defs/Secret"
+            },
+            "provided": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "receipt": {
+              "$ref": "#/schemas/request/$defs/Secret"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "boot",
+            "receipt",
+            "source",
+            "provided"
           ],
           "type": "object"
         },
@@ -4482,6 +4557,14 @@
           ],
           "type": "string"
         },
+        "RejectedCodexPhase": {
+          "enum": [
+            "start",
+            "clear",
+            "verify"
+          ],
+          "type": "string"
+        },
         "ReleaseNotesDismissParams": {
           "properties": {
             "version": {
@@ -5699,11 +5782,43 @@
         {
           "properties": {
             "method": {
+              "const": "lazysh.guard.rejected_codex_recovery_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
               "const": "lazysh.guard.observe_async_other",
               "type": "string"
             },
             "params": {
               "$ref": "#/schemas/request/$defs/ObserveAsyncOtherParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.observe_rejected_codex",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveRejectedCodexParams"
             }
           },
           "required": [
@@ -10389,6 +10504,53 @@
           ],
           "type": "string"
         },
+        "RejectedCodexObservation": {
+          "additionalProperties": false,
+          "properties": {
+            "provided": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "seen": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "width": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "x": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "y": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "seen",
+            "provided",
+            "x",
+            "y",
+            "width"
+          ],
+          "type": "object"
+        },
+        "RejectedCodexProgress": {
+          "enum": [
+            "pending",
+            "ended",
+            "cleared"
+          ],
+          "type": "string"
+        },
         "ResponseResult": {
           "oneOf": [
             {
@@ -10537,6 +10699,38 @@
             },
             {
               "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_rejected_codex_recovery_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "progress": {
+                  "$ref": "#/schemas/success_response/$defs/RejectedCodexProgress"
+                },
+                "type": {
+                  "const": "guard_rejected_codex_recovery",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "progress"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
                 "staged_sha256": {
                   "anyOf": [
                     {
@@ -10587,6 +10781,28 @@
                 },
                 "type": {
                   "const": "guard_async_other_observed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "editor": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/schemas/success_response/$defs/RejectedCodexObservation"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "guard_rejected_codex_observed",
                   "type": "string"
                 }
               },

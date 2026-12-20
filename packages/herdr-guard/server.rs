@@ -257,6 +257,47 @@ impl HeadlessServer {
         }
     }
 
+    fn guard_pane_runtime<'a>(
+        app: &'a crate::app::App,
+        pane_id: &str,
+    ) -> Result<
+        (
+            usize,
+            crate::layout::PaneId,
+            &'a crate::terminal::TerminalRuntime,
+        ),
+        &'static str,
+    > {
+        let (workspace, pane) = app.parse_pane_id(pane_id).ok_or("guard_stale")?;
+        let runtime = app
+            .state
+            .runtime_for_pane_in_workspace(&app.terminal_runtimes, workspace, pane)
+            .ok_or("guard_stale")?;
+        Ok((workspace, pane, runtime))
+    }
+
+    fn guard_observation_snapshot(
+        &self,
+        client: u64,
+        target: &crate::guarded_input::protocol::Target,
+        allow_history: bool,
+    ) -> Result<Option<crate::pane::VisibleCaretSnapshot>, &'static str> {
+        if self
+            .guard_display_target(
+                client,
+                allow_history,
+                None,
+                target.prompt_process.map(|process| process.0),
+            )
+            .as_ref()
+            != Some(target)
+        {
+            return Err("guard_stale");
+        }
+        let (_, _, runtime) = Self::guard_pane_runtime(&self.app, &target.pane)?;
+        Ok(runtime.visible_caret_snapshot())
+    }
+
     pub(super) fn guard_api(&mut self, message: crate::api::ApiRequestMessage) -> bool {
         self.guard_expire();
         let mut publication: Option<Cancellation> = None;
@@ -264,6 +305,10 @@ impl HeadlessServer {
         let stream_probe = matches!(
             &message.request.method,
             Method::GuardPromptStreamCapability(_)
+        );
+        let rejected_codex_probe = matches!(
+            &message.request.method,
+            Method::GuardRejectedCodexRecoveryCapability(_)
         );
         let async_other_probe = matches!(
             &message.request.method,
@@ -312,7 +357,8 @@ impl HeadlessServer {
             | Method::GuardFreshCodexUpdateSkipCapability(params)
             | Method::GuardFreshThemeCapability(params)
             | Method::GuardClaudeSettingsTabsCapability(params)
-            | Method::GuardPromptStreamCapability(params) => self
+            | Method::GuardPromptStreamCapability(params)
+            | Method::GuardRejectedCodexRecoveryCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -322,6 +368,10 @@ impl HeadlessServer {
                 .map(|_| {
                     if stream_probe {
                         ResponseResult::GuardPromptStreamCapability {
+                            supported: crate::guarded_input::prompt::STREAM_SUPPORTED,
+                        }
+                    } else if rejected_codex_probe {
+                        ResponseResult::GuardRejectedCodexRecoveryCapability {
                             supported: crate::guarded_input::prompt::STREAM_SUPPORTED,
                         }
                     } else if fresh_update_skip_probe {
@@ -373,33 +423,40 @@ impl HeadlessServer {
                             )
                         })
                         .and_then(|(client, target)| {
-                            if self
-                                .guard_display_target(
-                                    client,
-                                    true,
-                                    None,
-                                    target.prompt_process.map(|process| process.0),
-                                )
-                                .as_ref()
-                                != Some(&target)
-                            {
-                                return Err("guard_stale");
-                            }
-                            let (workspace, pane) =
-                                self.app.parse_pane_id(&target.pane).ok_or("guard_stale")?;
-                            let runtime = self
-                                .app
-                                .state
-                                .runtime_for_pane_in_workspace(
-                                    &self.app.terminal_runtimes,
-                                    workspace,
-                                    pane,
-                                )
-                                .ok_or("guard_stale")?;
-                            let editor = runtime
-                                .visible_caret_snapshot()
+                            let editor = self
+                                .guard_observation_snapshot(client, &target, true)?
                                 .and_then(|snapshot| observed_async_other(snapshot, &params.seen));
                             Ok(ResponseResult::GuardAsyncOtherObserved { editor })
+                        })
+                }
+            }
+            Method::GuardObserveRejectedCodex(params) => {
+                if !crate::guarded_input::prompt::STREAM_SUPPORTED || !params.valid() {
+                    Err("guard_invalid")
+                } else {
+                    self.guarded_input
+                        .as_mut()
+                        .ok_or("guard_unavailable")
+                        .and_then(|registry| {
+                            registry.observe_rejected_codex_binding(
+                                &params.boot,
+                                &params.receipt,
+                                &params.source,
+                                params.provided,
+                                Instant::now(),
+                            )
+                        })
+                        .and_then(|(client, target, has_attempt)| {
+                            let snapshot =
+                                self.guard_observation_snapshot(client, &target, false)?;
+                            let editor = snapshot.filter(|_| has_attempt).and_then(|snapshot| {
+                                crate::guarded_input::prompt::observe_rejected_codex(
+                                    &snapshot,
+                                    params.provided,
+                                )
+                                .map(|(observation, _)| observation)
+                            });
+                            Ok(ResponseResult::GuardRejectedCodexObserved { editor })
                         })
                 }
             }
@@ -522,7 +579,9 @@ impl HeadlessServer {
                 Ok(ResponseResult::Ok {})
             }
             Method::GuardInput(params) => {
-                if params.input.is_prompt_stage() && !crate::guarded_input::prompt::STREAM_SUPPORTED
+                if (params.input.is_prompt_stage()
+                    || matches!(params.input, Input::RejectedCodexRecovery(_)))
+                    && !crate::guarded_input::prompt::STREAM_SUPPORTED
                 {
                     let _ = message
                         .respond_to
@@ -661,12 +720,27 @@ impl HeadlessServer {
         // No await/callback between live target/runtime validation, taking
         // pending authority and the single exact-runtime queue admission.
         let outcome = input.and_then(|input| {
-            let (workspace, pane) = self.app.parse_pane_id(&target.pane).ok_or("guard_stale")?;
-            let runtime = self
-                .app
-                .state
-                .runtime_for_pane_in_workspace(&self.app.terminal_runtimes, workspace, pane)
-                .ok_or("guard_stale")?;
+            let (_, pane, runtime) = Self::guard_pane_runtime(&self.app, &target.pane)?;
+            if let Input::RejectedCodexRecovery(proposal) = input {
+                let snapshot = runtime.visible_caret_snapshot().ok_or("guard_stale")?;
+                let registry = self.guarded_input.as_mut().ok_or("guard_unavailable")?;
+                let (progress, key) =
+                    registry.recover_rejected_codex(client, proposal, &snapshot, now)?;
+                if let Some(key) = key {
+                    let expected = target.prompt_process.ok_or("guard_stale")?;
+                    if runtime
+                        .child_pid()
+                        .and_then(|shell| dialog_process(shell, expected.0))
+                        != Some(expected)
+                    {
+                        return Err("guard_stale");
+                    }
+                    runtime
+                        .try_send_bytes(bytes::Bytes::from(dialog_key_bytes(runtime, key)))
+                        .map_err(|_| "guard_uncertain")?;
+                }
+                return Ok(ResponseResult::GuardRejectedCodexRecovery { progress });
+            }
             match &input {
                 Input::StagePrompt {
                     agent,
@@ -718,7 +792,7 @@ impl HeadlessServer {
                     {
                         return Err("guard_prompt_refused");
                     }
-                    let (frame, digest) = registry
+                    let (frame, digest, characters) = registry
                         .consume_prompt(client, process)
                         .map_err(|_| "guard_prompt_refused")?;
                     let digest =
@@ -740,6 +814,7 @@ impl HeadlessServer {
                             None,
                         )
                         .map_err(|_| "guard_prompt_refused")?;
+                    registry.record_prompt_admission(client, characters);
                     return Ok(ResponseResult::GuardPromptCommitted {
                         prompt_sha256: digest,
                     });

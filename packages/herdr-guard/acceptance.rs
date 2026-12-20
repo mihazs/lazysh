@@ -1769,19 +1769,17 @@ fn fresh_dialog_through_process_replacement(theme: bool) {
     );
 }
 
-/// The actual managed server, raw terminal cell parser and PTY actor, with an
-/// owned no-network editor stand-in named as the foreground agent.
 #[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
-#[test]
-fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
-    use sha2::{Digest, Sha256};
-    for (agent, chunks) in [("claude", 17usize), ("codex", 257)] {
-        let mut fixture = Fixture::new();
-        let program = fixture.base.join(agent);
-        let editor = fixture.base.join("owned-stream.py");
-        fs::write(&editor, r#"import os, select, signal, sys, tty
+fn write_owned_prompt_editor(editor: &std::path::Path) {
+    fs::write(editor, r#"import os, select, signal, sys, tty
 tty.setraw(0)
 profile=sys.argv[1]
+recovery=profile=='codex-recovery'
+rejected=recovery and os.path.exists('guard-rejected')
+end_admitted=False
+clear_admitted=False
+ended=rejected and os.path.exists('allow-end')
+cleared=False
 def draw(*_):
     rule='─'*os.get_terminal_size().columns
     if profile=='claude':
@@ -1792,7 +1790,16 @@ def draw(*_):
         row='› \x1b[2mAsk Codex to do anything\x1b[0m'
         footer='  gpt-5.4 default · /owned'
         visibility='\x1b[?25h'
-    os.write(1,(visibility+'\x1b[?2004h\x1b[2J\x1b[2;1H'+rule+'\x1b[3;1H'+row+'\x1b[4;1H'+rule+'\x1b[5;1H'+footer+'\x1b[3;3H').encode())
+    if recovery:
+        token='› [Pasted Content 599 chars]'
+        warning='\x1b[31m■ Message exceeds the maximum length of 500 characters (599 provided).\x1b[0m'
+        body='› \x1b[36m'+token[2:]+'\x1b[0m' if rejected and not cleared else row
+        hints='' if rejected and not cleared else '\x1b[8;1H  ← for agents · ? for shortcuts'
+        column=len(token)+1 if ended and not cleared else 3
+        screen=('\x1b[2;1H'+warning if rejected else '')+'\x1b[5;1H'+body+'\x1b[7;1H'+footer+hints+f'\x1b[5;{column}H'
+    else:
+        screen='\x1b[2;1H'+rule+'\x1b[3;1H'+row+'\x1b[4;1H'+rule+'\x1b[5;1H'+footer+'\x1b[3;3H'
+    os.write(1,(visibility+'\x1b[?2004h\x1b[2J'+screen).encode())
 signal.signal(signal.SIGWINCH,draw)
 with open('guard-bytes','ab',buffering=0) as log:
     draw()
@@ -1801,11 +1808,209 @@ with open('guard-bytes','ab',buffering=0) as log:
     open('guard-ready','wb').close()
     while True:
         if generation==0 and os.path.exists('replace-agent'):break
+        if recovery:
+            if end_admitted and not ended and os.path.exists('allow-end'):
+                ended=True
+                draw()
+                open('guard-ended','wb').close()
+            if clear_admitted and not cleared and os.path.exists('allow-clear'):
+                cleared=True
+                draw()
+                open('guard-cleared','wb').close()
         if select.select([0],[],[],0.05)[0]:
             data=os.read(0,65536)
             if not data:break
             log.write(data)
+            if recovery:
+                if b'\r' in data and not rejected:
+                    rejected=True
+                    draw()
+                    open('guard-rejected','wb').close()
+                if b'\x05' in data:
+                    end_admitted=True
+                if b'\x15' in data:
+                    clear_admitted=True
 "#).unwrap();
+}
+
+/// The managed actor writes at most one End and Clear to the original live
+/// editor, with positive readback between them. The stand-in can hold each paint.
+#[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
+#[test]
+fn managed_rejected_codex_recovers_once_and_refuses_a_replacement_at_cutoff() {
+    for replace in [false, true] {
+        let mut fixture = Fixture::new();
+        let program = fixture.base.join("codex");
+        let editor = fixture.base.join("owned-recovery.py");
+        write_owned_prompt_editor(&editor);
+        std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
+        let launch = format!(
+            "'{}' '{}' codex-recovery",
+            program.display(),
+            editor.display()
+        );
+        fixture.start_with("left", &format!("{launch}; {launch}; "));
+        let work = fixture.base.join("left");
+        let mut peer = Peer::attach(&fixture, "left", &"11".repeat(32));
+        let response = fixture.api(
+            "left",
+            "lazysh.guard.prepare",
+            json!({
+                "boot":peer.ownership["boot"], "ownership":peer.ownership["ownership"],
+                "preparation":1, "source":SOURCE, "prompt_agent":"codex",
+            }),
+        );
+        let binding = &response["result"]["guard"];
+        assert!(binding.is_object(), "{response}");
+        let target = &binding["target"];
+        let width = target["viewport"]["width"].as_u64().unwrap() as usize;
+        let height = target["viewport"]["height"].as_u64().unwrap() as usize;
+        let seen = [
+            "› Ask Codex to do anything",
+            "",
+            "  gpt-5.4 default · /owned",
+            "  ← for agents · ? for shortcuts",
+        ];
+        let text = "é".repeat(599);
+        let staged = peer.guarded_input(
+            &fixture,
+            "left",
+            binding,
+            1,
+            json!({
+                "kind":"stage_prompt", "agent":"codex", "text":text, "start":true, "last":true,
+            }),
+        );
+        assert_eq!(staged["result"]["type"], "guard_prompt_staged", "{staged}");
+        let sent = peer.guarded_input(
+            &fixture,
+            "left",
+            binding,
+            2,
+            json!({"kind":"commit_prompt","seen":seen}),
+        );
+        assert_eq!(sent["result"]["type"], "guard_prompt_committed", "{sent}");
+        let wait_marker = |name: &str| crate::support::wait_for_file(&work.join(name), BOUND);
+        wait_marker("guard-rejected");
+        let read = || {
+            fixture.api("left","pane.read",json!({
+            "pane_id":target["pane"], "source":"visible", "format":"text", "strip_ansi":true,
+        }))
+        };
+        let deadline = Instant::now() + BOUND;
+        let live_rows = loop {
+            let view = read();
+            if let Some(text) = view["result"]["read"]["text"]
+                .as_str()
+                .filter(|text| text.contains("Pasted Content"))
+            {
+                break text.to_owned();
+            }
+            assert!(Instant::now() < deadline, "{view}");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let mut rows = live_rows.lines().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(rows[4].trim_end(), "› [Pasted Content 599 chars]");
+        rows.resize(height, String::new());
+        let recovery = |phase: &str| {
+            json!({"kind":"rejected_codex_recovery","phase":phase,"seen":rows,
+            "provided":599,"x":2,"y":4,"width":width})
+        };
+        let wrong_count = fixture.api(
+            "left",
+            "lazysh.guard.input",
+            answer(binding, 3, {
+                let mut wrong = recovery("start");
+                wrong["provided"] = json!(598);
+                wrong
+            }),
+        );
+        assert_eq!(wrong_count["error"]["code"], "guard_stale");
+        let (mut expected, mut operation) = (
+            [b"\x1b[200~".as_slice(), text.as_bytes(), b"\x1b[201~\r"].concat(),
+            3,
+        );
+        let advance = |peer: &mut Peer, op, phase| {
+            peer.guarded_input(&fixture, "left", binding, op, recovery(phase))
+        };
+        let progress = |reply: Value, expected: &str| {
+            assert_eq!(
+                reply["result"],
+                json!({"type":"guard_rejected_codex_recovery","progress":expected}),
+                "{reply}"
+            );
+        };
+        progress(advance(&mut peer, operation, "start"), "pending");
+        expected.push(0x05);
+        wait_bytes(&fixture, "left", &expected);
+        operation += 1;
+        progress(advance(&mut peer, operation, "clear"), "pending");
+        assert_eq!(fixture.bytes("left"), expected);
+        fs::write(work.join("allow-end"), b"").unwrap();
+        wait_marker("guard-ended");
+        operation += 1;
+        if replace {
+            let pending = fixture.request(
+                "left",
+                "lazysh.guard.input",
+                answer(binding, operation, recovery("clear")),
+            );
+            let challenge = peer.next_control("lazysh.guard.challenge.v1");
+            fs::write(work.join("replace-agent"), b"").unwrap();
+            wait_owned_agent_generation(&fixture);
+            peer.commit(&challenge);
+            assert_eq!(Fixture::answer(pending)["error"]["code"], "guard_stale");
+        } else {
+            let deadline = Instant::now() + BOUND;
+            loop {
+                let reply = advance(&mut peer, operation, "clear");
+                operation += 1;
+                if reply["result"]["progress"] == "ended" {
+                    break;
+                }
+                progress(reply, "pending");
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            expected.push(0x15);
+            wait_bytes(&fixture, "left", &expected);
+            progress(advance(&mut peer, operation, "verify"), "pending");
+            operation += 1;
+            fs::write(work.join("allow-clear"), b"").unwrap();
+            wait_marker("guard-cleared");
+            let deadline = Instant::now() + BOUND;
+            loop {
+                let reply = advance(&mut peer, operation, "verify");
+                operation += 1;
+                if reply["result"]["progress"] == "cleared" {
+                    break;
+                }
+                progress(reply, "pending");
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let replay = fixture.api(
+                "left",
+                "lazysh.guard.input",
+                answer(binding, operation, recovery("start")),
+            );
+            assert_eq!(replay["error"]["code"], "guard_stale");
+        }
+        assert_eq!(fixture.bytes("left"), expected);
+    }
+}
+
+/// The actual managed server, raw terminal cell parser and PTY actor, with an
+/// owned no-network editor stand-in named as the foreground agent.
+#[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
+#[test]
+fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
+    use sha2::{Digest, Sha256};
+    for (agent, chunks) in [("claude", 17usize), ("codex", 257)] {
+        let mut fixture = Fixture::new();
+        let program = fixture.base.join(agent);
+        let editor = fixture.base.join("owned-stream.py");
+        write_owned_prompt_editor(&editor);
         std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
         let launch = format!("'{}' '{}' '{}'", program.display(), editor.display(), agent);
         fixture.start_with("left", &format!("{launch}; {launch}; "));
@@ -1838,7 +2043,26 @@ with open('guard-bytes','ab',buffering=0) as log:
             "lazysh.guard.prompt_stream_capability",
             json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"]}),
         );
-        assert_eq!(probe["result"]["supported"], true);
+        // Older clients parse the legacy result with deny_unknown_fields.
+        assert_eq!(
+            probe["result"],
+            json!({"type":"guard_prompt_stream_capability","supported":true})
+        );
+        let recovery = fixture.api(
+            "left",
+            "lazysh.guard.rejected_codex_recovery_capability",
+            json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"]}),
+        );
+        assert_eq!(
+            recovery["result"],
+            json!({"type":"guard_rejected_codex_recovery_capability","supported":true})
+        );
+        let foreign = fixture.api(
+            "left",
+            "lazysh.guard.rejected_codex_recovery_capability",
+            json!({"boot":peer.ownership["boot"],"ownership":"00".repeat(32)}),
+        );
+        assert_eq!(foreign["error"]["code"], "guard_stale");
         // Replacing the program inside the same PTY before the first chunk
         // must not establish a new process under the original receipt.
         fs::write(fixture.base.join("left/replace-agent"), b"").unwrap();
