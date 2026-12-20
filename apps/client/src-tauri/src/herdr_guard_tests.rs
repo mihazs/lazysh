@@ -82,6 +82,78 @@ fn fresh_dialog_requires_positive_private_process_proof_and_never_exports_it() {
     assert!(!prepared.proves_source(&fresh));
 }
 
+fn fresh_source(agent: &str, extra: serde_json::Value) -> serde_json::Value {
+    let mut source = json!({"agent":agent,"path":"","view":"fresh","inlineImages":false});
+    source
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    source
+}
+
+#[test]
+fn a_fresh_managed_runtime_is_named_by_the_guard_process_proof_and_never_by_a_tmux_pid() {
+    for agent in ["claude", "codex"] {
+        let source: Source = serde_json::from_value(fresh_source(agent, json!({}))).unwrap();
+        assert!(source.validate_managed().is_ok(), "{agent}");
+        // The tmux host names a fresh pane by its own process id; without one it is refused there.
+        assert!(source.validate().is_err(), "{agent}");
+        assert!(source.is_fresh());
+        assert_eq!(source.prompt_agent(), Some(agent));
+        assert_eq!(source.dialog_agent(), None);
+        let mut prepared = target();
+        prepared.prompt_process = Some((agent.into(), 2, 3, 4));
+        assert!(prepared.proves_source(&source));
+        prepared.prompt_process = Some((
+            if agent == "claude" { "codex" } else { "claude" }.into(),
+            2,
+            3,
+            4,
+        ));
+        assert!(!prepared.proves_source(&source));
+        let stage = Input::StagePrompt {
+            text: "first".into(),
+            start: true,
+            last: true,
+        };
+        assert!(guarded_input(&stage, &source).is_ok());
+        assert_eq!(
+            serde_json::to_value(GuardInput::from_source(&stage, &source).unwrap()).unwrap()
+                ["agent"],
+            agent
+        );
+        assert!(guarded_input(
+            &Input::Send {
+                text: "typed".into()
+            },
+            &source
+        )
+        .is_err());
+        assert!(serde_json::from_value::<Action>(
+            json!({"kind":"prepare","source":fresh_source(agent,json!({}))})
+        )
+        .unwrap()
+        .validate()
+        .is_ok());
+    }
+    for refused in [
+        fresh_source("claude", json!({"panePid":4242})),
+        fresh_source("claude", json!({"path":"/owned/a.jsonl"})),
+        fresh_source("claude", json!({"inlineImages":true})),
+        fresh_source("claude", json!({"startup":true})),
+        fresh_source("hermes", json!({"transcriptSessionId":"s"})),
+        fresh_source("opencode", json!({})),
+    ] {
+        let parsed = serde_json::from_value::<Source>(refused.clone());
+        assert!(
+            parsed.is_err() || parsed.unwrap().validate_managed().is_err(),
+            "{refused}"
+        );
+        let prepare = serde_json::from_value::<Action>(json!({"kind":"prepare","source":refused}));
+        assert!(prepare.is_err() || prepare.unwrap().validate().is_err());
+    }
+}
+
 #[test]
 fn managed_prompt_runtime_receipt_is_opaque_stable_and_changes_on_replacement() {
     let boot = Secret::try_from("ab".repeat(32)).unwrap();

@@ -5,25 +5,26 @@ import {invoke} from '@tauri-apps/api/core';
 import {herdrNavigationTree} from './test/herdrNavigation';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {advance,ask,calls,color,typeOwnAnswer,useAgentViewHarness} from './test/agentViewHarness';
+import {createHash} from 'node:crypto';
 import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrChat';
 import {dialogScreen,modelScreen,onTmux,withoutSeen} from './test/agentDialogScreens';
 import {screenOf,styledScreen} from './test/openCodeScreens';
-import {clearDraft,draftKey,flushDrafts,herdrRuntimeId,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
+import {clearDraft,draftKey,flushDrafts,freshName,herdrRuntimeId,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
+type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
-  const state:Host={pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
+  const state:Host={terminal:'term-one',pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='multiplexer_sessions')return [{name:'owned'}];
     if(command==='herdr_tree'){
-      const agent={...herdrNavigationTree.agents[0],pane_id:state.pane,agent:state.agent,agent_status:state.status,...state.session&&{agent_session:{source:`herdr:${state.agent}`,agent:state.agent,kind:'id',value:state.session}}};
-      return {...herdrNavigationTree,panes:herdrNavigationTree.panes.map(pane=>({...pane,focused:state.focused})),agents:[agent]};
+      const agent={...herdrNavigationTree.agents[0],pane_id:state.pane,terminal_id:state.terminal,agent:state.agent,agent_status:state.status,...state.session&&{agent_session:{source:`herdr:${state.agent}`,agent:state.agent,kind:'id',value:state.session}}};
+      return {...herdrNavigationTree,panes:herdrNavigationTree.panes.map(pane=>({...pane,terminal_id:state.terminal,focused:state.focused})),agents:[agent]};
     }
     if(command==='agent_herdr_conversation')return {schemaVersion:1,agent:state.agent,view:'active_branch',messages:state.messages,nextOffset:0,hasMore:false,activity:'waiting'};
     if(command==='agent_snapshot'){if(!state.session)return {schemaVersion:1,sessions:[]};const report={sessionId:state.reportSession??SESSION,agent:state.agent==='claude'?'Claude Code':'Codex',project:'/work',state:state.waiting?'needs_attention':'working',updatedAt:new Date().toISOString(),summary:state.summary??'Answer requested',paneId:null,eventCount:3};return {schemaVersion:1,sessions:state.duplicateReport?[report,report]:[report]};}
@@ -44,9 +45,20 @@ function herdr(host:Partial<Host>={}) {
         if(!state.freshTheme)throw {kind:'herdr_chat_unavailable',message:'older guard'};
         return {kind,supported:true};
       }
-      if(state.guard&&kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
+      const target={...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:state.terminal,...state.stream&&{promptRuntime:'c'.repeat(64)}};
+      if(state.guard&&kind==='observe'){if(state.busy)throw {kind:'herdr_chat_busy',message:'busy'};return {kind:'observed',server:'owned',destination:target};}
+      if(state.guard&&kind==='prompt_stream_capability')return {kind,supported:state.stream===true};
+      const input=(args as {action:{operation?:number;input?:{kind:string;text?:string;last?:boolean}}}).action;
+      if(state.guard&&input.input?.kind==='stage_prompt'){
+        state.staged=(state.staged??'')+input.input.text;
+        if(!input.input.last)return {kind:'delivered',nextOperation:input.operation!+1};
+        await state.gate;
+        return {kind:'delivered',nextOperation:input.operation!+1,stagedSha256:createHash('sha256').update(state.staged).digest('hex')};
+      }
+      if(state.guard&&input.input?.kind==='commit_prompt')return {kind:'delivered',nextOperation:input.operation!+1,promptSha256:createHash('sha256').update(state.staged!).digest('hex')};
+      const reply=await herdrChatReply(command,args) as {kind:string};
       if(state.guard && reply.kind==='delivered')state.press?.((args as {action:{input:{kind:string}}}).action.input);
-      return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply;}
+      return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:target}:reply.kind==='bound'?{...herdrBound,destination:target}:reply;}
     if(command==='herdr_agent_screen'||command==='herdr_fresh_agent_screen')return state.screen;
     if(command==='herdr_agent_input'){state.press?.((args as {input:{kind:string}}).input);return undefined;}
     throw new Error(`Unexpected ${command}`);
@@ -107,7 +119,7 @@ describe('startup dialogs before a Herdr transcript exists',()=>{
     await mount();await advance(3400);
     expect(calls('agent_herdr_conversation')).toEqual([]);
     expect((calls('herdr_fresh_agent_screen')[0] as {target:unknown}).target).toEqual({herdrSession:'owned',workspace:'w2E',tab:'w2E:tC',pane:'w2E:pF',terminal:'term-one',agent:'claude'});
-    expect(actions().find(action=>action.kind==='prepare')?.source).toEqual({agent:'claude',path:'',view:'dialog',inlineImages:false});
+    expect(actions().filter(action=>action.kind==='prepare').map(action=>action.source)).toContainEqual({agent:'claude',path:'',view:'dialog',inlineImages:false});
     expect(within(dock()).getByRole('heading',{name:'Accessing workspace:'})).toBeTruthy();
     expect(within(dock()).queryByRole('button',{name:'Show terminal'})).toBeNull();
     await advance(400);
@@ -167,14 +179,15 @@ describe('the first prompt a managed Herdr launch kept for the runtime it made',
   const sent=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:{kind:string}}}).action)
     .filter(action=>action.kind==='input'&&action.input?.kind!=='pick'&&action.input?.kind!=='dismiss'||['stage_prompt','commit_prompt'].includes(action.kind));
   const reports=async(host:ReturnType<typeof herdr>)=>{host.session=SESSION;host.waiting=false;await advance(3400);await advance(3400);};
-  afterEach(()=>{for(const id of [runtime,herdrRuntimeId('w2E:pF','term-two'),herdrRuntimeId('w2E:pZ','term-one')])for(const agent of ['claude','codex'])clearDraft(paneDraftKey(owner,agent,id));clearDraft(draftKey('ssh','claude',SESSION));});
+  afterEach(()=>{for(const id of [runtime,herdrRuntimeId('w2E:pF','term-two'),herdrRuntimeId('w2E:pZ','term-one')])for(const agent of ['claude','codex'])clearDraft(paneDraftKey(owner,agent,id));clearDraft(draftKey('ssh','claude',SESSION));clearDraft(draftKey('ssh','claude',freshName({paneId:'w2E:pF',terminalId:'term-one'})));});
 
-  it('says it is saved while the agent has not reported, then moves it once, unsent, into that conversation',async()=>{
+  it('appears unsent in the native editor of that runtime, then goes once into its conversation',async()=>{
     const host=herdr({guard:true,session:undefined,messages:[],screen:[]});
     keep();
     await mount();await advance(3400);
-    expect(screen.getByText(/Your first prompt is saved on this device/)).toBeTruthy();
-    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(field().value).toBe(long);
+    expect(readDraft(paneDraftKey(owner,'claude',runtime))).toBeUndefined();
+    expect(sent()).toEqual([]);
     await reports(host);
     expect(field().value).toBe(long);
     expect(readDraft(paneDraftKey(owner,'claude',runtime))).toBeUndefined();
@@ -188,7 +201,7 @@ describe('the first prompt a managed Herdr launch kept for the runtime it made',
     const host=herdr({guard:true,session:undefined,messages:[],screen:[]});
     keep(id,agent);
     await mount();await advance(3400);
-    expect(screen.queryByText(/Your first prompt is saved on this device/)).toBeNull();
+    expect(field().value).toBe('');
     await reports(host);
     expect(field().value).toBe('');
     expect(readDraft(paneDraftKey(owner,agent,id))?.text).toBe(long);
@@ -201,7 +214,7 @@ describe('the first prompt a managed Herdr launch kept for the runtime it made',
     await mount();await advance(3400);
     await reports(host);
     expect(field().value).toBe('typed here first');
-    expect(readDraft(paneDraftKey(owner,'claude',runtime))?.text).toBe(long);
+    expect(readDraft(draftKey('ssh','claude',freshName({paneId:'w2E:pF',terminalId:'term-one'})))?.text).toBe(long);
   });
 
   it('is not claimed on a host without the managed input',async()=>{
@@ -453,5 +466,97 @@ describe('Claude Settings tabs of the agent followed in a Herdr pane',()=>{
     await mount();await advance(3400);await advance(400);
     expect(within(settings()).getByRole<HTMLButtonElement>('button',{name:'Config'}).disabled).toBe(true);
     expect(sent()).toEqual([]);expect(calls('herdr_agent_input')).toEqual([]);
+  });
+});
+
+describe('the first prompt of a managed Herdr runtime that has not reported',()=>{
+  const rule='─'.repeat(100),draft='Explain this repository',digest=createHash('sha256').update(draft).digest('hex');
+  const editor={rows:['',rule,'❯ Try something',rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'],ink:['','','  fffffffffffffff','','']};
+  const fresh=(host:Partial<Host>={})=>herdr({guard:true,stream:true,session:undefined,messages:[],screen:editor,...host});
+  const field=()=>screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+  const send=()=>screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'});
+  const actions=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;source?:object;input?:{kind:string}}}).action);
+  const inputs=()=>actions().filter(action=>action.kind==='input');
+  const kinds=()=>inputs().map(action=>action.input?.kind);
+  const stored=(terminal='term-one')=>draftKey('ssh','claude',freshName({paneId:'w2E:pF',terminalId:terminal}));
+  const fill=async(text=draft)=>{fireEvent.change(field(),{target:{value:text}});await advance(0);};
+  afterEach(()=>{for(const terminal of ['term-one','term-two'])clearDraft(stored(terminal));clearDraft(draftKey('ssh','claude',SESSION));});
+
+  it('offers the native editor for the exact runtime and keeps its field, focus, caret and draft when the agent reports',async()=>{
+    const host=fresh();
+    await mount();await advance(3400);
+    expect(actions().find(action=>action.kind==='prepare')?.source).toEqual({agent:'claude',path:'',view:'fresh',inlineImages:false});
+    expect(screen.queryByText(/Waiting for Claude Code to start its live session/)).toBeNull();
+    const box=field();
+    fireEvent.change(box,{target:{value:'Keep this draft'}});box.focus();box.setSelectionRange(2,5);
+    host.session=SESSION;host.messages=[{id:'a',role:'assistant',blocks:[{type:'text',text:'First answer'}]}];
+    await advance(3400);await advance(3400);
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(field()).toBe(box);expect(document.activeElement).toBe(box);
+    expect(box.value).toBe('Keep this draft');expect([box.selectionStart,box.selectionEnd]).toEqual([2,5]);
+    expect(kinds().filter(kind=>kind==='stage_prompt'||kind==='commit_prompt'||kind==='send')).toEqual([]);
+  });
+
+  it('sends the one first prompt once, keeps it through a reload and settles it from the reported conversation',async()=>{
+    const host=fresh();
+    await mount();await advance(3400);
+    await fill();
+    fireEvent.click(send());await advance(500);
+    expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
+    expect(inputs().every(action=>JSON.stringify(action.source)===JSON.stringify({agent:'claude',path:'',view:'fresh',inlineImages:false}))).toBe(true);
+    expect(readDraft(stored())?.streamReceipt).toMatchObject({phase:'accepted',sha256:digest});
+    expect(field().value).toBe(draft);
+    // A second attempt is refused, also after the view is rebuilt before any report exists.
+    cleanup();flushDrafts();
+    await mount();await advance(3400);
+    expect(field().value).toBe(draft);expect(send().disabled).toBe(true);
+    fireEvent.click(send());await advance(500);
+    expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
+    // The same runtime reports the transcript holding exactly that prompt: the receipt follows its draft there and settles.
+    host.session=SESSION;host.messages=[{id:'p',role:'user',promptSha256:digest,blocks:[{type:'text',text:draft}]}];
+    await advance(3400);await advance(3400);await advance(3400);
+        expect(readDraft(stored())).toBeUndefined();
+    expect(field().value).toBe('');
+    expect(readDraft(draftKey('ssh','claude',SESSION))?.streamReceipt).toBeUndefined();
+    expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
+  });
+
+  it('keeps the proof while the one-owner guard answers busy to a background read during a staged send',async()=>{
+    const host=fresh();
+    await mount();await advance(3400);
+    await fill();
+    let release=()=>{};
+    host.gate=new Promise<void>(resolve=>{release=resolve;});
+    const before=field();
+    fireEvent.click(send());await advance(0);
+    host.busy=true;
+    await advance(6500);
+    expect(calls('herdr_chat').some(args=>(args as {action:{kind:string}}).action.kind==='observe')).toBe(true);
+    expect(field()).toBe(before);expect(field().value).toBe(draft);
+    expect(kinds()).toEqual(['stage_prompt']);
+    host.busy=false;release();await advance(500);
+    expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
+    expect(actions().filter(action=>action.kind==='prepare')).toHaveLength(1);
+  });
+
+  it('gives a replaced runtime its own empty editor and never sends the earlier draft to it',async()=>{
+    const host=fresh();
+    await mount();await advance(3400);
+    await fill('For the first runtime');
+    host.terminal='term-two';
+    await advance(6500);
+    expect(field().value).toBe('');
+    expect(readDraft(stored())?.text).toBe('For the first runtime');
+    expect(kinds()).toEqual([]);
+  });
+
+  it('keeps the full draft read-only with a reason when the running guard cannot stream a prompt',async()=>{
+    fresh({stream:false});
+    await mount();await advance(3400);
+    await fill();
+    expect(screen.getByText(/guard cannot take a first prompt yet/)).toBeTruthy();
+    expect(send().disabled).toBe(true);fireEvent.click(send());await advance(500);
+    expect(kinds()).toEqual([]);expect(field().value).toBe(draft);
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
 });

@@ -223,6 +223,19 @@ export function adoptDraft(from:string,to:string) {
   return true;
 }
 
+/** A fresh runtime names its draft by its pane and process: a tmux pane by its process id, a managed Herdr runtime by the terminal Herdr reported for it. */
+export const freshName=(runtime:{paneId:string;panePid?:number;terminalId?:string})=>`fresh:${runtime.paneId}:${runtime.panePid??runtime.terminalId}`;
+
+/** The first prompt a fresh runtime already committed follows the draft to the conversation that same runtime reported: its receipt names that
+ * conversation's source from then on, so only that conversation's new exact prompt settles it. Never over a draft the conversation already has. */
+export function adoptFreshReceipt(from:string,to:string,source:{path:string;reference:boolean}) {
+  const held=readDraft(from),receipt=held?.streamReceipt;
+  if(!held || !receipt || receipt.phase==='unverified' || readDraft(to))return false;
+  saveDraft(to,{text:held.text,attachments:held.attachments,streamReceipt:{...receipt,identity:{...receipt.identity,...source}}});
+  saveDraft(from,{text:'',attachments:[],streamReceipt:undefined});flushDrafts();
+  return true;
+}
+
 /** An emptied draft cannot discard unresolved transfer authority. */
 export function clearDraft(key:string) {
   saveDraft(key,{text:'',attachments:[]});flushDrafts();
