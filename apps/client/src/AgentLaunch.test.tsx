@@ -6,7 +6,7 @@ import {captureAccess} from './access';
 import {AgentLaunch,AgentResume,resumeRequest,type AgentLaunchRequest,type OpenTerminal} from './HerdrWorkspaceCreateDialog';
 import type {HerdrTree} from './useHerdrNavigation';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
-import {clearDraft,launchDraftKey,paneDraftKey,pendingInitialDrafts,readDraft} from './agentDrafts';
+import {clearDraft,herdrRuntimeId,paneDraftKey,pendingInitialDrafts,readDraft} from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 const kinds=[
@@ -501,6 +501,26 @@ describe('resuming an earlier session',()=>{
   });
 });
 
+/** The first prompts `owner` holds at the moment `command` starts the agent, collected into the returned array. */
+function heldWhenStarting(command:string,owner:string) {
+  const held:string[]=[];
+  const base=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command_,args)=>{
+    if(command_===command)held.splice(0,held.length,...pendingInitialDrafts(owner).map(saved=>saved.text));
+    return base(command_,args);
+  });
+  return held;
+}
+/** Reviewed text that the device refuses to keep: confirming starts nothing and says why. */
+async function startsNothingWhenStorageFails(dialog:HTMLElement,command:string) {
+  await review(dialog);
+  const refuse=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
+  expect((await within(dialog).findByRole('alert')).textContent).toMatch(/could not be saved on this device/);
+  expect(calls(command)).toEqual([]);
+  refuse.mockRestore();
+}
+
 describe('a first prompt too long for the launch argument',()=>{
   const owner='["ssh","tmux:default"]';
   const text='line 😀 ünï\n'.repeat(400);
@@ -518,12 +538,7 @@ describe('a first prompt too long for the launch argument',()=>{
     const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name}};
     expect(calls('multiplexer_launch_plan')).toEqual([{multiplexer:{kind:'tmux',name:'work'},request}]);
     expect(within(dialog).getByText(/Nothing is sent until you press Send/)).toBeTruthy();
-    let heldAtLaunch:string[]=[];
-    const base=vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation(async(command,args)=>{
-      if(command==='multiplexer_launch')heldAtLaunch=pendingInitialDrafts(owner).map(saved=>saved.text);
-      return base(command,args);
-    });
+    const heldAtLaunch=heldWhenStarting('multiplexer_launch',owner);
     await confirmed(dialog,request);
     expect(heldAtLaunch).toEqual([text]);
     expect(readDraft(paneDraftKey(owner,'codex','%7'))?.text).toBe(text);
@@ -552,12 +567,7 @@ describe('a first prompt too long for the launch argument',()=>{
   });
 
   it('starts nothing when the device refuses to keep the text',async()=>{
-    const dialog=await start();
-    await review(dialog);
-    vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
-    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
-    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/could not be saved on this device/);
-    expect(calls('multiplexer_launch')).toEqual([]);
+    await startsNothingWhenStorageFails(await start(),'multiplexer_launch');
   });
 
   it('never starts a second agent after a lost reply and offers the saved text again',async()=>{
@@ -587,5 +597,74 @@ describe('a first prompt too long for the launch argument',()=>{
     await waitFor(()=>expect(created).toHaveBeenCalledWith('%7',expect.anything()));
     // The recovered text is held by the new pane alone, not twice.
     expect(pendingInitialDrafts(owner).map(item=>item.key)).toEqual([paneDraftKey(owner,'codex','%7')]);
+  });
+});
+
+describe('a first prompt of a managed Herdr launch',()=>{
+  const owner='["ssh","herdr:default"]';
+  const text='line 😀 ünï\n'.repeat(400);
+  const start=async(prompt=text,draftOwner:string|null=owner)=>{
+    const dialog=await open({kind:'herdr',name:'default'},undefined,draftOwner??undefined);
+    choose(dialog);folder(dialog,'/srv/api');
+    typing(within(dialog).getByRole('textbox',{name:'Initial prompt (optional)'}),prompt);
+    return dialog;
+  };
+  const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name}};
+  const create=async(dialog:HTMLElement)=>{
+    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
+    await waitFor(()=>expect(created).toHaveBeenCalledWith('w9',expect.anything()));
+  };
+  afterEach(()=>{for(const saved of pendingInitialDrafts(owner))clearDraft(saved.key);});
+
+  it('starts the agent blank, commits the text first and leaves it for the exact runtime the launch reported',async()=>{
+    const dialog=await start();
+    expect(within(dialog).getByRole('textbox',{name:'Initial prompt (optional)'}).tagName).toBe('TEXTAREA');
+    await review(dialog);
+    expect(calls('herdr_workspace_plan')).toEqual([{name:'default',request}]);
+    expect(within(dialog).getByText(/Nothing is sent until you press Send/)).toBeTruthy();
+    const heldAtLaunch=heldWhenStarting('herdr_workspace_create',owner);
+    outcome={workspaceId:'w9',paneId:'w9:p1',terminalId:'w9:t4',agent:'codex-1'};
+    await create(dialog);
+    expect(calls('herdr_workspace_create')).toEqual([{sessionId:'ssh',name:'default',request}]);
+    expect(heldAtLaunch).toEqual([text]);
+    expect(readDraft(paneDraftKey(owner,'codex',herdrRuntimeId('w9:p1','w9:t4')))?.text).toBe(text);
+    expect(pendingInitialDrafts(owner).map(saved=>saved.key)).toEqual([paneDraftKey(owner,'codex',herdrRuntimeId('w9:p1','w9:t4'))]);
+  });
+
+  it('keeps the text unclaimed in New agent when the launch reports no terminal of the runtime',async()=>{
+    const dialog=await start();
+    await review(dialog);
+    outcome={workspaceId:'w9',paneId:'w9:p1',agent:'codex-1'};
+    await create(dialog);
+    expect(pendingInitialDrafts(owner)).toMatchObject([{agent:'codex',text}]);
+    expect(JSON.parse(pendingInitialDrafts(owner)[0].key)[0]).toBe('initial-launch');
+  });
+
+  it('holds a several-line prompt too, which a Herdr argument cannot take',async()=>{
+    const dialog=await start('first\nsecond');
+    await review(dialog);
+    expect(calls('herdr_workspace_plan')).toEqual([{name:'default',request}]);
+    outcome={workspaceId:'w9',paneId:'w9:p1',terminalId:'w9:t4',agent:'codex-1'};
+    await create(dialog);
+    expect(readDraft(paneDraftKey(owner,'codex',herdrRuntimeId('w9:p1','w9:t4')))?.text).toBe('first\nsecond');
+  });
+
+  it('keeps a short one-line prompt as the launch argument',async()=>{
+    const dialog=await start('short prompt');
+    await review(dialog);
+    expect(calls('herdr_workspace_plan')).toEqual([{name:'default',request:{...request,agent:{...request.agent,prompt:'short prompt'}}}]);
+    expect(pendingInitialDrafts(owner)).toEqual([]);
+  });
+
+  it('keeps the argument refusal and the single-line field without a view that can claim the text',async()=>{
+    const dialog=await start('x'.repeat(2100),null);
+    expect(within(dialog).getByRole('textbox',{name:'Initial prompt (optional)'}).tagName).toBe('INPUT');
+    fireEvent.click(within(dialog).getByRole('button',{name:'Review commands'}));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/up to 2,000 UTF-8 bytes/);
+    expect(calls('herdr_workspace_plan')).toEqual([]);
+  });
+
+  it('starts nothing when the device refuses to keep the text',async()=>{
+    await startsNothingWhenStorageFails(await start(),'herdr_workspace_create');
   });
 });
