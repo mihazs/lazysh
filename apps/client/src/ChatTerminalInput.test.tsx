@@ -182,6 +182,9 @@ it('rejects malformed/forged destination, receipt, source and operation shapes',
   for(const value of [{...bound,receipt:'forged'},{...bound,nextOperation:2},{...bound,destination:{...target,paneId:'%4'}},{...bound,unexpected:0}])expect(()=>parseTerminalBinding(value,target)).toThrow();
   for(const nextOperation of [0,1,3,-1,0x100000000])expect(()=>parseTerminalDelivered({kind:'delivered',nextOperation},1)).toThrow();
   expect(parseTerminalDelivered({kind:'delivered',nextOperation:2},1)).toBe(2);
+  for(const nextOperation of [2,3,35,0xffffffff,'4'])expect(()=>parseTerminalDelivered({kind:'delivered',nextOperation},1,true)).toThrow();
+  expect(parseTerminalDelivered({kind:'delivered',nextOperation:4},1,true)).toBe(4);
+  expect(parseTerminalDelivered({kind:'delivered',nextOperation:34},1,true)).toBe(34);
   expect(parseTerminalCycle({kind:'delivered',nextOperation:2,mode:'plan'},1)).toEqual({nextOperation:2,mode:'plan'});
   for(const value of [{kind:'delivered',nextOperation:2},{kind:'delivered',nextOperation:2,mode:'yolo'},{kind:'delivered',nextOperation:3,mode:'plan'},{kind:'delivered',nextOperation:2,mode:'plan',extra:1}])expect(()=>parseTerminalCycle(value,1)).toThrow();
   for(const value of [{...source,agent:'qwen'},{...source,view:'future'},{...source,path:'bad\npath'},{...source,transcriptSessionId:'invented'}])expect(validTerminalSource(value)).toBe(false);
@@ -362,6 +365,57 @@ it.each([true,false])('requires the edited Other capability without consuming an
   await act(async()=>expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true));
   expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2]:[1]);
   expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
+it.each(['managed','old','false','malformed','missing runtime','stock','tmux'] as const)('routes Codex discard only through a capable bound conversation (%s)',async mode=>{
+  let control:TerminalControl|undefined;
+  const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
+  const stock={herdrSession:'owned',pane:herdrTarget.pane,terminal:herdrTarget.terminal,agent:'codex' as const,agentSessionId:'owned'};
+  const options={source:reader,stock,onControl:(value:TerminalControl|undefined)=>{control=value;}};
+  const {sent,view,props}=mode==='tmux'?fixture(options):herdrFixture(options);
+  const editor={seen:['› [Pasted Content 1100000 chars]'],provided:1_100_000,x:2,y:0,width:80};
+  let observed:unknown=editor;
+  if(mode!=='tmux')vi.mocked(invoke).mockImplementation((command,args)=>{
+    const {action}=(args as {action:{kind:string;operation?:number;input?:{kind:string}}});
+    const {kind}=action;
+    if(kind==='observe_rejected_codex')return Promise.resolve({kind:'rejected_codex_observed',editor:observed});
+    if(kind==='status'&&mode==='stock')return Promise.resolve({kind,available:false});
+    if(kind==='prompt_stream_capability')return Promise.resolve({kind,supported:true,...mode!=='old'&&{discardRejectedCodex:mode==='malformed'?'true':mode!=='false'}});
+    if((kind==='prepare'||kind==='confirm')&&mode!=='missing runtime'){
+      const reply=kind==='prepare'?herdrPrepared:herdrBound;
+      return Promise.resolve({...reply,destination:{...reply.destination,promptRuntime:'c'.repeat(64),}});
+    }
+    if(action.input?.kind==='discard_rejected_codex_input')return Promise.resolve({kind:'delivered',nextOperation:action.operation!+5});
+    return herdrChatReply(command,args);
+  });
+  if(mode==='stock')fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));
+  else await confirm();
+  await waitFor(()=>expect(control?.ready).toBe(true));
+  const expected=mode==='managed'||mode==='tmux';
+  expect(control?.discardRejectedCodexInput).toBe(expected);
+  expect(Boolean(control?.inspectRejectedCodex)).toBe(mode==='managed');
+  const input={kind:'discard_rejected_codex_input' as const,...editor};
+  await act(async()=>expect(await control!.answer(input)).toBe(expected));
+  expect(actions().filter(action=>action.kind==='input')).toEqual(expected?[{kind:'input',receipt:mode==='tmux'?receipt:herdrReceipt,source:reader,operation:1,input}]:[]);
+  if(mode==='managed'){
+    expect(await control!.inspectRejectedCodex!(editor.provided)).toEqual(editor);
+    expect(actions().at(-1)).toEqual({kind:'observe_rejected_codex',receipt:herdrReceipt,source:reader,provided:editor.provided});
+    for(const wrong of [null,{...editor,x:80},{...editor,width:'80'},{...editor,provided:1},{...editor,extra:true}]){
+      observed=wrong;
+      expect(await control!.inspectRejectedCodex!(editor.provided)).toBeUndefined();
+    }
+    await act(async()=>expect(await control!.answer({kind:'request_stop'})).toBe(true));
+    expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual([1,6]);
+    const previous=control!;
+    view.rerender(<ChatTerminalInput {...props} sessionId="new-ssh-display"/>);
+    await confirm();await waitFor(()=>expect(control?.discardRejectedCodexInput).toBe(true));
+    await act(async()=>expect(await previous.answer(input)).toBe(false));
+    const before=actions().length;
+    expect(await previous.inspectRejectedCodex!(editor.provided)).toBeUndefined();
+    expect(actions()).toHaveLength(before);
+    expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual([1,6]);
+  }
+  expect(sent).not.toHaveBeenCalled();
+  expect(vi.mocked(invoke).mock.calls.every(([command])=>command===(mode==='tmux'?'tmux_chat':'herdr_chat'))).toBe(true);
 });
 it('rejects inconsistent or extra running-guard feature fields',()=>{
   expect(parseHerdrCapabilities(herdrCapabilities)).toEqual({pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true});

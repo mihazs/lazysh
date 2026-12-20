@@ -1462,6 +1462,58 @@ it.each(['discard','reconnected','changed destination','changed instance','unkno
   expect(inputs().filter(action=>(action.input as {kind:string}).kind==='discard_rejected_codex_input')).toHaveLength(outcome==='discard'||outcome==='reconnected'||outcome==='stale marker'?1:0);
 });
 
+it.each(['discard','old guard','changed caret'] as const)('holds a managed Herdr Codex rejection until native discard is verified (%s)',async outcome=>{
+  const path='/stream/managed-rejected.jsonl',target={agent:'codex' as const,path,report:{sessionId:path,agent:'Codex'}};
+  const key=draftKey('host-a','codex',path),draft='x'.repeat(70_000),digest='e'.repeat(64);
+  const model='  gpt-5.4 default · /owned';
+  const empty=['','› Ask Codex to do anything','',model];
+  const pane=paneScreen(empty,[1]);
+  let visible:readonly string[]=empty, caret=2;
+  managedStreamReply(digest,'c'.repeat(64));
+  const baseline=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const action=(args as {action:{kind:string;operation?:number;provided?:number;input?:{kind:string}}}).action;
+    if(action.kind==='prompt_stream_capability'&&outcome!=='old guard')return Promise.resolve({kind:action.kind,supported:true,discardRejectedCodex:true});
+    if(action.kind==='observe_rejected_codex'){
+      const provided=action.provided!;
+      const editor=visible[1]===`› [Pasted Content ${provided} chars]`?{seen:visible,provided,x:caret,y:1,width:100}:null;
+      return Promise.resolve({kind:'rejected_codex_observed',editor});
+    }
+    if(action.input?.kind==='discard_rejected_codex_input'){
+      pane.show(empty,[1]);
+      return Promise.resolve({kind:'delivered',nextOperation:action.operation!+3});
+    }
+    return baseline(command,args);
+  });
+  mount({conversation:target,labels:stockLabels,proof:{kind:'herdr',pane:herdrTarget.pane,terminal:herdrTarget.terminal},screen:pane.source,promptDigests:{latest:true,prompts:[],messageIds:[],queued:[]}});
+  await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptAwaited'));
+  const marker=readDraft(key)?.streamReceipt;
+  if(marker?.phase!=='accepted')throw new Error('No durable managed receipt');
+  const seen=[`■ Message exceeds the maximum length of 65536 characters (${marker.provided} provided).`,`› [Pasted Content ${marker.provided} chars]`,'',model];
+  visible=seen;act(()=>pane.show(seen));
+  await screen.findByText(t('agentRuntimePromptLimit',{limit:new Intl.NumberFormat().format(65_536)}));
+  const discard=()=>screen.queryByRole('button',{name:t('agentDiscardCurrentInput')});
+  if(outcome==='old guard')expect(discard()).toBeNull();
+  else{
+    fireEvent.click(await screen.findByRole('button',{name:t('agentDiscardCurrentInput')}));
+    type('keep my edited native draft');
+    if(outcome==='changed caret')caret++;
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:t('agentDiscardCurrentInputConfirm')}));});
+  }
+  const recovered=outcome==='discard';
+  if(recovered)await waitFor(()=>expect(readDraft(key)?.streamReceipt).toBeUndefined());
+  else expect(readDraft(key)?.streamReceipt).toEqual({...marker,edited:outcome==='changed caret'});
+  expect(box().value).toBe(outcome==='old guard'?draft:'keep my edited native draft');
+  expect(sendButton().disabled).toBe(!recovered);
+  expect(inputs().filter(action=>(action.input as {kind:string}).kind==='discard_rejected_codex_input').map(action=>action.input))
+    .toEqual(recovered?[{kind:'discard_rejected_codex_input',provided:marker.provided,seen,x:2,y:1,width:100}]:[]);
+  expect(inputs().filter(action=>(action.input as {kind:string}).kind==='commit_prompt')).toHaveLength(1);
+  const reads=actions().filter(action=>action.kind==='observe_rejected_codex');
+  expect(reads.length>=2).toBe(outcome!=='old guard');
+  expect(vi.mocked(invoke).mock.calls.every(([command])=>command==='herdr_chat')).toBe(true);
+});
+
 it('puts the composer caret where the terminal cursor is in the agent input box',async()=>{
   const pane=paneScreen(claudeBox('hello wor'),undefined,{x:8,y:2});mount({screen:pane.source,conversation:mirrorOf('/mirror/caret.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));

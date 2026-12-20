@@ -1,6 +1,14 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0
 //! A receipt-owned, non-PTY prompt stage. No input is written while accumulating.
-use super::protocol::DialogProcess;
+use super::{
+    claude_mirrored_prompt::VirtualCaret,
+    codex_empty_prompt::RejectedCodexEditor,
+    protocol::{
+        DialogKey, DialogProcess, RejectedCodexObservation, RejectedCodexPhase,
+        RejectedCodexProgress, RejectedCodexRecovery,
+    },
+    terminal_ink::HostScreen,
+};
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
@@ -11,6 +19,7 @@ pub(crate) struct PromptStage {
     pub(crate) process: DialogProcess,
     pub(crate) touched: Instant,
     frame: Vec<u8>,
+    pub(crate) characters: usize,
     digest: Sha256,
     sealed: Option<String>,
 }
@@ -21,6 +30,7 @@ impl PromptStage {
             process,
             touched: now,
             frame: PREFIX.to_vec(),
+            characters: 0,
             digest: Sha256::new(),
             sealed: None,
         }
@@ -44,6 +54,10 @@ impl PromptStage {
         self.frame
             .try_reserve(text.len() + if last { SUFFIX.len() } else { 0 })
             .map_err(|_| "guard_unavailable")?;
+        self.characters = self
+            .characters
+            .checked_add(text.chars().count())
+            .ok_or("guard_unavailable")?;
         self.frame.extend_from_slice(text.as_bytes());
         self.digest.update(text.as_bytes());
         if last {
@@ -60,6 +74,112 @@ impl PromptStage {
     }
 }
 
+/// An admitted recovery belongs to one receipt and expires without extending its lease.
+pub(crate) struct RejectedRecovery {
+    pub(crate) started: Instant,
+    proposal: RejectedCodexRecovery,
+    editor: RejectedCodexEditor,
+    clear_admitted: bool,
+}
+pub(crate) fn observe_rejected_codex(
+    snapshot: &crate::pane::VisibleCaretSnapshot,
+    provided: usize,
+) -> Option<(RejectedCodexObservation, RejectedCodexEditor)> {
+    let caret = recovery_caret(snapshot);
+    let editor =
+        RejectedCodexEditor::observe(&snapshot.text, caret, snapshot.cursor.visible, provided)?;
+    let mut seen = HostScreen::parse(&snapshot.text).rows;
+    for row in &mut seen {
+        row.truncate(row.trim_end().len());
+    }
+    seen.resize(caret.height, String::new());
+    let observed = RejectedCodexObservation {
+        seen,
+        provided,
+        x: caret.x,
+        y: caret.y,
+        width: caret.width,
+    };
+    observed.valid().then_some((observed, editor))
+}
+
+impl RejectedRecovery {
+    pub(crate) fn start(
+        proposal: RejectedCodexRecovery,
+        snapshot: &crate::pane::VisibleCaretSnapshot,
+        now: Instant,
+    ) -> Option<Self> {
+        let (observed, editor) = observe_rejected_codex(snapshot, proposal.provided)?;
+        if [proposal.x, proposal.y, proposal.width] != [observed.x, observed.y, observed.width]
+            || observed
+                .seen
+                .iter()
+                .map(|row| row.trim_end())
+                .ne(proposal.seen.iter().map(|row| row.trim_end()))
+        {
+            return None;
+        }
+        Some(Self {
+            started: now,
+            proposal,
+            editor,
+            clear_admitted: false,
+        })
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        proposal: &RejectedCodexRecovery,
+        snapshot: &crate::pane::VisibleCaretSnapshot,
+    ) -> Result<(RejectedCodexProgress, Option<DialogKey>), &'static str> {
+        if !self.proposal.same_editor(proposal) {
+            return Err("guard_stale");
+        }
+        let caret = recovery_caret(snapshot);
+        let ansi = &snapshot.text;
+        let visible = snapshot.cursor.visible;
+        match (proposal.phase, self.clear_admitted) {
+            (RejectedCodexPhase::Clear, false) => {
+                if self.editor.at_end(ansi, caret, visible) {
+                    self.clear_admitted = true;
+                    Ok((RejectedCodexProgress::Ended, Some(DialogKey::ClearQuestion)))
+                } else if caret.x == self.proposal.x
+                    && self.editor.at_end(
+                        ansi,
+                        VirtualCaret {
+                            x: self.editor.logical_end(),
+                            ..caret
+                        },
+                        visible,
+                    )
+                {
+                    Ok((RejectedCodexProgress::Pending, None))
+                } else {
+                    Err("guard_stale")
+                }
+            }
+            (RejectedCodexPhase::Verify, true) => {
+                if self.editor.cleared(ansi, caret, visible) {
+                    Ok((RejectedCodexProgress::Cleared, None))
+                } else if self.editor.at_end(ansi, caret, visible) {
+                    Ok((RejectedCodexProgress::Pending, None))
+                } else {
+                    Err("guard_stale")
+                }
+            }
+            _ => Err("guard_stale"),
+        }
+    }
+}
+fn recovery_caret(snapshot: &crate::pane::VisibleCaretSnapshot) -> VirtualCaret {
+    VirtualCaret {
+        x: usize::from(snapshot.cursor.x),
+        y: usize::from(snapshot.cursor.y),
+        width: usize::from(snapshot.width),
+        height: usize::from(snapshot.height),
+    }
+}
+
 /// Only positively empty pinned normal editors. A bare Claude mark with its
 /// virtual caret at column two can hide trailing blanks, so the bare mark
 /// needs the pinned empty-editor navigation affordance. At Claude 2.1.326,
@@ -72,17 +192,12 @@ pub(crate) fn positive_empty_prompt(
     seen: &[String],
 ) -> bool {
     use super::{
-        claude_mirrored_prompt::{claude_mirrored_prompt, VirtualCaret},
+        claude_mirrored_prompt::claude_mirrored_prompt,
         codex_empty_prompt::codex_empty_prompt,
         protocol::DialogAgent,
         terminal_ink::{HostScreen, SCREEN_COLUMNS, SCREEN_ROWS},
     };
-    let caret = VirtualCaret {
-        x: usize::from(snapshot.cursor.x),
-        y: usize::from(snapshot.cursor.y),
-        width: usize::from(snapshot.width),
-        height: usize::from(snapshot.height),
-    };
+    let caret = recovery_caret(&snapshot);
     if !snapshot.bracketed_paste || caret.width > SCREEN_COLUMNS || caret.height > SCREEN_ROWS {
         return false;
     }
