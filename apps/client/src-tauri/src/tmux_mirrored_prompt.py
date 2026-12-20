@@ -6,6 +6,10 @@ import tty
 
 text, log, profile, *options = sys.argv[1:]
 bracketed = "\x1b[?2004l" if options == ["0"] else "\x1b[?2004h"
+# "literal:changed" is an editor that shows something else once printable input arrives.
+literal_change = text == "literal:changed"
+if literal_change:
+    text = ""
 rejection = text.startswith("reject:")
 behavior = text.removeprefix("reject:") if rejection else ""
 if rejection:
@@ -132,6 +136,10 @@ with open(log, "wb", buffering=0) as delivered:
                         opencode_separator = False
                     repaint()
             continue
+        if not rejection and all(32 <= byte <= 126 for byte in key):
+            text = "different" if literal_change else text[:caret] + key.decode("ascii") + text[caret:]
+            caret = len(text)
+            repaint()
         if key in (b"\x01", b"\x1b[A", b"\x1b[B"):
             line = min(max(line + (key == b"\x1b[B") - (key == b"\x1b[A"), 0), text.count("\n"))
             caret = 0 if key == b"\x01" else min(caret, len(text.split("\n")[line]))
