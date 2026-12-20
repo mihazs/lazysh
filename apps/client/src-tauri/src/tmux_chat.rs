@@ -731,6 +731,20 @@ const SEEN_BYTES: usize = 64 * 1024;
 const SEEN_TEXT_ROWS: usize = 3;
 
 /// A dialog block a screen can be compared with: bounded, printable, starting and ending on text.
+pub(crate) fn valid_rejected_codex_editor(
+    seen: &[String],
+    provided: usize,
+    x: usize,
+    y: usize,
+    width: usize,
+) -> bool {
+    y < seen.len()
+        && x < width
+        && (24..=lazysh_common::terminal_ink::SCREEN_COLUMNS).contains(&width)
+        && provided != 0
+        && seen_valid_trimmed(seen)
+}
+
 fn seen_valid_trimmed(seen: &[String]) -> bool {
     seen.len() <= SEEN_ROWS
         && seen.iter().map(String::len).sum::<usize>() <= SEEN_BYTES
@@ -1032,12 +1046,7 @@ impl Input {
             width,
         } = self
         {
-            if *y >= seen.len()
-                || *x >= *width
-                || !(24..=lazysh_common::terminal_ink::SCREEN_COLUMNS).contains(width)
-                || *provided == 0
-                || !seen_valid_trimmed(seen)
-            {
+            if !valid_rejected_codex_editor(seen, *provided, *x, *y, *width) {
                 return Err(invalid());
             }
         }

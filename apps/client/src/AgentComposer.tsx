@@ -33,7 +33,7 @@ import {streamReceipt as makeStreamReceipt,streamRuntimeMatches,streamSettled,ty
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
 import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,useInputMirror} from './useInputMirror';
-import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
+import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,codexPromptLengthRefusalRows,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import {opencodeStreamText} from './agentPromptChunks';
 import {useComposerExpand} from './useComposerExpand';
@@ -380,11 +380,31 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   },[stream,runtime,promptDigests,queuedPrompts.length,stored,key,receipt,edit,editor,compositionActive,discardAttempt]);
   const [runtimeLimit,setRuntimeLimit]=useState<number>();
   const [rejection,setRejection]=useState<RejectedCodexInput>();
+  const inspectRejectedCodex=control?.inspectRejectedCodex;
+  const managedRejection=backend==='herdr';
+  const rejectionRead=useRef<Promise<RejectedCodexInput|undefined>|undefined>(undefined);
   useEffect(()=>{
-    if(!screen || agent!=='codex' || !stream || stream.phase==='unverified' || !streamRuntimeMatches(stream,runtime)){setRuntimeLimit(undefined);setRejection(undefined);return;}
-    const read=()=>{setRuntimeLimit(codexPromptLengthRefusal(screen,stream.provided));setRejection(rejectedCodexInput(screen,stream.provided));};
-    read();const sub=screen.subscribe(read,['output']);return()=>sub.dispose();
-  },[screen,agent,stream,runtime]);
+    setRejection(undefined);
+    if(!screen || agent!=='codex' || !stream || stream.phase==='unverified' || !streamRuntimeMatches(stream,runtime)){setRuntimeLimit(undefined);return;}
+    let active=true;
+    const read=()=>{
+      const limit=codexPromptLengthRefusal(screen,stream.provided);
+      if(!managedRejection){setRuntimeLimit(limit);setRejection(rejectedCodexInput(screen,stream.provided));return;}
+      // Managed Herdr: the host reads the exact styled editor and live caret; this client's own screen cannot.
+      if(!inspectRejectedCodex||stream.phase!=='accepted'){setRuntimeLimit(limit);return;}
+      if(discardFlight.current||rejectionRead.current)return;
+      const pending=inspectRejectedCodex(stream.provided);
+      rejectionRead.current=pending;
+      void pending.then(editor=>{
+        if(!active)return;
+        setRejection(editor);
+        setRuntimeLimit(editor?codexPromptLengthRefusalRows(editor.seen,editor.provided,editor.width):limit);
+      }).finally(()=>{if(rejectionRead.current===pending)rejectionRead.current=undefined;});
+    };
+    read();
+    const sub=screen.subscribe(read,['output']);
+    return()=>{active=false;sub.dispose();};
+  },[screen,agent,stream,runtime,managedRejection,inspectRejectedCodex]);
   // A touch keyboard can keep the last word as an open composition that neither Send nor a compositionend ends: leaving the
   // field ends it, as a tap elsewhere does (#1840). Send then waits for the render that holds the committed draft.
   const submitAfterComposition=useRef<string|undefined>(undefined);
@@ -408,9 +428,16 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       return current?.phase==='accepted'&&current.id===confirmation.id&&current.sha256===stream.sha256&&current.provided===stream.provided&&JSON.stringify(current.identity)===JSON.stringify(stream.identity)&&streamRuntimeMatches(current,runtime)&&current.identity.serverInstance===runtime.serverInstance;
     };
     try {
-      await screen.readAgain?.();
-      const fresh=rejectedCodexInput(screen,confirmation.input.provided);
-      if(recoveryContext.current!==confirmation.target||!sameMarker()||JSON.stringify(fresh)!==JSON.stringify(confirmation.input))return;
+      let observed:RejectedCodexInput|undefined;
+      if(managedRejection){
+        await rejectionRead.current;
+        if(recoveryContext.current!==confirmation.target||!sameMarker())return;
+        observed=await inspectRejectedCodex?.(confirmation.input.provided);
+      }else{
+        await screen.readAgain?.();
+        observed=rejectedCodexInput(screen,confirmation.input.provided);
+      }
+      if(recoveryContext.current!==confirmation.target||!sameMarker()||JSON.stringify(observed)!==JSON.stringify(confirmation.input))return;
       if(await control.answer({kind:'discard_rejected_codex_input',...confirmation.input})&&recoveryContext.current===confirmation.target&&sameMarker()){
         // Remove only this durable hold, retaining the native draft and its attachments irrespective of edits.
         if(finishStreamReceipt(stored,confirmation.id,false)===undefined)return;
