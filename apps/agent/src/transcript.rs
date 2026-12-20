@@ -44,6 +44,7 @@ mod jcode;
 mod kimi_code_journal;
 mod opencode_conversation;
 mod opencode_work;
+pub(crate) use opencode_conversation::running_tasks as opencode_running_tasks;
 pub use opencode_conversation::{
     conversation as opencode_conversation, conversation_window as opencode_conversation_window,
 };
