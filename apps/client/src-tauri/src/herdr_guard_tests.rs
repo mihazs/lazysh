@@ -392,6 +392,41 @@ async fn guard_prepare_reopens_only_after_an_explicit_peer_session_refusal() {
     }
 }
 
+#[cfg(desktop)]
+fn fixture_codex_recovery(source: Source, local: Local, next: u32) -> Control {
+    let mut destination = target();
+    destination.prompt_process = Some(("codex".into(), 2, 3, 4));
+    let owner = crate::app_lock::AccessState::disabled()
+        .lease(None)
+        .unwrap();
+    let secret = Secret::try_from("ab".repeat(32)).unwrap();
+    Control {
+        startup: Startup {
+            boot: secret.clone(),
+            ownership: secret.clone(),
+            name: "owned".into(),
+        },
+        route: Route::Local(local),
+        preparation: 1,
+        capabilities: GuardCapabilities::default(),
+        blocking_notes: false,
+        blocking_pages: false,
+        async_other: false,
+        prompt_stream: true,
+        discard_rejected_codex: true,
+        bound: Some(Bound {
+            token: uuid::Uuid::new_v4().to_string(),
+            remote: secret,
+            target: destination,
+            source,
+            owner,
+            next,
+            confirmed: true,
+            prompt: None,
+        }),
+    }
+}
+
 #[tokio::test]
 async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lease() {
     use crate::ssh::test_support::{ready_lease, unlocked_access};
@@ -417,6 +452,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         blocking_pages: false,
         async_other: false,
         prompt_stream: false,
+        discard_rejected_codex: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -644,7 +680,7 @@ async fn a_view_change_waits_for_the_turn_in_flight_instead_of_being_refused() {
         let binding = binding.clone();
         tokio::spawn(async move {
             binding
-                .reserve_waiting(Duration::from_secs(30), |_| true)
+                .reserve_waiting(EXCLUSIVE, Duration::from_secs(30), |_| true)
                 .await
                 .map(|_| ())
         })
@@ -657,7 +693,7 @@ async fn a_view_change_waits_for_the_turn_in_flight_instead_of_being_refused() {
     let _held = binding.reserve(EXCLUSIVE).unwrap();
     assert_eq!(
         binding
-            .reserve_waiting(Duration::from_millis(20), |_| true)
+            .reserve_waiting(EXCLUSIVE, Duration::from_millis(20), |_| true)
             .await
             .err()
             .unwrap()
@@ -681,6 +717,38 @@ fn first_prompt_chunk() -> Action {
 
 #[tokio::test]
 async fn a_staged_prompt_waits_before_dispatch_when_fresh_observation_owns_the_turn() {
+    wait_behind_fresh_observation(first_prompt_chunk(), EXCLUSIVE).await;
+}
+
+fn observe_rejected_codex_prompt() -> Action {
+    serde_json::from_value(json!({
+        "kind":"observe_rejected_codex", "receipt":"22345678-1234-4234-8234-123456789abc",
+        "source":{"agent":"codex","path":"/owned/codex.jsonl","view":"conversation","inlineImages":false},
+        "provided":70000
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn rejected_editor_observation_waits_for_the_fresh_poll_without_waiting_for_writes() {
+    let (binding, mut queue, lease) = queued_binding();
+    let (_open, mut cancel) = watch::channel(false);
+    let writer = binding.reserve(EXCLUSIVE).unwrap();
+    let error = binding
+        .call(&lease, &mut cancel, observe_rejected_codex_prompt())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), "herdr_chat_busy");
+    assert!(matches!(
+        queue.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    drop(writer);
+    wait_behind_fresh_observation(observe_rejected_codex_prompt(), OBSERVING_FRESH).await;
+}
+
+async fn wait_behind_fresh_observation(action: Action, permit_kind: u8) {
     let (binding, mut queue, lease) = queued_binding();
     let (stop, mut cancel) = watch::channel(false);
     let worker = binding.clone();
@@ -693,10 +761,10 @@ async fn a_staged_prompt_waits_before_dispatch_when_fresh_observation_owns_the_t
     });
     let read = queue.recv().await.unwrap();
     assert!(matches!(read.action, Action::Observe {}));
-    let stage = binding.call(&lease, &mut cancel, first_prompt_chunk());
-    tokio::pin!(stage);
+    let waiting = binding.call(&lease, &mut cancel, action);
+    tokio::pin!(waiting);
     tokio::select! { biased;
-        result = &mut stage => panic!("foreground refused before the observation completed: {:?}", result.err().map(|error|error.kind().to_string())),
+        result = &mut waiting => panic!("foreground refused before the observation completed: {:?}", result.err().map(|error|error.kind().to_string())),
         _ = std::future::ready(()) => {},
     }
     assert!(matches!(
@@ -709,23 +777,29 @@ async fn a_staged_prompt_waits_before_dispatch_when_fresh_observation_owns_the_t
     drop(read._permit);
     assert!(observation.await.unwrap().is_ok());
 
-    let (result, operation) = tokio::join!(stage, async {
+    let (result, ()) = tokio::join!(waiting, async {
         let work = queue.recv().await.unwrap();
-        let Action::Input {
-            operation,
-            input: Input::StagePrompt { .. },
-            ..
-        } = work.action
-        else {
-            panic!("unexpected queued operation")
-        };
-        // A Busy delivered after dispatch is still returned to the caller, not treated as local contention.
+        match work.action {
+            Action::Input {
+                operation: 1,
+                input: Input::StagePrompt { .. },
+                ..
+            } => {
+                assert_eq!(permit_kind, EXCLUSIVE);
+            }
+            Action::ObserveRejectedCodex {
+                provided: 70_000, ..
+            } => {
+                assert_eq!(permit_kind, OBSERVING_FRESH);
+            }
+            _ => panic!("unexpected queued operation"),
+        }
+        assert_eq!(binding.busy.load(Ordering::SeqCst), permit_kind);
+        // A Busy delivered after dispatch is still returned to the caller.
         work.reply
             .send(Err(Fault::Busy.error()))
-            .unwrap_or_else(|_| panic!("stage waiter disappeared"));
-        operation
+            .unwrap_or_else(|_| panic!("guarded waiter disappeared"));
     });
-    assert_eq!(operation, 1);
     assert_eq!(result.err().unwrap().kind(), "herdr_chat_busy");
     assert!(matches!(
         queue.try_recv(),
@@ -1045,6 +1119,130 @@ mod local_exchange {
             json!({"id":"guard","method":"lazysh.guard.release","params":{"receipt":"r"}})
         );
         assert!(!herdr.at("NO").exists());
+    }
+
+    #[tokio::test]
+    async fn managed_codex_recovery_probe_preserves_streaming_on_legacy_guards() {
+        let lease = crate::app_lock::AccessState::disabled()
+            .lease(None)
+            .unwrap();
+        for supported in [false, true] {
+            let probe_reply = if supported {
+                r#"printf '{"id":"guard","result":{"type":"guard_rejected_codex_recovery_capability","supported":true}}'"#
+            } else {
+                r#"printf '{"id":"guard","error":{"code":"invalid_request","message":"invalid_request"}}' >&2; exit 1"#
+            };
+            let herdr = FakeHerdr::new(&format!(
+                r#"body=$(cat)
+printf '%s\n' "$body" >> "$LOG/calls"
+case "$body" in
+    *lazysh.guard.rejected_codex_recovery_capability*) {probe_reply} ;;
+    *lazysh.guard.prompt_stream_capability*) printf '{{"id":"guard","result":{{"type":"guard_prompt_stream_capability","supported":true}}}}' ;;
+    *) exit 1 ;;
+esac"#
+            ));
+            let secret = Secret::try_from("ab".repeat(32)).unwrap();
+            let (open, mut cancel) = watch::channel(false);
+            let guard = start(
+                Startup {
+                    boot: secret.clone(),
+                    ownership: secret,
+                    name: "owned".into(),
+                },
+                Route::Local(herdr.local()),
+                open.subscribe(),
+            );
+            let reply = guard
+                .call(&lease, &mut cancel, Action::PromptStreamCapability)
+                .await
+                .unwrap();
+            assert!(matches!(reply, Reply::PromptStreamCapability {
+                supported: true, discard_rejected_codex: actual
+            } if actual == supported));
+            let calls = std::fs::read_to_string(herdr.at("calls")).unwrap();
+            let methods: Vec<_> = calls
+                .lines()
+                .map(|request| {
+                    serde_json::from_str::<serde_json::Value>(request).unwrap()["method"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                })
+                .collect();
+            if supported {
+                assert_eq!(methods, ["lazysh.guard.rejected_codex_recovery_capability"]);
+            } else {
+                assert_eq!(
+                    methods,
+                    [
+                        "lazysh.guard.rejected_codex_recovery_capability",
+                        "lazysh.guard.prompt_stream_capability"
+                    ]
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn managed_codex_observation_keeps_the_guard_and_rejects_mismatched_editor() {
+        let herdr = FakeHerdr::new(
+            r#"body=$(cat)
+printf '%s\n' "$body" >> "$LOG/calls"
+case "$body" in
+    *'"provided":123'*) printf '{"id":"guard","error":{"code":"invalid_request","message":"invalid_request"}}' >&2; exit 1 ;;
+    *lazysh.guard.observe_rejected_codex*) printf '{"id":"guard","result":{"type":"guard_rejected_codex_observed","editor":{"seen":["refusal","› [Pasted Content 1100000 chars]","  gpt-5.4 · /owned"],"provided":1100000,"x":2,"y":1,"width":73}}}' ;;
+    *) exit 1 ;;
+esac"#,
+        );
+        let source: Source = serde_json::from_value(json!({
+            "agent":"codex","path":"/owned/codex.jsonl","view":"conversation","inlineImages":false
+        }))
+        .unwrap();
+        let mut control = fixture_codex_recovery(source.clone(), herdr.local(), 4);
+        let bound = control.bound.as_ref().unwrap();
+        let token = bound.token.clone();
+        let lease = bound.owner.clone();
+        let (_open, mut cancel) = watch::channel(false);
+        let observe = |receipt: String, provided| Action::ObserveRejectedCodex {
+            receipt,
+            source: source.clone(),
+            provided,
+        };
+        assert!(matches!(
+            control
+                .action(
+                    observe(uuid::Uuid::new_v4().to_string(), 1_100_000),
+                    &lease,
+                    &mut cancel,
+                    &mut None
+                )
+                .await,
+            Err(Fault::Stale)
+        ));
+        assert!(!herdr.at("calls").exists());
+
+        for (provided, valid) in [(1_100_000, true), (1_099_999, false), (123, false)] {
+            let action = observe(token.clone(), provided);
+            assert!(action.validate().is_ok());
+            let reply = control
+                .action(action, &lease, &mut cancel, &mut None)
+                .await
+                .unwrap();
+            assert!(
+                matches!(reply, Reply::RejectedCodexObserved { editor } if editor.is_some() == valid)
+            );
+        }
+        assert_eq!(control.bound.as_ref().unwrap().next, 4);
+        let calls = std::fs::read_to_string(herdr.at("calls")).unwrap();
+        assert_eq!(calls.lines().count(), 3);
+        for line in calls.lines() {
+            let data: serde_json::Value = serde_json::from_str(line).unwrap();
+            assert_eq!(data["method"], "lazysh.guard.observe_rejected_codex");
+            assert_eq!(data["params"]["source"], source_hash(&source).unwrap());
+            assert!(
+                data["params"].get("operation").is_none() && data["params"].get("input").is_none()
+            );
+        }
     }
 
     #[tokio::test]
@@ -1373,5 +1571,78 @@ fn managed_prompt_wire_derives_the_agent_and_checks_each_seal_before_commit() {
     assert_eq!(
         response(Some(1), &[], reply).err(),
         Some(Fault::PromptRefused)
+    );
+}
+
+#[test]
+fn managed_codex_recovery_waits_for_host_end_and_empty_without_retrying_faults() {
+    use RecoveryPhase::{Clear, Start, Verify};
+    use RecoveryProgress::{Cleared, Ended, Pending};
+
+    let mut recovery = RejectedCodexRecovery {
+        phase: Start,
+        pending: 0,
+    };
+    let proof = |progress| Ok(WireResult::GuardRejectedCodexRecovery { progress });
+    for (phase, progress) in [
+        (Start, Pending),
+        (Clear, Pending),
+        (Clear, Ended),
+        (Verify, Pending),
+    ] {
+        assert_eq!(recovery.phase, phase);
+        assert_eq!(recovery.advance(proof(progress)), Ok(false));
+    }
+    assert_eq!(recovery.phase, Verify);
+    assert_eq!(recovery.advance(proof(Cleared)), Ok(true));
+
+    for phase in [Start, Clear, Verify] {
+        let mut recovery = RejectedCodexRecovery { phase, pending: 0 };
+        for fault in [Fault::Stale, Fault::Uncertain, Fault::Protocol] {
+            assert_eq!(recovery.advance(Err(fault)), Err(fault));
+            assert_eq!(recovery.phase, phase);
+        }
+    }
+
+    let mut recovery = RejectedCodexRecovery {
+        phase: Clear,
+        pending: 0,
+    };
+    assert_eq!(recovery.advance(proof(Cleared)), Err(Fault::Protocol));
+    for _ in 0..15 {
+        assert_eq!(recovery.advance(proof(Pending)), Ok(false));
+        assert_eq!(recovery.phase, Clear);
+    }
+    assert_eq!(recovery.advance(proof(Pending)), Err(Fault::Uncertain));
+}
+
+#[test]
+fn managed_codex_recovery_wire_requires_the_capability_and_exact_progress() {
+    let feature = json!({"id":"guard","result":{"type":"guard_rejected_codex_recovery_capability","supported":true}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&feature).unwrap(), b""),
+        Ok(WireResult::GuardRejectedCodexRecoveryCapability { supported: true })
+    ));
+    let mut progress = json!({"id":"guard","result":{"type":"guard_rejected_codex_recovery","progress":"cleared"}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&progress).unwrap(), b""),
+        Ok(WireResult::GuardRejectedCodexRecovery {
+            progress: RecoveryProgress::Cleared
+        })
+    ));
+    progress["result"]["progress"] = json!("ok");
+    assert!(response(Some(0), &serde_json::to_vec(&progress).unwrap(), b"").is_err());
+    let request = GuardInput::RejectedCodexRecovery {
+        kind: "rejected_codex_recovery",
+        phase: RecoveryPhase::Clear,
+        seen: &["› [Pasted Content 1100000 chars]".into()],
+        provided: 1_100_000,
+        x: 2,
+        y: 11,
+        width: 73,
+    };
+    assert_eq!(
+        serde_json::to_value(request).unwrap(),
+        json!({"kind": "rejected_codex_recovery", "phase": "clear", "seen": ["› [Pasted Content 1100000 chars]"], "provided": 1100000, "x": 2, "y": 11, "width": 73})
     );
 }

@@ -70,6 +70,12 @@ pub enum ResponseResult {
     GuardPromptStreamCapability {
         supported: bool,
     },
+    GuardRejectedCodexRecoveryCapability {
+        supported: bool,
+    },
+    GuardRejectedCodexRecovery {
+        progress: crate::guarded_input::protocol::RejectedCodexProgress,
+    },
     GuardPromptStaged {
         staged_sha256: Option<crate::guarded_input::protocol::PromptDigest>,
     },
@@ -78,6 +84,9 @@ pub enum ResponseResult {
     },
     GuardAsyncOtherObserved {
         editor: Option<crate::guarded_input::protocol::AsyncOtherEditor>,
+    },
+    GuardRejectedCodexObserved {
+        editor: Option<crate::guarded_input::protocol::RejectedCodexObservation>,
     },
     GuardObserved {
         guard: crate::guarded_input::protocol::ObservedReply,

@@ -2,7 +2,10 @@
 use crate::{
     app_lock::AccessLease,
     ssh::{self, AccessResult, AppState, OwnedChannel, Result, SshError, SshHandle},
-    tmux_jump::chat::{validate_async_other_observation, AsyncOtherEditor, Input, Source},
+    tmux_jump::chat::{
+        valid_rejected_codex_editor, validate_async_other_observation, AsyncOtherEditor, Input,
+        Source,
+    },
 };
 use russh::ChannelMsg;
 use serde::{Deserialize, Serialize};
@@ -210,20 +213,57 @@ impl GuardCapabilities {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum WireResult {
     Ok {},
-    GuardClaimed { owner: Owner },
-    GuardPrepared { guard: Prepared },
-    GuardObserved { guard: Observed },
-    GuardCapabilities { capabilities: GuardCapabilities },
-    GuardBlockingQuestionCapability { supported: bool },
-    GuardBlockingQuestionPagesCapability { supported: bool },
-    GuardAsyncOtherCapability { supported: bool },
-    GuardFreshCodexUpdateSkipCapability { supported: bool },
-    GuardFreshThemeCapability { supported: bool },
-    GuardClaudeSettingsTabsCapability { supported: bool },
-    GuardPromptStreamCapability { supported: bool },
-    GuardPromptStaged { staged_sha256: Option<String> },
-    GuardPromptCommitted { prompt_sha256: String },
-    GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
+    GuardClaimed {
+        owner: Owner,
+    },
+    GuardPrepared {
+        guard: Prepared,
+    },
+    GuardObserved {
+        guard: Observed,
+    },
+    GuardCapabilities {
+        capabilities: GuardCapabilities,
+    },
+    GuardBlockingQuestionCapability {
+        supported: bool,
+    },
+    GuardBlockingQuestionPagesCapability {
+        supported: bool,
+    },
+    GuardAsyncOtherCapability {
+        supported: bool,
+    },
+    GuardFreshCodexUpdateSkipCapability {
+        supported: bool,
+    },
+    GuardFreshThemeCapability {
+        supported: bool,
+    },
+    GuardClaudeSettingsTabsCapability {
+        supported: bool,
+    },
+    GuardPromptStreamCapability {
+        supported: bool,
+    },
+    GuardRejectedCodexRecoveryCapability {
+        supported: bool,
+    },
+    GuardRejectedCodexRecovery {
+        progress: RecoveryProgress,
+    },
+    GuardPromptStaged {
+        staged_sha256: Option<String>,
+    },
+    GuardPromptCommitted {
+        prompt_sha256: String,
+    },
+    GuardAsyncOtherObserved {
+        editor: Option<AsyncOtherEditor>,
+    },
+    GuardRejectedCodexObserved {
+        editor: Option<RejectedCodexObservation>,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -923,6 +963,11 @@ pub enum Action {
         source: Source,
         seen: Vec<String>,
     },
+    ObserveRejectedCodex {
+        receipt: String,
+        source: Source,
+        provided: usize,
+    },
     Observe {},
     ScrollHistory {
         destination: Destination,
@@ -970,6 +1015,7 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
         | Input::EditAsyncOther { .. }
+        | Input::DiscardRejectedCodex { .. }
         | Input::Dismiss { .. } => {}
         _ if input.is_blocking_question()
             || input.prompt_stage() && source.prompt_agent().is_some() => {}
@@ -1025,6 +1071,13 @@ impl Action {
             } if token(receipt) => {
                 validate_async_other_observation(source, seen).map_err(|_| Fault::Invalid)
             }
+            Self::ObserveRejectedCodex {
+                receipt,
+                source,
+                provided,
+            } if token(receipt) && source.prompt_agent() == Some("codex") && *provided > 0 => {
+                source.validate().map_err(|_| Fault::Invalid)
+            }
             Self::Input {
                 receipt,
                 source,
@@ -1079,9 +1132,13 @@ pub enum Reply {
     },
     PromptStreamCapability {
         supported: bool,
+        discard_rejected_codex: bool,
     },
     AsyncOther {
         editor: Option<AsyncOtherEditor>,
+    },
+    RejectedCodexObserved {
+        editor: Option<RejectedCodexObservation>,
     },
     Prepared {
         candidate: String,
@@ -1121,6 +1178,7 @@ struct Control {
     blocking_pages: bool,
     async_other: bool,
     prompt_stream: bool,
+    discard_rejected_codex: bool,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -1145,6 +1203,31 @@ struct ObserveOther<'a> {
     source: &'a str,
     seen: &'a [String],
 }
+#[derive(Serialize)]
+struct ObserveRejectedCodex<'a> {
+    boot: &'a Secret,
+    receipt: &'a Secret,
+    source: &'a str,
+    provided: usize,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RejectedCodexObservation {
+    seen: Vec<String>,
+    provided: usize,
+    x: usize,
+    y: usize,
+    width: usize,
+}
+
+impl RejectedCodexObservation {
+    fn valid(&self, provided: usize) -> bool {
+        self.provided == provided
+            && valid_rejected_codex_editor(&self.seen, self.provided, self.x, self.y, self.width)
+    }
+}
+
 #[derive(Serialize)]
 struct ScrollHistory<'a> {
     boot: &'a Secret,
@@ -1203,6 +1286,15 @@ enum GuardInput<'a> {
         start: bool,
         last: bool,
     },
+    RejectedCodexRecovery {
+        kind: &'static str,
+        phase: RecoveryPhase,
+        seen: &'a [String],
+        provided: usize,
+        x: usize,
+        y: usize,
+        width: usize,
+    },
     Ordinary(&'a Input),
 }
 impl<'a> GuardInput<'a> {
@@ -1217,6 +1309,56 @@ impl<'a> GuardInput<'a> {
             },
             _ => Self::Ordinary(input),
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RecoveryPhase {
+    Start,
+    Clear,
+    Verify,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RecoveryProgress {
+    Pending,
+    Ended,
+    Cleared,
+}
+
+struct RejectedCodexRecovery {
+    phase: RecoveryPhase,
+    pending: u8,
+}
+
+impl RejectedCodexRecovery {
+    fn advance(&mut self, result: WireOutcome<WireResult>) -> WireOutcome<bool> {
+        use RecoveryPhase::{Clear, Start, Verify};
+        use RecoveryProgress::{Cleared, Ended, Pending};
+
+        let WireResult::GuardRejectedCodexRecovery { progress } = result? else {
+            return Err(Fault::Protocol);
+        };
+        self.phase = match (self.phase, progress) {
+            (Start, Pending | Ended) => Clear,
+            (Clear, Ended) => Verify,
+            (Verify, Cleared) => return Ok(true),
+            (Clear | Verify, Pending) => {
+                // Pending is the only response that authorizes polling. In Clear
+                // it positively reports that the host has not written a byte.
+                self.pending += 1;
+                // The renderer uses the same bound to validate the returned operation number.
+                if self.pending == 16 {
+                    return Err(Fault::Uncertain);
+                }
+                return Ok(false);
+            }
+            _ => return Err(Fault::Protocol),
+        };
+        self.pending = 0;
+        Ok(false)
     }
 }
 
@@ -1288,7 +1430,22 @@ fn source_hash(source: &Source) -> WireOutcome<String> {
     ))
 }
 impl Control {
+    fn supports_rejected_codex(&self, bound: &Bound) -> bool {
+        self.discard_rejected_codex
+            && bound
+                .target
+                .prompt_process
+                .as_ref()
+                .is_some_and(|process| process.0 == "codex")
+    }
+
     fn supports_input(&self, input: &Input) -> bool {
+        if matches!(input, Input::DiscardRejectedCodex { .. }) {
+            return self
+                .bound
+                .as_ref()
+                .is_some_and(|bound| self.supports_rejected_codex(bound));
+        }
         if input.prompt_stage() {
             return self.prompt_stream
                 && self
@@ -1326,6 +1483,7 @@ impl Control {
             | Action::ClaudeSettingsTabsCapability
             | Action::PromptStreamCapability
             | Action::ObserveAsyncOther { .. }
+            | Action::ObserveRejectedCodex { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
         }
@@ -1460,7 +1618,10 @@ impl Control {
                     Action::ClaudeSettingsTabsCapability => {
                         "lazysh.guard.claude_settings_tabs_capability"
                     }
-                    Action::PromptStreamCapability => "lazysh.guard.prompt_stream_capability",
+                    // Recovery implies streaming; the legacy probe below keeps older hosts working.
+                    Action::PromptStreamCapability => {
+                        "lazysh.guard.rejected_codex_recovery_capability"
+                    }
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1504,12 +1665,27 @@ impl Control {
                     });
                 }
                 if matches!(action, Action::PromptStreamCapability) {
-                    self.prompt_stream = matches!(
+                    self.discard_rejected_codex = matches!(
                         result,
-                        Ok(WireResult::GuardPromptStreamCapability { supported: true })
+                        Ok(WireResult::GuardRejectedCodexRecoveryCapability { supported: true })
                     );
+                    self.prompt_stream = self.discard_rejected_codex
+                        || matches!(
+                            rpc(
+                                &self.route,
+                                &self.startup.name,
+                                lease,
+                                cancel,
+                                "lazysh.guard.prompt_stream_capability",
+                                &params,
+                                reply,
+                            )
+                            .await,
+                            Ok(WireResult::GuardPromptStreamCapability { supported: true })
+                        );
                     return Ok(Reply::PromptStreamCapability {
                         supported: self.prompt_stream,
+                        discard_rejected_codex: self.discard_rejected_codex,
                     });
                 }
                 if matches!(action, Action::AsyncOtherCapability) {
@@ -1595,6 +1771,51 @@ impl Control {
                     }
                     _ => Err(Fault::Protocol),
                 }
+            }
+            Action::ObserveRejectedCodex {
+                receipt,
+                source,
+                provided,
+            } => {
+                let bound = self
+                    .bound
+                    .as_ref()
+                    .filter(|bound| {
+                        bound.token == receipt && bound.source == source && bound.confirmed
+                    })
+                    .ok_or(Fault::Stale)?;
+                if !self.supports_rejected_codex(bound) || bound.prompt.is_some() {
+                    return Err(Fault::Invalid);
+                }
+                let digest = source_hash(&source)?;
+                let params = ObserveRejectedCodex {
+                    boot: &self.startup.boot,
+                    receipt: &bound.remote,
+                    source: &digest,
+                    provided,
+                };
+                let result = rpc(
+                    &self.route,
+                    &self.startup.name,
+                    &bound.owner,
+                    cancel,
+                    "lazysh.guard.observe_rejected_codex",
+                    &params,
+                    reply,
+                )
+                .await;
+                bound.owner.check().map_err(|_| Fault::Stale)?;
+                lease.check().map_err(|_| Fault::Stale)?;
+                let editor = match result {
+                    Ok(WireResult::GuardRejectedCodexObserved { editor }) => {
+                        editor.filter(|editor| editor.valid(provided))
+                    }
+                    // An older guard still supplies the display-only screen. Only the observed
+                    // result from this dedicated method can grant a recovery proposal.
+                    Ok(_) | Err(Fault::Protocol | Fault::Invalid) => None,
+                    Err(fault) => return Err(fault),
+                };
+                Ok(Reply::RejectedCodexObserved { editor })
             }
             Action::Observe {} => {
                 let params = Observe {
@@ -1726,9 +1947,73 @@ impl Control {
                 if !phase_valid {
                     return Err(Fault::Invalid);
                 }
+                let source_digest = source_hash(&source)?;
+                if let Input::DiscardRejectedCodex {
+                    seen,
+                    provided,
+                    x,
+                    y,
+                    width,
+                } = &input
+                {
+                    let recovery = async {
+                        let mut recovery = RejectedCodexRecovery {
+                            phase: RecoveryPhase::Start,
+                            pending: 0,
+                        };
+                        loop {
+                            if recovery.pending != 0 {
+                                tokio::time::sleep(Duration::from_millis(35)).await;
+                            }
+                            if reply.as_ref().is_some_and(|sender| sender.is_closed()) {
+                                return Err(Fault::Uncertain);
+                            }
+                            let operation = bound.next;
+                            bound.next = operation.checked_add(1).ok_or(Fault::Stale)?;
+                            let params = SendInput {
+                                boot: &self.startup.boot,
+                                receipt: &bound.remote,
+                                source: &source_digest,
+                                operation,
+                                input: GuardInput::RejectedCodexRecovery {
+                                    kind: "rejected_codex_recovery",
+                                    phase: recovery.phase,
+                                    seen,
+                                    provided: *provided,
+                                    x: *x,
+                                    y: *y,
+                                    width: *width,
+                                },
+                            };
+                            let answer = rpc(
+                                &self.route,
+                                &self.startup.name,
+                                &bound.owner,
+                                cancel,
+                                "lazysh.guard.input",
+                                &params,
+                                reply,
+                            )
+                            .await;
+                            if recovery.advance(answer)? {
+                                return Ok(());
+                            }
+                        }
+                    };
+                    tokio::time::timeout(Duration::from_secs(8), Box::pin(recovery))
+                        .await
+                        .unwrap_or(Err(Fault::Uncertain))?;
+                    bound.owner.check().map_err(|_| Fault::Stale)?;
+                    let next_operation = bound.next;
+                    self.bound = Some(bound);
+                    return Ok(Reply::Delivered {
+                        next_operation,
+                        staged_sha256: None,
+                        prompt_sha256: None,
+                    });
+                }
                 let committing = matches!(&input, Input::CommitPrompt { .. });
                 bound.next = bound.next.checked_add(1).ok_or(Fault::Stale)?;
-                let source_digest = source_hash(&source)?;
                 let params = SendInput {
                     boot: &self.startup.boot,
                     receipt: &bound.remote,
@@ -1810,6 +2095,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             blocking_pages: false,
             async_other: false,
             prompt_stream: false,
+            discard_rejected_codex: false,
         };
         loop {
             if *cancel.borrow() {
@@ -1866,19 +2152,26 @@ impl Binding {
         cancel: &mut watch::Receiver<bool>,
         action: Action,
     ) -> Result<Reply> {
-        let permit = if matches!(&action, Action::Input { input, .. } if input.prompt_stage()) {
-            // A fresh-screen read can land between chunks; wait only before the new operation is dispatched.
+        let kind = if matches!(
+            &action,
+            Action::Observe {} | Action::ObserveRejectedCodex { .. }
+        ) {
+            OBSERVING_FRESH
+        } else {
+            EXCLUSIVE
+        };
+        let permit = if matches!(&action, Action::Input { input, .. } if input.prompt_stage()
+            || matches!(input, Input::DiscardRejectedCodex { .. }))
+            || matches!(&action, Action::ObserveRejectedCodex { .. })
+        {
+            // The two passive reads can share a polling interval. Let the requested
+            // editor observation run after the first read, without waiting for a write.
             tokio::select! { biased;
                 _ = lease.cancelled() => return Err(Fault::Stale.error()),
                 _ = cancel.changed() => return Err(Fault::Unavailable.error()),
-                result = self.reserve_waiting(DEADLINE, |owner| owner == OBSERVING_FRESH) => result?,
+                result = self.reserve_waiting(kind, DEADLINE, |owner| owner == OBSERVING_FRESH) => result?,
             }
         } else {
-            let kind = if matches!(action, Action::Observe {}) {
-                OBSERVING_FRESH
-            } else {
-                EXCLUSIVE
-            };
             self.reserve(kind).map_err(|_| Fault::Busy.error())?
         };
         self.call_reserved(lease, cancel, action, permit).await
@@ -1890,6 +2183,7 @@ impl Binding {
     }
     async fn reserve_waiting(
         &self,
+        kind: u8,
         limit: Duration,
         wait_for: impl Fn(u8) -> bool,
     ) -> Result<Arc<Permit>> {
@@ -1897,7 +2191,7 @@ impl Binding {
             loop {
                 // Registered before the check, so a release between the check and the wait is not missed.
                 let released = self.released.notified();
-                match self.reserve(EXCLUSIVE) {
+                match self.reserve(kind) {
                     Ok(permit) => return Ok(permit),
                     Err(owner) if wait_for(owner) => released.await,
                     Err(_) => return Err(Fault::Busy.error()),
@@ -1951,7 +2245,9 @@ pub(crate) async fn retire_for_view(
     let Some(binding) = binding else {
         return Ok(None);
     };
-    let permit = binding.reserve_waiting(VIEW_CHANGE_WAIT, |_| true).await?;
+    let permit = binding
+        .reserve_waiting(EXCLUSIVE, VIEW_CHANGE_WAIT, |_| true)
+        .await?;
     binding
         .call_reserved(
             lease,

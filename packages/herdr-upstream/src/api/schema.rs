@@ -68,8 +68,12 @@ pub enum Method {
     GuardClaudeSettingsTabsCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.prompt_stream_capability")]
     GuardPromptStreamCapability(crate::guarded_input::protocol::ObserveParams),
+    #[serde(rename = "lazysh.guard.rejected_codex_recovery_capability")]
+    GuardRejectedCodexRecoveryCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.observe_async_other")]
     GuardObserveAsyncOther(crate::guarded_input::protocol::ObserveAsyncOtherParams),
+    #[serde(rename = "lazysh.guard.observe_rejected_codex")]
+    GuardObserveRejectedCodex(crate::guarded_input::protocol::ObserveRejectedCodexParams),
     #[serde(rename = "lazysh.guard.observe")]
     GuardObserve(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.scroll_history")]

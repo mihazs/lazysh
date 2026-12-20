@@ -87,14 +87,16 @@ After an acknowledged oversized Codex prompt is refused by the agent, the
 composer offers **Discard current agent input** separately from Send. The native
 draft is retained, and the second confirmation explicitly authorizes discarding
 whatever currently occupies the same editor; equal-sized opaque paste tokens do
-not identify their hidden text. The `discard_rejected_codex_input` tmux operation
-compares the full fresh viewport and caret with that confirmation, proves the
-styled refusal and idle editor, moves to End, proves the same styled screen and
-end caret again, and issues exactly one Ctrl+U. Only a positive readback of the
-normal faint empty editor permits removal of the exact matching accepted durable
-receipt while retaining its text and attachments. A changed screen, target, stale
-marker or uncertain result remains blocked; there is no retry or submission. This is not the generic
-multi-line clear command and is unavailable on other backends.
+not identify their hidden text. On tmux and supported managed Linux Herdr
+conversations, the guard compares the full fresh viewport and caret with that
+confirmation, verifies the styled refusal and idle editor, then moves to End.
+It issues one Ctrl+U after reading back the same styled screen and exact End
+caret. The managed Herdr guard ties recovery to the staged Send on the same
+receipt. It may poll while waiting for terminal output. Only a positive readback
+of the faint empty editor removes the accepted transfer receipt. The native
+draft and attachments stay in the composer, where the user can edit them before
+the next explicit Send. A changed screen, target, stale receipt or uncertain result
+keeps the draft held.
 
 Text containing LF or TAB instead uses native tmux `paste-buffer -p -r -d`,
 followed by one fixed CR outside any paste brackets. `-r` preserves LF; this

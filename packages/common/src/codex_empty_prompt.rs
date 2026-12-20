@@ -1,6 +1,7 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: GPL-3.0-or-later
 //! Positive proof of the pinned Codex normal idle editor, never a question or literal placeholder.
 use super::claude_mirrored_prompt::{visible_block_once, VirtualCaret};
+use super::terminal_ink::{HostScreen, SCREEN_COLUMNS, SCREEN_ROWS};
 
 pub fn codex_empty_prompt(
     rows: &[String],
@@ -83,6 +84,172 @@ pub fn codex_idle_footer(rows: &[String], footer: usize) -> Option<usize> {
         model(&rows[footer]) && shortcuts(&rows[last])
     };
     recognized.then_some(last + 1)
+}
+
+/// A styled, currently rejected borderless editor. The visible token does not identify its hidden text.
+pub struct RejectedCodexEditor {
+    before: HostScreen,
+    ansi: String,
+    caret: VirtualCaret,
+    logical_end: usize,
+}
+
+impl RejectedCodexEditor {
+    /// The caller must already own the live runtime and the recorded attempt for `provided`.
+    pub fn observe(
+        ansi: &str,
+        caret: VirtualCaret,
+        visible: bool,
+        provided: usize,
+    ) -> Option<Self> {
+        let before = editor_screen(ansi, caret, visible)?;
+        let y = caret.y;
+        let token = format!("› [Pasted Content {provided} chars]");
+        let logical_end = token.chars().count();
+        if y < 2
+            || y + 2 >= caret.height
+            || !(2..=logical_end).contains(&caret.x)
+            || logical_end >= caret.width
+            || before.rows[y].trim_end() != token
+            || !before.rows[y - 1].trim().is_empty()
+            || !before.rows[y + 1].trim().is_empty()
+            || before.ink[y].len() != logical_end
+            || !only_style(before.ink[y].get(2..)?, b't')
+            || before.colors[y].len() != logical_end
+            || !only_style(before.colors[y].get(2..)?, b'c')
+        {
+            return None;
+        }
+        let end = codex_idle_footer(&before.rows, y + 2)?;
+        if before.rows[y + 2..end].iter().any(|row| row.contains('⚠')) {
+            return None;
+        }
+        let history = &before.rows[..y];
+        let last_text = history.iter().rposition(|row| !row.trim().is_empty())?;
+        let mut warnings = history.iter().enumerate().filter_map(|(start, row)| {
+            row.trim_start().starts_with("■ ").then_some(())?;
+            refusal_warning_end(history, &before, start, caret.width, provided)
+        });
+        if warnings.next() != Some(last_text) || warnings.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            before,
+            ansi: ansi.into(),
+            caret,
+            logical_end,
+        })
+    }
+
+    pub fn logical_end(&self) -> usize {
+        self.logical_end
+    }
+
+    /// Readback before Clear. Foreground/background style and the rest of the viewport must stay exact.
+    pub fn at_end(&self, ansi: &str, caret: VirtualCaret, visible: bool) -> bool {
+        visible
+            && caret
+                == VirtualCaret {
+                    x: self.logical_end,
+                    ..self.caret
+                }
+            && ansi == self.ansi
+    }
+
+    /// Readback after Clear. The old rejection can stay in history, while the editor becomes positively empty.
+    pub fn cleared(&self, ansi: &str, caret: VirtualCaret, visible: bool) -> bool {
+        let y = self.caret.y;
+        if caret != (VirtualCaret { x: 2, ..self.caret }) {
+            return false;
+        }
+        let Some(after) = editor_screen(ansi, caret, visible) else {
+            return false;
+        };
+        after.rows[..y] == self.before.rows[..y]
+            && after.ink[..y] == self.before.ink[..y]
+            && after.colors[..y] == self.before.colors[..y]
+            && after.rows[y + 2] == self.before.rows[y + 2]
+            && codex_empty_prompt_block(&after.rows, &after.ink, &[], caret).is_some()
+    }
+}
+
+fn editor_screen(ansi: &str, caret: VirtualCaret, visible: bool) -> Option<HostScreen> {
+    if !visible
+        || caret.width > SCREEN_COLUMNS
+        || caret.height > SCREEN_ROWS
+        || caret.x >= caret.width
+        || caret.y >= caret.height
+    {
+        return None;
+    }
+    let mut screen = HostScreen::parse(ansi);
+    if screen.rows.len() > caret.height || !screen.inverse_cells.as_ref()?.is_empty() {
+        return None;
+    }
+    screen.rows.resize(caret.height, String::new());
+    screen.ink.resize(caret.height, String::new());
+    screen.colors.resize(caret.height, String::new());
+    Some(screen)
+}
+
+fn only_style(style: &str, expected: u8) -> bool {
+    style.bytes().all(|byte| byte == b' ' || byte == expected)
+}
+
+fn refusal_warning_end(
+    history: &[String],
+    screen: &HostScreen,
+    start: usize,
+    width: usize,
+    provided: usize,
+) -> Option<usize> {
+    let suffix = format!(" characters ({provided} provided).");
+    let mut joined = vec![String::new()];
+    for (offset, row) in history[start..].iter().take(4).enumerate() {
+        let index = start + offset;
+        let line = row.trim();
+        let style = screen.colors.get(index)?;
+        let ink = screen.ink.get(index)?;
+        if line.is_empty()
+            || style.len() != row.trim_end().chars().count()
+            || !only_style(style, b'r')
+            || !only_style(ink, b't')
+        {
+            return None;
+        }
+        // A physical full-width row can wrap within a word. Short rows may only split between words.
+        let split_word = offset > 0 && history[index - 1].trim_end().chars().count() == width;
+        joined = joined
+            .into_iter()
+            .flat_map(|prefix| {
+                let separated = if offset == 0 {
+                    line.into()
+                } else {
+                    format!("{prefix} {line}")
+                };
+                [
+                    Some(separated),
+                    split_word.then(|| format!("{prefix}{line}")),
+                ]
+                .into_iter()
+                .flatten()
+            })
+            .collect();
+        let matches = joined
+            .iter()
+            .filter(|message| {
+                message
+                    .strip_prefix("■ Message exceeds the maximum length of ")
+                    .and_then(|rest| rest.strip_suffix(&suffix))
+                    .and_then(|limit| limit.parse::<usize>().ok())
+                    .is_some_and(|limit| limit > 0 && limit < provided)
+            })
+            .count();
+        if matches > 0 {
+            return (matches == 1).then_some(index);
+        }
+    }
+    None
 }
 
 #[cfg(test)]

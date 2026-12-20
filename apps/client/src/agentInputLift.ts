@@ -25,6 +25,7 @@ const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
 const clippedRule = /^─── [↑↓] [1-9]\d* more ─+$/;
 const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
+const codexShortcuts = (row: string | undefined) => row === '? for shortcuts' || row === '← for agents · ? for shortcuts';
 
 /** The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read). `row` is the cursor row less the box's first text row, `column` its column less the text's first. */
 const caretAt = (parts: readonly string[], starts: readonly number[], row: number, column: number) =>
@@ -205,10 +206,9 @@ export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|
   if(!footer)return;
   let end=found.below+1;
   if(agent==='Codex'){
-    const shortcuts=(row:string|undefined)=>row==='? for shortcuts'||row==='← for agents · ? for shortcuts';
-    if(!shortcuts(footer)){
+    if(!codexShortcuts(footer)){
       if(!/^.+ · .+/.test(footer))return;
-      if(shortcuts(raw[end]?.trim()))end++;
+      if(codexShortcuts(raw[end]?.trim()))end++;
     }
   }
   return raw.slice(ruled?found.first-1:found.first,end);
@@ -219,8 +219,12 @@ export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|
 export type RejectedCodexInput=Readonly<{seen:readonly string[];provided:number;x:number;y:number;width:number}>;
 /** A real Codex rejection, not the app imposing a guessed size cap. Show only a matching visible count. */
 export function codexPromptLengthRefusal(screen:ScreenSource,provided:number):number|undefined{
-  const {length,rows}=screen.viewport(),raw=screen.readRows?.(length-rows,rows)??[];
-  const lines=raw.map(row=>row.trimEnd()),ruled=ruledBox(lines),columns=screen.size?.().columns;
+  const {length,rows}=screen.viewport();
+  return codexPromptLengthRefusalRows(screen.readRows?.(length-rows,rows)??[],provided,screen.size?.().columns);
+}
+/** The same reading from rows a host observed, for a display this client cannot read itself. */
+export function codexPromptLengthRefusalRows(raw:readonly string[],provided:number,columns?:number):number|undefined{
+  const lines=raw.map(row=>row.trimEnd()),ruled=ruledBox(lines);
   return refusalLimit(lines,provided,ruled,ruled?.width)??refusalLimit(lines,provided,bareBox(lines,profiles.Codex.mark),columns,true);
 }
 function refusalLimit(lines:readonly string[],provided:number,box:Found|undefined,columns?:number,bare=false):number|undefined{
@@ -249,10 +253,20 @@ function refusalLimit(lines:readonly string[],provided:number,box:Found|undefine
 /** Full physical viewport and caret for the user's explicit discard. The host independently verifies styles and current target.
  * The visible token cannot identify its hidden text, even when its character count matches the earlier prompt. */
 export function rejectedCodexInput(screen:ScreenSource,provided:number):RejectedCodexInput|undefined{
-  const {length,rows}=screen.viewport(),size=screen.size?.(),cursor=screen.cursor?.();
-  if(!size||!cursor||size.rows!==rows||rows>100||size.columns>400)return;
-  const seen=screen.readRows?.(length-rows,rows).map(row=>row.trimEnd())??[];
-  const box=ruledBox(seen);
-  if(seen.length!==rows||!box||!refusalLimit(seen,provided,box)||cursor.y!==box.first||cursor.x<2||cursor.x>box.rows[0].length)return;
-  return {seen,provided,x:cursor.x,y:cursor.y,width:size.columns};
+  const {length, rows, top, following} = screen.viewport(), size = screen.size?.(), cursor = screen.cursor?.();
+  if (!size || !cursor || size.rows !== rows || rows > 100 || size.columns > 400) return;
+  const seen = screen.readRows?.(length - rows, rows).map(row => row.trimEnd()) ?? [];
+  if (seen.length !== rows) return;
+
+  const ruled = ruledBox(seen);
+  let box = refusalLimit(seen, provided, ruled) ? ruled : undefined;
+  if (!box && following && top === length - rows && Number.isSafeInteger(cursor.x) && cursor.x < size.columns) {
+    const bare = bareBox(seen, profiles.Codex.mark, size.columns);
+    // A live borderless editor ends with its model and at most the known shortcuts row.
+    // The warning must be the last output above its token, as checked by refusalLimit.
+    if (bare && seen.slice(bare.below + 1).every((row, index) => !row || index === 0 && codexShortcuts(row.trim())) &&
+        refusalLimit(seen, provided, bare, size.columns, true)) box = bare;
+  }
+  if (!box || cursor.y !== box.first || cursor.x < 2 || cursor.x > box.rows[0].length) return;
+  return {seen, provided, x: cursor.x, y: cursor.y, width: size.columns};
 }

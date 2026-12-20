@@ -2,15 +2,17 @@
 //! Actor-owned authority. Targets are resolved without fallback; final live
 //! validation and enqueue occur in one server turn, not a process attestation.
 
-use super::prompt::PromptStage;
+use super::prompt::{PromptStage, RejectedRecovery};
 use super::protocol::{
-    canonical_digest, valid_operation, Cancellation, DialogProcess, Input, OwnershipReply, Secret,
+    canonical_digest, valid_operation, Cancellation, DialogAgent, DialogKey, DialogProcess, Input,
+    OwnershipReply, RejectedCodexPhase, RejectedCodexProgress, RejectedCodexRecovery, Secret,
     Target, BINDING_TTL, CHALLENGE_TTL, MAX_BINDINGS, REGISTER_TTL,
 };
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Outcome<T> = Result<T, &'static str>;
+const RECOVERY_TTL: Duration = Duration::from_secs(10);
 
 pub(crate) struct Registry {
     boot: Secret,
@@ -42,6 +44,8 @@ struct Binding {
     next_operation: u64,
     pending: Option<Pending>,
     staged: Option<PromptStage>,
+    committed_codex_chars: Option<usize>,
+    recovery: Option<RejectedRecovery>,
 }
 struct Pending {
     challenge: Secret,
@@ -250,6 +254,8 @@ impl Registry {
             next_operation: 1,
             pending: None,
             staged: None,
+            committed_codex_chars: None,
+            recovery: None,
         });
         Ok(Prepared {
             boot: self.boot.clone(),
@@ -283,6 +289,27 @@ impl Registry {
         Ok((client, binding.target.clone()))
     }
 
+    pub(crate) fn observe_rejected_codex_binding(
+        &mut self,
+        boot: &Secret,
+        receipt: &Secret,
+        source: &str,
+        provided: usize,
+        now: Instant,
+    ) -> Outcome<(u64, Target, bool)> {
+        let (client, target) = self.observe_binding(boot, receipt, source, now)?;
+        let has_attempt = self
+            .clients
+            .get(&client)
+            .and_then(|owner| owner.binding.as_ref())
+            .is_some_and(|bound| {
+                bound.staged.is_none()
+                    && bound.recovery.is_none()
+                    && bound.committed_codex_chars == Some(provided)
+            });
+        Ok((client, target, has_attempt))
+    }
+
     pub(crate) fn admit(
         &mut self,
         boot: &Secret,
@@ -307,16 +334,20 @@ impl Registry {
                     .map(|binding| (client, binding))
             })
             .ok_or("guard_stale")?;
-        // A second managed owner must not interleave keys with a stage (including a
-        // first chunk still awaiting its challenge). Ordinary unrelated bindings are unaffected.
+        // A second managed owner cannot interleave keys with a stage or explicit recovery,
+        // including its first challenge. Unrelated terminal bindings remain usable.
+        let exclusive = |input: &Input| {
+            input.is_prompt_stage() || matches!(input, Input::RejectedCodexRecovery(_))
+        };
         if self.clients.iter().any(|(&other, owner)| {
             other != client
                 && owner.binding.as_ref().is_some_and(|binding| {
                     binding.target.terminal == bound.target.terminal
                         && binding.target.runtime_generation == bound.target.runtime_generation
                         && (binding.staged.is_some()
+                            || binding.recovery.is_some()
                             || binding.pending.as_ref().is_some_and(|pending| {
-                                input.is_prompt_stage() || pending.input.is_prompt_stage()
+                                exclusive(&input) || exclusive(&pending.input)
                             }))
                 })
         }) {
@@ -359,6 +390,31 @@ impl Registry {
         };
         if !stage_valid {
             return Err("guard_busy");
+        }
+        if let Input::RejectedCodexRecovery(proposal) = &input {
+            if binding.target.dialog_process.is_some()
+                || !binding
+                    .target
+                    .prompt_process
+                    .is_some_and(|process| process.0 == DialogAgent::Codex)
+            {
+                return Err("guard_invalid");
+            }
+            let allowed = if proposal.phase == RejectedCodexPhase::Start {
+                binding.recovery.is_none()
+                    && binding.committed_codex_chars == Some(proposal.provided)
+            } else {
+                binding.recovery.is_some()
+            };
+            if !allowed {
+                return Err("guard_stale");
+            }
+        } else {
+            if binding.recovery.is_some() {
+                return Err("guard_busy");
+            }
+            // Any intervening input or new stage retires the previous attempt.
+            binding.committed_codex_chars = None;
         }
         binding.next_operation += 1;
         let nonce = match Secret::generate() {
@@ -463,7 +519,7 @@ impl Registry {
         &mut self,
         client: u64,
         process: DialogProcess,
-    ) -> Outcome<(bytes::Bytes, String)> {
+    ) -> Outcome<(bytes::Bytes, String, usize)> {
         let stage = self
             .clients
             .get_mut(&client)
@@ -473,7 +529,57 @@ impl Registry {
         if stage.process != process {
             return Err("guard_stale");
         }
-        stage.finish()
+        let characters = stage.characters;
+        let (frame, digest) = stage.finish()?;
+        Ok((frame, digest, characters))
+    }
+
+    /// Called only after the staged prompt was admitted to the original runtime's input queue.
+    pub(crate) fn record_prompt_admission(&mut self, client: u64, characters: usize) {
+        if let Some(binding) = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+        {
+            if binding
+                .target
+                .prompt_process
+                .is_some_and(|process| process.0 == DialogAgent::Codex)
+            {
+                binding.committed_codex_chars = Some(characters);
+            }
+        }
+    }
+
+    /// Called in the same actor turn as commit, using the exact receipt's live runtime.
+    pub(crate) fn recover_rejected_codex(
+        &mut self,
+        client: u64,
+        proposal: RejectedCodexRecovery,
+        snapshot: &crate::pane::VisibleCaretSnapshot,
+        now: Instant,
+    ) -> Outcome<(RejectedCodexProgress, Option<DialogKey>)> {
+        let binding = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+            .ok_or("guard_stale")?;
+        if proposal.phase == RejectedCodexPhase::Start {
+            if binding.recovery.is_some()
+                || binding.committed_codex_chars.take() != Some(proposal.provided)
+            {
+                return Err("guard_stale");
+            }
+            binding.recovery =
+                Some(RejectedRecovery::start(proposal, snapshot, now).ok_or("guard_stale")?);
+            return Ok((RejectedCodexProgress::Pending, Some(DialogKey::EndOther)));
+        }
+        let recovery = binding.recovery.as_mut().ok_or("guard_stale")?;
+        let step = recovery.step(&proposal, snapshot)?;
+        if step.0 == RejectedCodexProgress::Cleared {
+            binding.recovery = None;
+        }
+        Ok(step)
     }
 
     pub(crate) fn cancel_prompt(&mut self, client: u64) -> Outcome<()> {
@@ -597,6 +703,9 @@ impl Registry {
                     ) >= BINDING_TTL
                     || binding.pending.as_ref().is_some_and(|pending| {
                         now.saturating_duration_since(pending.admitted) >= CHALLENGE_TTL
+                    })
+                    || binding.recovery.as_ref().is_some_and(|recovery| {
+                        now.saturating_duration_since(recovery.started) >= RECOVERY_TTL
                     })
             }) {
                 owner.binding.take();
