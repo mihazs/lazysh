@@ -48,7 +48,7 @@ fn is_zero(count: &u32) -> bool {
     *count == 0
 }
 impl Background {
-    fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.agents != 0 || self.workflows != 0 || self.shells != 0
     }
 }

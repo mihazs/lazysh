@@ -63,6 +63,7 @@ pub use conversation::{
 };
 pub use database::read_database_page;
 pub use discovery::discover;
+pub(crate) use grok_work::{running as grok_running_tasks, updates as grok_updates};
 pub use history::{history, vendor_title};
 pub(crate) use source_snapshot::SourceSnapshot;
 pub(crate) use work::codex_running_agents;
