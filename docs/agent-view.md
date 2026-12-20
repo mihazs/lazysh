@@ -446,7 +446,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   and new text (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`), an `*** Begin Patch` patch, or a unified diff
   (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
   created, edited, deleted or renamed label. Completed Anthropic text-editor `create` and `insert` calls show their
-  recorded added text; pending or failed calls remain tool cards.
+  recorded added text; pending or failed calls remain tool cards. The same cards are drawn for the tools Cursor
+  (`StrReplace`, `Write`, `Delete`), Amp (`edit_file`, `create_file`), Droid (`Edit`, `Create`) and Kimi (`WriteFile`,
+  `StrReplaceFile`) record, from the texts in their input; a `Delete` shows a deleted card without lines. These names and
+  inputs are read from each tool's documented shape, not yet checked against a recorded session of every agent.
   A file card whose path is absolute (or relative to the agent's absolute working folder, which the view takes from the
   conversation's folder, with `.` and `..` resolved) and not deleted has an
   **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file. Every card

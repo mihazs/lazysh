@@ -1,5 +1,5 @@
 /** What a recorded tool call is, for the Agent view's cards: its kind, a one-line summary, whether it ran, failed or was
- * refused, and the result's output. Pure. One name table (Claude Code, Codex, OpenCode and Gemini CLI names) covers every agent whose conversation the companion projects as
+ * refused, and the result's output. Pure. One name table (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Amp, Droid and Kimi names) covers every agent whose conversation the companion projects as
  * `tool_use` and `tool_result` blocks; a tool this table does not know stays `other` and keeps its name and raw input. */
 export type ToolKind = 'execute' | 'read' | 'search' | 'fetch' | 'edit' | 'other';
 export type ToolStatus = 'running' | 'ok' | 'error' | 'denied';
@@ -19,6 +19,7 @@ const kinds: Record<string, ToolKind> = {
   grep: 'search', glob: 'search', ls: 'search', search: 'search', find: 'search', grep_search: 'search', list_directory: 'search',
   webfetch: 'fetch', websearch: 'fetch', web_fetch: 'fetch', google_web_search: 'fetch',
   edit: 'edit', multiedit: 'edit', write: 'edit', notebookedit: 'edit', apply_patch: 'edit', str_replace_based_edit_tool: 'edit', replace: 'edit', write_file: 'edit', patch: 'edit',
+  strreplace: 'edit', delete: 'edit', delete_file: 'edit', edit_file: 'edit', create_file: 'edit', create: 'edit', writefile: 'edit', strreplacefile: 'edit',
 };
 export const toolKind = (name = ''): ToolKind => kinds[name.toLowerCase()] ?? 'other';
 
