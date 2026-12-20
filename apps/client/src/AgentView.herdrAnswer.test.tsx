@@ -482,6 +482,14 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
   const fill=async(text=draft)=>{fireEvent.change(field(),{target:{value:text}});await advance(0);};
   afterEach(()=>{for(const terminal of ['term-one','term-two'])clearDraft(stored(terminal));clearDraft(draftKey('ssh','claude',SESSION));});
 
+  it('still offers the agent chooser from the options while the native editor waits for the first report',async()=>{
+    fresh();
+    await mount();await advance(3400);
+    expect(field()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));fireEvent.click(screen.getByRole('button',{name:'Choose another agent'}));await advance(0);
+    expect(screen.getByRole('region',{name:'Live Herdr agents'})).toBeTruthy();
+  });
+
   it('offers the native editor for the exact runtime and keeps its field, focus, caret and draft when the agent reports',async()=>{
     const host=fresh();
     await mount();await advance(3400);
