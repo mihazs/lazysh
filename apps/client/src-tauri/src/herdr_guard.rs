@@ -1059,9 +1059,9 @@ impl Action {
                 }
                 Ok(())
             }
-            Self::Prepare { source } => source.validate().map_err(|_| Fault::Invalid),
+            Self::Prepare { source } => source.validate_managed().map_err(|_| Fault::Invalid),
             Self::Confirm { candidate, source } if token(candidate) => {
-                source.validate().map_err(|_| Fault::Invalid)
+                source.validate_managed().map_err(|_| Fault::Invalid)
             }
             Self::Release { receipt } if token(receipt) => Ok(()),
             Self::ObserveAsyncOther {
@@ -1084,7 +1084,7 @@ impl Action {
                 operation,
                 input,
             } if token(receipt) && *operation > 0 && *operation < u32::MAX => {
-                source.validate().map_err(|_| Fault::Invalid)?;
+                source.validate_managed().map_err(|_| Fault::Invalid)?;
                 guarded_input(input, source)?;
                 Ok(())
             }
@@ -1495,7 +1495,7 @@ impl Control {
         cancel: &mut watch::Receiver<bool>,
         reply: &mut Option<&mut oneshot::Sender<Result<Reply>>>,
     ) -> WireOutcome<Bound> {
-        source.validate().map_err(|_| Fault::Invalid)?;
+        source.validate_managed().map_err(|_| Fault::Invalid)?;
         self.bound = None;
         self.preparation = self
             .preparation
@@ -1924,7 +1924,7 @@ impl Control {
                 }
                 let mut bound = self.bound.take().ok_or(Fault::Stale)?;
                 bound.owner.check().map_err(|_| Fault::Stale)?;
-                source.validate().map_err(|_| Fault::Invalid)?;
+                source.validate_managed().map_err(|_| Fault::Invalid)?;
                 guarded_input(&input, &source)?;
                 if !bound.confirmed || bound.source != source || bound.next != operation {
                     return Err(Fault::Stale);
@@ -2049,7 +2049,13 @@ impl Control {
                     .check()
                     .map_err(|_| committed_error(Fault::Stale))?;
                 let next_operation = bound.next;
+                let spent = (committing && bound.source.is_fresh()).then(|| bound.token.clone());
                 self.bound = Some(bound);
+                // The first prompt of a fresh runtime is committed once: nothing more is staged through this binding.
+                // The commit already happened, so a failed release only leaves the guard's own idle receipt to expire.
+                if let Some(token) = spent {
+                    let _ = self.release_bound(Some(&token), cancel, reply).await;
+                }
                 Ok(Reply::Delivered {
                     next_operation,
                     staged_sha256,

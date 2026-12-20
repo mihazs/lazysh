@@ -3158,6 +3158,7 @@ export const english = {
   agentFreshHint: "Waiting for {{agent}} to start its live session.",
   agentFreshDraftHeld: "Your first prompt is saved on this device. It appears unsent in the message box when the agent reports its session, and is sent only when you press Send.",
   agentFreshNativeHint: "Write the first prompt for {{agent}}. It is sent once, and only while this pane still shows {{agent}}'s empty prompt.",
+  agentFreshStreamUnsupported: "This host's Herdr guard cannot take a first prompt yet. Your draft stays here and nothing is sent. Update the companion on the host, then reconnect.",
   agentViewNoAgentRunning: "No agent is running in this session.",
   agentViewStartAgent: "Start an agent",
   agentViewStartWorktree: "Start in a new worktree",
