@@ -103,6 +103,20 @@ describe('fileChanges', () => {
     expect(fileChanges(describeTool(write, {text: 'File created successfully at: n.txt'}))[0].op).toBe('create');
     expect(fileChanges(describeTool(write, {text: 'The file n.txt has been updated successfully.'}))[0].op).toBe('edit');
   });
+  it('reads the edit, create and delete tools of Cursor, Amp, Droid and Kimi as file cards', () => {
+    const rows = (name: string, input: object, text?: string) => fileChanges(describeTool({name, text: JSON.stringify(input)}, text === undefined ? undefined : {text})).map(c => [c.op, c.path, c.added, c.removed]);
+    expect(rows('StrReplace', {path: 'a.ts', old_string: 'x', new_string: 'y'})).toEqual([['edit', 'a.ts', 1, 1]]);
+    expect(rows('edit_file', {path: 'a.ts', old_str: 'x', new_str: 'y'})).toEqual([['edit', 'a.ts', 1, 1]]);
+    expect(rows('create_file', {path: 'n.ts', content: 'a\nb'})).toEqual([['create', 'n.ts', 2, 0]]);
+    expect(rows('Create', {file_path: 'n.ts', content: 'a'})).toEqual([['create', 'n.ts', 1, 0]]);
+    expect(rows('Write', {path: 'w.ts', contents: 'a'}, 'ok')).toEqual([['edit', 'w.ts', 1, 0]]);
+    expect(rows('WriteFile', {path: 'w.ts', content: 'a'})).toEqual([['edit', 'w.ts', 1, 0]]);
+    expect(rows('StrReplaceFile', {path: 'k.ts', edit: {old: 'x', new: 'y'}})).toEqual([['edit', 'k.ts', 1, 1]]);
+    expect(rows('StrReplaceFile', {path: 'k.ts', edit: [{old: 'x', new: 'y'}, {old: 'p', new: 'q'}]})).toEqual([['edit', 'k.ts', 2, 2]]);
+    expect(rows('Delete', {path: 'gone.ts'}, 'deleted')).toEqual([['delete', 'gone.ts', 0, 0]]);
+    expect(rows('delete_file', {path: 'gone.ts'})).toEqual([]);
+    expect(fileChanges(describeTool({name: 'Delete', text: '{"path":"gone.ts"}'}, {text: 'no such file', isError: true}))).toEqual([]);
+  });
   it('projects completed text-editor creates and insertions without inventing other edits', () => {
     const call = (input: object, result = {text: 'done', isError: false}) => describeTool(use('str_replace_based_edit_tool', input), result);
     const [created] = fileChanges(call({command: 'create', path: 'new.py', file_text: 'one\ntwo\n'}));
