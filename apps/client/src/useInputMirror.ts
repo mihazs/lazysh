@@ -134,7 +134,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
 }
 
 /** What the line under the field says: text taken, a write running, or why one did not happen (`other` text in the box, the terminal `failed` to take it, the box would not empty). */
-export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck' | 'unverified';
+export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck' | 'unverified' | 'clipped';
 /** One reading of the agent's input box against the composer draft and the text both last held: the view the person typed in last wins.
  * The box is taken into the composer only when the composer holds nothing typed since (it is empty or still the last text), and a box
  * that is unchanged since the last sync never overwrites the composer. `unknown` changes nothing. */
@@ -157,13 +157,14 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   /** Puts the text into the composer, caret where the terminal's caret was (else at its end). */ adopt: (text: string, caret?: number) => void;
 }): {note: MirrorNote; retry?: () => void} | undefined {
   // `taken` is the text last put into the composer, `problem` why the box does not hold the draft, `syncing` that a write is running.
-  const [state, setState] = useState<{key: string; taken?: string; problem?: 'other' | 'failed' | 'stuck' | 'unverified'; syncing?: true}>({key: mirrorKey});
+  const [state, setState] = useState<{key: string; taken?: string; problem?: 'other' | 'failed' | 'stuck' | 'unverified' | 'clipped'; syncing?: true}>({key: mirrorKey});
   const retrying = useRef(false);
   const writing = useRef(false);
   /** The draft last written (or refused): one try for each text, so a refusal is not repeated until the person types on. A write the host failed
    * (`retries` so far) is the exception: it is tried again after a pause, up to `maxRetries` times, before the note says so. */
   const tried = useRef<{key: string; draft: string; retries: number} | undefined>(undefined);
   const again = useRef(false);
+  const wasClipped = useRef(false);
   const [written, setWritten] = useState(0);
   const latest = useRef({draft, hold, paused, adopt, mirrorKey,screen});
   latest.current = {draft, hold, paused, adopt, mirrorKey,screen};
@@ -175,7 +176,14 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       timer = undefined;
       const now = latest.current;
       if (gone || now.hold || now.paused || writing.current) return;
-      const box = readScreenBox(screen, agent).box;
+      const reading = readScreenBox(screen, agent), box = reading.box;
+      // A clipped Claude editor hides rows: the draft stays there untouched, and only a guarded Send reads it whole.
+      const clipped = !!reading.clipped;
+      setState(previous => previous.key !== now.mirrorKey ? clipped ? {key: now.mirrorKey, problem: 'clipped'} : previous
+        : (previous.problem === 'clipped') === clipped ? previous : {key: previous.key, taken: previous.taken, problem: clipped ? 'clipped' : undefined});
+      if (reading.clipped) {wasClipped.current = true; return;}
+      // Once whole again, the draft refused while it was clipped gets its one write.
+      if (wasClipped.current) {wasClipped.current = false; tried.current = undefined; setWritten(count => count + 1);}
       if (box.kind==='empty') attempted.delete(now.mirrorKey);
       else if (box.kind==='text') attempted.add(now.mirrorKey);
       const previous = synced.get(now.mirrorKey);
@@ -243,7 +251,8 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
             return;
           }
           // A box that cannot be lifted (no agent screen there yet, a recalled history entry) is not "other text in the box": no note.
-          const problem = ({skipped: 'other', failed: 'failed', stuck: 'stuck', unverified:'unverified'} as const)[outcome as 'skipped' | 'failed' | 'stuck' | 'unverified'];
+          const problem = outcome === 'unreadable' && readScreenBox(screen!, agent!).clipped ? 'clipped' as const
+            : ({skipped: 'other', failed: 'failed', stuck: 'stuck', unverified:'unverified'} as const)[outcome as 'skipped' | 'failed' | 'stuck' | 'unverified'];
           // An emptied draft over a box that shows its agent's suggestion again: the box holds that, and it is not taken as a draft.
           if (outcome === 'synced') synced.set(mirrorKey, {text: draft || boxText});
           setState({key: mirrorKey, problem});

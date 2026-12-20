@@ -139,6 +139,16 @@ test('routes a clipped Claude draft through guarded Send without pasting it agai
   await expect(field).toHaveValue('');
 });
 
+test('says a clipped Claude editor is kept as it is and writes nothing into it',async({page})=>{
+  const clipped=['','─── ↑ 2 more '.padEnd(rule.length,'─'),'  visible suffix',rule,'  ⏵⏵ auto mode on'];
+  const agent=await openAgentView(page,{messages:[],terminal:`\x1b[2J\x1b[H${clipped.join('\r\n')}`});
+  const field=composer(agent);
+  await field.fill('my own draft');
+  await expect(agent.getByText(/holds a long draft that is partly hidden/)).toBeVisible();
+  await expect(field).toHaveValue('my own draft');
+  expect(await writes(page)).toEqual([]);
+});
+
 test('writes an edited OpenCode draft into the tmux box without Enter',async({page})=>{
   const agent=await openAgentView(page,{agent:'opencode',messages:[],box:'hello wor'});
   const field=composer(agent);

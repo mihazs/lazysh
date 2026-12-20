@@ -3023,6 +3023,7 @@ const translations = {
   agentMirrorSubmitUnverified: ["Seu rascunho está aqui. Ainda não é possível verificar a mensagem do agente para enviar com segurança.", "Tu borrador sigue aquí. Aún no se puede verificar la entrada del agente para enviarlo con seguridad."],
   agentMirrorStuck: ["Não espelhado: a caixa de mensagem do terminal não pôde ser esvaziada.", "No reflejado: no se pudo vaciar el cuadro de mensaje de la terminal."],
   agentMirrorUnverified: ["Rascunho mantido: não foi possível verificar toda a entrada do agente.", "Borrador conservado: no se pudo verificar toda la entrada del agente."],
+  agentMirrorClipped: ["A caixa de mensagem do terminal tem um rascunho longo parcialmente oculto. Ele fica lá intacto e não é espelhado aqui; Enviar verifica o rascunho inteiro antes.", "El cuadro de mensaje de la terminal tiene un borrador largo parcialmente oculto. Se queda allí intacto y no se refleja aquí; Enviar comprueba antes el borrador completo."],
   agentMirrorRetry: ["Tentar de novo", "Reintentar"],
   agentMirrorSkipped: ["Não espelhado: a caixa de mensagem do terminal tem outro texto além deste rascunho.", "No reflejado: el cuadro de mensaje de la terminal tiene otro texto además de este borrador."],
   agentComposerInsert: ["Inserir", "Insertar"],
