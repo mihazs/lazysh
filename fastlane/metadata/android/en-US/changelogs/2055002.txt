@@ -1,0 +1,2 @@
+- recover from oversized Codex input in managed Herdr
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.55.2
