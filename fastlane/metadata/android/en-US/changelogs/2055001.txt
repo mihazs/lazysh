@@ -1,0 +1,2 @@
+- keep a long first prompt for a new managed Herdr agent and open its native trust dialog
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.55.1
