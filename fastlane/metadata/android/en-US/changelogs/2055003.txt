@@ -1,0 +1,2 @@
+- write and send the first prompt natively in a new managed Herdr agent before it reports
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.55.3

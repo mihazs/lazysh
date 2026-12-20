@@ -1,5 +1,9 @@
 # @lazysh/multiplexer-protocol
 
+## 2.55.3
+
+No changes in this release.
+
 ## 2.55.2
 
 No changes in this release.
