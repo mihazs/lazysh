@@ -718,7 +718,7 @@ fn a_prompt_stage_is_bound_to_one_receipt_process_and_idle_lease() {
         seen: vec!["top".into(), "editor".into(), "footer".into()],
     };
     assert_eq!(step(&mut registry, 3, commit, later), Ok(client));
-    let (frame, sealed) = registry.consume_prompt(client, process).unwrap();
+    let (frame, sealed, _) = registry.consume_prompt(client, process).unwrap();
     assert_eq!(frame.as_ref(), b"\x1b[200~one two\x1b[201~");
     assert_eq!(sealed, digest);
     assert!(registry.consume_prompt(client, process).is_err());
@@ -726,6 +726,107 @@ fn a_prompt_stage_is_bound_to_one_receipt_process_and_idle_lease() {
     assert!(registry
         .observe_binding(&binding.boot, &binding.receipt, &source, later)
         .is_err());
+}
+
+#[test]
+fn rejected_codex_recovery_is_exclusive_until_the_original_deadline() {
+    let now = Instant::now();
+    let target = prompt_target((DialogAgent::Codex, 4, 5, 6));
+    let (mut registry, _, binding, source) = prepared_for(now, target.clone());
+    registry
+        .register(8, Secret::generate().unwrap(), now)
+        .unwrap();
+    let ack = registry.take_ack(8, now).unwrap();
+    let owner = registry
+        .claim(&ack.boot, &ack.ticket, Cancellation::default(), now)
+        .unwrap();
+    let other = prepare(
+        &mut registry,
+        &owner,
+        1,
+        &source,
+        target.clone(),
+        Cancellation::default(),
+        now,
+    );
+    let send = |registry: &mut Registry, at| {
+        registry.admit(
+            &other.boot,
+            &other.receipt,
+            &source,
+            1,
+            Input::Send {
+                text: "other".into(),
+            },
+            at,
+        )
+    };
+    let mut seen = vec![
+        "■ Message exceeds the maximum length of 500 characters (599 provided).".into(),
+        "".into(),
+        "› [Pasted Content 599 chars]".into(),
+        "".into(),
+        "  gpt-5.4 default · /owned".into(),
+    ];
+    seen.resize(24, String::new());
+    let proposal = RejectedCodexRecovery {
+        phase: RejectedCodexPhase::Start,
+        provided: 599,
+        x: 2,
+        y: 2,
+        width: 80,
+        seen,
+    };
+    let start = |registry: &mut Registry| {
+        registry.admit(
+            &binding.boot,
+            &binding.receipt,
+            &source,
+            1,
+            Input::RejectedCodexRecovery(proposal.clone()),
+            now,
+        )
+    };
+    assert_eq!(start(&mut registry).err(), Some("guard_stale"));
+    registry.record_prompt_admission(7, 599);
+    let challenge = start(&mut registry).unwrap();
+    assert_eq!(send(&mut registry, now).err(), Some("guard_busy"));
+    let Input::RejectedCodexRecovery(input) = registry
+        .commit(7, &challenge.boot, &challenge.nonce, &target, now)
+        .unwrap()
+    else {
+        panic!("the committed recovery")
+    };
+    let styled = "[31m■ Message exceeds the maximum length of 500 characters (599 provided).[0m
+
+› [36m[Pasted Content 599 chars][0m
+
+  gpt-5.4 default · /owned";
+    let snapshot = crate::pane::VisibleCaretSnapshot {
+        text: styled.into(),
+        cursor: crate::pane::TerminalCursorState {
+            x: 2,
+            y: 2,
+            visible: true,
+            shape: 0,
+        },
+        width: 80,
+        height: 24,
+        bracketed_paste: true,
+    };
+    let (progress, key) = registry
+        .recover_rejected_codex(7, input, &snapshot, now)
+        .unwrap();
+    assert_eq!(progress, RejectedCodexProgress::Pending);
+    assert!(key.is_some_and(|key| key == DialogKey::EndOther));
+    assert_eq!(send(&mut registry, now).err(), Some("guard_busy"));
+    assert!(send(&mut registry, now + RECOVERY_TTL).is_ok());
+    assert_eq!(
+        registry
+            .observe_binding(&binding.boot, &binding.receipt, &source, now + RECOVERY_TTL)
+            .err(),
+        Some("guard_stale"),
+    );
 }
 
 #[test]

@@ -146,6 +146,76 @@ pub enum OtherEditKey {
     Submit,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RejectedCodexPhase {
+    Start,
+    Clear,
+    Verify,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RejectedCodexProgress {
+    Pending,
+    Ended,
+    Cleared,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RejectedCodexRecovery {
+    pub(crate) phase: RejectedCodexPhase,
+    pub(crate) seen: Vec<String>,
+    pub(crate) provided: usize,
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) width: usize,
+}
+#[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RejectedCodexObservation {
+    pub(crate) seen: Vec<String>,
+    pub(crate) provided: usize,
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) width: usize,
+}
+
+fn valid_rejected_codex_observation(
+    seen: &[String],
+    provided: usize,
+    x: usize,
+    y: usize,
+    width: usize,
+) -> bool {
+    provided > 0
+        && (2..width).contains(&x)
+        && width <= super::terminal_ink::SCREEN_COLUMNS
+        && y < seen.len()
+        && bounded_seen(seen)
+}
+
+impl RejectedCodexObservation {
+    pub(crate) fn valid(&self) -> bool {
+        valid_rejected_codex_observation(&self.seen, self.provided, self.x, self.y, self.width)
+    }
+}
+
+impl RejectedCodexRecovery {
+    fn valid(&self) -> bool {
+        valid_rejected_codex_observation(&self.seen, self.provided, self.x, self.y, self.width)
+    }
+
+    pub(crate) fn same_editor(&self, other: &Self) -> bool {
+        self.provided == other.provided
+            && self.x == other.x
+            && self.y == other.y
+            && self.width == other.width
+            && self.seen == other.seen
+    }
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
@@ -168,6 +238,8 @@ pub enum Input {
     },
     /// Drop the owned stage without touching the editor.
     CancelPrompt {},
+    /// Discard only a confirmed opaque Codex editor on its original staged receipt.
+    RejectedCodexRecovery(RejectedCodexRecovery),
     RequestStop,
     /// One option of a numbered dialog: its digit alone, no Enter.
     Select {
@@ -264,22 +336,20 @@ const SEEN_ROW_BYTES: usize = 2000;
 const SEEN_BYTES: usize = 16 * 1024;
 const SEEN_TEXT_ROWS: usize = 3;
 
+fn bounded_seen(seen: &[String]) -> bool {
+    let bytes = seen.iter().map(String::len).sum::<usize>();
+    let printable =
+        |row: &String| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control);
+    seen.len() <= SEEN_ROWS && bytes <= SEEN_BYTES && seen.iter().all(printable)
+}
+
 /// A dialog block the screen can be compared with: bounded, printable, starting and ending on text, and long enough to name one dialog.
 fn seen_valid(seen: &[String]) -> bool {
     let has_text = |row: &&String| !row.trim().is_empty();
-    let printable =
-        |row: &String| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control);
-    let (bytes, text_rows) = (
-        seen.iter().map(String::len).sum::<usize>(),
-        seen.iter().filter(has_text).count(),
-    );
-    seen.len() <= SEEN_ROWS
-        && bytes <= SEEN_BYTES
-        && text_rows >= SEEN_TEXT_ROWS
-        && seen.iter().all(printable)
-        && [seen.first(), seen.last()]
-            .into_iter()
-            .all(|edge| edge.is_some_and(|row| has_text(&row)))
+    bounded_seen(seen)
+        && seen.iter().filter(has_text).count() >= SEEN_TEXT_ROWS
+        && seen.first().is_some_and(|row| !row.trim().is_empty())
+        && seen.last().is_some_and(|row| !row.trim().is_empty())
 }
 
 fn status_tab_move(seen: &[String], rows: i8) -> bool {
@@ -488,6 +558,7 @@ impl Input {
             }
             Self::CommitPrompt { seen } => seen_valid(seen),
             Self::CancelPrompt {} | Self::RequestStop => true,
+            Self::RejectedCodexRecovery(proposal) => proposal.valid(),
             // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
             Self::Select { option, of } => (1..=9).contains(of) && (1..=*of).contains(option),
             Self::Submit { of } => (1..=8).contains(of),
@@ -1413,6 +1484,19 @@ impl ObserveAsyncOtherParams {
     }
 }
 
+guard_parameters! { ObserveRejectedCodexParams {
+    pub(crate) boot: Secret,
+    pub(crate) receipt: Secret,
+    pub(crate) source: String,
+    pub(crate) provided: usize,
+}}
+
+impl ObserveRejectedCodexParams {
+    pub(crate) fn valid(&self) -> bool {
+        self.provided > 0 && canonical_digest(&self.source)
+    }
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AsyncOtherEditor {
@@ -1594,6 +1678,8 @@ redacted_debug!(
     ObserveParams,
     PromptDigest,
     ObserveAsyncOtherParams,
+    ObserveRejectedCodexParams,
+    RejectedCodexObservation,
     AsyncOtherEditor,
     ScrollHistoryParams,
     ObservedReply,
@@ -1618,6 +1704,7 @@ macro_rules! probe_methods {
             | Method::GuardFreshThemeCapability(_)
             | Method::GuardClaudeSettingsTabsCapability(_)
             | Method::GuardPromptStreamCapability(_)
+            | Method::GuardRejectedCodexRecoveryCapability(_)
     };
 }
 pub(crate) use probe_methods;
@@ -1632,6 +1719,7 @@ macro_rules! guard_methods {
             | Method::GuardRevoke(_)
             | crate::guarded_input::protocol::probe_methods!()
             | Method::GuardObserveAsyncOther(_)
+            | Method::GuardObserveRejectedCodex(_)
             | Method::GuardScrollHistory(_)
     };
 }

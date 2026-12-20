@@ -17,7 +17,7 @@ describe('liftInputBox on recorded screens', () => {
     const rows=dialogScreen('codex-input-typed').map(row=>row.replace('hello wor','[Pasted Content 1106477 chars]'));
     expect(liftInputBox('Codex',rows)).toEqual({kind:'unknown'});
   });
-  it('reports the matching runtime maximum from a current borderless Codex rejection without authorizing discard',()=>{
+  it('reports a current borderless Codex rejection and gives discard its exact live editor',()=>{
     const provided=1_100_000,limit=1_048_576;
     // Actual Codex 0.175.0 in a fresh managed Herdr pane; elide leading blank rows and right padding.
     const warning=`■ Message exceeds the maximum length of ${limit} characters (${provided} provided).`;
@@ -26,7 +26,16 @@ describe('liftInputBox on recorded screens', () => {
     const pane=fakeTerminal(rows);
     const read=()=>codexPromptLengthRefusal(pane.terminal,provided);
     expect(read()).toBe(limit);
-    expect(rejectedCodexInput({...pane.terminal,cursor:()=>({x:2,y:7}),size:()=>({columns:86,rows:40})},provided)).toBeUndefined();
+    const screen={...pane.terminal,cursor:()=>({x:2,y:7}),size:()=>({columns:86,rows:40})};
+    const discard=(overrides: Partial<typeof screen>={})=>rejectedCodexInput({...screen,...overrides},provided);
+    expect(discard()).toEqual({seen:[...rows,...Array(40-rows.length).fill('')],provided,x:2,y:7,width:86});
+    expect(discard({cursor:()=>({x:prompt.length,y:7})})).toMatchObject({x:prompt.length,y:7});
+    expect(discard({cursor:()=>({x:2,y:3})})).toBeUndefined();
+    expect(discard({cursor:()=>({x:1,y:7})})).toBeUndefined();
+    expect(discard({cursor:()=>({x:prompt.length+1,y:7})})).toBeUndefined();
+    expect(discard({size:()=>({columns:86,rows:39})})).toBeUndefined();
+    expect(discard({viewport:()=>({top:0,length:40,rows:40,following:false})})).toBeUndefined();
+    expect(discard({viewport:()=>({top:1,length:40,rows:40,following:true})})).toBeUndefined();
     for(const changed of [
       rows.map(row=>row===prompt?'› [Pasted Content 1099999 chars]':row),
       rows.map(row=>row===footer?'':row),
@@ -36,7 +45,14 @@ describe('liftInputBox on recorded screens', () => {
     ]) {
       pane.set(changed);
       expect(read()).toBeUndefined();
+      expect(discard()).toBeUndefined();
     }
+    pane.set([...rows.slice(0,10),'  esc to interrupt']);
+    expect(discard()).toBeUndefined();
+    pane.set([...rows.slice(0,10),'  ← for agents · ? for shortcuts']);
+    expect(discard()).toMatchObject({x:2,y:7});
+    pane.set([...rows.slice(0,7),'› Ask Codex to do anything',...rows.slice(8)]);
+    expect(discard()).toBeUndefined();
   });
   it('recognizes a real 73-column Codex refusal wrapped inside a word, without guessing at clipped rows',()=>{
     const first='■ Message exceeds the maximum length of 1048576 characters (1100000 provi', tail='ded).';
@@ -45,15 +61,21 @@ describe('liftInputBox on recorded screens', () => {
     const pane=fakeTerminal(rows([first,tail]));
     const read=()=>codexPromptLengthRefusal(pane.terminal,1_100_000);
     expect(read()).toBe(1_048_576);
-    expect(rejectedCodexInput({...pane.terminal,cursor:()=>({x:32,y:4}),size:()=>({columns:73,rows:7})},1_100_000)).toBeUndefined();
+    const ruledRows=rows([first.replace(' provi',''),'provided).']);
+    const ruled={...fakeTerminal(ruledRows).terminal,viewport:()=>({top:0,length:7,rows:7,following:true}),size:()=>({columns:73,rows:7})};
+    expect(rejectedCodexInput({...ruled,cursor:()=>({x:prompt.length,y:4})},1_100_000))
+      .toEqual({seen:ruledRows,provided:1_100_000,x:prompt.length,y:4,width:73});
+    expect(rejectedCodexInput({...ruled,cursor:()=>({x:prompt.length+1,y:4})},1_100_000)).toBeUndefined();
     pane.set(rows([first.slice(0,-1),'ided).']));
     expect(read()).toBeUndefined();
     pane.set(rows([first,'something else',tail]));
     expect(read()).toBeUndefined();
     pane.set(rows([first,tail,'',first,tail]));
     expect(read()).toBeUndefined();
-    const borderless=fakeTerminal([first,tail,'',prompt,'',footer]);
-    expect(codexPromptLengthRefusal({...borderless.terminal,size:()=>({columns:73,rows:6})},1_100_000)).toBe(1_048_576);
+    const seen=[first,tail,'',prompt,'',footer],borderless=fakeTerminal(seen);
+    const screen={...borderless.terminal,viewport:()=>({top:0,length:6,rows:6,following:true}),size:()=>({columns:73,rows:6}),cursor:()=>({x:2,y:3})};
+    expect(codexPromptLengthRefusal(screen,1_100_000)).toBe(1_048_576);
+    expect(rejectedCodexInput(screen,1_100_000)).toEqual({seen,provided:1_100_000,x:2,y:3,width:73});
   });
   it('joins a row the box wrapped with one space, and keeps a typed new line', () => {
     expect(claude('claude-input-wrapped')).toEqual({kind: 'text', text: wrapped});
