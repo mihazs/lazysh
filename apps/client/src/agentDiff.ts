@@ -1,5 +1,5 @@
 /** The file changes a recorded edit call carries in its own input, as diff lines. Pure.
- * Claude Code's `Edit` and `MultiEdit` record the replaced and the new text, `Write` the whole file, `NotebookEdit` the new cell source,
+ * Claude Code's `Edit` and `MultiEdit` record the replaced and the new text, `Write` the whole file (Cursor, Amp, Droid and Kimi name their edit, create and delete tools differently but carry the same texts), `NotebookEdit` the new cell source,
  * and a patch (`*** Update File:` blocks) or a unified diff (`--- a/x`, `+++ b/x`, `@@` hunks) is read as written.
  * A call whose input holds none of these has no diff card. */
 import type {ToolCall} from './agentToolCall';
@@ -123,18 +123,21 @@ export function fileChanges(call: ToolCall): FileChange[] {
     const text = input.command === 'create' ? str(input.file_text) : input.command === 'insert' && Number.isSafeInteger(input.insert_line) && (input.insert_line as number) >= 0 ? str(input.insert_text) : undefined;
     return text === undefined ? [] : [change(path, split(text).map(text => ({kind: '+' as const, text})), input.command === 'create' ? 'create' : 'edit')];
   }
+  const name = call.name.toLowerCase();
+  if (name === 'delete' || name === 'delete_file') return call.status === 'ok' && path ? [change(path, [], 'delete')] : [];
   const patch = str(input.command) ?? str(input.input) ?? str(input.patch) ?? str(input.patchText) ?? str(input.diff) ?? str(input.unified_diff);
   if (patch?.includes('*** Begin Patch') || patch?.includes('*** Update File:')) return patches(patch);
   const unified = patch ? unifiedDiff(patch) : [];
   if (unified.length) return unified;
-  const edits = Array.isArray(input.edits) ? input.edits : [input];
+  // Kimi's StrReplaceFile carries `edit` as one {old, new} object or a list of them.
+  const edits = Array.isArray(input.edits) ? input.edits : Array.isArray(input.edit) ? input.edit : input.edit ? [input.edit] : [input];
   const replaced = edits.flatMap(edit => {
     if (!edit || typeof edit !== 'object' || Array.isArray(edit)) return [];
-    const row = edit as Record<string, unknown>, before = str(row.old_string) ?? str(row.old_str) ?? str(row.oldString), after = str(row.new_string) ?? str(row.new_str) ?? str(row.newString);
+    const row = edit as Record<string, unknown>, before = str(row.old_string) ?? str(row.old_str) ?? str(row.oldString) ?? str(row.old), after = str(row.new_string) ?? str(row.new_str) ?? str(row.newString) ?? str(row.new);
     return before !== undefined && after !== undefined ? [replacement(before, after)] : [];
   });
   if (replaced.length) return [change(path, replaced.flatMap((lines, index) => (index ? [{kind: ' ' as const, text: '…'}, ...lines] : lines)))];
-  const written = str(input.content) ?? str(input.new_source);
+  const written = str(input.content) ?? str(input.contents) ?? str(input.new_source);
   // A whole-file write is a create only when the tool says so (Claude Code: "File created successfully"); an overwrite is an edit.
-  return written !== undefined ? [change(path, split(written).map(text => ({kind: '+' as const, text})), /\bcreated\b/i.test(call.output ?? '') ? 'create' : 'edit')] : [];
+  return written !== undefined ? [change(path, split(written).map(text => ({kind: '+' as const, text})), name === 'create' || name === 'create_file' || /\bcreated\b/i.test(call.output ?? '') ? 'create' : 'edit')] : [];
 }
