@@ -1,5 +1,34 @@
 # @lazysh/client
 
+## 2.56.0
+
+### Minor Changes
+
+- feat(agent): show file cards for Cursor, Amp, Droid and Kimi edits in the Agent view ([#5170](https://github.com/mihazs/lazysh/pull/5170))
+
+  <details><summary>Details</summary>
+
+  Edits, creates and deletes recorded by Cursor (StrReplace, Delete), Amp (edit_file, create_file), Droid (Create) and Kimi (WriteFile, StrReplaceFile) now draw the same file cards as other agents, with Open in Files and Open in Diff.
+
+  </details>
+
+### Patch Changes
+
+- feat(agents): say when Claude's own editor holds a long draft that is partly hidden ([#5173](https://github.com/mihazs/lazysh/pull/5173))
+
+  <details><summary>Details</summary>
+
+  The Agent view composer no longer stays silent when Claude Code's input box has outgrown its rows. It leaves that draft untouched, writes nothing into it, and says so under the field; Send still checks the whole draft before sending.
+
+  </details>
+- feat(agents): show Grok Build updates of an unknown type as a "Not shown natively" line in the Agent view ([#5171](https://github.com/mihazs/lazysh/pull/5171))
+
+  <details><summary>Details</summary>
+
+  A standard Grok Build session update the Agent view does not map no longer refuses the whole conversation: it shows as a muted line labelled with its type, and its payload stays private. Grok-specific events that could change the timeline still fail closed.
+
+  </details>
+
 ## 2.55.4
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.56.0
+
+### Patch Changes
+
+- feat(agent): keep an OpenCode row working while a background task it launched still runs ([#5172](https://github.com/mihazs/lazysh/pull/5172))
+
+  <details><summary>Details</summary>
+
+  An OpenCode session whose turn ended but whose background task has not finished now reads as working, when its agent process is still alive.
+
+  </details>
+
 ## 2.55.4
 
 ### Patch Changes

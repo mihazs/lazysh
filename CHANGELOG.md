@@ -10,6 +10,15 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.56.0] - 2026-12-20
+
+### New
+
+- **agent:** show file cards for Cursor, Amp, Droid and Kimi edits in the Agent view ([#5170](https://github.com/mihazs/lazysh/pull/5170))
+- **agents:** say when Claude's own editor holds a long draft that is partly hidden ([#5173](https://github.com/mihazs/lazysh/pull/5173))
+- **agents:** show Grok Build updates of an unknown type as a "Not shown natively" line in the Agent view ([#5171](https://github.com/mihazs/lazysh/pull/5171))
+- **agent:** keep an OpenCode row working while a background task it launched still runs ([#5172](https://github.com/mihazs/lazysh/pull/5172))
+
 ## [2.55.4] - 2026-12-20
 
 ### New
