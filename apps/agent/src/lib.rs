@@ -13,7 +13,6 @@ pub mod approvals;
 pub mod auto_update;
 pub mod background;
 pub mod browser;
-pub mod codex_background;
 pub mod correlate;
 pub mod desktop_lock;
 pub mod devices;
@@ -37,6 +36,7 @@ mod managed_directory;
 #[cfg(windows)]
 #[path = "managed_directory_windows.rs"]
 mod managed_directory;
+pub mod vendor_background;
 // The process table is read on Unix only; elsewhere only the declared parent session applies.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub mod nested_agent;
