@@ -957,6 +957,15 @@ const FRESH_SEEN: [&str; 4] = [
 fn fresh_source(pid: &str) -> serde_json::Value {
     json!({"agent":"claude","path":"","view":"fresh","inlineImages":false,"panePid":pid.parse::<u32>().unwrap()})
 }
+/// The first delivered commit ended the authority: a second prompt is stale.
+async fn assert_first_prompt_spent(editor: &Editor, receipt: &serde_json::Value, operation: u32) {
+    let second = json!({"kind":"stage_prompt","text":"second","start":true,"last":true});
+    assert!(editor
+        .call(receipt, operation, second)
+        .await
+        .unwrap_err()
+        .contains("tmux_chat_stale"));
+}
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, tmux and Python 3"]
 async fn real_tmux_fresh_pane_takes_one_first_prompt_only_from_its_own_process() {
@@ -1002,12 +1011,12 @@ async fn fresh_probe() {
     assert_eq!(fs::read(&editor.log).unwrap(), b"");
     let receipt = editor.bind().await;
     if !expect_streaming_mode(&servers, true) {
-        // tmux 3.4 cannot prove bracketed paste: refuse before staging and before any key.
+        // tmux 3.4 cannot prove bracketed paste: a draft beyond one printable line is refused before staging and before any key.
         let refused = editor
             .call(
                 &receipt,
                 1,
-                json!({"kind":"stage_prompt","text":"first prompt","start":true,"last":true}),
+                json!({"kind":"stage_prompt","text":"first\nprompt","start":true,"last":true}),
             )
             .await;
         assert!(refused
@@ -1029,12 +1038,7 @@ async fn fresh_probe() {
     let expected = b"\x05\x1b[200~first prompt\x1b[201~\r".to_vec();
     chat_fixture_bytes(&editor.log, &expected).await;
     // The first prompt ended the authority: a second one is stale and writes nothing.
-    let second = json!({"kind":"stage_prompt","text":"second","start":true,"last":true});
-    assert!(editor
-        .call(&receipt, operation + 1, second)
-        .await
-        .unwrap_err()
-        .contains("tmux_chat_stale"));
+    assert_first_prompt_spent(&editor, &receipt, operation + 1).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(fs::read(&editor.log).unwrap(), expected);
     assert!(servers
@@ -1103,4 +1107,102 @@ async fn real_tmux_shell_started_pane_has_no_fresh_identity() {
     )
     .await;
     assert!(bound.unwrap_err().contains("tmux_chat_stale"));
+}
+
+/// One fresh pane on tmux 3.4 offered `staged`; the editor shows `editor_text` once printable input arrives.
+async fn legacy_first_prompt(
+    f: &Fixture,
+    servers: &NamedServers<'_>,
+    staged: &str,
+    editor_text: &str,
+) -> (Editor, serde_json::Value, u32) {
+    let mut editor = start_editor_as(f, servers, editor_text, "claude", true, true).await;
+    assert_eq!(
+        servers.direct("chat-a", &["display-message", "-p", "#{version}"]),
+        "3.4",
+        "this case is the pinned tmux 3.4 lane"
+    );
+    let pid = servers.direct(
+        "chat-a",
+        &["display-message", "-p", "-t", "%0", "#{pane_pid}"],
+    );
+    editor.source = fresh_source(&pid);
+    let receipt = editor.bind().await;
+    let operation = match editor
+        .call(
+            &receipt,
+            1,
+            json!({"kind":"stage_prompt","text":staged,"start":true,"last":true}),
+        )
+        .await
+    {
+        Ok(staged) => staged["nextOperation"].as_u64().unwrap() as u32,
+        Err(refused) => {
+            assert!(
+                refused.contains("tmux_chat_stream_unavailable"),
+                "{refused}"
+            );
+            0
+        }
+    };
+    (editor, receipt, operation)
+}
+
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux 3.4 and Python 3"]
+async fn real_tmux_legacy_first_prompt_types_one_verified_line_or_refuses() {
+    timeout(Duration::from_secs(120), async {
+        let commit = json!({"kind":"commit_prompt","seen":FRESH_SEEN});
+        let f = Fixture::new().await;
+        let servers = NamedServers::chat_a(&f);
+        // A printable line is typed, read back with the caret at its End and submitted once.
+        let (editor, receipt, operation) =
+            legacy_first_prompt(&f, &servers, "first prompt", "").await;
+        let committed = editor
+            .call(&receipt, operation, commit.clone())
+            .await
+            .unwrap();
+        assert_eq!(committed["nextOperation"], operation + 1);
+        chat_fixture_bytes(&editor.log, b"first prompt\r").await;
+        assert_first_prompt_spent(&editor, &receipt, operation + 1).await;
+        // Anything beyond one bounded printable line stays native, before any staging or key.
+        for text in [
+            "a\nb",
+            "caf\u{e9}",
+            "trailing ",
+            " leading",
+            &"x".repeat(129),
+        ] {
+            let f = Fixture::new().await;
+            let servers = NamedServers::chat_a(&f);
+            let (editor, _, operation) = legacy_first_prompt(&f, &servers, text, "").await;
+            assert_eq!(operation, 0, "{text:?}");
+            assert_eq!(fs::read(&editor.log).unwrap(), b"");
+        }
+        // A line the editor would wrap is refused after staging and before any key.
+        let f = Fixture::new().await;
+        let servers = NamedServers::chat_a(&f);
+        let (editor, receipt, operation) =
+            legacy_first_prompt(&f, &servers, &"x".repeat(100), "").await;
+        assert!(editor
+            .call(&receipt, operation, commit.clone())
+            .await
+            .is_err());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(fs::read(&editor.log).unwrap(), b"");
+        // An editor that shows something else after typing never receives Enter.
+        let f = Fixture::new().await;
+        let servers = NamedServers::chat_a(&f);
+        let (editor, receipt, operation) =
+            legacy_first_prompt(&f, &servers, "first prompt", "literal:changed").await;
+        assert!(editor
+            .call(&receipt, operation, commit)
+            .await
+            .unwrap_err()
+            .contains("tmux_chat_uncertain"));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(fs::read(&editor.log).unwrap(), b"first prompt");
+    })
+    .await
+    .expect("bounded legacy first prompt fixture");
 }
