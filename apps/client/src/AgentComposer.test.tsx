@@ -2005,11 +2005,26 @@ it('keeps a clipped long Claude draft in the native composer without writing any
   expect(box().value).toBe(draft);expect(inputs()).toEqual([]);
 });
 
+const kinds=()=>inputs().map(action=>(action.input as {kind:string}).kind);
+/** One first prompt staged in chunks and committed once, every step naming exactly `source`; nothing else is typed. */
+async function expectOneFirstPrompt(draft:string,source:unknown) {
+  await waitFor(()=>expect(kinds().at(-1)).toBe('commit_prompt'));
+  expect(kinds()).not.toContain('send');
+  expect(inputs().filter(action=>(action.input as {kind:string}).kind==='stage_prompt').map(action=>(action.input as {text:string}).text).join('')).toBe(draft);
+  expect(inputs().every(action=>JSON.stringify((action as unknown as {source:unknown}).source)===JSON.stringify(source))).toBe(true);
+}
+/** The first prompt is the only one of its runtime: nothing more is sent, and the draft stays until the conversation echoes it. */
+async function expectNoSecondPrompt() {
+  await settled();
+  type('A second prompt');
+  expect(sendButton().disabled).toBe(true);
+  expect(kinds().filter(kind=>kind==='commit_prompt')).toHaveLength(1);
+}
+
 describe('a fresh pane that has reported nothing',()=>{
   const pid=4242,freshOf=(agent:'claude'|'codex',panePid=pid)=>({agent,path:'',fresh:{paneId:'%3',panePid}});
   const rule='─'.repeat(100),codexEmpty=['',rule,'› Ask Codex to do anything',rule,'  gpt-5.4 default · /owned'];
   const baseline={latest:true,prompts:[],messageIds:[],queued:[]};
-  const kinds=()=>inputs().map(action=>(action.input as {kind:string}).kind);
 
   it.each([['claude',claudeBox('')],['codex',codexEmpty]] as const)('stages and commits one first %s prompt from the exact empty editor, naming the pane process',async(agent,rows)=>{
     const pane=paneScreen(rows,undefined,{x:2,y:2}),draft='Explain this repository\nand its tests';
@@ -2017,15 +2032,8 @@ describe('a fresh pane that has reported nothing',()=>{
     mount({conversation:freshOf(agent),screen:pane.source,promptDigests:baseline,stage:false});
     await waitFor(()=>expect(actions().find(action=>action.kind==='bind')).toMatchObject({source:{agent,path:'',view:'fresh',inlineImages:false,panePid:pid}}));
     await sendTyped(draft);
-    await waitFor(()=>expect(kinds().at(-1)).toBe('commit_prompt'));
-    expect(kinds()).not.toContain('send');
-    expect(inputs().filter(action=>(action.input as {kind:string}).kind==='stage_prompt').map(action=>(action.input as {text:string}).text).join('')).toBe(draft);
-    expect(inputs().every(action=>JSON.stringify((action as unknown as {source:unknown}).source)===JSON.stringify({agent,path:'',view:'fresh',inlineImages:false,panePid:pid}))).toBe(true);
-    // The first prompt is the only one: nothing more is sent from this pane process, and the draft stays until the conversation echoes it.
-    await settled();
-    type('A second prompt');
-    expect(sendButton().disabled).toBe(true);
-    expect(kinds().filter(kind=>kind==='commit_prompt')).toHaveLength(1);
+    await expectOneFirstPrompt(draft,{agent,path:'',view:'fresh',inlineImages:false,panePid:pid});
+    await expectNoSecondPrompt();
   });
 
   it('refuses to send while the editor holds text or a dialog, and writes nothing',async()=>{
@@ -2078,5 +2086,122 @@ describe('a fresh pane that has reported nothing',()=>{
     await waitFor(()=>expect(sendButton().disabled).toBe(false));
     fireEvent.click(sendButton());
     await waitFor(()=>expect(kinds()).toContain('commit_prompt'));
+  });
+});
+
+describe('a fresh managed Herdr runtime that has reported nothing',()=>{
+  const {pane,terminal}=herdrTarget,runtime='c'.repeat(64),digest='a'.repeat(64),draft='Explain this repository\nand its tests';
+  const freshOf=(agent:'claude'|'codex'='claude',terminalId=terminal)=>({agent,path:'',fresh:{paneId:pane,terminalId}});
+  const stored=(terminalId=terminal)=>draftKey('host-a','claude',drafts.freshName({paneId:pane,terminalId}));
+  const baseline={latest:true,prompts:[],messageIds:[],queued:[]};
+  const rows=claudeBox('Try something');
+  const options={labels:stockLabels,proof:{kind:'herdr' as const,pane,terminal},promptDigests:baseline,stage:false};
+  const first=()=>paneScreen(rows,[2],{x:2,y:2}).source;
+
+  it('stages and commits one first prompt, naming the runtime by the running guard and nothing else',async()=>{
+    managedStreamReply(digest,runtime);
+    mount({...options,conversation:freshOf(),screen:first()});
+    await waitFor(()=>expect(actions().find(action=>action.kind==='prepare')).toMatchObject({source:{agent:'claude',path:'',view:'fresh',inlineImages:false}}));
+    expect(actions().find(action=>action.kind==='prepare')).not.toHaveProperty('source.panePid');
+    await sendTyped(draft);
+    await expectOneFirstPrompt(draft,{agent:'claude',path:'',view:'fresh',inlineImages:false});
+    expect(readDraft(stored())?.streamReceipt).toMatchObject({phase:'accepted',identity:{herdr:{pane,terminal,promptRuntime:runtime}}});
+    await expectNoSecondPrompt();
+  });
+
+  it('keeps the full draft and says why when the running guard cannot take a first prompt',async()=>{
+    managedStreamReply(digest,runtime,'old');
+    mount({...options,conversation:freshOf(),screen:first()});
+    await screen.findByText(t('agentFreshStreamUnsupported'));
+    type(draft);
+    expect(sendButton().disabled).toBe(true);fireEvent.click(sendButton());
+    await settled();
+    expect(inputs()).toEqual([]);expect(box().value).toBe(draft);
+    expect(screen.queryByRole('button',{name:t('chatOpenTerminal')})).toBeNull();
+  });
+
+  it('refuses to write while the editor holds text, and writes nothing',async()=>{
+    managedStreamReply(digest,runtime);
+    mount({...options,conversation:freshOf(),screen:paneScreen(claudeBox('typed in the terminal'),undefined,{x:2,y:2}).source});
+    await waitFor(()=>expect(actions().some(action=>action.kind==='prepare')).toBe(true));
+    await settled();
+    type(draft);
+    expect(sendButton().disabled).toBe(false);fireEvent.click(sendButton());
+    await settled();
+    expect(inputs()).toEqual([]);expect(box().value).toBe(draft);
+  });
+
+  it('keeps an unknown first transfer through a reload and blocks a second attempt, also for a changed runtime',async()=>{
+    managedStreamReply(digest,runtime,'supported',()=>Promise.reject({kind:'herdr_chat_uncertain'}));
+    const mounted=mount({...options,conversation:freshOf(),screen:first()});
+    await settled();await sendTyped(draft);
+    await screen.findByText(t('agentStreamReceiptUnknown'));
+    expect(readDraft(stored())).toMatchObject({text:draft,streamReceipt:{phase:'unknown'}});
+    act(flushDrafts);mounted.view.unmount();
+    for(const promptRuntime of [runtime,'d'.repeat(64)]){
+      managedStreamReply(digest,promptRuntime);
+      const again=mount({...options,sessionId:`display-${promptRuntime[0]}`,conversation:freshOf(),screen:first()});
+      await settled();
+      expect(box().value).toBe(draft);expect(sendButton().disabled).toBe(true);
+      again.view.unmount();
+    }
+    expect(kinds().filter(kind=>kind==='commit_prompt')).toHaveLength(1);
+    expect(readDraft(stored())?.streamReceipt).toMatchObject({phase:'unknown'});
+  });
+
+  it('gives a replaced runtime an empty editor and never its predecessor draft or receipt',async()=>{
+    managedStreamReply(digest,runtime);
+    const original=mount({...options,conversation:freshOf(),screen:first()});
+    type('Held for the first runtime');act(flushDrafts);original.view.unmount();
+    mount({...options,proof:{...options.proof,terminal:'terminal-two'},conversation:freshOf('claude','terminal-two'),screen:first()});
+    expect(box().value).toBe('');
+    cleanup();
+    mount({...options,conversation:freshOf(),screen:first()});
+    expect(box().value).toBe('Held for the first runtime');
+  });
+
+  describe('when the same runtime reports its conversation',()=>{
+    const reported={agent:'claude' as const,path:'/home/owner/.claude/projects/work/first.jsonl',report:{sessionId:'first-session',agent:'Claude Code',paneId:pane},herdr:{herdrSession:'owned',paneId:pane,terminalId:terminal}};
+    const into=draftKey('host-a','claude','first-session');
+    const afterCommit=async()=>{
+      managedStreamReply(digest,runtime);
+      const mounted=mount({...options,conversation:freshOf(),screen:first()});
+      await settled();await sendTyped(draft);
+      await waitFor(()=>expect(kinds().at(-1)).toBe('commit_prompt'));
+      act(flushDrafts);mounted.view.unmount();
+    };
+
+    it('moves the draft and its receipt there once, and only that conversation\'s exact new prompt settles it',async()=>{
+      await afterCommit();
+      expect(drafts.adoptFreshReceipt(stored(),into,{path:reported.path,reference:false})).toBe(true);
+      expect(readDraft(stored())).toBeUndefined();
+      expect(readDraft(into)).toMatchObject({text:draft,streamReceipt:{phase:'accepted',identity:{path:reported.path,reference:false,herdr:{pane,terminal,promptRuntime:runtime}}}});
+      expect(drafts.adoptFreshReceipt(stored(),into,{path:reported.path,reference:false})).toBe(false);
+      const conversationOptions={...options,conversation:reported,proof:options.proof,stage:true};
+      for(const stale of [{latest:true,prompts:[{id:'old',sha256:'b'.repeat(64)}],messageIds:['old'],queued:[]},{latest:false,prompts:[],messageIds:[],queued:[]}]){
+        managedStreamReply(digest,runtime);
+        const held=mount({...conversationOptions,promptDigests:stale,screen:first()});
+        await settled();
+        expect(box().value).toBe(draft);expect(sendButton().disabled).toBe(true);
+        held.view.unmount();
+      }
+      managedStreamReply(digest,'e'.repeat(64));
+      const other=mount({...conversationOptions,sessionId:'another-process',promptDigests:{latest:true,prompts:[{id:'new',sha256:digest}],messageIds:['new'],queued:[]},screen:first()});
+      await settled();
+      expect(box().value).toBe(draft);
+      other.view.unmount();
+      managedStreamReply(digest,runtime);
+      mount({...conversationOptions,promptDigests:{latest:true,prompts:[{id:'new',sha256:digest}],messageIds:['new'],queued:[]},screen:first()});
+      await waitFor(()=>expect(box().value).toBe(''));
+      expect(readDraft(into)?.streamReceipt).toBeUndefined();
+    });
+
+    it('never replaces a draft the conversation already has',async()=>{
+      await afterCommit();
+      saveDraft(into,{text:'typed there first'});act(flushDrafts);
+      expect(drafts.adoptFreshReceipt(stored(),into,{path:reported.path,reference:false})).toBe(false);
+      expect(readDraft(into)?.text).toBe('typed there first');
+      expect(readDraft(stored())).toMatchObject({text:draft,streamReceipt:{phase:'accepted'}});
+    });
   });
 });

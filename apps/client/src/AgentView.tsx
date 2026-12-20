@@ -2,7 +2,7 @@ import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
 import {useRewind} from './useRewind';
-import {adoptDraft,draftKey,herdrRuntimeId,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
+import {adoptDraft,adoptFreshReceipt,draftKey,freshName as freshDraftName,herdrRuntimeId,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
@@ -581,19 +581,23 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   }, [paneId, shown, freshAgent, access, invoke, sessionId]);
   // A pane tmux started as `claude` or `codex` itself, with nothing reported yet, is that one process: it takes a native draft and one first prompt.
   // Its dialogs keep their own dialog-only input; the composer holds its binding back while one is open.
+  // A managed Herdr runtime is the pane and terminal Herdr reported; the running guard's own process proof, taken as the composer binds, names its process.
   const freshConversation = useMemo<BoundConversation|undefined>(()=>freshBound && freshName && paneId && freshPid
-    ? Object.freeze({agent:freshName,path:'',fresh:{paneId,panePid:freshPid}}) : undefined,[freshBound,freshName,paneId,freshPid]);
+    ? Object.freeze({agent:freshName,path:'',fresh:{paneId,panePid:freshPid}})
+    : freshHerdr && terminalInput?.backend==='herdr' ? Object.freeze({agent:freshHerdr.agent,path:'',fresh:{paneId:freshHerdr.pane,terminalId:freshHerdr.terminal}}) : undefined,
+    [freshBound,freshName,paneId,freshPid,freshHerdr,terminalInput?.backend]);
   const freshDigests = useMemo(()=>latestPromptDigests({key:'fresh',messages:[],queued:[]}),[]);
   // The first report of the same process keeps the composer, so its field, focus and caret are the ones the person was typing in.
-  const freshComposer = useRef<{id:string;paneId:string;panePid:number;agent:string;stored:string}|undefined>(undefined);
+  const freshComposer = useRef<{id:string;paneId:string;panePid?:number;terminalId?:string;agent:string;stored:string}|undefined>(undefined);
   // The launch that started this very pane left its whole first prompt for it: moved once into the pane's own draft, never over one it has, and never sent from here.
   const claims = useRef(0);
   const draftsReady = useDraftHydration()==='ready';
   if(freshConversation?.fresh) {
-    const stored=draftKey(hostKey ?? sessionId,freshConversation.agent,`fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}`);
+    const {fresh:runtime,agent}=freshConversation,named=freshDraftName(runtime);
+    const stored=draftKey(hostKey ?? sessionId,agent,named);
     // A composer that mounted before the claim is rebuilt, so its field shows the text.
-    if(draftsReady && draftOwner && adoptDraft(paneDraftKey(draftOwner,freshConversation.agent,freshConversation.fresh.paneId),stored))claims.current++;
-    freshComposer.current={id:`composer:fresh:${freshConversation.fresh.paneId}:${freshConversation.fresh.panePid}:${claims.current}`,...freshConversation.fresh,agent:freshConversation.agent,stored};
+    if(draftsReady && draftOwner && adoptDraft(paneDraftKey(draftOwner,agent,runtime.terminalId?herdrRuntimeId(runtime.paneId,runtime.terminalId):runtime.paneId),stored))claims.current++;
+    freshComposer.current={id:`composer:${named}:${claims.current}`,...runtime,agent,stored};
   }
   // A managed Herdr launch left its first prompt for the one runtime it made (pane and terminal): the first report of exactly that runtime takes it into its conversation once, never over a draft that conversation has, and never sends it.
   const herdrClaims = useRef(0);
@@ -602,9 +606,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // The text waits for the agent's first report; until then say so, so a started pane is not taken for a lost prompt.
   const heldForReport = draftsReady && !!draftOwner && !!freshHerdr && !!readDraft(paneDraftKey(draftOwner,freshHerdr.agent,herdrRuntimeId(freshHerdr.pane,freshHerdr.terminal)))?.text;
   const anchor = freshComposer.current;
-  const promoted = !freshConversation && !selected && !!kept?.report && !!anchor && anchor.paneId===kept.report.paneId
-    && anchor.panePid===freshPid && anchor.agent===kept.agent ? anchor : undefined;
-  if(promoted)adoptDraft(promoted.stored,draftKey(hostKey ?? sessionId,kept!.agent,kept!.report!.sessionId));
+  // The first report of exactly that runtime (a tmux pane's process, a managed Herdr pane and terminal) takes the draft, and a committed first prompt's receipt, into its conversation.
+  const reportedFresh = freshConversation || !anchor ? undefined
+    : anchor.terminalId ? reported?.herdr?.paneId===anchor.paneId && reported.herdr.terminalId===anchor.terminalId && reported.agent===anchor.agent ? reported : undefined
+    : !selected && kept?.report && anchor.paneId===kept.report.paneId && anchor.panePid===freshPid && anchor.agent===kept.agent ? kept : undefined;
+  const promoted = reportedFresh ? anchor : undefined;
+  if(promoted&&reportedFresh){
+    const to=draftKey(hostKey ?? sessionId,reportedFresh.agent,reportedFresh.report?.sessionId??reportedFresh.path);
+    adoptDraft(promoted.stored,to) || adoptFreshReceipt(promoted.stored,to,{path:reportedFresh.path,reference:reportedFresh.reference===true});
+  }
   else if(!freshConversation)freshComposer.current=undefined;
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
     invoke={invoke} access={access} returnFocus={()=>trigger.current}
@@ -680,7 +690,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {waitingCount>0 && <p role="status">{t('agentWaitingCount', {waiting: formatNumber(waitingCount)})}</p>}
       {unavailable && <p role="alert">{t('agentViewSessionUnavailable')}</p>}
       {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{(names[reportKey(session)] ?? session.title) && <>{names[reportKey(session)] ?? session.title} · </>}{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
-    {pending && focus?.agent && !freshDialog && <div className="agent-empty" role="status">
+    {pending && focus?.agent && !freshDialog && !freshConversation && <div className="agent-empty" role="status">
       <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshHint',{agent:agentNames[focus.agent.agent as 'claude'|'codex']})}</p>
       {heldForReport && <p>{t('agentFreshDraftHeld')}</p>}
     </div>}
@@ -707,7 +717,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {reader && !selected && !zellijAgent && !rmux && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} />}
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh />}
     {freshHerdr && <AgentPickerDock key={`fresh-dialog:${focus?.key}`} sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={freshHerdrScreen} agent={agentNames[freshHerdr.agent]} guard={freshHerdrGuard} answerable={terminalInput?.backend==='herdr'} fresh managedFresh/>}
-    {!childOpen && freshHerdr && terminalInput?.backend==='herdr' && <AgentFreshInput key={`fresh-input:${focus?.key}`} sessionId={sessionId} agent={freshHerdr.agent} target={freshHerdr} labels={terminalInput} access={access} invoke={invoke}/>}
+    {!childOpen && freshHerdr && terminalInput?.backend==='herdr' && (!freshConversation || freshDialog) && <AgentFreshInput key={`fresh-input:${focus?.key}`} sessionId={sessionId} agent={freshHerdr.agent} target={freshHerdr} labels={terminalInput} access={access} invoke={invoke}/>}
     {!childOpen && freshBound && freshName && tmuxFreshTarget && terminalInput && (!freshConversation || freshDialog) && <AgentFreshInput sessionId={sessionId} agent={freshName} target={tmuxFreshTarget} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?reason=>setBinding(previous=>{
@@ -731,11 +741,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <label>{t('agentLaunchHeldDraft')}<textarea rows={3} defaultValue={launchDraft.text} readOnly/></label>
     </section>}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {freshConversation && freshComposer.current && !childOpen && terminalInput?.backend==='tmux' && <AgentComposer
+    {freshConversation?.fresh && freshComposer.current && !childOpen && terminalInput && <AgentComposer
       key={freshComposer.current.id} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={freshConversation} access={access} invoke={invoke} shown={shown && fresh} rechecking={freshDialog}
-      labels={terminalInput} proof={{kind:'tmux',paneId:freshConversation.fresh!.paneId}} stage={false} promptDigests={freshDigests}
-      holdSend={freshDialog} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={paneScreen} />}
+      labels={terminalInput} stage={false} promptDigests={freshDigests}
+      proof={freshConversation.fresh.terminalId?{kind:'herdr',pane:freshConversation.fresh.paneId,terminal:freshConversation.fresh.terminalId}:{kind:'tmux',paneId:freshConversation.fresh.paneId}}
+      holdSend={freshDialog} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
