@@ -142,6 +142,17 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                 | "config_option_update"
                 | "session_info_update"
                 | "usage_update" => Action::Barrier,
+                // ACP's `session/update` only adds to the timeline, so a tag this reader does not know is shown by its name
+                // alone; the `_x.ai` events below can rewind it, so those still fail closed.
+                _ if tag.len() <= 120 => Action::Chunk(
+                    super::events::unmapped_message(
+                        &format!("grok-record-{position}"),
+                        tag,
+                        "",
+                        &json!(timestamp),
+                    ),
+                    Some(format!("record:{position}")),
+                ),
                 _ => return Err(Error::InvalidEvent),
             }
         } else {

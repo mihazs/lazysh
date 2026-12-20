@@ -281,6 +281,30 @@ fn explicit_empty_output_clears_unknown_status_is_not_a_stale_known_status() {
     assert!(result["messages"][0]["blocks"][0].get("status").is_none());
 }
 #[test]
+fn an_acp_update_the_reader_does_not_know_is_a_labelled_line_without_its_payload() {
+    let page = run(&[
+        prompt(0, "go"),
+        event(
+            "plugin_status",
+            json!({"content":{"type":"text","text":"PRIVATE"}}),
+        ),
+        chunk("done"),
+    ]);
+    let lines: Vec<&Value> = page["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "event")
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0]["event"],
+        json!({"kind":"unmapped","text":"plugin_status"})
+    );
+    assert!(!page.to_string().contains("PRIVATE"));
+}
+
+#[test]
 fn unsupported_or_ambiguous_history_fails_without_removing_records_fallback() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("updates.jsonl");
