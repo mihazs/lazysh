@@ -147,7 +147,11 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
 1. The box is read again. A box that cannot be lifted, that shows a recalled history entry
    (`History 2/2`), or that holds text typed in the terminal since the last sync, is left as
    it is (the last case says "Not mirrored: the terminal's message box holds other text than
-   this draft", and text typed in the terminal while a write runs is never deleted).
+   this draft", and text typed in the terminal while a write runs is never deleted). A Claude
+   Code box that has outgrown its rows (`─── ↑ 2 more ───`) is also left untouched, nothing is
+   written into it, and the line says it holds a long draft that is partly hidden; the whole draft
+   is read only by the guarded Send, which walks the box with adjacent moves and sends nothing it
+   could not prove.
 2. **Append fast path.** When the composer text is the box text plus more, and the box caret
    is at the end (or unknown), only the added text goes in as one guarded bracketed paste
    (`insert`), then the box is read back. A box that does not show the whole text after about

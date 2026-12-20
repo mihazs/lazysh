@@ -7,12 +7,14 @@ import type {ScreenSource} from './AgentPickerDock';
 const rule='─'.repeat(30);
 /** A Claude Code pane whose box holds `text`, as the screen reads it. */
 const pane=(text:string)=>['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on'];
+/** The same pane once Claude's editor outgrew its rows: the top rule counts the hidden ones. */
+const clippedPane=['','─── ↑ 2 more '.padEnd(30,'─'),'  visible suffix',rule,'  ⏵⏵ auto mode on'];
 const noop=()=>undefined;
 
 /** A fake pane: `box` is what the agent's input box holds, `on` says what each key does to it. */
 const setup=(options:{box?:string;clear?:(box:string)=>string;insert?:(box:string,text:string)=>string|undefined}={})=>{
-  const state={box:options.box??'',running:0,overlapped:false,clears:0,inserts:[] as string[]};
-  const rows=()=>pane(state.box);
+  const state={box:options.box??'',clipped:false,running:0,overlapped:false,clears:0,inserts:[] as string[]};
+  const rows=()=>state.clipped?clippedPane:pane(state.box);
   let notify:()=>void=noop;
   const subscribe:ScreenSource['subscribe']=listener=>{notify=()=>listener({type:'output'});return {dispose:()=>{notify=noop;}};};
   const screen:ScreenSource={readRows:(first:number,count:number)=>rows().slice(first,first+count),readFaintRows:undefined,readStyledRows:undefined,viewport:()=>({top:0,rows:5,length:5,following:true}),subscribe} as unknown as ScreenSource;
@@ -21,7 +23,7 @@ const setup=(options:{box?:string;clear?:(box:string)=>string;insert?:(box:strin
     clear:()=>guard(()=>{state.clears++;state.box=(options.clear??(()=>''))(state.box);return true;}),
     insert:text=>guard(()=>{const next=(options.insert??((box,value)=>box+value))(state.box,text);state.inserts.push(text);if(next===undefined)return false;state.box=next;return true;}),
   };
-  return {state,screen,writer,draw:(text:string)=>{state.box=text;notify();}};
+  return {state,screen,writer,draw:(text:string)=>{state.box=text;notify();},clip:(on:boolean)=>{state.clipped=on;notify();}};
 };
 let key=0;
 const mount=(fake:ReturnType<typeof setup>,draft:string,name=`k${key++}`)=>{
@@ -127,4 +129,24 @@ it('writes into a box whose emptied state shows the agent suggestion again',asyn
   await settle(writeDelayMs+15000);
   expect(fake.state.box).toBe('is it');
   expect(view.result.current).toBeUndefined();
+});
+
+it('says a clipped Claude editor is kept as it is and writes nothing into it, then reports what it holds once it is whole again',async()=>{
+  const fake=setup({box:'hello'});
+  fake.state.clipped=true;
+  const view=mount(fake,'hello');
+  await settle(writeDelayMs+500);
+  expect(view.result.current?.note).toBe('clipped');
+  view.rerender({draft:'hello world'});
+  await settle(writeDelayMs+3000);
+  expect(view.result.current?.note).toBe('clipped');
+  expect(fake.state.clears).toBe(0);
+  expect(fake.state.inserts).toEqual([]);
+
+  fake.clip(false);
+  await settle(writeDelayMs+3000);
+  // Whole again, the box holds text this composer never mirrored: it is reported as other text and still not overwritten.
+  expect(view.result.current?.note).toBe('other');
+  expect(fake.state.clears).toBe(0);
+  expect(fake.state.inserts).toEqual([]);
 });
