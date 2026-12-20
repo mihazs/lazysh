@@ -13,7 +13,7 @@ import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTermina
 import QuickTerminalOutput from './QuickTerminalOutput';
 import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration} from './agentDrafts';
+import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,freshName,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -56,8 +56,8 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 
 function streamIdentity(source:TerminalSource|undefined,reference:boolean,proof:ComposerProof|undefined,destination:TerminalDestination|undefined):StreamIdentity|undefined {
   if(!source || !destination)return;
-  // A fresh pane has no file: the process id of the pane is the part of the identity a retained transfer is compared with.
-  const base={path:source.view==='fresh'?`fresh:${source.panePid}`:source.path,reference};
+  // A fresh pane has no file: its process id (managed Herdr: the guard's own runtime proof below) is what a retained transfer is compared with.
+  const base={path:source.view==='fresh'?`fresh:${source.panePid??'managed'}`:source.path,reference};
   if(proof?.kind==='herdr'&&(source.agent==='claude'||source.agent==='codex')&&'pane' in destination&&destination.pane===proof.pane&&destination.terminal===proof.terminal&&destination.promptRuntime){
     const {workspace,tab,pane,terminal,runtimeGeneration,promptRuntime}=destination;
     return {...base,agent:source.agent,herdr:{workspace,tab,pane,terminal,runtimeGeneration,promptRuntime}};
@@ -111,7 +111,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // The agent's own session names the conversation, so a transcript that moves to a new file keeps its draft.
   // A fresh pane has no report or file: its process names it, so another process of the same pane never inherits the draft.
   const fresh=conversation.fresh;
-  const name=fresh?`fresh:${fresh.paneId}:${fresh.panePid}`:conversation.report?.sessionId??conversation.path;
+  const name=fresh?freshName(fresh):conversation.report?.sessionId??conversation.path;
   const key=JSON.stringify([sessionId,conversation.agent,name]);
   // The stored draft is named without the live session, so it survives a reload and a reconnect.
   const stored=draftKey(hostId,conversation.agent,name);
@@ -183,7 +183,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
   const source=useMemo<TerminalSource|undefined>(()=>{
-    const value=fresh?{agent:conversation.agent,path:'',view:'fresh' as const,inlineImages:false,panePid:fresh.panePid}
+    const value=fresh?{agent:conversation.agent,path:'',view:'fresh' as const,inlineImages:false,...fresh.panePid!==undefined&&{panePid:fresh.panePid}}
       :{agent:conversation.agent,path:conversation.path,view:'conversation' as const,inlineImages:false,...(conversation.transcriptSessionId?{transcriptSessionId:conversation.transcriptSessionId}:{}),...(startup?{startup:true}:{})};
     return validTerminalSource(value)?Object.freeze(value):undefined;
   },[conversation.agent,conversation.path,conversation.transcriptSessionId,startup,fresh?.panePid]);
@@ -273,6 +273,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a managed Herdr stream is available only after an exact running-guard probe.
   const canStream=(backend==='tmux'&&(conversation.agent==='claude'||conversation.agent==='codex'||conversation.agent==='opencode'&&!!conversation.transcriptSessionId&&opencodeStreamText(text)))||(backend==='herdr'&&control?.promptStream===true&&(conversation.agent==='claude'||conversation.agent==='codex'));
+  // A managed guard that cannot stream a prompt takes no first one: the draft stays here and nothing is written to the agent.
+  const streamless=!!fresh&&backend==='herdr'&&ready&&!canStream;
   const singleLimit=draftLimit(labels?.backend??'tmux',true);
   const bytes=canStream?Infinity:singleLimit;
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
@@ -283,7 +285,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
   // A fresh pane's refusal proves nothing was written (the host retired no keys), so its one attempt is still unspent.
   useEffect(()=>{if(fresh&&receipt?.phase==='refused')setFirstAttempt(undefined);},[fresh,receipt?.phase]);
-  const sendable=ready && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
@@ -647,6 +649,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     {discarding && <p role="status" className="agent-composer-note">{t('agentDiscardClaudeInputWorking')}</p>}
     {heldStream && control?.failed && reconnect && <button type="button" className="subtle-button" disabled={control.busy} onClick={reconnect}>{t('agentStreamReceiptReconnect')}</button>}
     {streamSaveFailed && <p role="status" className="agent-composer-note">{t('agentStreamReceiptStorageFailed')}</p>}
+    {streamless && <p role="status" className="agent-composer-note">{t('agentFreshStreamUnsupported')}</p>}
     {!heldStream && state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
       {!first && canRetry(state) && receiptAction && <> <button type="button" className="subtle-button" disabled={control?.busy} onClick={receiptAction}>{t(reconnectEditedDraft?'agentReceiptInputReconnect':'agentReceiptRetry')}</button></>}</p>}
     {control?.cancelStream && <button type="button" className="subtle-button" onClick={control.cancelStream}>{t('agentPromptCancelStream')}</button>}

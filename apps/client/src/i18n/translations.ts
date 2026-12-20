@@ -3164,6 +3164,7 @@ const translations = {
   agentFreshHint: ["Aguardando o {{agent}} iniciar sua sessão ao vivo.", "Esperando a que {{agent}} inicie su sesión en vivo."],
   agentFreshDraftHeld: ["Seu primeiro prompt está salvo neste dispositivo. Ele aparece sem enviar na caixa de mensagem quando o agente reportar a sessão, e só é enviado quando você pressionar Enviar.", "Tu primer prompt está guardado en este dispositivo. Aparece sin enviar en el cuadro de mensaje cuando el agente informe su sesión, y solo se envía cuando pulses Enviar."],
   agentFreshNativeHint: ["Escreva o primeiro prompt para o {{agent}}. Ele é enviado uma vez, e só enquanto este painel ainda mostra o prompt vazio do {{agent}}.", "Escribe el primer prompt para {{agent}}. Se envía una vez, y solo mientras este panel siga mostrando el prompt vacío de {{agent}}."],
+  agentFreshStreamUnsupported: ["O guard do Herdr deste host ainda não aceita um primeiro prompt. Seu rascunho fica aqui e nada é enviado. Atualize o companion no host e reconecte.", "El guard de Herdr de este host aún no admite un primer prompt. Tu borrador se queda aquí y no se envía nada. Actualiza el companion en el host y vuelve a conectar."],
   agentViewNoAgentRunning: ["Nenhum agente está rodando nesta sessão.", "Ningún agente se está ejecutando en esta sesión."],
   agentViewStartAgent: ["Iniciar um agente", "Iniciar un agente"],
   agentViewStartWorktree: ["Iniciar em uma nova worktree", "Iniciar en un nuevo worktree"],

@@ -123,12 +123,34 @@ impl Source {
     pub(crate) fn has_status_tabs(&self) -> bool {
         matches!(self.agent, Agent::Codex | Agent::Claude) && !self.is_dialog()
     }
+    /// A fresh runtime takes its one first prompt through the same guarded stage as a recorded conversation.
     pub(crate) fn prompt_agent(&self) -> Option<&'static str> {
-        if self.view == View::Conversation {
+        if matches!(self.view, View::Conversation | View::Fresh) {
             self.agent.pane_program()
         } else {
             None
         }
+    }
+    /// A managed Herdr names its fresh runtime by the guard's own process proof, never by a tmux pane process id.
+    pub(crate) fn validate_managed(&self) -> Result<()> {
+        if self.view != View::Fresh {
+            return self.validate();
+        }
+        if !self.startup
+            && self.path.is_empty()
+            && !self.inline_images
+            && self.transcript_session_id.is_none()
+            && self.pane_pid.is_none()
+            && self.agent.pane_program().is_some()
+        {
+            Ok(())
+        } else {
+            Err(invalid())
+        }
+    }
+    /// A fresh runtime takes one first prompt: its commit spends the binding.
+    pub(crate) fn is_fresh(&self) -> bool {
+        self.view == View::Fresh
     }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.startup {

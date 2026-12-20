@@ -14,8 +14,9 @@ export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';i
   | {agent:'hermes'|'opencode';transcriptSessionId:string}
 ) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}
   | {agent:'claude';path:string;view:'conversation';inlineImages:false;startup:true;transcriptSessionId?:never}
-  /** A direct-exec pane whose agent has not reported: its own process id names the runtime, and only one staged first prompt is taken. */
-  | {agent:'claude'|'codex';path:'';view:'fresh';inlineImages:false;panePid:number;transcriptSessionId?:never}>;
+  /** A direct-exec pane whose agent has not reported: its own process id names the runtime, and only one staged first prompt is taken.
+   * A managed Herdr runtime has no pane process id: the running guard's process proof names it. */
+  | {agent:'claude'|'codex';path:'';view:'fresh';inlineImages:false;panePid?:number;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux, Zellij, and Herdr with its pane target): Ctrl+U for each of `lines` lines (Ctrl+E first with `end`), and one bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
@@ -144,8 +145,9 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
   if(typeof source.agent!=='string' || !Object.hasOwn(transcriptAgents,source.agent))return false;
   if(Object.hasOwn(source,'startup'))return Object.keys(source).length===5 && source.startup===true &&
     source.agent==='claude' && source.view==='conversation' && source.inlineImages===false && uuid(source.path);
-  if(source.view==='fresh')return Object.keys(value).length===5 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex')
-    && typeof source.panePid==='number' && Number.isInteger(source.panePid) && source.panePid>1 && source.panePid<=0xffffffff;
+  if(source.view==='fresh')return source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex')
+    && (Object.keys(value).length===4 && !Object.hasOwn(source,'panePid')
+      || Object.keys(value).length===5 && typeof source.panePid==='number' && Number.isInteger(source.panePid) && source.panePid>1 && source.panePid<=0xffffffff);
   // A pane with no transcript yet: the host takes only a guarded dialog pick or dismiss for it.
   if(source.view==='dialog')return Object.keys(value).length===4 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex');
   const database=source.agent==='hermes'||source.agent==='opencode';
@@ -339,7 +341,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         if(!task.active())return;
         // Negotiate before Prepare: the host captures the foreground process at the original receipt, not at the first chunk.
         let promptFeatures:PromptFeatures={promptStream:false,discardRejectedCodex:false};
-        if(source.view==='conversation'&&['claude','codex'].includes(source.agent))try{
+        if((source.view==='conversation'||fresh)&&['claude','codex'].includes(source.agent))try{
           promptFeatures=parseHerdrPromptCapabilities(await call({kind:'prompt_stream_capability'}));
         }catch{/* Older guards prepare an ordinary binding. */}
         if(!task.active())return;
@@ -444,7 +446,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const claudeSettingsTabs=!fresh&&source.agent==='claude'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.claudeSettingsTabs===true));
   const freshCodexUpdateSkip=binding?.managedFeatures?.freshCodexUpdateSkip;
   const freshTheme=binding?.managedFeatures?.freshTheme===true;
-  const promptStream=source.view==='conversation'&&['claude','codex'].includes(source.agent)&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.promptStream===true));
+  const promptStream=(source.view==='conversation'||fresh)&&['claude','codex'].includes(source.agent)&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.promptStream===true));
   const claudeRewind=ready&&source.view==='conversation'&&source.agent==='claude'&&labels.backend==='tmux'&&!binding?.stock;
   const draftEmpty=draft.length===0;
   const discardRejectedCodexInput=ready&&canDiscardRejectedCodex(source,labels.backend,binding);
@@ -494,7 +496,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(discard&&!canDiscardRejectedCodex(source,labels.backend,permission))return false;
     if(body.kind==='claude_rewind'&&(!claudeRewind||permission.stock||!draftEmpty))return false;
     if(startup&&(labels.backend!=='tmux'||kind!=='send'))return false;
-    if(fresh&&(labels.backend!=='tmux'||!streamed))return false;
+    if(fresh&&(labels.backend!=='tmux'&&labels.backend!=='herdr'||!streamed))return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (noConversation || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
