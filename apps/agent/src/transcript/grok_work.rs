@@ -6,8 +6,13 @@
 //! (`tests/fixtures/grok-acp/README.md`). A record whose fields are not the recorded shape, an end naming no launch and a
 //! snapshot of a task still running change nothing, and a launch with no recorded end stays `running`.
 use super::opencode_work::{clip, string};
+use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
-use std::collections::{hash_map::Entry, HashMap};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    fs,
+    path::{Component, Path, PathBuf},
+};
 
 const MAX_TASKS: usize = 100;
 
@@ -181,4 +186,51 @@ pub(super) fn tasks(records: impl IntoIterator<Item = Record>) -> Option<Vec<Val
     let skip = rows.len().saturating_sub(MAX_TASKS);
     let rows: Vec<Value> = rows.into_iter().skip(skip).map(Value::Object).collect();
     (!rows.is_empty()).then_some(rows)
+}
+
+/// How many sub-agents and background commands or monitors (in that order) the records in `bytes` (the tail of an
+/// `updates.jsonl`) show launched at or after `since` and not ended. A task that started before the tail is never seen, so
+/// the counts are a lower bound; a line cut by the tail is skipped. A rewind is not applied: the process proof bounds it.
+pub(crate) fn running(bytes: &[u8], since: DateTime<Utc>) -> (usize, usize) {
+    let records = String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let record: Value = serde_json::from_str(line).ok()?;
+            let update = &record["params"]["update"];
+            if record["method"] != "_x.ai/session/update" {
+                return None;
+            }
+            let at = super::grok_acp::recorded_timestamp(&record)?;
+            self::record(update["sessionUpdate"].as_str()?, update, &at)
+        })
+        .collect::<Vec<_>>();
+    let (mut agents, mut shells) = (0, 0);
+    for row in tasks(records).iter().flatten() {
+        let recent = row["startedAt"]
+            .as_str()
+            .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+            .is_some_and(|at| at >= since);
+        if row["state"] == "running" && recent {
+            if row["kind"] == "agent" {
+                agents += 1;
+            } else {
+                shells += 1;
+            }
+        }
+    }
+    (agents, shells)
+}
+
+/// `sessions/<cwd folder>/<session id>/updates.jsonl` under a Grok home, whichever cwd folder holds the session.
+pub(crate) fn updates(home: &Path, session_id: &str) -> Option<PathBuf> {
+    // The id names one folder: a path, `..` or an empty id never leaves the sessions tree.
+    let mut parts = Path::new(session_id).components();
+    let (Some(Component::Normal(_)), None) = (parts.next(), parts.next()) else {
+        return None;
+    };
+    fs::read_dir(home.join("sessions"))
+        .ok()?
+        .flatten()
+        .map(|cwd| cwd.path().join(session_id).join("updates.jsonl"))
+        .find(|path| path.is_file())
 }
