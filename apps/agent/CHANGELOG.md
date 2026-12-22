@@ -1,5 +1,41 @@
 # @lazysh/agent
 
+## 2.57.0
+
+### Minor Changes
+
+- feat(agent): show a Grok Build edit that records no diff as a file card ([#5181](https://github.com/mihazs/lazysh/pull/5181))
+
+  <details><summary>Details</summary>
+
+  A completed Grok Build edit whose recorded input names the file and the changed text (old and new text, or the new content) now draws the same file card as other agents' edits, with its recorded output kept, instead of a bare tool card.
+
+  </details>
+- feat(agents): show GitHub Copilot CLI records of an unknown type as a Not shown natively line ([#5187](https://github.com/mihazs/lazysh/pull/5187))
+
+  <details><summary>Details</summary>
+
+  A Copilot CLI record whose type the records view does not map, and that is not bookkeeping, now shows as a muted "Not shown natively" line labelled with the type; its data stays private.
+
+  </details>
+- feat(agents): show Kimi Code's recorded model and thinking effort in the Agent view header ([#5179](https://github.com/mihazs/lazysh/pull/5179))
+
+  <details><summary>Details</summary>
+
+  The read-only Kimi Code view now shows the model alias and thinking effort its journal last bound for the main agent (`profile.bind`), and follows a change as the journal grows. Nothing is shown before the first record, and older companions show no model pill.
+
+  </details>
+
+### Patch Changes
+
+- feat(agent): keep a Gemini CLI row working while a sub-agent it launched still runs ([#5188](https://github.com/mihazs/lazysh/pull/5188))
+
+  <details><summary>Details</summary>
+
+  A Gemini CLI session whose turn ended but whose sub-agent has not finished now reads as working, when its agent process is still alive.
+
+  </details>
+
 ## 2.56.0
 
 ### Patch Changes

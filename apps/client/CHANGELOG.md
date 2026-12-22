@@ -1,5 +1,34 @@
 # @lazysh/client
 
+## 2.57.0
+
+### Minor Changes
+
+- feat(desktop): list, attach and create tmux, Herdr and Zellij sessions inside a WSL distribution ([#5189](https://github.com/mihazs/lazysh/pull/5189))
+
+  <details><summary>Details</summary>
+
+  A Windows WSL target now offers Sessions for the multiplexers the distribution itself has, and a session you attach opens in that distribution and keeps its target when the workspace is restored. Jump To is not offered for a WSL tmux terminal yet, and its Herdr attaches without the private guard.
+
+  </details>
+
+### Patch Changes
+
+- feat(terminal): share the Terminal composer draft with the Agent composer of the same Herdr pane ([#5185](https://github.com/mihazs/lazysh/pull/5185))
+
+  <details><summary>Details</summary>
+
+  A Herdr pane that runs one reported Claude Code or Codex conversation now opens the Terminal composer with that conversation's saved draft, saves edits under the same key and clears it once after a send. The Terminal send reads the pane again first, so a pane that moved on sends nothing.
+
+  </details>
+- fix(agents): recover a rejected first Codex prompt before managed Herdr reports it ([#5191](https://github.com/mihazs/lazysh/pull/5191))
+
+  <details><summary>Details</summary>
+
+  When Codex refuses the first long prompt of a new managed Herdr pane before it has reported a conversation, Agent view now offers Discard current agent input, as it does for a reported conversation. Confirming clears the rejected editor after the host verifies it is the same one. The draft and attachments stay in the composer, and the pane's one first Send stays spent. An older managed Herdr keeps the draft held without the control.
+
+  </details>
+
 ## 2.56.0
 
 ### Minor Changes
