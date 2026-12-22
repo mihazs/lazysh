@@ -207,6 +207,39 @@ fn kimi_code_reports_the_permission_mode_the_journal_last_set() {
 }
 
 #[test]
+fn kimi_code_reports_the_model_and_effort_the_main_profile_binds() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = kimi_session(
+        &dir.path()
+            .canonicalize()
+            .unwrap()
+            .join("wd_project/session_123"),
+        "session_123",
+    );
+    let bind = |agent: &str, model: &str, effort: &str| json!({"type":"profile.bind","agentId":agent,"modelAlias":model,"profileName":"agent","thinkingEffort":effort});
+    let metadata = json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"});
+    let page = |path: &Path, offset: u64| {
+        serde_json::to_value(read_page(path, TranscriptAgent::KimiCode, offset, 50).unwrap())
+            .unwrap()
+    };
+    records(&path, &[metadata.clone(), bind("agent-0", "other", "high")]);
+    assert!(page(&path, 0)["session"].is_null());
+    records(
+        &path,
+        &[
+            metadata,
+            bind("main", "testkit", "off"),
+            bind("main", "k3", "high"),
+            bind("main", "bad!model", "low"),
+        ],
+    );
+    let first = page(&path, 0);
+    assert_eq!(first["session"]["model"], "k3");
+    assert_eq!(first["session"]["effort"], "low");
+    assert!(page(&path, first["nextOffset"].as_u64().unwrap())["session"].is_null());
+}
+
+#[test]
 fn kimi_code_goal_follows_the_journal_through_set_update_pause_achieve_and_clear() {
     let dir = tempfile::tempdir().unwrap();
     let path = kimi_session(&dir.path().join("wd_project/session_123"), "session_123");

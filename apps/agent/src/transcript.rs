@@ -368,7 +368,7 @@ fn read_records(
     let mut messages = Vec::new();
     let mut output_bytes = 0;
     let mut pending_tail = false;
-    let mut mode = None;
+    let mut session = serde_json::Map::new();
     while next_offset < length
         && next_offset - offset < MAX_SCAN
         && messages.len() < usize::from(limit)
@@ -410,9 +410,7 @@ fn read_records(
             messages.push(message);
         }
         if matches!(agent, TranscriptAgent::KimiCode) {
-            mode = event_adapters::kimi_wire_mode(&record)
-                .map(str::to_owned)
-                .or(mode);
+            event_adapters::kimi_wire_session(&record, &mut session);
         }
         next_offset += bytes as u64;
     }
@@ -430,8 +428,8 @@ fn read_records(
         activity: None,
         queued: Vec::new(),
         work: None,
-        // Only the mode this page's records changed: the reader keeps the earlier one until a page reports another.
-        session: mode.map(|mode| json!({"mode": mode})),
+        // Only the facts this page's records changed: the reader keeps the earlier ones until a page reports another.
+        session: (!session.is_empty()).then_some(Value::Object(session)),
     })
 }
 

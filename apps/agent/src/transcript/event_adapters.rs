@@ -107,11 +107,22 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
     None
 }
 
-/// The permission mode (`manual`, `auto`, `yolo`) the main agent's durable `permission.set_mode` record sets.
-pub(super) fn kimi_wire_mode(record: &Value) -> Option<&str> {
-    (record["type"] == "permission.set_mode" && record["agentId"] == "main")
-        .then(|| super::session_info::label(&record["mode"]))
-        .flatten()
+/// Session facts the main agent's durable journal records set: the permission mode (`manual`, `auto`, `yolo`)
+/// from `permission.set_mode`, and the model alias and thinking effort from `profile.bind`.
+pub(super) fn kimi_wire_session(record: &Value, session: &mut serde_json::Map<String, Value>) {
+    if record["agentId"] != "main" {
+        return;
+    }
+    let fields: &[(&str, &str)] = match record["type"].as_str() {
+        Some("permission.set_mode") => &[("mode", "mode")],
+        Some("profile.bind") => &[("model", "modelAlias"), ("effort", "thinkingEffort")],
+        _ => return,
+    };
+    for (name, key) in fields {
+        if let Some(value) = super::session_info::label(&record[*key]) {
+            session.insert((*name).to_owned(), json!(value));
+        }
+    }
 }
 
 pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
