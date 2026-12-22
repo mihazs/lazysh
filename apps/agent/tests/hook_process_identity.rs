@@ -130,3 +130,36 @@ fn a_recorded_process_is_correlated_while_it_lives_and_not_after_it_exits() {
         .unwrap()
         .is_some());
 }
+
+#[test]
+fn one_agent_process_reporting_several_sessions_marks_each_live_and_none_once_it_exits() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let payloads = format!("{PAYLOAD}\n{}", PAYLOAD.replace("s1", "s2"));
+    let mut agent = reporting_agent::spawn(
+        directory.path(),
+        state.path(),
+        "claude",
+        "claude",
+        &payloads,
+    );
+
+    let store = Store::open(state.path()).unwrap();
+    let sessions = |store: &Store| {
+        let mut ids: Vec<_> = correlate(store)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.session_id, c.process.pid))
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        sessions(&store),
+        [("s1".into(), agent.id()), ("s2".into(), agent.id())]
+    );
+
+    agent.kill().unwrap();
+    agent.wait().unwrap();
+    assert_eq!(sessions(&store), []);
+}
