@@ -1569,3 +1569,95 @@ esac"#;
         desktop::disconnect(&state, &id);
     }
 }
+
+/// A WSL target attaches a multiplexer session inside its distribution. There is no WSL here: the
+/// distribution is a fake `wsl.exe` that checks the argument shape and runs the command with a
+/// stand-in tmux first on its PATH, so the real distribution's behavior stays unverified.
+#[cfg(target_os = "linux")]
+mod wsl {
+    use super::{
+        super::{
+            desktop,
+            tests::{access_lease, events, until},
+            LocalState, Wsl,
+        },
+        *,
+    };
+    use std::os::unix::fs::PermissionsExt;
+
+    fn script(path: &std::path::Path, text: &str) {
+        std::fs::write(path, text).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_wsl_target_lists_and_attaches_the_multiplexers_its_distribution_has() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        let (bin, log) = (root.join("bin"), root.join("wsl.log"));
+        std::fs::create_dir(&bin).unwrap();
+        // Only `env` and the stand-in tmux exist in the distribution, so this device's herdr and zellij are not seen.
+        std::os::unix::fs::symlink("/usr/bin/env", bin.join("env")).unwrap();
+        script(
+            &bin.join("tmux"),
+            "#!/bin/sh\n[ \"$1\" = -V ] && { echo 'tmux 3.4'; exit 0; }\nfor a; do [ \"$a\" = attach-session ] && { printf 'ATTACHED %s\\n' \"$*\"; read _; exit 0; }; done\nexit 0\n",
+        );
+        let program = root.join("wsl.exe");
+        script(
+            &program,
+            &format!(
+                "#!/bin/sh\n{{ printf '%s\\n' \"$@\"; echo --; }} >> '{}'\n[ \"$1 $2 $3 $4 $5\" = '-d Ubuntu --cd ~ -e' ] || exit 2\nshift 5\nexport PATH='{}'\nexec \"$@\"\n",
+                log.display(),
+                bin.display()
+            ),
+        );
+        let wsl = Wsl::with_root(program, "Ubuntu", "/".into());
+
+        // The target offers exactly the multiplexers the distribution has, not those on this device's PATH.
+        let tools = serde_json::to_value(wsl.tools().await).unwrap();
+        assert_eq!(
+            (&tools["tmux"], &tools["herdr"], &tools["zellij"]),
+            (&true.into(), &false.into(), &false.into()),
+            "{tools}"
+        );
+        let state = LocalState::default();
+        let (_open, cancel) = tokio::sync::watch::channel(false);
+        let host = crate::host::Host::device(&state, cancel, Some(wsl.clone()));
+        let found = crate::multiplexer::local_discovery(
+            &host,
+            &access_lease(),
+            &crate::tmux_server::TmuxServer::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            found.starts_with("tmux\t1\ttmux 3.4\nherdr\t0\nzellij\t0\nrmux\t0\n"),
+            "{found}"
+        );
+
+        // `wsl.exe` runs the typed argv in the distribution; the session's host tools run there too.
+        let lease = access_lease();
+        let (channel, mut rx) = events();
+        let connected = desktop::attach_session(
+            &state,
+            lease.clone(),
+            entry(json!({"kind":"tmux","name":"work"})).unwrap(),
+            Some(wsl),
+            80,
+            24,
+            channel,
+        )
+        .await
+        .unwrap();
+        until(&mut rx, "ATTACHED -u -L default attach-session -t =work").await;
+        desktop::adopt(&state, &connected.session_id, &lease).unwrap();
+        let (_, bound) = crate::local::host_session(&state, &connected.session_id, &lease).unwrap();
+        assert!(bound.is_some());
+        let logged = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            logged.contains("-d\nUbuntu\n--cd\n~\n-e\nenv\nTERM=xterm-256color\ntmux\n-u\n-L\ndefault\nattach-session\n-t\n=work\n"),
+            "{logged}"
+        );
+        desktop::disconnect(&state, &connected.session_id);
+    }
+}

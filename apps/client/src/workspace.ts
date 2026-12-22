@@ -29,6 +29,8 @@ export function validTmuxServer(name: unknown): name is string {
 function validTmuxName(name: string) {
   return name.length > 0 && new TextEncoder().encode(name).length <= 200 && !/[\x00-\x1f\x7f-\x9f]/.test(name);
 }
+/** The targets a multiplexer attaches on: this device's own shell (no target) and a WSL distribution. */
+const multiplexerTarget=(target: unknown)=>target === undefined || (typeof target === 'string' && target.startsWith('wsl:'));
 /** A target id native detection can produce; `default` is never saved. */
 function validLocalTarget(target: unknown) {
   return typeof target === 'string' && /^(pwsh|powershell|gitbash|wsl:[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.test(target);
@@ -49,8 +51,8 @@ export function readWorkspace(): SessionIntent[] {
     return value.filter(
       (item): item is SessionIntent =>
         (item?.local === true && Object.keys(item).every(name => name === 'local' || (name === 'target' && validLocalTarget(item.target)) || name === 'attached')
-          // A multiplexer attaches on this device's own shell, never in another target.
-          && (!item.attached || (item.target === undefined && item.attached.backend===undefined && ['tmux', 'herdr', 'zellij'].includes(item.attached.kind) && validAttachment(item.attached)))) || (
+          // A multiplexer attaches on this device's own shell or inside a WSL distribution, never in another target.
+          && (!item.attached || (multiplexerTarget(item.target) && item.attached.backend===undefined && ['tmux', 'herdr', 'zellij'].includes(item.attached.kind) && validAttachment(item.attached)))) || (
         !!item &&
         typeof item === "object" &&
         item.local === undefined &&
@@ -79,7 +81,8 @@ export function sessionIntent({hostId, attached, mosh, et, auto, local, target}:
   const attachment = attached && restorableAttachment({attached})
     ? { attached: { kind: attached.kind, name: attached.restoreName ?? attached.name, ...(attached.tmuxServer === undefined ? {} : {tmuxServer:attached.tmuxServer}), ...(!local && attached.kind==='herdr' && attached.backend ? {backend:attached.backend} : {}) } }
     : {};
-  return local ? {local:true, ...(validLocalTarget(target) ? {target} : attachment)} : ({
+  const saved = validLocalTarget(target) ? target : undefined;
+  return local ? {local:true, ...(saved ? {target:saved} : {}), ...(multiplexerTarget(saved) ? attachment : {})} : ({
     hostId,
     ...(auto ? {auto:{mosh:publicMosh(auto.mosh),et:publicEt(auto.et)}} : {}),
     ...(!auto && et ? { et: publicEt(et) } : {}),
