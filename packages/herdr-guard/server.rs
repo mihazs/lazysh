@@ -720,7 +720,7 @@ impl HeadlessServer {
         // No await/callback between live target/runtime validation, taking
         // pending authority and the single exact-runtime queue admission.
         let outcome = input.and_then(|input| {
-            let (_, pane, runtime) = Self::guard_pane_runtime(&self.app, &target.pane)?;
+            let (_, _, runtime) = Self::guard_pane_runtime(&self.app, &target.pane)?;
             if let Input::RejectedCodexRecovery(proposal) = input {
                 let snapshot = runtime.visible_caret_snapshot().ok_or("guard_stale")?;
                 let registry = self.guarded_input.as_mut().ok_or("guard_unavailable")?;
