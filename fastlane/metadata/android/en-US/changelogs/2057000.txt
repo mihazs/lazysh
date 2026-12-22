@@ -1,0 +1,6 @@
+- list, attach and create tmux, Herdr and Zellij sessions inside a WSL distribution
+- share the Terminal composer draft with the Agent composer of the same Herdr pane
+- recover a rejected first Codex prompt before managed Herdr reports it
+- show a Grok Build edit that records no diff as a file card
+- show GitHub Copilot CLI records of an unknown type as a Not shown natively line
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.57.0

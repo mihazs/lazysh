@@ -10,6 +10,21 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.57.0] - 2026-12-22
+
+### New
+
+- **desktop:** list, attach and create tmux, Herdr and Zellij sessions inside a WSL distribution ([#5189](https://github.com/mihazs/lazysh/pull/5189))
+- **terminal:** share the Terminal composer draft with the Agent composer of the same Herdr pane ([#5185](https://github.com/mihazs/lazysh/pull/5185))
+- **agent:** show a Grok Build edit that records no diff as a file card ([#5181](https://github.com/mihazs/lazysh/pull/5181))
+- **agents:** show GitHub Copilot CLI records of an unknown type as a Not shown natively line ([#5187](https://github.com/mihazs/lazysh/pull/5187))
+- **agents:** show Kimi Code's recorded model and thinking effort in the Agent view header ([#5179](https://github.com/mihazs/lazysh/pull/5179))
+- **agent:** keep a Gemini CLI row working while a sub-agent it launched still runs ([#5188](https://github.com/mihazs/lazysh/pull/5188))
+
+### Fixed
+
+- **agents:** recover a rejected first Codex prompt before managed Herdr reports it ([#5191](https://github.com/mihazs/lazysh/pull/5191))
+
 ## [2.56.0] - 2026-12-20
 
 ### New
