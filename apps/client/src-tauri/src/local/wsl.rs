@@ -145,14 +145,25 @@ impl Wsl {
     /// Host tools this distribution can offer: `git` starts inside it. The check starts the
     /// distribution if it is stopped, which WSL stops again when it has been idle.
     pub(crate) async fn tools(&self) -> Tools {
-        let git = self.runs(&["git".into(), "--version".into()]).await;
-        let companion_source = self.companion_source().await;
+        let probe = |tool: &'static str, flag: &'static str| async move {
+            self.runs(&[tool.into(), flag.into()]).await
+        };
+        let (git, tmux, herdr, zellij, companion_source) = futures_util::join!(
+            probe("git", "--version"),
+            probe("tmux", "-V"),
+            probe("herdr", "--version"),
+            probe("zellij", "--version"),
+            self.companion_source()
+        );
         // Attachments and previews act on this Windows device, so they stay off (`Host::refuse_in_wsl`).
         Tools {
             files: git,
             repository: git,
             companion: companion_source.is_some(),
             companion_source,
+            tmux,
+            herdr,
+            zellij,
             ..Tools::default()
         }
     }

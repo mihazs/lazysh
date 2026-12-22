@@ -142,6 +142,10 @@ it('persists local intent without inventing an SSH host or retaining output',()=
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([item]));expect(readWorkspace()).toEqual([]);
   }
 });
+it('keeps the multiplexer a WSL terminal attached together with its target',()=>{
+  saveWorkspace([{local:true,target:'wsl:Ubuntu',attached:{kind:'tmux',name:'work'}}] as never);
+  expect(readWorkspace()).toEqual([{local:true,target:'wsl:Ubuntu',attached:{kind:'tmux',name:'work'}}]);
+});
 it('saves the multiplexer a local terminal attached, and refuses an attachment in another target or with a bad name',()=>{
   saveWorkspace([{local:true,attached:{kind:'tmux',name:'work',restoreName:'work',tmuxServer:'agents'}},{local:true,target:'pwsh',attached:{kind:'zellij',name:'dev'}}] as never);
   expect(readWorkspace()).toEqual([{local:true,attached:{kind:'tmux',name:'work',tmuxServer:'agents'}},{local:true,target:'pwsh'}]);

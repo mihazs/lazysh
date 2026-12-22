@@ -2398,8 +2398,12 @@ esac
         #[tokio::test]
         async fn a_distribution_reports_files_and_repository_only_when_git_starts_inside_it() {
             let temp = tempfile::tempdir().unwrap();
+            // Only git is in the distribution, whatever multiplexers this machine has.
+            let bin = temp.path().join("bin");
+            fs::create_dir(&bin).unwrap();
+            std::os::unix::fs::symlink("/usr/bin/git", bin.join("git")).unwrap();
             let working = Wsl::with_root(
-                isolated_wsl(temp.path(), &temp.path().join("data"), "/usr/bin:/bin"),
+                isolated_wsl(temp.path(), &temp.path().join("data"), &path(&bin)),
                 "Ubuntu",
                 PathBuf::from("/"),
             );
@@ -2496,7 +2500,7 @@ mod sdk {
             assert!(crate::local::home_dir().is_none());
             assert!(local_devices().await);
             let (_keep_open, closed) = tokio::sync::watch::channel(false);
-            let host = Host::device(&crate::local::LocalState::default(), closed);
+            let host = Host::device(&crate::local::LocalState::default(), closed, None);
             let command = Cmd::new(
                 &[],
                 &[

@@ -2373,7 +2373,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       source.destination,
       owner,
     );
-    if(source.local)pending.session.local=true;
+    if(source.local){pending.session.local=true;pending.session.target=source.target;}
     const ownership = new PendingSessions();
     try {
       const result = await open(sourceApi, pending.onEvent);
@@ -2403,8 +2403,12 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     existing=false,
   ) {
     if (kind === 'herdr' && !muxTools[source.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')) throw new LocalUiError('muxLimitedHerdr');
+    // A WSL target's multiplexers run inside its distribution, so the attach names the target.
+    const localTarget=source.local&&source.target&&source.target!=='default'?source.target:undefined;
     await openChildSession(source, name, (api, onEvent) => kind === "tmux"
-      ? api.attachTmux(source.id, name, onEvent, tmuxServer)
+      ? api.attachTmux(source.id, name, onEvent, tmuxServer, ...serverArgument(localTarget))
+      : localTarget!==undefined
+      ? api.attachMultiplexer(source.id, kind, name, onEvent, existing, tmuxServer, localTarget)
       : tmuxServer === undefined
         ? api.attachMultiplexer(source.id, kind, name, onEvent, existing)
         : api.attachMultiplexer(source.id, kind, name, onEvent, existing, tmuxServer),
