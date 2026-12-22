@@ -1180,6 +1180,12 @@ describe("terminal interactions", () => {
       });
     } finally {windowFocus.mockRestore();}
   });
+  async function sendEditedDraft(send:HTMLElement,stored:string) {
+    fireEvent.click(send);
+    await waitFor(()=>expect(screen.queryByLabelText('Compose text')).toBeNull());
+    expect(mocks.writeSequence).toHaveBeenCalledExactlyOnceWith('ssh',['edited in the terminal','\r']);
+    expect(readDraft(stored)).toBeUndefined();
+  }
   it('shares its draft with the Agent composer of the tmux pane it is verified for, and sends nothing while that pane is unverified',async()=>{
     const windowFocus=vi.spyOn(document,'hasFocus').mockReturnValue(true);
     const stored=draftKey('host-a','claude','s1');
@@ -1196,10 +1202,36 @@ describe("terminal interactions", () => {
       await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value','started in the Agent view'));
       fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'edited in the terminal'}});
       expect(readDraft(stored)?.text).toBe('edited in the terminal');
-      fireEvent.click(send);
-      await waitFor(()=>expect(screen.queryByLabelText('Compose text')).toBeNull());
-      expect(mocks.writeSequence).toHaveBeenCalledExactlyOnceWith('ssh',['edited in the terminal','\r']);
-      expect(readDraft(stored)).toBeUndefined();
+      await sendEditedDraft(send,stored);
+    } finally {windowFocus.mockRestore();}
+  });
+  it('shares its draft with the Agent composer of the Herdr pane it is verified for, and sends nothing once the pane moved on',async()=>{
+    const windowFocus=vi.spyOn(document,'hasFocus').mockReturnValue(true);
+    const stored=draftKey('host-a','codex','s1');
+    const destination={workspace:'w1',tab:'w1:t1',pane:'w1:p1',terminal:'terminal-1',runtimeGeneration:'1',viewport:{x:0,y:0,width:80,height:24}};
+    const row=(pane:string,value:string)=>({terminal_id:'terminal-1',pane_id:pane,workspace_id:'w1',tab_id:'w1:t1',agent_status:'idle',agent:'codex',agent_session:{source:'herdr:codex',agent:'codex',kind:'id',value}});
+    let pane='w1:p1';
+    try {
+      saveDraft(stored,{text:'started in the Agent view'});
+      mocks.invoke.mockImplementation(async(command,args)=>command==='herdr_tree'?{workspaces:[],tabs:[],panes:[{workspace_id:'w1',tab_id:'w1:t1',pane_id:pane,terminal_id:'terminal-1',focused:true,agent_status:'idle'}],agents:[row(pane,pane==='w1:p1'?'s1':'s2')]}
+        :command==='herdr_chat'&&(args as {action:{kind:string}}).action.kind==='observe'?{kind:'observed',server:'default',destination:{...destination,pane}}:undefined);
+      const owner=mountInputOwner();terminal.paste.mockImplementation(text=>owner.emit(text));
+      const session={...owner.session,hostId:'host-a',attached:{kind:'herdr',name:'default'}} as unknown as LiveSession;
+      owner.view.rerender(<TerminalPane session={session} active reportError={owner.reportError} />);
+      fireEvent.click(screen.getByRole('button',{name:'Compose'}));
+      await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value','started in the Agent view'));
+      fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'edited in the terminal'}});
+      expect(readDraft(stored)?.text).toBe('edited in the terminal');
+      // Herdr gave no focus event: the pane is read again at the send, and a pane that moved on keeps the draft and sends nothing.
+      pane='w1:p2';
+      fireEvent.click(screen.getByRole('button',{name:'Send'}));
+      await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value',''));
+      expect(mocks.writeSequence).not.toHaveBeenCalled();expect(terminal.paste).not.toHaveBeenCalled();
+      expect(readDraft(stored)?.text).toBe('edited in the terminal');
+      pane='w1:p1';
+      act(()=>{window.dispatchEvent(new CustomEvent('lazysh-pane-focus-changed',{detail:'ssh'}));});
+      await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value','edited in the terminal'));
+      await sendEditedDraft(screen.getByRole('button',{name:'Send'}),stored);
     } finally {windowFocus.mockRestore();}
   });
   it.each(['Send','Insert'])('keeps the draft and the composer when %s could not write',async action=>{
