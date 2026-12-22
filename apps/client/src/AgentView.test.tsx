@@ -730,13 +730,15 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
 
   it.runIf(records.adapter==='kimi-code')('shows the permission mode the journal records in the header and follows a change',async()=>{
     const page=records.page as {nextOffset:number;messages:unknown[]};
-    await mount([reported()],records.discovery,[{...page,session:{mode:'auto'}},{...page,nextOffset:page.nextOffset+10,messages:[],session:{mode:'yolo'}},{...page,nextOffset:page.nextOffset+20,messages:[]}]);
+    await mount([reported()],records.discovery,[{...page,session:{mode:'auto',model:'testkit'}},{...page,nextOffset:page.nextOffset+10,messages:[],session:{mode:'yolo'}},{...page,nextOffset:page.nextOffset+20,messages:[]}]);
     expect(screen.getByTitle('Mode').textContent).toBe('Auto');
+    expect(screen.getByTitle('Model').textContent).toBe('testkit');
     await advance(5000);
     expect(screen.getByTitle('Mode').textContent).toBe('yolo');
     // A page that changed no mode keeps the last one.
     await advance(5000);
     expect(screen.getByTitle('Mode').textContent).toBe('yolo');
+    expect(screen.getByTitle('Model').textContent).toBe('testkit');
   });
 
   it('keeps the reported state when an older companion rejects the adapter',async()=>{
