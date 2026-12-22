@@ -88,7 +88,7 @@ tasks end with it.
 | Codex | `SubagentStart` and `SubagentStop` hooks (parent `session_id`, child `agent_id`); `SubAgentActivity` rollout items (`started`, `completed`); `agent_message` `FINAL_ANSWER` | Sub-agents, counted from the rollout items (see below) | Background terminals: an item is written when the command ends, never while it runs (300 recorded sessions checked); Stop does not wait for children, and the hooks are ignored for the parent's row today |
 | OpenCode | A background `task` call (`backgroundTaskId`), its `background_output` result and the `[BACKGROUND TASK COMPLETED]` user message | Background tasks, from `opencode_work.rs` (see below) | Shells and monitors (OpenCode has none); a task whose end was never recorded |
 | Grok Build | `subagent_spawned`, `subagent_finished`, `task_backgrounded` and `task_completed` in `updates.jsonl` | Sub-agents and background commands, from `grok_work.rs`, fixture-pinned to the writer source (see below) | No capture of a real session; hook events tagged with a `subagentType` are not the parent's |
-| Gemini CLI | `run_shell_command` with `is_background`; `invoke_agent` calls | Sub-agents from `invoke_agent`; shell launches | The end of a background shell under the default `backgroundCompletionBehavior: silent` |
+| Gemini CLI | `run_shell_command` with `is_background`; `invoke_agent` calls | Sub-agents, from `invoke_agent` calls (see below) | Background shells: a launch has no recorded end under the default `backgroundCompletionBehavior: silent`, so a launch alone is not counted |
 | GitHub Copilot CLI | `Notification` types for a background shell, an agent completing and idle | Not established: the hook configuration omits the launch side | Launches, counts, every end |
 | Kimi CLI | `SubagentStart`/`SubagentStop`; `agent_id` on permission events; the root's `Stop` arrives before the child's work | Not established: `Stop` is not completion and nothing counts children | Launches, counts, ends |
 | Droid, Cursor, Amp, Cline, Aider | None verified | Not established | Everything |
@@ -121,6 +121,17 @@ row's `liveProcess` proof holds, and a launch older than 24 hours is not believe
 started before the window leaves the hook state, and a revert is not applied (the process proof bounds it). The part
 shapes are those of the existing OpenCode conversation tests; no real OpenCode session was captured for this overlay.
 
+### Gemini CLI sub-agents
+
+The snapshot replays the session file (`$GEMINI_CLI_HOME/.gemini/tmp/<project>/chats/session-<time>-<first 8 characters of the
+session id>.jsonl`, found by that suffix and accepted only when its first record names the session) and counts the
+`invoke_agent` calls launched in the last 24 hours that are still `validating`, `scheduled` or `executing` as `agents`. It
+overlays `working` with that `background` on a `done` row, under the same rules as Codex: only while the row's `liveProcess`
+proof holds, and a launch older than 24 hours is not believed. A background shell (`run_shell_command` with `is_background`) is
+not counted: Gemini records its launch as a finished call and nothing when it ends, so the launch would keep the row working
+for as long as the process lived. The call shapes are those of the existing Gemini conversation tests; no real Gemini CLI
+session with a running sub-agent was captured.
+
 Other agents keep the state their hooks reported. Vendors move from "not established" to "provable" only
 with a recorded session or a pinned writer source, never by inference.
 
@@ -130,7 +141,7 @@ with a recorded session or a pinned writer source, never by inference.
   (the `procStart` of each matched `/proc/<pid>/stat`), three idle sessions holding monitors reading
   `shell` while their last `turn_duration` carried no pending agent, and the `turn_duration` counts across
   250 recorded conversations (agents up to 15, workflows up to 26).
-- The snapshot behaviour of the Claude Code evidence is [#2958](https://github.com/mihazs/lazysh/issues/2958); the other agents are [#2961](https://github.com/mihazs/lazysh/issues/2961); of those only Codex sub-agents, Grok Build sub-agents and background commands, and OpenCode background tasks are read so far, and the rest report the hook state as before.
+- The snapshot behaviour of the Claude Code evidence is [#2958](https://github.com/mihazs/lazysh/issues/2958); the other agents are [#2961](https://github.com/mihazs/lazysh/issues/2961); of those only Codex sub-agents, Grok Build sub-agents and background commands, OpenCode background tasks and Gemini CLI sub-agents are read so far, and the rest report the hook state as before.
 - The footer of one live session (`4 shells, 4 monitors`) against its own files: the main file held 1 shell and 1 monitor,
   two sub-agents held 1 shell and 3 monitors that nothing had ended, and the Agent view showed `1 shell`, `1 monitor`;
   with sub-agent tasks and attachment notices read it is 2 shells and 4 monitors. Two more `waiting on 1 shell` rows of

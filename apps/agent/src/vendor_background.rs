@@ -1,7 +1,8 @@
 //! A turn that ended is not a session that finished when a sub-agent or background command it launched still runs (#2961).
 //! The hooks say nothing about it, so the snapshot counts the open items of the agent's own record and overlays `working`
 //! on a row the hooks left `done`. Codex reads its rollout's `SubAgentActivity` items, Grok Build its `updates.jsonl`
-//! `subagent_*` and `task_*` records, OpenCode the `task` tool parts of its database.
+//! `subagent_*` and `task_*` records, OpenCode the `task` tool parts of its database, Gemini CLI the `invoke_agent` calls of
+//! its session file.
 //!
 //! Records alone would pin a row whose agent died with a task open, so a row counts only while its hook-time process still
 //! revalidates (`correlate::annotate_snapshot` set `live_process`), and a task launched longer ago than the bound is not
@@ -11,7 +12,10 @@ use crate::{
     agent_models::{codex::rollout, config_dir},
     background::Background,
     rejected_dialog::read_tail,
-    transcript::{codex_running_agents, grok_running_tasks, grok_updates, opencode_running_tasks},
+    transcript::{
+        codex_running_agents, gemini_running_agents, grok_running_tasks, grok_updates,
+        opencode_running_tasks,
+    },
     SessionState, Snapshot,
 };
 use chrono::{DateTime, Duration, Utc};
@@ -46,6 +50,12 @@ pub fn annotate(snapshot: &mut Snapshot, now: DateTime<Utc>) {
     overlay(snapshot, "OpenCode", |session| {
         Some(Background {
             agents: count(opencode_running_tasks(session, since)?),
+            ..Background::default()
+        })
+    });
+    overlay(snapshot, "Gemini CLI", |session| {
+        Some(Background {
+            agents: count(gemini_running_agents(session, since)?),
             ..Background::default()
         })
     });
