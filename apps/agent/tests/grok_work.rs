@@ -316,3 +316,51 @@ fn an_edit_is_the_diff_card_only_when_it_completed_as_exactly_one_diff() {
         "a failed edit keeps its recorded error"
     );
 }
+
+#[test]
+fn a_completed_edit_without_a_diff_is_the_edit_card_when_its_input_names_the_change() {
+    let name_of = |kind: &str, status: &str, input: Value| {
+        let page = read(&[
+            acp(
+                "tool_call",
+                json!({"toolCallId":"e","title":"Edit `a.rs`","kind":kind,"rawInput":input,"status":"pending"}),
+            ),
+            acp(
+                "tool_call_update",
+                json!({"toolCallId":"e","status":status,"content":[{"type":"content","content":{"type":"text","text":"Edited a.rs"}}]}),
+            ),
+        ]);
+        let blocks = tool_blocks(&page);
+        (blocks[0]["name"].as_str().unwrap().to_owned(), blocks.len())
+    };
+    let replaced = json!({"file_path":"a.rs","old_string":"x","new_string":"y"});
+    assert_eq!(
+        name_of("edit", "completed", replaced.clone()),
+        ("edit".into(), 2),
+        "the recorded output stays"
+    );
+    assert_eq!(
+        name_of(
+            "edit",
+            "completed",
+            json!({"file_path":"a.rs","content":"x"})
+        )
+        .0,
+        "edit"
+    );
+    for (kind, status, input) in [
+        ("edit", "failed", replaced.clone()),
+        (
+            "edit",
+            "completed",
+            json!({"file_path":"a.rs","old_string":"x"}),
+        ),
+        ("read", "completed", replaced),
+    ] {
+        assert_eq!(
+            name_of(kind, status, input).0,
+            "Edit `a.rs`",
+            "{kind} {status}"
+        );
+    }
+}
