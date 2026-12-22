@@ -3460,7 +3460,7 @@ export const english = {
   gestureTourSideTitle: "Swipe in from the left edge",
   gestureTourSideBody: "Drag from the left edge toward the middle to open the side menu: a full-screen page over the terminal with your session switcher, the Agents, Workspaces and Connections tabs, and the tools and settings. Swipe it back to the left, press Back or use its close button to close it. The terminal keeps its size.",
   gestureTourBottomTitle: "Swipe up from the bottom edge",
-  gestureTourBottomBody: "Drag up from the bottom edge, where the small bar sits, to open the bottom menu: show or hide the composer, the toolbar and the keyboard. Swipe down on the menu, tap outside it or press Back to close it. The terminal keeps its size.",
+  gestureTourBottomBody: "Drag up from the bottom edge to open the bottom menu: show or hide the composer, the toolbar and the keyboard. Swipe down on the menu, tap outside it or press Back to close it. The terminal keeps its size.",
   gestureTourViewTitle: "Swipe in from the right edge",
   gestureTourViewBody: "Drag from the right edge toward the middle to switch from the terminal to the Agent view of a remote session. In the Agent view, swipe right to come back to the terminal.",
   gestureTourTypingTitle: "No swipes while you type",
