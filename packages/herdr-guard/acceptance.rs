@@ -791,12 +791,27 @@ impl Peer {
         Fixture::answer(pending)
     }
 
+    fn guarded_input(
+        &mut self,
+        fixture: &Fixture,
+        session: &str,
+        binding: &Value,
+        operation: u64,
+        input: Value,
+    ) -> Value {
+        self.send_guarded(fixture, session, answer(binding, operation, input))
+    }
+
     fn commit(&mut self, challenge: &Value) {
         self.control(
             "lazysh.guard.commit.v1",
             json!({"boot":challenge["boot"],"challenge":challenge["nonce"],"accepted":true}),
         );
     }
+}
+
+fn wait_owned_agent_generation(fixture: &Fixture) {
+    wait_replacement(&fixture.base.join("left/guard-generation"));
 }
 
 fn wait_bytes(fixture: &Fixture, session: &str, expected: &[u8]) {
