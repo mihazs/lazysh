@@ -361,8 +361,9 @@ original-process identity that stock Herdr cannot offer.
 
 ## Plain session PTY proof
 
-Status: the proof exists; nothing writes to a plain session's PTY yet, so the Agent view composer there stays on **Stage in
-terminal** ([#1422](https://github.com/mihazs/lazysh/issues/1422), slice b).
+Status: the proof exists and a local session has a guarded writer (`pty_agent_input`, slice c, local only); no SSH, Mosh or ET
+writer exists and the Agent view does not call either command yet, so the composer on a plain session stays on **Stage in
+terminal** ([#1422](https://github.com/mihazs/lazysh/issues/1422), slices b and c).
 
 A plain SSH shell and a local session have no multiplexer pane, so the session's own PTY is the only place input can go, and
 it reaches the agent only while the agent's process group is that PTY's foreground group. The `pty_foreground_proof` command
@@ -379,9 +380,21 @@ takes the session id and the `paneTty` the companion recorded for the agent (`de
    at a shell would run as a command.
 
 Linux hosts and Linux local sessions only: macOS and Windows (ConPTY) sessions have no `/proc` and refuse. The proof reads and
-grants nothing. The writer that follows proves again right before each write, and the check and the write are two calls, so a
-foreground change between them (the agent exits and the shell takes the terminal back) is a window no check can close; a
-write that lands there is typed at the shell. The Linux experiment behind this is recorded on #1422 (2026-12-03).
+grants nothing. A writer proves again right before each write, and the check and the write are two calls, so a foreground change
+between them (the agent exits and the shell takes the terminal back) is a window no check can close; a write that lands there is
+typed at the shell. The Linux experiment behind this is recorded on #1422 (2026-12-03).
+
+### Local session writer
+
+`pty_agent_input(sessionId, agent, text, submit)` takes the same `paneTty` record. The session's own PTY writer thread (the one
+that writes to the PTY master) carries the record with the bytes and re-proves it from `/proc` immediately before every
+write, so the proof is not separated from the write by the input queue, and the answer `{delivered, partial, reason}` is sent
+when the bytes are in the PTY master rather than when they were queued. `text` (non-empty, at most 4096 bytes, no control character
+but newline and tab) goes in as one bracketed paste, then Enter when `submit`; a refusal stops the rest (`partial` is true when
+the paste went in and the Enter did not). A session that ends first answers `pty_input_uncertain` and nothing is resent. Remote
+sessions answer `pty_input_unsupported`: SSH, Mosh and ET need a writer on the connection that does the same, which is the next
+slice. What stays open is the instant between the last check and the kernel handing the bytes to whatever group is then in
+the foreground; the writer narrows it to one `/proc` read and a `write`, it does not close it.
 
 ## Packaged Android guarded Herdr acceptance
 
