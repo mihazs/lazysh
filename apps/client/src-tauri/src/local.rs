@@ -954,17 +954,25 @@ mod desktop {
         rows: u32,
         events: Channel<SshEvent>,
     ) -> Result<Connected, String> {
+        let target = target.filter(|id| *id != DEFAULT_TARGET);
+        if attach.is_some() && target.is_some_and(|id| !id.starts_with("wsl:")) {
+            return Err(
+                "Multiplexer sessions attach in a WSL distribution or on this device's own shell"
+                    .into(),
+            );
+        }
+        let found = match target {
+            Some(id) => Some(targets::resolve(id).await?),
+            None => None,
+        };
+        let wsl = found.as_ref().and_then(targets::Found::wsl);
         let Some(entry) = attach else {
-            let found = match target.filter(|id| *id != DEFAULT_TARGET) {
-                Some(id) => Some(targets::resolve(id).await?),
-                None => None,
-            };
             let command = match &found {
                 None => shell_command(directory)?,
                 Some(found) => target_command(found, directory)?,
             };
             let connected = start_with_access(state, creation, command, cols, rows, events).await?;
-            if let Some(wsl) = found.and_then(|found| found.wsl()) {
+            if let Some(wsl) = wsl {
                 // Before the renderer can adopt the session, so its host tools run in the distribution.
                 let _ = state.0.session(&connected.session_id)?.wsl.set(wsl);
             }
@@ -973,19 +981,34 @@ mod desktop {
         if directory.is_some() {
             return Err("Choose a folder or a multiplexer session, not both".into());
         }
-        if target.is_some_and(|id| id != DEFAULT_TARGET) {
-            return Err("Multiplexer sessions attach on this device's own shell".into());
-        }
+        attach_session(state, creation, entry, wsl, cols, rows, events).await
+    }
+    /// Attaches `entry` on this device's own shell, or inside `wsl`.
+    pub(super) async fn attach_session(
+        state: &LocalState,
+        creation: AccessLease,
+        entry: crate::multiplexer::Entry,
+        wsl: Option<Wsl>,
+        cols: u32,
+        rows: u32,
+        events: Channel<SshEvent>,
+    ) -> Result<Connected, String> {
         #[cfg_attr(not(test), allow(unused_mut))]
-        let mut command = attach_command(
-            &entry,
-            crate::host::login_path().await.cloned(),
-            crate::local::home_dir(),
-        )?;
+        let mut command = match &wsl {
+            Some(wsl) => wsl_attach_command(wsl, &entry)?,
+            None => attach_command(
+                &entry,
+                crate::host::login_path().await.cloned(),
+                crate::local::home_dir(),
+            )?,
+        };
         // No terminal exists yet; the sender stays open so the check is not cancelled.
         let (_open, cancel) = watch::channel(false);
         entry
-            .prepare_local(&crate::host::Host::device(state, cancel), &creation)
+            .prepare_local(
+                &crate::host::Host::device(state, cancel, wsl.clone()),
+                &creation,
+            )
             .await
             .map_err(|error| error.message().to_owned())?;
         // As over SSH, a Herdr that does not positively admit the guard stays an ordinary attach.
@@ -993,11 +1016,18 @@ mod desktop {
             #[cfg(test)]
             env: state.test_env(),
         };
-        let guarded = matches!(entry.kind, crate::multiplexer::MultiplexerKind::Herdr) && {
-            let (_open, mut cancel) = watch::channel(false);
-            crate::herdr_guard::available_local(guard.clone(), &entry.name, &creation, &mut cancel)
+        // A distribution's Herdr is attached ordinarily: the guard's private first frame is read on this device.
+        let guarded =
+            wsl.is_none() && matches!(entry.kind, crate::multiplexer::MultiplexerKind::Herdr) && {
+                let (_open, mut cancel) = watch::channel(false);
+                crate::herdr_guard::available_local(
+                    guard.clone(),
+                    &entry.name,
+                    &creation,
+                    &mut cancel,
+                )
                 .await
-        };
+            };
         creation.check()?;
         if guarded {
             command.arg(crate::herdr_guard::GUARDED_ATTACH);
@@ -1019,6 +1049,11 @@ mod desktop {
             guarded.then_some(ticket),
         )
         .await?;
+        if let Some(wsl) = wsl {
+            // Navigation needs the tmux client's PID and tty on this device; the distribution's are not.
+            let _ = state.0.session(&connected.session_id)?.wsl.set(wsl);
+            return Ok(connected);
+        }
         if guarded {
             // A failed or uncertain private start closes this terminal; it never falls back
             // to an ordinary attach.
@@ -1105,6 +1140,17 @@ mod desktop {
         if let Some(home) = home {
             command.cwd(home);
         }
+        Ok(command)
+    }
+    /// The PTY command that attaches `entry` inside `wsl`: `wsl.exe` runs the typed argv in the distribution.
+    fn wsl_attach_command(
+        wsl: &Wsl,
+        entry: &crate::multiplexer::Entry,
+    ) -> Result<CommandBuilder, String> {
+        let argv = entry.argv().map_err(|error| error.message().to_owned())?;
+        let mut words = wsl.argv(&[("TERM", "xterm-256color")], &argv).into_iter();
+        let mut command = CommandBuilder::new(words.next().unwrap_or_default());
+        command.args(words);
         Ok(command)
     }
     fn target_command(

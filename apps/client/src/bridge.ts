@@ -234,9 +234,9 @@ export const api = {
   attachDefaultMultiplexer: (sessionId:string,target:NonNullable<Host['defaultMultiplexer']>&{tmuxServer?:string},onEvent:(event:SshEvent)=>void) =>
     createRemoteSession('attach_multiplexer',{sessionId,...target,createIfMissing:true,cols:100,rows:30},onEvent),
   /** `reattach` (reconnect and restore) never creates the session: Zellij fails when it is gone instead of starting an empty one. */
-  attachMultiplexer: (sessionId: string, kind: MultiplexerKind, name: string, onEvent: (event: SshEvent) => void, reattach=false, tmuxServer?: string) => {
-    // A local session attaches on this device's own shell, so the entry rides on a new `local_connect`.
-    if(sessionId.startsWith('local:'))return api.connectLocal(onEvent,undefined,undefined,{kind,name,...(tmuxServer===undefined?{}:{tmuxServer}),...(reattach?{createIfMissing:false}:{})});
+  attachMultiplexer: (sessionId: string, kind: MultiplexerKind, name: string, onEvent: (event: SshEvent) => void, reattach=false, tmuxServer?: string, localTarget?: string) => {
+    // A local session attaches on its own target's shell, so the entry rides on a new `local_connect`.
+    if(sessionId.startsWith('local:'))return api.connectLocal(onEvent,undefined,localTarget,{kind,name,...(tmuxServer===undefined?{}:{tmuxServer}),...(reattach?{createIfMissing:false}:{})});
     return createRemoteSession('attach_multiplexer', { sessionId, kind, name, ...(tmuxServer === undefined ? {} : {tmuxServer}), cols: 100, rows: 30, ...(reattach ? {createIfMissing:false} : {}) },onEvent);
   },
   /** A new terminal on the same connection that runs a launched agent in its folder; native builds the command from the validated request. */
@@ -323,8 +323,9 @@ export const api = {
     name: string,
     onEvent: (event: SshEvent) => void,
     tmuxServer?: string,
+    localTarget?: string,
   ) => {
-    if(sessionId.startsWith('local:'))return api.connectLocal(onEvent,undefined,undefined,{kind:'tmux',name,...(tmuxServer===undefined?{}:{tmuxServer})});
+    if(sessionId.startsWith('local:'))return api.connectLocal(onEvent,undefined,localTarget,{kind:'tmux',name,...(tmuxServer===undefined?{}:{tmuxServer})});
     return createRemoteSession("attach_tmux", {
       ...(tmuxServer === undefined ? {} : {tmuxServer}),
       sessionId,
