@@ -8,6 +8,12 @@
 //! and the proof and a later write are two calls, so a foreground change between them stays a window (see
 //! `docs/chat-terminal-input.md`).
 //!
+//! `pty_agent_input` is the first writer, for a local session: the session's PTY writer thread itself proves the same
+//! thing from `/proc` right before every write to the PTY master, so the write is delivery to the master (not queue
+//! admission) and the foreground check and the write run back to back on that thread. What stays open is the window
+//! between that check and the kernel handing the bytes to the group that is foreground then. SSH, Mosh and ET sessions
+//! have no such writer yet and refuse.
+//!
 //! The session's terminal is read from the PTY master for a local session. For SSH it is the one terminal the processes of
 //! the session's own connection hold, and more than one (or none) is an ambiguity that refuses. A Mosh or ET session runs
 //! its shell on another connection, so it names no terminal and refuses.
@@ -16,11 +22,13 @@ use crate::{
     host::{Cmd, Host},
     local::LocalState,
     ssh::{AccessResult, AppState, Result, SshError},
+    terminal_input::InputSequence,
 };
 use lazysh_common::tty_device as device;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tauri::State;
+use tokio::sync::oneshot;
 
 /// The terminal the agent owns, as the companion recorded it (`paneTty` in the companion report).
 #[derive(Clone, Deserialize)]
@@ -85,6 +93,42 @@ fn parse_stat(text: &str) -> Option<Stat> {
         device: device(fields.get(4)?.parse().ok()?),
         foreground: fields.get(5)?.parse().ok()?,
     })
+}
+
+/// The writer's own copy of the proof: it reads the group leader from the host it runs on, right before a write.
+pub(crate) struct Guard {
+    agent: AgentTty,
+    answer: oneshot::Sender<Delivery>,
+}
+
+/// What became of a guarded write, as the writer saw it.
+#[derive(Serialize)]
+pub struct Delivery {
+    delivered: bool,
+    /// Some bytes reached the PTY before the proof failed (a paste whose Enter was refused).
+    partial: bool,
+    reason: Option<Refusal>,
+}
+
+impl Guard {
+    pub(crate) fn new(agent: AgentTty) -> (Self, oneshot::Receiver<Delivery>) {
+        let (answer, receiver) = oneshot::channel();
+        (Self { agent, answer }, receiver)
+    }
+    pub(crate) fn check(&self, session: Option<&str>) -> std::result::Result<(), Refusal> {
+        let leader = std::fs::read_to_string(format!("/proc/{}/stat", self.agent.pgrp)).ok();
+        prove(session, &self.agent, leader.as_deref())
+    }
+    /// Reports a refusal, or a write that went all the way; a write cut short by the session ending reports nothing.
+    pub(crate) fn finish(self, refusal: Option<Refusal>, written: bool, complete: bool) {
+        if refusal.is_some() || complete {
+            let _ = self.answer.send(Delivery {
+                delivered: refusal.is_none(),
+                partial: refusal.is_some() && written,
+                reason: refusal,
+            });
+        }
+    }
 }
 
 /// Decides from the session's terminal and the group leader's stat, nothing else: a missing piece refuses.
@@ -215,6 +259,74 @@ pub async fn pty_foreground_proof(
             })
         })
         .await
+}
+
+/// A prompt as a bracketed paste, then Enter when `submit`: a paste keeps its newlines text, and no other escape may ride in it.
+fn paste_steps(text: &str, submit: bool) -> Option<Vec<String>> {
+    if text.is_empty()
+        || text.len() > crate::tmux_jump::chat::SEND_MAX
+        || text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return None;
+    }
+    let mut steps = vec![format!("\x1b[200~{text}\x1b[201~")];
+    steps.extend(submit.then(|| "\r".to_owned()));
+    Some(steps)
+}
+
+/// Types `text` into the agent of a local session, only while the session's own writer proves the agent is the foreground
+/// group of the session's terminal. It answers `delivered` once the bytes are in the PTY, or the refusal that stopped them.
+#[tauri::command]
+pub async fn pty_agent_input(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    agent: AgentTty,
+    text: String,
+    submit: bool,
+    access: AccessLease,
+) -> AccessResult<Delivery> {
+    access
+        .run(async {
+            let steps = paste_steps(&text, submit)
+                .filter(|_| agent.valid())
+                .and_then(|steps| InputSequence::parse(String::new(), Some(steps)).ok())
+                .ok_or_else(|| {
+                    SshError::new("pty_input_invalid", "Unsupported terminal input or record")
+                })?;
+            match Host::resolve(&state, &local, &session_id, &access).await? {
+                #[cfg(desktop)]
+                Host::Local(_) => {
+                    let answer =
+                        crate::local::write_guarded(&local, &session_id, steps, agent, &access)
+                            .map_err(|error| SshError::new("disconnected", error))?;
+                    answer.await.map_err(|_| {
+                        SshError::new(
+                            "pty_input_uncertain",
+                            "The terminal ended before the input was confirmed; it was not resent",
+                        )
+                    })
+                }
+                Host::Remote(_) => Err(SshError::new(
+                    "pty_input_unsupported",
+                    "Only a local session has a PTY writer that proves the agent owns the terminal",
+                )),
+            }
+        })
+        .await
+}
+
+/// The record the companion would make for the live group `pid` leads, started `later` ticks later than it was.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn live_agent(pid: u32, later: u64) -> AgentTty {
+    let stat = parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap()).unwrap();
+    AgentTty {
+        device: stat.device.unwrap(),
+        pgrp: pid,
+        start: stat.start + later,
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -454,5 +566,18 @@ mod tests {
         unsafe { libc::kill(job as i32, libc::SIGKILL) };
         real.child.kill().unwrap();
         real.child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_prompt_is_one_bracketed_paste_and_nothing_else_may_ride_in_it() {
+        assert_eq!(
+            paste_steps("a\n\tb", true).unwrap(),
+            ["\x1b[200~a\n\tb\x1b[201~", "\r"]
+        );
+        assert_eq!(paste_steps("draft", false).unwrap().len(), 1);
+        for bad in ["", "x\x1b[201~\rrm", "bell\x07", "cr\r", "nul\0"] {
+            assert!(paste_steps(bad, true).is_none(), "{bad:?}");
+        }
+        assert!(paste_steps(&"x".repeat(crate::tmux_jump::chat::SEND_MAX + 1), true).is_none());
     }
 }
