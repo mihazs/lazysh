@@ -1,5 +1,5 @@
 ---
-"@lazysh/agent": patch
+"@lazysh/agent": minor
 ---
 
 feat(agent): show a Grok Build edit that records no diff as a file card
