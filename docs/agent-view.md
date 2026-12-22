@@ -454,6 +454,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   (`StrReplace`, `Write`, `Delete`), Amp (`edit_file`, `create_file`), Droid (`Edit`, `Create`) and Kimi (`WriteFile`,
   `StrReplaceFile`) record, from the texts in their input; a `Delete` shows a deleted card without lines. These names and
   inputs are read from each tool's documented shape, not yet checked against a recorded session of every agent.
+  A completed Grok Build edit that records no diff, but whose input has `file_path` with `old_string` and `new_string` (or `content`), is
+  drawn the same way and keeps its recorded output; without that input it stays a tool card.
   A file card whose path is absolute (or relative to the agent's absolute working folder, which the view takes from the
   conversation's folder, with `.` and `..` resolved) and not deleted has an
   **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file. Every card
