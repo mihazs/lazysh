@@ -345,6 +345,18 @@ fn edit_input(update: &Value) -> Value {
     }
 }
 
+/// A completed `edit` call that carries no diff but whose own input names the file and what it changed
+/// (`old_string` and `new_string`, or `content`): the shared edit card reads that input, and the recorded output stays.
+fn raw_edit(state: &Value) -> bool {
+    let input: Value =
+        serde_json::from_str(state["rawInput"].as_str().unwrap_or_default()).unwrap_or_default();
+    let text = |key: &str| input[key].is_string();
+    state["kind"] == "edit"
+        && state["status"] == "completed"
+        && text("file_path")
+        && (text("old_string") && text("new_string") || text("content"))
+}
+
 fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
     let mut messages: Vec<Value> = Vec::new();
     let mut tools: HashMap<String, (usize, Value)> = HashMap::new();
@@ -404,7 +416,10 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
                 "tool_use",
                 state["rawInput"].as_str().unwrap_or_default().into(),
                 Some(id.clone()),
-                Some(state["title"].as_str().ok_or(Error::InvalidEvent)?.into()),
+                Some(match raw_edit(&state) {
+                    true => "edit".into(),
+                    false => state["title"].as_str().ok_or(Error::InvalidEvent)?.into(),
+                }),
             ),
         };
         let mut output = state["content"]
