@@ -1014,6 +1014,11 @@ partial label, no Terminal handoff, no composer, growth read from the cursor, an
 (`e2e/agent-view.spec.ts`, phone 390×844 and desktop 1280×850). The state-only label is held by a Vitest case per unclaimed adapter (Pi, Cursor CLI, Amp: the label,
 no Terminal handoff, no composer, and no transcript, history or discovery read) and by `e2e/agent-view.spec.ts` ("an agent the view cannot read yet").
 
+Gemini CLI and Grok Build each have a mocked Playwright case (`e2e/agent-view.spec.ts`, phone and desktop) in which Terminal, Agent and Terminal
+keep the conversation, the unsent draft and the terminal's scrollback, the one confirmed send is the only input, and the view writes no byte of its own.
+Neither has a native Linux Terminal and Agent switch case yet: that needs a stand-in agent that writes Gemini's chat file or Grok Build's `updates.jsonl`
+and reports its hooks to the real companion ([#1125](https://github.com/mihazs/lazysh/issues/1125)).
+
 Grok Build is bound to its pane by evidence it reports itself: its hooks pass the session id and the path of the session's
 `updates.jsonl`, and the companion records them with the pane the hook ran in (`TMUX_PANE`). A report without a path
 (a session whose file is not written yet) binds nothing, and a sub-agent's own events are ignored. Nothing is guessed from a
