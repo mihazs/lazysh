@@ -250,3 +250,39 @@ test('keeps a long Claude draft native when the complete visible box cannot be v
   expect(await writes(page)).toEqual([]);
   await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
 });
+
+const switcher=(page:Page)=>page.getByRole('group',{name:'Session view',exact:true});
+
+test('keeps the composer and the box in step across a switch to the Terminal view and back, writing nothing more',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:'hello wor'});
+  const field=composer(agent);
+  await expect(field).toHaveValue('hello wor');
+  await field.fill('hello world');
+  await expect.poll(()=>box(page)).toBe('hello world');
+  const before=await writes(page);
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
+  await expect(page.locator('.terminal-pane:visible .xterm-rows')).toContainText('hello world');
+  // Typed in the terminal while the Agent view is hidden: the switch back takes it into the composer.
+  await page.evaluate(()=>window.agentViewDesign.typeInTerminal('hello there'));
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  await expect(field).toHaveValue('hello there');
+  await page.waitForTimeout(1500);
+  expect(await box(page)).toBe('hello there');
+  expect(await writes(page)).toEqual(before);
+});
+
+test('writes the composer text into the box while the terminal is shown beside it in the Both layout',async({page},testInfo)=>{
+  test.skip(testInfo.project.name==='phone','Phone width never offers Both.');
+  await page.setViewportSize({width:1700,height:900});
+  const agent=await openAgentView(page,{messages:[],box:'hello wor'});
+  await switcher(page).getByRole('button',{name:'Both',exact:true}).click();
+  const field=composer(agent);
+  await expect(field).toHaveValue('hello wor');
+  await field.pressSequentially('ld');
+  await expect.poll(()=>box(page)).toBe('hello world');
+  await expect(page.locator('.terminal-pane:visible .xterm-rows')).toContainText('hello world');
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  // Typing in the terminal side is taken into the composer.
+  await page.evaluate(()=>window.agentViewDesign.typeInTerminal('hello there'));
+  await expect(field).toHaveValue('hello there');
+});
