@@ -1,11 +1,28 @@
 use super::{block, content, string};
 use serde_json::{json, Value};
 
+/// Copilot record types, and prefixes of them, that are bookkeeping: they stay hidden instead of showing as `unmapped`.
+const COPILOT_QUIET: [&str; 9] = [
+    "session.",
+    "hook.",
+    "subagent.",
+    "system.",
+    "skill.",
+    "assistant.turn_",
+    "assistant.usage",
+    "assistant.intent",
+    "tool.",
+];
+/// Notices the `session.` prefix would otherwise hide.
+const COPILOT_NOTICES: [&str; 3] = ["session.error", "session.warning", "session.info"];
+
+static NULL: Value = Value::Null;
+
 pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
     if record["ephemeral"] == true {
         return None;
     }
-    let data = record.get("data")?;
+    let data = record.get("data").unwrap_or(&NULL);
     if data["parentToolCallId"]
         .as_str()
         .is_some_and(|id| !id.is_empty())
@@ -62,7 +79,7 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
                 vec![block("tool_result", text, string(data, "toolCallId"), None)],
             )
         }
-        _ => return None,
+        kind => return copilot_unmapped(record, kind, offset),
     };
     let mut message = json!({"id":string(record,"id").unwrap_or_else(||format!("record-{offset}")),"role":role,"blocks":blocks});
     if let Some(timestamp) = string(record, "timestamp") {
@@ -77,6 +94,21 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
         }
     }
     Some(message)
+}
+
+/// A record of a type neither mapped nor bookkeeping: a label-only line, its payload stays private.
+fn copilot_unmapped(record: &Value, kind: &str, offset: u64) -> Option<Value> {
+    let quiet = COPILOT_QUIET.iter().any(|quiet| kind.starts_with(quiet))
+        && !COPILOT_NOTICES.contains(&kind);
+    let label: String = kind.chars().filter(|c| !c.is_control()).collect();
+    (!quiet && !label.trim().is_empty()).then(|| {
+        super::events::unmapped_message(
+            &string(record, "id").unwrap_or_else(|| format!("record-{offset}")),
+            &label,
+            "",
+            &record["timestamp"],
+        )
+    })
 }
 
 pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {

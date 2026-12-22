@@ -42,6 +42,50 @@ fn copilot_persisted_events_skip_deltas_hidden_context_and_subagents() {
 }
 
 #[test]
+fn copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    records(
+        &path,
+        &[
+            json!({"type":"session.model_change","data":{"newModel":"BOOKKEEPING"}}),
+            json!({"type":"assistant.turn_start","data":{"turnId":"BOOKKEEPING"}}),
+            json!({"type":"tool.execution_progress","data":{"progressMessage":"BOOKKEEPING"}}),
+            json!({"id":"warn","timestamp":"2026-10-24T20:00:00Z","type":"session.warning","data":{"message":"PRIVATE"}}),
+            json!({"id":"new","type":"mcp.server_status","data":{"name":"PRIVATE"}}),
+            json!({"type":"mcp.child","data":{"parentToolCallId":"task1","name":"OTHER-AGENT"}}),
+            json!({"id":"bare","type":"abort"}),
+            json!({"id":"delta","ephemeral":true,"type":"future.delta","data":{"text":"DUPLICATE"}}),
+        ],
+    );
+    let page = read_page(&path, TranscriptAgent::Copilot, 0, 50).unwrap();
+    let lines: Vec<_> = page
+        .messages
+        .iter()
+        .map(|m| {
+            (
+                m["role"].as_str().unwrap(),
+                m["event"]["kind"].as_str().unwrap(),
+                m["event"]["text"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("event", "unmapped", "session.warning"),
+            ("event", "unmapped", "mcp.server_status"),
+            ("event", "unmapped", "abort"),
+        ]
+    );
+    assert_eq!(page.messages[0]["timestamp"], "2026-10-24T20:00:00Z");
+    let output = serde_json::to_string(&page).unwrap();
+    for secret in ["BOOKKEEPING", "PRIVATE", "OTHER-AGENT", "DUPLICATE"] {
+        assert!(!output.contains(secret));
+    }
+}
+
+#[test]
 fn qoder_ide_documented_message_and_tool_shapes_preserve_identity() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("qoder.jsonl");
