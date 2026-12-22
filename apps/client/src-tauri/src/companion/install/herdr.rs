@@ -279,6 +279,7 @@ mod tests {
         format!("{{\"schemaVersion\":1,\"action\":\"install\",\"outcome\":\"{outcome}\"{extra}}}\n")
     }
     /// The probe as the host runs it, with `bin` leading the PATH and `home` as HOME.
+    #[cfg(unix)]
     fn probed(home: &std::path::Path) -> String {
         let unix = resolve::Unix {
             os: "linux",
@@ -299,6 +300,7 @@ mod tests {
             .unwrap();
         String::from_utf8(output.stdout).unwrap()
     }
+    #[cfg(unix)]
     #[test]
     fn only_an_executable_herdr_on_the_path_or_the_managed_file_counts_as_present() {
         use std::os::unix::fs::PermissionsExt;
