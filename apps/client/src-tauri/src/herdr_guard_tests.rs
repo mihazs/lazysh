@@ -495,6 +495,7 @@ fn fixture_codex_recovery(source: Source, local: Local, next: u32) -> Control {
             next,
             confirmed: true,
             prompt: None,
+            fresh_spent: false,
         }),
     }
 }
@@ -534,6 +535,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
             next: 1,
             confirmed: true,
             prompt: None,
+            fresh_spent: false,
         }),
     };
     assert!(!control.affects_binding(&Action::Observe {}));
@@ -1252,6 +1254,123 @@ esac"#
                     ]
                 );
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fresh_codex_first_prompt_keeps_its_binding_spent_until_the_rejected_editor_is_cleared(
+    ) {
+        let lease = crate::app_lock::AccessState::disabled()
+            .lease(None)
+            .unwrap();
+        let digest = format!("{:x}", Sha256::digest(b"first"));
+        let herdr = FakeHerdr::new(&format!(
+            r#"body=$(cat)
+printf '%s\n' "$body" >> "$LOG/calls"
+case "$body" in
+    *commit_prompt*) printf '{{"id":"guard","result":{{"type":"guard_prompt_committed","prompt_sha256":"{digest}"}}}}' ;;
+    *'"phase":"start"'*) printf '{{"id":"guard","result":{{"type":"guard_rejected_codex_recovery","progress":"pending"}}}}' ;;
+    *'"phase":"clear"'*) printf '{{"id":"guard","result":{{"type":"guard_rejected_codex_recovery","progress":"ended"}}}}' ;;
+    *'"phase":"verify"'*) printf '{{"id":"guard","result":{{"type":"guard_rejected_codex_recovery","progress":"cleared"}}}}' ;;
+    *lazysh.guard.release*) printf '{{"id":"guard","result":{{"type":"ok"}}}}' ;;
+    *) exit 1 ;;
+esac"#
+        ));
+        let source: Source = serde_json::from_value(fresh_source("codex", json!({}))).unwrap();
+        let editor = || Input::DiscardRejectedCodex {
+            seen: vec![
+                "refusal".into(),
+                "› [Pasted Content 1100000 chars]".into(),
+                "  gpt-5.4 · /owned".into(),
+            ],
+            provided: 1_100_000,
+            x: 2,
+            y: 1,
+            width: 73,
+        };
+        let (_open, mut cancel) = watch::channel(false);
+        for recoverable in [false, true] {
+            let mut control = fixture_codex_recovery(source.clone(), herdr.local(), 5);
+            control.discard_rejected_codex = recoverable;
+            let bound = control.bound.as_mut().unwrap();
+            bound.prompt = Some(PromptTransfer {
+                digest: Sha256::new().chain_update(b"first"),
+                sealed: Some(digest.clone()),
+            });
+            let token = bound.token.clone();
+            let input = |operation, input| Action::Input {
+                receipt: token.clone(),
+                source: source.clone(),
+                operation,
+                input,
+            };
+            // Before the first commit, nothing of the launch is recoverable.
+            assert!(!control.supports_input(&editor()));
+            let commit = input(
+                5,
+                Input::CommitPrompt {
+                    seen: vec!["top".into(), "editor".into(), "footer".into()],
+                },
+            );
+            let committed = control.action(commit, &lease, &mut cancel, &mut None).await;
+            assert!(
+                matches!(&committed, Ok(Reply::Delivered { prompt_sha256: Some(sent), .. }) if *sent == digest),
+                "{:?}",
+                committed.as_ref().err()
+            );
+            if !recoverable {
+                assert!(
+                    control.bound.is_none(),
+                    "a guard without recovery releases the spent launch"
+                );
+                continue;
+            }
+            let bound = control.bound.as_ref().unwrap();
+            assert!(bound.fresh_spent && bound.token == token);
+            let stage = Input::StagePrompt {
+                text: "second".into(),
+                start: true,
+                last: true,
+            };
+            assert!(!control.supports_input(&stage));
+            assert!(!control.supports_input(&Input::pick_for_test(0, true)));
+            assert!(matches!(
+                control
+                    .action(input(6, stage), &lease, &mut cancel, &mut None)
+                    .await,
+                Err(Fault::Invalid)
+            ));
+            assert!(control.supports_input(&editor()));
+            let before = std::fs::read_to_string(herdr.at("calls"))
+                .unwrap()
+                .lines()
+                .count();
+            assert!(matches!(
+                control
+                    .action(input(6, editor()), &lease, &mut cancel, &mut None)
+                    .await,
+                Ok(Reply::Delivered {
+                    prompt_sha256: None,
+                    ..
+                })
+            ));
+            assert!(
+                control.bound.is_none(),
+                "the cleared first-prompt binding is released"
+            );
+            let calls = std::fs::read_to_string(herdr.at("calls")).unwrap();
+            let phases: Vec<_> = calls
+                .lines()
+                .skip(before)
+                .map(|line| {
+                    let call: serde_json::Value = serde_json::from_str(line).unwrap();
+                    call["params"]["input"]["phase"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| call["method"].as_str().unwrap().to_owned())
+                })
+                .collect();
+            assert_eq!(phases, ["start", "clear", "verify", "lazysh.guard.release"]);
         }
     }
 

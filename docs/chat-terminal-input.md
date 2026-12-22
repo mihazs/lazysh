@@ -98,6 +98,13 @@ draft and attachments stay in the composer, where the user can edit them before
 the next explicit Send. A changed screen, target, stale receipt or uncertain result
 keeps the draft held.
 
+A fresh managed Codex pane that has not reported a conversation has one first
+Send. When the host supports recovery, its binding stays spent after that commit:
+it takes no second stage and no dialog key, only this confirmed discard of the
+commit's own rejected editor, and is released once the editor is verified empty.
+Clearing never renews the first Send. A reload or reconnect keeps the draft held
+without the control; an older host releases the binding on the commit.
+
 Text containing LF or TAB instead uses native tmux `paste-buffer -p -r -d`,
 followed by one fixed CR outside any paste brackets. `-r` preserves LF; this
 differs intentionally from ordinary xterm paste's LF/CRLF-to-CR normalization.

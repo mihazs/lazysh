@@ -416,7 +416,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const recoveryTarget=JSON.stringify([submissionTarget,stored,runtime,shown,docked,holdSend,stream?.phase==='accepted'?stream.id:null]);
   const recoveryContext=useRef(recoveryTarget);recoveryContext.current=recoveryTarget;
   useEffect(()=>{setDiscardConfirmation(undefined);setClaudeConfirmation(undefined);},[recoveryTarget]);
-  const canDiscard=stream?.phase==='accepted'&&!!runtime&&streamRuntimeMatches(stream,runtime)&&stream.identity.serverInstance===runtime.serverInstance&&!!rejection&&!!control?.discardRejectedCodexInput&&!control.busy&&!holdSend&&discardAttempt!==stream.id;
+  const canDiscard=stream?.phase==='accepted'&&!!runtime&&streamRuntimeMatches(stream,runtime)&&stream.identity.serverInstance===runtime.serverInstance&&(!fresh||control?.freshCommitDigest===stream.sha256)&&!!rejection&&!!control?.discardRejectedCodexInput&&!control.busy&&!holdSend&&discardAttempt!==stream.id;
   function armDiscard(){
     if(canDiscard&&stream?.phase==='accepted'&&rejection)setDiscardConfirmation({target:recoveryTarget,id:stream.id,input:rejection});
   }
