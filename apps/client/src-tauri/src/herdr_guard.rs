@@ -1000,6 +1000,13 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
     if source.dialog_agent().is_some() && matches!(input, Input::Pick { space: true, .. }) {
         return Err(Fault::Invalid);
     }
+    if source.is_fresh()
+        && source.prompt_agent() == Some("codex")
+        && matches!(input, Input::DiscardRejectedCodex { .. })
+    {
+        // Only the spent binding of this managed actor recovers its own first prompt (see `supports_input`).
+        return input.validate().map_err(|_| Fault::Invalid);
+    }
     match input {
         Input::Pick { across: true, .. } if !source.has_status_tabs() => {
             return Err(Fault::Invalid);
@@ -1167,6 +1174,8 @@ struct Bound {
     next: u32,
     confirmed: bool,
     prompt: Option<PromptTransfer>,
+    /// A fresh Codex launch committed its one first prompt through this binding: only an explicit discard of its rejected editor remains.
+    fresh_spent: bool,
 }
 struct Control {
     startup: Startup,
@@ -1440,11 +1449,15 @@ impl Control {
     }
 
     fn supports_input(&self, input: &Input) -> bool {
+        let spent = self.bound.as_ref().is_some_and(|bound| bound.fresh_spent);
         if matches!(input, Input::DiscardRejectedCodex { .. }) {
-            return self
-                .bound
-                .as_ref()
-                .is_some_and(|bound| self.supports_rejected_codex(bound));
+            return self.bound.as_ref().is_some_and(|bound| {
+                self.supports_rejected_codex(bound) && (!bound.source.is_fresh() || spent)
+            });
+        }
+        // A spent first-prompt binding takes nothing else: no second stage, no dialog key.
+        if spent {
+            return false;
         }
         if input.prompt_stage() {
             return self.prompt_stream
@@ -1548,6 +1561,7 @@ impl Control {
                     next: 1,
                     confirmed: false,
                     prompt: None,
+                    fresh_spent: false,
                 })
             }
             _ => Err(Fault::Protocol),
@@ -1784,7 +1798,10 @@ impl Control {
                         bound.token == receipt && bound.source == source && bound.confirmed
                     })
                     .ok_or(Fault::Stale)?;
-                if !self.supports_rejected_codex(bound) || bound.prompt.is_some() {
+                if !self.supports_rejected_codex(bound)
+                    || bound.prompt.is_some()
+                    || bound.source.is_fresh() && !bound.fresh_spent
+                {
                     return Err(Fault::Invalid);
                 }
                 let digest = source_hash(&source)?;
@@ -2005,7 +2022,12 @@ impl Control {
                         .unwrap_or(Err(Fault::Uncertain))?;
                     bound.owner.check().map_err(|_| Fault::Stale)?;
                     let next_operation = bound.next;
+                    let spent = bound.fresh_spent.then(|| bound.token.clone());
                     self.bound = Some(bound);
+                    // The cleared first-prompt binding is finished; its launch's first Send stays spent in the renderer.
+                    if let Some(token) = spent {
+                        let _ = self.release_bound(Some(&token), cancel, reply).await;
+                    }
                     return Ok(Reply::Delivered {
                         next_operation,
                         staged_sha256: None,
@@ -2049,7 +2071,13 @@ impl Control {
                     .check()
                     .map_err(|_| committed_error(Fault::Stale))?;
                 let next_operation = bound.next;
-                let spent = (committing && bound.source.is_fresh()).then(|| bound.token.clone());
+                let first = committing && bound.source.is_fresh();
+                // A guard that can recover keeps the Codex binding as spent until its rejected editor is cleared.
+                let parked = first
+                    && self.discard_rejected_codex
+                    && bound.source.prompt_agent() == Some("codex");
+                bound.fresh_spent = parked;
+                let spent = (first && !parked).then(|| bound.token.clone());
                 self.bound = Some(bound);
                 // The first prompt of a fresh runtime is committed once: nothing more is staged through this binding.
                 // The commit already happened, so a failed release only leaves the guard's own idle receipt to expire.
