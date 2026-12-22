@@ -244,7 +244,7 @@ The Agent view side of both directions runs in Playwright on the phone and deskt
 and OpenCode's boxes): the terminal text reaches the composer, composer text reaches the box without Enter and
 keeps up with more typing, text typed in the terminal while a write is pending is kept and
 shown as "Not mirrored", and nothing is written while an IME composition runs or a dialog
-is open (the draft goes in after both end). Not run: Android and iOS devices.
+is open (the draft goes in after both end). It also covers a switch to the Terminal view and back (the box and the composer stay in step, nothing more is written, and text typed in the terminal meanwhile is taken in on return) and the Both layout (the composer text reaches the box shown beside it, without Enter). Not run: Android and iOS devices.
 
 **Layout.** The line ("Mirrored from the terminal", "Syncing…" or "Not mirrored") is a note under
 the field row, the same slot as the other composer notes. The field, Send and the
