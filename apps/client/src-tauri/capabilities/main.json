@@ -135,6 +135,7 @@
     "allow-herdr-repository",
     "allow-zellij-action",
     "allow-zellij-agent-input",
+    "allow-pty-agent-input",
     "allow-zellij-agent-screen",
     "allow-zellij-tabs",
     "allow-zellij-panes",

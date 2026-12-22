@@ -393,6 +393,18 @@ pub(crate) fn session_tty(
 ) -> Result<Option<String>, String> {
     desktop::session_tty(state, id, lease)
 }
+/// Writes to a local session's PTY only while the writer itself proves, before every write, that `agent` is the foreground
+/// group of the session's terminal.
+#[cfg(desktop)]
+pub(crate) fn write_guarded(
+    state: &LocalState,
+    id: &str,
+    data: crate::terminal_input::InputSequence,
+    agent: crate::pty_foreground::AgentTty,
+    lease: &AccessLease,
+) -> Result<tokio::sync::oneshot::Receiver<crate::pty_foreground::Delivery>, String> {
+    desktop::write_guarded(state, id, data, agent, lease.clone())
+}
 /// The tmux server an adopted local terminal is attached to, when it is attached to one.
 #[cfg(desktop)]
 pub(crate) fn tmux_server(
@@ -540,7 +552,12 @@ mod desktop {
     const WINDOW: usize = 256 * 1024;
     const SESSION_LIMIT: u32 = 20;
     enum Input {
-        Data(crate::terminal_input::InputSequence, AccessLease),
+        /// Bytes for the PTY master; a `Guard` makes the writer re-prove the agent owns the terminal before every write.
+        Data(
+            crate::terminal_input::InputSequence,
+            AccessLease,
+            Option<crate::pty_foreground::Guard>,
+        ),
         Resize(u32, u32, AccessLease),
         Close,
     }
@@ -581,7 +598,7 @@ mod desktop {
         /// The native core's replies and encoded input, queued like `local_write`'s.
         fn queue_core_input(&self, bytes: Vec<u8>, lease: &AccessLease) -> Result<(), String> {
             self.input
-                .try_send(Input::Data(bytes.into(), lease.clone()))
+                .try_send(Input::Data(bytes.into(), lease.clone(), None))
                 .map_err(|error| error.to_string())
         }
         fn stop(&self) {
@@ -763,6 +780,18 @@ mod desktop {
         drain: Option<ShutdownDrain>,
     }
     impl Process {
+        /// The name of the terminal this session's PTY slave is (`pts/3`), as `/dev/` names it.
+        fn tty(&self) -> Option<String> {
+            #[cfg(unix)]
+            {
+                let tty = self.master.as_ref()?.tty_name()?;
+                Some(tty.to_str()?.strip_prefix("/dev/")?.to_owned())
+            }
+            #[cfg(not(unix))]
+            {
+                None
+            }
+        }
         /// The tmux client of a `tmux attach-session` started directly in this PTY: no shell
         /// sits between, so the child's PID is the client's and the PTY slave is its terminal.
         fn display_identity(&self) -> Option<crate::tmux_jump::Identity> {
@@ -1456,10 +1485,12 @@ mod desktop {
                                         .map_err(|e| e.to_string())?;
                                 }
                             }
-                            Input::Data(mut data, lease) => {
+                            Input::Data(mut data, lease, guard) => {
                                 if lease.check().is_err() {
                                     continue;
                                 }
+                                let mut written = false;
+                                let mut refusal = None;
                                 while !data.is_empty() && !write_stop.load(Ordering::SeqCst) {
                                     if lease.check().is_err() {
                                         break;
@@ -1469,9 +1500,23 @@ mod desktop {
                                         std::thread::sleep(delay.min(Duration::from_millis(10)));
                                         continue;
                                     }
+                                    if let Some(guard) = &guard {
+                                        let tty = write_process
+                                            .lock()
+                                            .map_err(|_| "Local process lock failed")?
+                                            .as_ref()
+                                            .and_then(Process::tty);
+                                        if let Err(reason) = guard.check(tty.as_deref()) {
+                                            refusal = Some(reason);
+                                            break;
+                                        }
+                                    }
                                     match writer.write(data.bytes()) {
                                         Ok(0) => return Err("Local terminal input closed".into()),
-                                        Ok(length) => data.advance(length),
+                                        Ok(length) => {
+                                            written = true;
+                                            data.advance(length)
+                                        }
                                         Err(error)
                                             if error.kind() == std::io::ErrorKind::Interrupted =>
                                         {
@@ -1490,6 +1535,9 @@ mod desktop {
                                         }
                                         Err(error) => return Err(error.to_string()),
                                     }
+                                }
+                                if let Some(guard) = guard {
+                                    guard.finish(refusal, written, data.is_empty());
                                 }
                             }
                         }
@@ -1651,22 +1699,12 @@ mod desktop {
         lease: &AccessLease,
     ) -> Result<Option<String>, String> {
         live_session(state, id, lease, |session| {
-            #[cfg(unix)]
-            {
-                let process = session
-                    .process
-                    .lock()
-                    .map_err(|_| "Local process lock failed")?;
-                let tty = process
-                    .as_ref()
-                    .and_then(|process| process.master.as_ref()?.tty_name());
-                Ok(tty.and_then(|tty| Some(tty.to_str()?.strip_prefix("/dev/")?.to_owned())))
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = session;
-                Ok(None)
-            }
+            Ok(session
+                .process
+                .lock()
+                .map_err(|_| "Local process lock failed")?
+                .as_ref()
+                .and_then(Process::tty))
         })
     }
     pub(super) fn tmux_binding(
@@ -1825,8 +1863,26 @@ mod desktop {
             .0
             .session(id)?
             .input
-            .try_send(Input::Data(data, lease))
+            .try_send(Input::Data(data, lease, None))
             .map_err(|_| "Local terminal input queue is full or disconnected".into())
+    }
+    /// Queues `data` so the writer proves `agent` owns the session's terminal before each write; the answer arrives when
+    /// the writer is done with it (or never, when the session goes away first).
+    pub fn write_guarded(
+        state: &LocalState,
+        id: &str,
+        data: crate::terminal_input::InputSequence,
+        agent: crate::pty_foreground::AgentTty,
+        lease: AccessLease,
+    ) -> Result<oneshot::Receiver<crate::pty_foreground::Delivery>, String> {
+        let (guard, answer) = crate::pty_foreground::Guard::new(agent);
+        state
+            .0
+            .session(id)?
+            .input
+            .try_send(Input::Data(data, lease, Some(guard)))
+            .map_err(|_| "Local terminal input queue is full or disconnected".to_string())?;
+        Ok(answer)
     }
     pub fn resize(
         state: &LocalState,
@@ -2596,6 +2652,71 @@ mod tests {
         assert!(!String::from_utf8_lossy(&core.seen.lock().unwrap()).contains("late"));
         desktop::disconnect(&state, &id);
         terminal_core::close(&id);
+    }
+    /// The agent of a session that `exec`s `cat` on a raw terminal: the shell's pid leads the foreground group of its PTY.
+    #[cfg(target_os = "linux")]
+    async fn session_running_an_agent() -> (
+        LocalState,
+        AccessLease,
+        String,
+        std::sync::Arc<crate::terminal_core::fake::ChecksumCore>,
+        u32,
+    ) {
+        use crate::terminal_core::{self, fake::ChecksumCore};
+        let state = LocalState::default();
+        let access = access_lease();
+        let (core, prepared) = ChecksumCore::prepared();
+        let (event, _rx) = events();
+        terminal_core::offer(&event, Box::new(move || Ok(prepared)));
+        let program = "stty raw -echo; echo PID:$$:; exec cat";
+        let id = desktop::start_with_access(&state, access.clone(), shell(program), 80, 24, event)
+            .await
+            .unwrap()
+            .session_id;
+        seen_by(&core, b"PID:").await;
+        seen_by(&core, b":\n").await;
+        let seen = String::from_utf8_lossy(&core.seen.lock().unwrap()).into_owned();
+        let pid = seen
+            .split("PID:")
+            .nth(1)
+            .unwrap()
+            .split(':')
+            .next()
+            .unwrap();
+        let pid = pid.parse().unwrap();
+        (state, access, id, core, pid)
+    }
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn guarded_input_reaches_the_agent_the_writer_proved_and_nothing_else() {
+        let (state, access, id, core, pid) = session_running_an_agent().await;
+        let agent = crate::pty_foreground::live_agent(pid, 0);
+        let steps = vec!["\x1b[200~hello\x1b[201~".to_owned(), "\r".to_owned()];
+        let sequence = || {
+            crate::terminal_input::InputSequence::parse(String::new(), Some(steps.clone())).unwrap()
+        };
+        let answer = desktop::write_guarded(&state, &id, sequence(), agent.clone(), access.clone())
+            .unwrap()
+            .await
+            .unwrap();
+        assert!(serde_json::to_value(&answer).unwrap()["delivered"]
+            .as_bool()
+            .unwrap());
+        seen_by(&core, b"\x1b[200~hello\x1b[201~\r").await;
+        // A record whose process started at another time is another process: it gets nothing.
+        let other = crate::pty_foreground::live_agent(pid, 1);
+        let answer = desktop::write_guarded(&state, &id, sequence(), other, access.clone())
+            .unwrap()
+            .await
+            .unwrap();
+        let answer = serde_json::to_value(&answer).unwrap();
+        assert_eq!(answer["delivered"], false);
+        assert_eq!(answer["partial"], false);
+        assert_eq!(answer["reason"], "replaced");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let seen = String::from_utf8_lossy(&core.seen.lock().unwrap()).into_owned();
+        assert_eq!(seen.matches("hello").count(), 1, "{seen:?}");
+        desktop::disconnect(&state, &id);
     }
     #[cfg(unix)]
     #[tokio::test]
