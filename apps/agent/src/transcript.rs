@@ -25,6 +25,7 @@ mod droid;
 mod event_adapters;
 mod events;
 mod gemini_conversation;
+pub(crate) use gemini_conversation::running_agents as gemini_running_agents;
 mod grok_acp;
 mod grok_checkpoint;
 mod grok_conversation;

@@ -13,6 +13,7 @@ use super::window::{select, Window};
 use super::{
     block, conversation::capture, interaction, Error, Result, TranscriptAgent, TranscriptPage,
 };
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -453,4 +454,47 @@ pub(super) fn session_path(path: &Path) -> bool {
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with("session-"))
+}
+
+/// How many sub-agents (`invoke_agent` calls) the session's file shows launched at or after `since` and still running, or
+/// `None` when the file is not found or cannot be read. Background shells are not counted: Gemini records no end for them
+/// under its default `silent` completion behaviour, so a launch alone would pin the row. A rewound call is not seen, and the
+/// process proof bounds a call whose end was never recorded.
+pub(crate) fn running_agents(session_id: &str, since: DateTime<Utc>) -> Option<usize> {
+    // The CLI names the file after the first eight characters of the session id.
+    let tag = session_id.get(..8).filter(|tag| {
+        tag.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })?;
+    let suffix = format!("-{tag}.jsonl");
+    let path = std::fs::read_dir(sessions_root().ok()?)
+        .ok()?
+        .flatten()
+        .filter_map(|project| std::fs::read_dir(project.path().join("chats")).ok())
+        .flat_map(|chats| chats.flatten().map(|entry| entry.path()))
+        .find(|path| {
+            session_path(path)
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(&suffix))
+        })?;
+    let records = records(&capture(&path).ok()?).ok()?;
+    // Eight characters are not an identity: the file's own metadata line must name the session.
+    if records.first()?["sessionId"] != session_id {
+        return None;
+    }
+    Some(
+        work(&replay(records))?
+            .iter()
+            .filter(|item| {
+                item["kind"] == "agent"
+                    && item["state"] == "running"
+                    && item["startedAt"]
+                        .as_str()
+                        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                        .is_some_and(|at| at >= since)
+            })
+            .count(),
+    )
 }

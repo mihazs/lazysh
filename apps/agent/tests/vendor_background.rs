@@ -2,7 +2,8 @@
 //! but only while the agent process the hook observed lives and the launch is recent. The records are the recorded shapes of
 //! `fixtures/codex-open-subagent.jsonl`, `fixtures/grok-open-tasks.jsonl` (synthetic, from the pinned writer, see
 //! `fixtures/grok-acp/README.md`) and `fixtures/opencode-open-tasks.json` (the `task` parts the existing OpenCode
-//! conversation tests record): each has work launched and finished, and work launched and never ended.
+//! conversation tests record) and `fixtures/gemini-open-agents.jsonl` (the session file shape of
+//! `gemini_conversation.rs`): each has work launched and finished, and work launched and never ended.
 #![cfg(target_os = "linux")]
 #[path = "support/background_host.rs"]
 mod background_host;
@@ -18,6 +19,7 @@ use serde_json::{json, Value};
 use std::{fs, path::Path};
 
 const CODEX_SESSION: &str = "11111111-1111-4111-8111-111111111111";
+const GEMINI_SESSION: &str = "abcd1234-0000";
 const GROK_SESSION: &str = "grok-session-1";
 /// The session id `recorded_conversations::opencode_database` seeds.
 const OPENCODE_SESSION: &str = "selected";
@@ -106,6 +108,22 @@ fn opencode(version: &str, ago: Duration) -> Host {
     })
 }
 
+/// A Gemini CLI session file whose sub-agents were launched `ago` ago, and a `gemini` process that reported the turn's end.
+fn gemini(ago: Duration) -> Host {
+    let ended =
+        json!({"hook_event_name":"AfterAgent","session_id":GEMINI_SESSION,"cwd":"/work/project"});
+    Host::new("gemini", "gemini", "GEMINI_CLI_HOME", ended, |home| {
+        let chats = home.join(".gemini/tmp/project/chats");
+        fs::create_dir_all(&chats).unwrap();
+        let launch = (Utc::now() - ago).to_rfc3339_opts(SecondsFormat::Millis, true);
+        fs::write(
+            chats.join("session-2026-12-18T00-00-abcd1234.jsonl"),
+            fixture("gemini-open-agents.jsonl").replace("{LAUNCH}", &format!("\"{launch}\"")),
+        )
+        .unwrap();
+    })
+}
+
 fn assert_working(row: &Value, background: Value) {
     assert_eq!(row["state"], "working");
     assert_eq!(row["summary"], "Working in the background");
@@ -142,11 +160,17 @@ fn an_open_task_keeps_a_live_opencode_row_working_and_a_finished_one_does_not() 
 }
 
 #[test]
+fn an_open_sub_agent_keeps_a_live_gemini_row_working_but_a_background_shell_does_not() {
+    assert_working(&gemini(Duration::minutes(2)).row(), json!({"agents": 1}));
+}
+
+#[test]
 fn a_row_whose_process_is_gone_keeps_the_state_its_hooks_reported() {
     for mut host in [
         codex(Duration::minutes(2)),
         grok(Duration::minutes(2)),
         opencode("v1", Duration::minutes(2)),
+        gemini(Duration::minutes(2)),
     ] {
         host.end_agent();
         assert_as_hooked(&host.row());
@@ -159,6 +183,7 @@ fn work_launched_longer_ago_than_the_bound_is_not_believed() {
         codex(Duration::hours(25)),
         grok(Duration::hours(25)),
         opencode("v1", Duration::hours(25)),
+        gemini(Duration::hours(25)),
     ] {
         assert_as_hooked(&host.row());
     }
