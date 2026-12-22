@@ -198,6 +198,11 @@ alive is reattached on reconnect and restore; one already gone at the preflight 
 | Herdr | yes | yes | #1131 | yes; CI → #1149 | native ≥ 0.8.2 → #1131 |
 | rmux | → #1140 | → #1140 | → #1148 | → #1140 | native → #1148 |
 
+A local rmux session on Linux gets Jump To only when `rmux capabilities --json` reports the
+qualified 0.11.0 release (wire 9), the same gate as over SSH (#1148). The control client is
+`rmux -u -L <label> -C attach-session`, never a tmux server with the same label; any other
+rmux version attaches as an ordinary terminal. Windows ConPTY and confirmed Chat input stay open in #1148.
+
 Windows OpenSSH **hosts** (cmd or PowerShell login shell) are out of scope: discovery
 returns an explicit `unsupported_host_shell` error (#1139). rmux on a Windows machine
 is reached through local sessions only, because its named pipe is bound to the
