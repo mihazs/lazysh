@@ -612,7 +612,7 @@ fn action_command(action: &TmuxAction) -> Result<String> {
 /// What a local host runs where the remote one runs `discovery_command`: the same output
 /// lines, from PATH lookups and argv instead of a shell script.
 #[cfg(desktop)]
-async fn local_discovery(
+pub(crate) async fn local_discovery(
     host: &Host,
     access: &AccessLease,
     server: &crate::tmux_server::TmuxServer,
@@ -633,25 +633,33 @@ async fn local_discovery(
         ("herdr", "--version"),
         ("zellij", "--version"),
     ] {
-        // No native Windows tmux exists; it is reached through a WSL target.
-        if (cfg!(windows) && tool == "tmux") || !crate::host::local_program(tool).await {
-            output.push_str(&format!("{tool}\t0\n"));
-            continue;
-        }
-        tmux |= tool == "tmux";
         let probe = Cmd::new(&[], &[tool, flag]);
         let probe = if tool == "herdr" {
             probe.herdr()
         } else {
             probe
         };
-        let version = ran(host, access, &probe).await?.unwrap_or_default();
+        // A WSL distribution has its own tools, so it is asked; this device's PATH knows nothing of them. No
+        // native Windows tmux exists; it is reached through a WSL target.
+        let version = if host.in_wsl() {
+            ran(host, access, &probe).await?
+        } else if (cfg!(windows) && tool == "tmux") || !crate::host::local_program(tool).await {
+            None
+        } else {
+            Some(ran(host, access, &probe).await?.unwrap_or_default())
+        };
+        let Some(version) = version else {
+            output.push_str(&format!("{tool}\t0\n"));
+            continue;
+        };
+        tmux |= tool == "tmux";
         output.push_str(&format!(
             "{tool}\t1\t{}\n",
             version.lines().next().unwrap_or_default()
         ));
     }
-    let rmux = cfg!(target_os = "linux") && crate::host::local_program("rmux").await;
+    let rmux =
+        !host.in_wsl() && cfg!(target_os = "linux") && crate::host::local_program("rmux").await;
     if rmux {
         let capabilities = ran(
             host,
