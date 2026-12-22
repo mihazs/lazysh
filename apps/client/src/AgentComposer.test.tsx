@@ -1462,9 +1462,9 @@ it.each(['discard','reconnected','changed destination','changed instance','unkno
   expect(inputs().filter(action=>(action.input as {kind:string}).kind==='discard_rejected_codex_input')).toHaveLength(outcome==='discard'||outcome==='reconnected'||outcome==='stale marker'?1:0);
 });
 
-it.each(['discard','old guard','changed caret'] as const)('holds a managed Herdr Codex rejection until native discard is verified (%s)',async outcome=>{
-  const path='/stream/managed-rejected.jsonl',target={agent:'codex' as const,path,report:{sessionId:path,agent:'Codex'}};
-  const key=draftKey('host-a','codex',path),draft='x'.repeat(70_000),digest='e'.repeat(64);
+type RejectedCodexOutcome='discard'|'old guard'|'changed caret';
+/** Sends `draft` through a managed guard, shows Codex's length refusal, and takes the explicit discard path of `outcome`. */
+async function rejectManagedCodexPrompt(outcome:RejectedCodexOutcome,key:string,draft:string,digest:string,mountWith:(screen:ReturnType<typeof paneScreen>['source'])=>void) {
   const model='  gpt-5.4 default · /owned';
   const empty=['','› Ask Codex to do anything','',model];
   const pane=paneScreen(empty,[1]);
@@ -1485,7 +1485,7 @@ it.each(['discard','old guard','changed caret'] as const)('holds a managed Herdr
     }
     return baseline(command,args);
   });
-  mount({conversation:target,labels:stockLabels,proof:{kind:'herdr',pane:herdrTarget.pane,terminal:herdrTarget.terminal},screen:pane.source,promptDigests:{latest:true,prompts:[],messageIds:[],queued:[]}});
+  mountWith(pane.source);
   await sendTyped(draft);
   await screen.findByText(t('agentStreamReceiptAwaited'));
   const marker=readDraft(key)?.streamReceipt;
@@ -1503,7 +1503,15 @@ it.each(['discard','old guard','changed caret'] as const)('holds a managed Herdr
   }
   const recovered=outcome==='discard';
   if(recovered)await waitFor(()=>expect(readDraft(key)?.streamReceipt).toBeUndefined());
-  else expect(readDraft(key)?.streamReceipt).toEqual({...marker,edited:outcome==='changed caret'});
+  return {marker,seen,recovered};
+}
+it.each(['discard','old guard','changed caret'] as const)('holds a managed Herdr Codex rejection until native discard is verified (%s)',async outcome=>{
+  const path='/stream/managed-rejected.jsonl',target={agent:'codex' as const,path,report:{sessionId:path,agent:'Codex'}};
+  const key=draftKey('host-a','codex',path),draft='x'.repeat(70_000);
+  const {marker,seen,recovered}=await rejectManagedCodexPrompt(outcome,key,draft,'e'.repeat(64),source=>{
+    mount({conversation:target,labels:stockLabels,proof:{kind:'herdr',pane:herdrTarget.pane,terminal:herdrTarget.terminal},screen:source,promptDigests:{latest:true,prompts:[],messageIds:[],queued:[]}});
+  });
+  if(!recovered)expect(readDraft(key)?.streamReceipt).toEqual({...marker,edited:outcome==='changed caret'});
   expect(box().value).toBe(outcome==='old guard'?draft:'keep my edited native draft');
   expect(sendButton().disabled).toBe(!recovered);
   expect(inputs().filter(action=>(action.input as {kind:string}).kind==='discard_rejected_codex_input').map(action=>action.input))
@@ -2158,6 +2166,19 @@ describe('a fresh managed Herdr runtime that has reported nothing',()=>{
     cleanup();
     mount({...options,conversation:freshOf(),screen:first()});
     expect(box().value).toBe('Held for the first runtime');
+  });
+
+  it.each(['discard','old guard','changed caret'] as const)('clears a rejected first Codex prompt only through its own spent binding, never renewing the first Send (%s)',async outcome=>{
+    const key=draftKey('host-a','codex',drafts.freshName({paneId:pane,terminalId:terminal})),big='x'.repeat(70_000);
+    const {marker,seen,recovered}=await rejectManagedCodexPrompt(outcome,key,big,digest,source=>{mount({...options,conversation:freshOf('codex'),screen:source});});
+    expect(box().value).toBe(outcome==='old guard'?big:'keep my edited native draft');
+    // The first Send of this launch stays spent: clearing the editor never offers another.
+    expect(sendButton().disabled).toBe(true);fireEvent.click(sendButton());
+    await settled();
+    expect(inputs().filter(action=>(action.input as {kind:string}).kind==='discard_rejected_codex_input').map(action=>action.input))
+      .toEqual(recovered?[{kind:'discard_rejected_codex_input',provided:marker.provided,seen,x:2,y:1,width:100}]:[]);
+    expect(kinds().filter(kind=>kind==='commit_prompt')).toHaveLength(1);
+    expect(inputs().filter(action=>(action.input as {kind:string;start?:boolean}).kind==='stage_prompt'&&(action.input as {start?:boolean}).start)).toHaveLength(1);
   });
 
   describe('when the same runtime reports its conversation',()=>{
