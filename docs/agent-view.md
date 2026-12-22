@@ -369,6 +369,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
+  | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of that record (`off` shown as recorded) | A later `profile.bind` record |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
