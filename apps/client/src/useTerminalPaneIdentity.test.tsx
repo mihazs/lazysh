@@ -74,8 +74,8 @@ it('follows the Herdr pane without the Agent view, keeps a reused pane id apart 
 });
 
 const report=(agent:string,paneId:string|null,sessionId=`${agent}-${paneId}`,paneServer?:string)=>({sessionId,agent,project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId,eventCount:2,...paneServer&&{paneServer}});
-function Owner({kind='tmux',enabled=true}:{kind?:string;enabled?:boolean}) {
-  const owner=useTerminalDraftOwner('ssh1','host-a',{kind},enabled);
+function Owner({kind='tmux',enabled=true,name}:{kind?:string;enabled?:boolean;name?:string}) {
+  const owner=useTerminalDraftOwner('ssh1','host-a',{kind,name},enabled);
   return <output>{owner===undefined?'unknown':owner===null?'none':owner}</output>;
 }
 it('names the Agent composer draft of the one conversation the verified tmux pane runs, and no draft for anything else',async()=>{
@@ -97,4 +97,22 @@ it('shares no draft outside tmux, with an agent the Agent view cannot bind, or w
   cleanup();render(<Owner kind="zellij"/>);await settle();expect(text()).toBe('none');
   cleanup();vi.mocked(invoke).mockImplementation(async command=>{if(command==='agent_snapshot')throw new Error('old companion');return command==='tmux_chat'?at('%3'):undefined;});
   render(<Owner/>);await settle();expect(text()).toBe('none');
+});
+
+const agentRow=(pane:string,agent:'claude'|'codex'|'opencode',value:string,terminal=herdrTarget.terminal)=>({terminal_id:terminal,pane_id:pane,workspace_id:'w1',tab_id:'w1:t1',agent_status:'idle',agent,agent_session:{source:`herdr:${agent}`,agent,kind:'id',value}});
+const herdrTree=(...agents:ReturnType<typeof agentRow>[])=>({workspaces:[],tabs:[],panes:agents.map(row=>({workspace_id:row.workspace_id,tab_id:row.tab_id,pane_id:row.pane_id,terminal_id:row.terminal_id,focused:true,agent_status:'idle'})),agents});
+it('names the Agent composer draft of the one conversation Herdr reports for the verified pane, and no draft for anything else',async()=>{
+  let reply:unknown=observed('w1:p1');
+  let tree:unknown=herdrTree(agentRow('w1:p1','claude','s1'),agentRow('w1:p2','codex','s2',herdrTarget.terminal));
+  vi.mocked(invoke).mockImplementation(async(command,args)=>command==='herdr_tree'?tree:command==='herdr_chat'&&(args as {action:{kind:string}}).action.kind==='observe'?reply:undefined);
+  render(<Owner kind="herdr" name="main"/>);expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe(draftKey('host-a','claude','s1'));
+  expect(vi.mocked(invoke).mock.calls.map(call=>call[0])).not.toContain('agent_snapshot');
+  // Another pane runs another conversation; a pane without a session, with OpenCode or with a session two panes name shares nothing.
+  reply=observed('w1:p2');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe(draftKey('host-a','codex','s2'));
+  tree=herdrTree(agentRow('w1:p1','claude','s1'),agentRow('w1:p2','opencode','s2'));await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
+  tree=herdrTree(agentRow('w1:p1','claude','s1'),agentRow('w1:p2','codex','s1'));reply=observed('w1:p1');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe(draftKey('host-a','claude','s1'));
+  tree=herdrTree(agentRow('w1:p1','claude','s1'),agentRow('w1:p3','claude','s1'));await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
+  tree=herdrTree();await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
+  tree=new Error('old Herdr');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
 });
