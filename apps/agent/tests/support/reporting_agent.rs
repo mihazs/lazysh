@@ -6,7 +6,7 @@ use std::{
 };
 
 /// An agent process named `launcher` (a copy of `sh` in `directory`) that pipes `payload` to `lazysh-agent ingest --agent
-/// <agent>`, prints its pid, and stays alive until its stdin closes or it is killed. Returns it once the pid is read.
+/// <agent>` (one ingest per newline-separated payload), prints its pid, and stays alive until its stdin closes or it is killed. Returns it once the pid is read.
 pub fn spawn(directory: &Path, state: &Path, launcher: &str, agent: &str, payload: &str) -> Child {
     let shell = directory.join(launcher);
     symlink("/bin/sh", &shell).unwrap();
@@ -17,7 +17,8 @@ pub fn spawn(directory: &Path, state: &Path, launcher: &str, agent: &str, payloa
         .args([
             "-c",
             &format!(
-                r#"printf '%s' "$PAYLOAD" | "$AGENT" ingest --agent {agent}; echo $$; read hold"#
+                r#"IFS='
+'; for p in $PAYLOAD; do printf '%s' "$p" | "$AGENT" ingest --agent {agent}; done; echo $$; read hold"#
             ),
         ])
         .stdin(Stdio::piped())
