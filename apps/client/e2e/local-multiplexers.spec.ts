@@ -25,7 +25,7 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
       if(command==='list_hosts')return [];
       if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',targets:seed?.targets??[{id:'default',label:'bash',kind:'posix',tools:targetTools}]};
       if(command==='local_connect'){
-        window.localMuxCalls.push({command,args:{attach:args.attach,...(args.launchReceipt?{launchReceipt:args.launchReceipt}:{})}});
+        window.localMuxCalls.push({command,args:{attach:args.attach,...(args.launchReceipt?{launchReceipt:args.launchReceipt}:{}),...(args.target?{target:args.target}:{})}});
         return {sessionId:args.attach?`${display}-${++opened}`:shell};
       }
       if(command==='board_keep_awake_status')return {available:false,active:false,reason:'Synthetic',epoch:'0/11111111-1111-4111-8111-111111111111',ticket:1};
@@ -152,6 +152,20 @@ test('a local session lists its tmux sessions, attaches one and jumps windows on
   const [jumped]=await sent(page,'tmux_jump');
   expect(jumped.args).toMatchObject({sessionId:`${display}-1`,targetSessionId:'$1',windowId:'@2'});
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('lazysh.workspace.v1')!))).toEqual([{local:true},{local:true,attached:{kind:'tmux',name:'work'}}]);
+});
+
+test('a WSL session attaches a tmux session inside its distribution and the new terminal keeps that target',async({page})=>{
+  await installFixture(page,tools,{workspace:[{local:true,target:'wsl:Ubuntu'}],targets:[
+    {id:'default',label:'bash',kind:'posix',tools:{files:true}},
+    {id:'wsl:Ubuntu',label:'Ubuntu (WSL)',kind:'wsl',tools},
+  ]});
+  await page.goto('/');await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await expect.poll(()=>sent(page,'local_connect')).toHaveLength(1);
+  await (await workspaceControl(page,'Sessions')).click();
+  await page.getByRole('region',{name:'Multiplexer workspaces',exact:true}).getByRole('button',{name:'Attach work',exact:true}).click();
+  await expect(page.getByRole('tab',{name:/Local terminal \/ work/})).toHaveAttribute('aria-selected','true');
+  expect((await sent(page,'local_connect')).map(call=>call.args)).toEqual([{attach:undefined,target:'wsl:Ubuntu'},{attach:{kind:'tmux',name:'work'},target:'wsl:Ubuntu'}]);
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lazysh.workspace.v1')!))).toEqual([{local:true,target:'wsl:Ubuntu'},{local:true,target:'wsl:Ubuntu',attached:{kind:'tmux',name:'work'}}]);
 });
 
 test('the toolbar opens attachments on a supported local tmux terminal',async({page})=>{

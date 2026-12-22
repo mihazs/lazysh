@@ -204,15 +204,19 @@ impl Host {
         }
         Ok(Self::Remote(state.session(id).await?))
     }
-    /// This device's own shell. `cancel` ends its commands: a session's close signal, or, for a
-    /// check that runs before any local terminal exists, a channel whose sender the caller keeps open.
+    /// This device's own shell, or the WSL distribution `wsl` names. `cancel` ends its commands: a session's close signal,
+    /// or, for a check that runs before any local terminal exists, a channel whose sender the caller keeps open.
     #[cfg(desktop)]
-    pub(crate) fn device(local: &LocalState, cancel: tokio::sync::watch::Receiver<bool>) -> Self {
+    pub(crate) fn device(
+        local: &LocalState,
+        cancel: tokio::sync::watch::Receiver<bool>,
+        wsl: Option<Wsl>,
+    ) -> Self {
         #[cfg(not(test))]
         let _ = local;
         Self::Local(LocalHost {
             cancel,
-            wsl: None,
+            wsl,
             #[cfg(test)]
             env: local.test_env(),
         })
@@ -562,6 +566,11 @@ impl Host {
                     .await
             }
         }
+    }
+    /// Whether commands run inside a WSL distribution, whose tools (not this device's PATH) are the ones present.
+    #[cfg(desktop)]
+    pub(crate) fn in_wsl(&self) -> bool {
+        matches!(self, Self::Local(host) if host.wsl.is_some())
     }
     /// Uploads and previews act on this Windows device, so a WSL session refuses them: they would
     /// write to or reach a port of Windows while the terminal runs in the distribution.
