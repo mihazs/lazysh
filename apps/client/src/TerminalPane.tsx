@@ -16,7 +16,7 @@ import {slashCommands,slashText} from './agentSlashCommands';
 import { useSoftKeyboard } from "./useSoftKeyboard";
 import {observeHerdrHistory, scrollHerdrHistory} from './herdrTouchHistory';
 import TerminalComposer, {composerDraftReady} from './TerminalComposer';
-import {useTerminalDraftOwner} from './useTerminalPaneIdentity';
+import {readHerdrDraftOwner,useTerminalDraftOwner} from './useTerminalPaneIdentity';
 import {useSharedTerminalDraft} from './useSharedTerminalDraft';
 import BottomMenu, {usePhone} from './BottomMenu';
 import TerminalLinkMenu from './TerminalLinkMenu';
@@ -320,8 +320,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  // A tmux pane that runs a reported agent shares its draft with that conversation's Agent composer; until the pane is verified nothing is sent.
-  const draftOwner = useTerminalDraftOwner(session.id, session.hostId, session.attached, active);
+  // A tmux or Herdr pane that runs a reported agent shares its draft with that conversation's Agent composer; until the pane is verified nothing is sent. Herdr reads its pane only while the composer is open: its guarded observe is shared with the other Herdr reads.
+  const draftOwner = useTerminalDraftOwner(session.id, session.hostId, session.attached, active && (session.attached?.kind !== 'herdr' || composing));
   const sharedDraft = useSharedTerminalDraft(draftOwner, active, draft, draftAttachments, (text, attachments) => {
     draftRef.current = text; draftAttachmentsRef.current = attachments;
     setDraft(text); setDraftAttachments(attachments);
@@ -1414,6 +1414,11 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     submittingDraft.current = true;
     const owner = sharedDraft.shown.current;
     try {
+      // Herdr has no focus event: the pane the draft was shown for is read again, and a pane that moved on sends nothing and is re-read.
+      if (owner !== undefined && session.id && session.attached?.kind === 'herdr' && await readHerdrDraftOwner(session.id, session.hostId, session.attached.name).catch(() => undefined) !== owner) {
+        window.dispatchEvent(new CustomEvent('lazysh-pane-focus-changed', {detail: session.id}));
+        return;
+      }
       if (!await pasteLiteral(expandComposerDraft(text, liveAttachmentsRef.current), enter)) return;
       sharedDraft.sent(owner, text);
       if (!mounted.current || draftRef.current !== text || sharedDraft.shown.current !== owner) return;
