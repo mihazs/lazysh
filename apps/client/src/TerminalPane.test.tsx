@@ -99,6 +99,30 @@ it('enables the xterm accessibility tree when the Linux desktop requests accessi
     userAgent.mockRestore();
   }
 });
+it('mirrors an open native session once the user returns with a screen reader turned on', async () => {
+  const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
+  vi.stubGlobal('isTauri', true);
+  let active = false;
+  mocks.invoke.mockImplementation(async command => command === 'screen_reader_active' ? active : {});
+  const adapter = await openNativeTerminalAdapter(createHeadlessCore({rows: 3}));
+  try {
+    await adapter.write!(new TextEncoder().encode('$ uptime'));
+    const view = render(<TerminalPane session={{id: 'talkback', name: 'Host', connected: true, adapter} as unknown as LiveSession} active reportError={vi.fn()} />);
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('screen_reader_active'));
+    expect(view.queryByRole('log')).toBeNull();
+    active = true;
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(view.getByRole('log')).toBeTruthy());
+    expect(view.getByText('$ uptime')).toBeTruthy();
+    active = false;
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(view.queryByRole('log')).toBeNull());
+    view.unmount();
+  } finally {
+    userAgent.mockRestore();
+    await adapter.dispose();
+  }
+});
 it('exposes existing native rows when VoiceOver turns on and removes them when it turns off', async () => {
   reader.ios = true;
   let changed: ((event: {payload: boolean}) => void) | undefined;

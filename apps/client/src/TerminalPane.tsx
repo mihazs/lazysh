@@ -990,15 +990,22 @@ export default function TerminalPane({ session, active, swiping = false, typingA
 
   const [systemReader, setSystemReader] = useState(false);
   useEffect(() => {
-    let disposed = false, changed = false;
+    let disposed = false, changes = 0;
     // VoiceOver can turn on after the registry has selected a backend.
     const listening = native && isIosApp() ? listen<boolean>('ios-voice-over-changed', ({payload}) => {
-      if (!disposed) { changed = true; setSystemReader(payload); }
+      if (!disposed) { changes++; setSystemReader(payload); }
     }).catch(() => undefined) : Promise.resolve(undefined);
-    void listening.then(systemScreenReader).then(enabled => {
-      if (!disposed && !changed) setSystemReader(enabled);
-    });
-    return () => { disposed = true; void listening.then(unlisten => unlisten?.()); };
+    const ask = () => {
+      const seen = changes;
+      void systemScreenReader().then(enabled => { if (!disposed && seen === changes) setSystemReader(enabled); });
+    };
+    void listening.then(ask);
+    // TalkBack is turned on outside the app: an open session asks again when the user returns.
+    window.addEventListener('focus', ask); document.addEventListener('visibilitychange', ask);
+    return () => {
+      disposed = true; void listening.then(unlisten => unlisten?.());
+      window.removeEventListener('focus', ask); document.removeEventListener('visibilitychange', ask);
+    };
   }, [native, session.adapter]);
   const screenReader = preferences.screenReader || systemReader;
 
