@@ -1715,11 +1715,23 @@ mod desktop {
             .as_ref()
             .and_then(Process::display_identity)
             .ok_or("This terminal's tmux client cannot be identified")?;
+        if server.binary() == crate::tmux_server::Binary::Rmux {
+            // As over SSH, only an rmux whose control mode is qualified gets navigation.
+            let host = crate::host::Host::device(state, session.cancel.subscribe());
+            let probe = crate::host::Cmd::new(&[], &["rmux", "capabilities", "--json"]);
+            let capabilities = host
+                .run(lease, &probe)
+                .await
+                .map_err(|error| error.message().to_owned())?;
+            if !crate::multiplexer::rmux_has_verified_control(&capabilities) {
+                return Err("rmux navigation is not available for this rmux version".into());
+            }
+        }
         #[cfg_attr(not(test), allow(unused_mut))]
         let mut command = crate::tmux_jump::local_control_command(name, &server).await;
         #[cfg(test)]
         command.envs(state.test_env());
-        let control = crate::tmux_jump::prepare_local(command, identity, lease)
+        let control = crate::tmux_jump::prepare_local(command, identity, lease, server.binary())
             .await
             .ok_or("tmux navigation could not be verified for this terminal")?;
         lease.check()?;
