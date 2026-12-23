@@ -7794,11 +7794,18 @@ mod tests {
         assert_eq!(state.sessions.lock().await.len(), 2);
         let commands = server.commands.lock().unwrap().clone();
         assert_eq!(commands.len(), 1);
-        assert!(commands[0].starts_with("exec sh -c 'printf "));
+        assert!(commands[0].starts_with("exec sh -c 'stty -echo; printf "));
         assert!(commands[0].contains("LAZYSH_ATTACH_"));
         assert!(commands[0].contains(r"; exec tmux -u -L '\''default'\'' attach-session -t "));
         assert!(commands[0].contains("name;touch /tmp/nope"));
-        assert!(server.input_data.lock().unwrap().is_empty());
+        // Only the answer that lets the attach shell run tmux reaches the new PTY.
+        timeout(Duration::from_secs(3), async {
+            while *server.input_data.lock().unwrap() != b"\n" {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
         let child = state.session(&child.session_id).await.unwrap();
         child.cancel.send(true).unwrap();
         child.output_credits.close();

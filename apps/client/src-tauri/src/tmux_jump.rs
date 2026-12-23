@@ -251,14 +251,18 @@ fn attach_with_output(name: &str, marker: &str, prefix: &str, receipt: bool) -> 
 pub(crate) fn receipt_command(command: &str, marker: &str) -> String {
     startup_command(command, marker, true)
 }
-fn startup_command(command: &str, marker: &str, receipt: bool) -> String {
+/// Without a private `receipt`, the shell waits for [`handshake`] to answer before it runs
+/// `command`: an attaching tmux flushes terminal output that sshd has not read yet.
+pub(crate) fn startup_command(command: &str, marker: &str, receipt: bool) -> String {
     // Keep POSIX metadata syntax inside sh rather than the user's login shell.
     // That process's PID survives exec into the displayed tmux client.
-    let output = if receipt { " >&3; exec 3>&-" } else { "" };
-    let script = format!(
-        "printf '{}\\t%s\\t%s\\n' \"$$\" \"$(tty)\"{}; exec {}",
-        marker, output, command,
-    );
+    let (before, after) = if receipt {
+        ("", " >&3; exec 3>&-")
+    } else {
+        ("stty -echo; ", "; read -r _ || exit; stty echo")
+    };
+    let script =
+        format!("{before}printf '{marker}\\t%s\\t%s\\n' \"$$\" \"$(tty)\"{after}; exec {command}");
     format!("exec sh -c {}", ssh::quote(&script))
 }
 pub(crate) enum HandshakeOutput {
@@ -329,6 +333,11 @@ pub(crate) async fn handshake(
         }
     })
     .await;
+    // Also after a failed handshake, so the terminal is never left waiting on the shell's `read`.
+    // A closed channel needs no answer.
+    if matches!(output, HandshakeOutput::Terminal) {
+        let _ = tokio::time::timeout(DEADLINE, channel.data(&b"\n"[..])).await;
+    }
     #[cfg(test)]
     if !matches!(&result, Ok(Some(_))) {
         eprintln!(
@@ -1528,6 +1537,25 @@ mod tests {
             }
         }
     }
+    #[cfg(unix)]
+    #[test]
+    fn terminal_startup_holds_the_command_until_the_marker_is_answered() {
+        let command = startup_command("echo attached", "MARK", false);
+        let run = |answer: &str| {
+            let script = format!("printf '{answer}' | {{ {command}; }}");
+            let output = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // An unanswered marker never reaches the program that would flush it.
+        assert!(!run("").contains("attached"));
+        let answered = run("\n");
+        assert!(answered.starts_with("MARK\t"));
+        assert!(answered.ends_with("attached\n"));
+    }
+
     #[test]
     fn handshake_keeps_banners_and_terminal_bytes() {
         let mut bytes = b"banner\r\nM\t42\t/dev/pts/3\r\n\x1b[2Jhello".to_vec();
