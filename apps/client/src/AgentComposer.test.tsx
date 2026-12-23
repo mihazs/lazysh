@@ -1562,11 +1562,8 @@ it('keeps the composer empty while pre-send and sent text are still visible in t
 it('takes the text typed in the agent input box into the draft, caret at the end, and keeps what is typed on after it',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));mount({screen:pane.source,conversation:mirrorOf('/mirror/a.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
-  expect(box().selectionStart).toBe(9);expect(screen.getByText(t('agentMirrorSynced'))).toBeTruthy();
-  // Reading the same box again keeps the line; typing on removes it.
-  pane.show(claudeBox('hello wor'));await settled();expect(screen.getByText(t('agentMirrorSynced'))).toBeTruthy();
+  expect(box().selectionStart).toBe(9);expect(document.querySelector('.agent-composer-note')).toBeNull();
   type('hello world');
-  expect(screen.queryByText(t('agentMirrorSynced'))).toBeNull();
   // The same box read again changes nothing; the composer was typed in last.
   pane.show(claudeBox('hello wor'));await settled();expect(box().value).toBe('hello world');
   await waitFor(()=>expect(sendButton().disabled).toBe(false));
@@ -1598,12 +1595,11 @@ it.each(['visible','clipped'])('sends the %s Claude frame through host verificat
   expect(inputs()[0].input).toEqual({kind:'submit_mirrored_prompt',text,seen:frame});
 });
 
-it('never overwrites text typed in the composer, and says so',async()=>{
+it('never overwrites text typed in the composer, and says nothing',async()=>{
   const pane=paneScreen(claudeBox('Try "write tests"'));mount({screen:pane.source,conversation:mirrorOf('/mirror/b.jsonl')});
   await settled();expect(box().value).toBe('');
   type('mine');pane.show(claudeBox('theirs'));
-  await waitFor(()=>expect(screen.getByText(t('agentMirrorSkipped'))).toBeTruthy());
-  expect(box().value).toBe('mine');
+  await settled();expect(box().value).toBe('mine');expect(document.querySelector('.agent-composer-note')).toBeNull();
 });
 
 it('mirrors nothing while a dialog is open, a composition is open, or in another conversation',async()=>{
@@ -1621,7 +1617,7 @@ it('mirrors nothing while a dialog is open, a composition is open, or in another
 it('shows the faint suggestion as the placeholder without mirroring it, takes it with Tab, and sends it as a typed draft',async()=>{
   const pane=paneScreen(claudeBox('commit this'),[2]);mount({screen:pane.source,conversation:mirrorOf('/suggest/a.jsonl')});
   await waitFor(()=>expect(box().placeholder).toBe('commit this'));
-  await settled();expect(box().value).toBe('');expect(screen.queryByText(t('agentMirrorSynced'))).toBeNull();
+  await settled();expect(box().value).toBe('');expect(document.querySelector('.agent-composer-note')).toBeNull();
   expect(screen.getByRole('button',{name:t('agentComposerUseSuggestionOf',{text:'commit this'})})).toBeTruthy();
   fireEvent.keyDown(box(),{key:'Tab'});
   expect(box().value).toBe('commit this');expect(box().selectionStart).toBe(11);
@@ -1694,7 +1690,7 @@ it('empties the input box and pastes the composer text into it, once, when the t
   await afterSettle();expect(inputs()).toHaveLength(2);expect(box().value).toBe('hello');
 });
 
-it('pastes only the added text when the composer continues the box, with a Syncing note while it runs',async()=>{
+it('pastes only the added text when the composer continues the box, silently',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));
   let release:()=>void=()=>undefined;
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
@@ -1706,11 +1702,11 @@ it('pastes only the added text when the composer continues the box, with a Synci
   mount({screen:pane.source,conversation:mirrorOf('/mirror/append.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hello world');
-  expect(await screen.findByText(t('agentMirrorSyncing'))).toBeTruthy();
+  await waitFor(()=>expect(inputs()).toHaveLength(1));
+  expect(document.querySelector('.agent-composer-note')).toBeNull();
   release();
-  await waitFor(()=>expect(screen.queryByText(t('agentMirrorSyncing'))).toBeNull());
   expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'ld'}]);
-  expect(screen.queryByText(t('agentMirrorFailed'))).toBeNull();expect(box().value).toBe('hello world');
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));expect(box().value).toBe('hello world');
 });
 
 it('clears from the end of the line when the box caret is in the middle of its text',async()=>{
@@ -1734,25 +1730,23 @@ it('leaves the box alone when it holds text typed there since the last sync, or 
   const pane=paneScreen(claudeBox('Try "write tests"'));emptiesOnClear(pane);
   mount({screen:pane.source,conversation:mirrorOf('/mirror/g.jsonl')});
   await settled();type('mine');pane.show(claudeBox('theirs'));
-  await afterSettle();expect(inputs()).toEqual([]);expect(screen.getByText(t('agentMirrorSkipped'))).toBeTruthy();
+  await afterSettle();expect(inputs()).toEqual([]);expect(box().value).toBe('mine');
   cleanup();
   const dialog=paneScreen(dialogScreen('trust'));emptiesOnClear(dialog);
   mount({screen:dialog.source,conversation:mirrorOf('/mirror/h.jsonl')});
   type('mine');await afterSettle();expect(inputs()).toEqual([]);
 });
 
-it('clears twice and pastes over a box that does not move, says why when the paste does not show, and tries again on Retry',async()=>{
+it('clears twice and pastes over a box that does not move, keeps the draft when the paste does not show, and writes again as the person types on',async()=>{
   const pane=paneScreen(claudeBox('left of the caret'));
   mount({screen:pane.source,conversation:mirrorOf('/mirror/i.jsonl')});
   await waitFor(()=>expect(box().value).toBe('left of the caret'));
   type('left of the');
   await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert']),{timeout:5000});
-  await waitFor(()=>expect(screen.getByText(t('agentMirrorStuck'))).toBeTruthy(),{timeout:5000});
-  expect(box().value).toBe('left of the');
+  await settled();expect(box().value).toBe('left of the');
   emptiesOnClear(pane);
-  fireEvent.click(screen.getByRole('button',{name:t('agentMirrorRetry')}));
+  type('left of');
   await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert','clear_input','insert']));
-  await waitFor(()=>expect(screen.queryByText(t('agentMirrorStuck'))).toBeNull());
 });
 
 // Zellij and Herdr take the same write through their own commands, which check the pane before each one.
@@ -1780,8 +1774,8 @@ it('writes into an empty Zellij box without clearing, and writes nothing when Ze
   cleanup();
   zellij(()=>{throw {kind:'zellij_chat_stale',message:'The Zellij pane no longer runs this agent'};});
   mountZellij({screen:paneScreen(claudeBox('Try "write tests"')).source,conversation:mirrorOf('/mirror/zellij-c.jsonl')});
-  await settled();type('draft');
-  await waitFor(()=>expect(screen.getByText(t('agentMirrorFailed'))).toBeTruthy());
+  await settled();type('draft');await afterSettle();
+  expect(box().value).toBe('draft');expect(document.querySelector('.agent-composer-note')).toBeNull();
 });
 
 it('writes the composer text into a stock Herdr pane through Herdr\'s own pane-checked commands, and nothing without the pane target',async()=>{
@@ -1996,10 +1990,10 @@ it('mirrors a ten-line Claude draft in guarded chunks and holds Send until readb
   });
   mount({screen:pane.source,conversation:mirrorOf('/mirror/long-chunks.jsonl')});
   const draft=Array.from({length:10},(_,i)=>`Owned draft line ${i+1}`).join('\n');type(draft);
-  expect(await screen.findByText(t('agentMirrorSyncing'))).toBeTruthy();
-  expect(sendButton().disabled).toBe(true);
-  await waitFor(()=>expect(screen.queryByText(t('agentMirrorSyncing'))).toBeNull(),{timeout:5000});
-  expect(shown).toBe(draft);
+  await waitFor(()=>expect(sendButton().disabled).toBe(true));
+  await waitFor(()=>expect(shown).toBe(draft),{timeout:5000});
+  await waitFor(()=>expect(sendButton().disabled).toBe(false),{timeout:5000});
+  expect(document.querySelector('.agent-composer-note')).toBeNull();
   expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(Array(5).fill('insert'));
   expect(box().value).toBe(draft);
 });
@@ -2009,7 +2003,7 @@ it('keeps a clipped long Claude draft in the native composer without writing any
   mount({screen:pane.source,conversation:mirrorOf('/mirror/long-clipped.jsonl')});
   const draft=('This is an owned synthetic prose draft that stays in the composer. '.repeat(40)).slice(0,2000).trimEnd();
   type(draft);
-  expect(await screen.findByText(t('agentMirrorUnverified'))).toBeTruthy();
+  await afterSettle();expect(document.querySelector('.agent-composer-note')).toBeNull();
   expect(box().value).toBe(draft);expect(inputs()).toEqual([]);
 });
 
