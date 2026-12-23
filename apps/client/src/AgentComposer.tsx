@@ -378,7 +378,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   };
   const chips:PromptHistoryChips={open:historyOpen,canOlder:!(walking && walk.current.index===0),canNewer:walking,
     onList:()=>{setHistoryOpen(open=>!open);setSlashIndex(0);},onOlder:()=>move('older'),onNewer:()=>move('newer')};
-  const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
+  const pick=(command:SlashCommand)=>{edit(slashText(command));if(command.bare)setSlashClosed(true);field.current?.focus({preventScroll:true});};
   const now=useNow(1000,receipt?.phase==='accepted'&&!heldStream);
   const state=heldStream?undefined:receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
   // A command that opens a dialog writes no conversation record: the dialog it opened is all the echo there will be.
@@ -676,6 +676,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
         : selectable;
     })()}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
+    {agent==='opencode' && draft.trim()==='/undo' && <p className="agent-composer-note">{t('agentComposerUndoFilesNote')}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!first&&canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
       onDismiss={()=>setDismissed(problem)}/>}
     {heldStream && <p role="status" className="agent-composer-note">{runtimeLimit!==undefined?t('agentRuntimePromptLimit',{limit:formatNumber(runtimeLimit)}):t(committingStream?'agentReceiptSending':stream?.phase==='accepted'?'agentStreamReceiptAwaited':'agentStreamReceiptUnknown')}</p>}

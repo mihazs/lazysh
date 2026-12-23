@@ -1,0 +1,30 @@
+   Noted: with only the title.   +
+
+  ┃
+  ┃  first prompt alpha
+  ┃
+
+     Noted: first prompt alpha
+
+     Build · M · 125ms
+
+  ┃
+  ┃  second prompt bravo
+  ┃
+
+     Noted: second prompt bravo
+
+     Build · M · 31ms
+
+
+
+
+  ┃ /undo         Undo previous message                                                          ┃
+  ┃ /automation   create an automation, or list, update, pause, resume and delete this project's ┃
+  ┃
+  ┃  /undo
+  ┃
+  ┃  Build · M Fake
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ~/project:master                                               shift+tab agents  ctrl+p commands
+

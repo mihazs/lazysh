@@ -1,0 +1,30 @@
+   Noted: with only the title.   +
+  ┃
+
+     Noted: first prompt alpha
+
+     Build · M · 135ms
+
+  ┃
+  ┃  second prompt bravo
+  ┃
+
+     Noted: second prompt bravo
+
+     Build · M · 71ms
+
+  ┃
+  ┃  1 message reverted
+  ┃
+  ┃  M a.txt +1 -1
+  ┃
+  ┃  ctrl+x r or /redo to restore
+  ┃
+
+  ┃
+  ┃  please change the file
+  ┃
+  ┃  Build · M Fake
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ~/project:master                                               shift+tab agents  ctrl+p commands
+
