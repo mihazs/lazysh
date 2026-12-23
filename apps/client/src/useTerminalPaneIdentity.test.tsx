@@ -2,6 +2,7 @@
 import {expect,it,vi} from 'vitest';
 import {act,cleanup,render,screen} from '@testing-library/react';
 import {invoke} from '@tauri-apps/api/core';
+import {protectedInvoke} from './access';
 import {installFakeTimerAccess} from './test/fakeTimerAccess';
 import {useTerminalDraftOwner,useTerminalPaneIdentity} from './useTerminalPaneIdentity';
 import {draftKey} from './agentDrafts';
@@ -71,6 +72,18 @@ it('follows the Herdr pane without the Agent view, keeps a reused pane id apart 
   reply=observed('w1:p1','7','other');focus();await settle();expect(text()).toBe('none');
   reply=new Error('busy');focus();await settle();expect(text()).toBe('none');
   reply=observed('w1:p2');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe(`ssh1 w1:p2 ${herdrTarget.runtimeGeneration}`);
+});
+
+it('re-reads the Herdr pane at once after a Herdr action lazysh ran, also a failed one, without waiting for the next periodic read',async()=>{
+  let reply=observed('w1:p1'),fail=false;
+  vi.mocked(invoke).mockImplementation(async command=>{if(command==='herdr_chat')return reply;if(fail)throw new Error('refused');});
+  render(<Probe kind="herdr" name="main"/>);await settle();
+  for(const pane of ['w1:p2','w1:p3']) {
+    reply=observed(pane);
+    await act(()=>protectedInvoke('herdr_action',{sessionId:'ssh1',name:'main',action:{type:'focusPane',target:pane}}).catch(()=>undefined));
+    await settle();expect(text()).toContain(pane);
+    fail=true;
+  }
 });
 
 const report=(agent:string,paneId:string|null,sessionId=`${agent}-${paneId}`,paneServer?:string)=>({sessionId,agent,project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId,eventCount:2,...paneServer&&{paneServer}});
