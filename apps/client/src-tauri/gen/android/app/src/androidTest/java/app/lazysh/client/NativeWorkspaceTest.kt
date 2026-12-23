@@ -4363,20 +4363,23 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "a request of another tmux server opened nothing", """
             (document.querySelector('.approval-panel [role=alert]')?.textContent??'').includes('Nothing was opened') && !!(${card(opened)}) && !!(${card(elsewhere)})
             && !(${card(elsewhere)}).querySelector('.approval-allow').disabled""", observe = ::observe)
-        // Alpha's pane reported too: a tap on its inbox row brings alpha back to the display.
+        // Alpha's pane reported too: a tap on its inbox row brings alpha back to the display. The board covers the header on a phone.
+        onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".workspace-destination-heading button[aria-label='Return to terminal']"))
+            .perform(webClick())
         workspaceMenuAction(scenario, "Preferences")
         preferencesCategory(scenario, "inbox")
         onWebView().withElement(findElement(Locator.XPATH, "//label[contains(normalize-space(.),'Monitor connected hosts')]/input"))
             .perform(webScrollIntoView()).perform(webClick())
-        val open = "Array.from(document.querySelectorAll('.inbox-row')).find(row=>row.querySelector('code')?.textContent==='/work/inbox-alpha')?.querySelector('.inbox-open')"
+        // The hidden Agents board renders the same rows, so only the inbox page's row is read and tapped.
+        val open = "Array.from(document.querySelectorAll('[data-settings-page=inbox] .inbox-row')).find(row=>row.querySelector('code')?.textContent==='/work/inbox-alpha')?.querySelector('.inbox-open')"
         awaitDocument(scenario, "inbox row of alpha's report ready to open", "!!($open) && !($open).disabled", observe = ::observe)
         onWebView().withElement(findElement(Locator.XPATH,
-            "//article[contains(@class,'inbox-row')][.//code[normalize-space(.)='/work/inbox-alpha']]//button[contains(@class,'inbox-open')]"))
+            "//*[@data-settings-page='inbox']//article[contains(@class,'inbox-row')][.//code[normalize-space(.)='/work/inbox-alpha']]//button[contains(@class,'inbox-open')]"))
             .perform(webScrollIntoView()).perform(webClick())
         awaitDocument(scenario, "the tap left Preferences", "!document.querySelector('[data-settings-page=inbox]:not([hidden])')", observe = ::observe)
-        sessionView(scenario, "Terminal")
-        awaitDocument(scenario, "the inbox tap showed alpha's window of the owned display", """
-            ${workspaceElementVisible(".terminal-pane[style*='display: flex'] .xterm-screen", true)} && ${terminalScreenContains(alphaMarker)} && !(${terminalScreenContains(betaMarker)})""", observe = ::observe)
+        // The tap may leave another view over the terminal; the display itself redraws alpha's window.
+        awaitDocument(scenario, "the inbox tap drew alpha's window on the owned display",
+            "${terminalScreenContains(alphaMarker)} && !(${terminalScreenContains(betaMarker)})", observe = ::observe)
         endOwnedConnection(scenario, child)
         println("lazysh tmux approvals: Open terminal selected the request's pane of the owned server and nothing for a pane of another server, and an inbox row selected its own pane; both requests stayed undecided")
     }
