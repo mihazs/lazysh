@@ -2,15 +2,17 @@
 //! HTTP server with `authorize` and `token`), a fake CLI that behaves like `aws sso login` (a callback server on
 //! `0.0.0.0`, a printed authorize URL, the redirect URI repeated at the token endpoint) or uses a device code, an owned
 //! `sshd`, and the app's real terminal output path, scanner and tunnel engine. Nothing needs a credential and nothing
-//! leaves loopback. A tool that only calls `xdg-open` is covered by the companion's `browser_shim` tests.
+//! leaves loopback. A tool that only calls `xdg-open` goes through the real companion's wrapper and `browser-watch`.
 //!
 //! Limits, stated: the host and the device are one machine here, so the device listener takes another port than the host's
 //! callback server (the engine's own test override), and the fake "browser" swaps the port when it follows the redirect.
 //! The decision to allow a tunnel is the renderer's (TypeScript); this test makes the call the Allow button makes, and
 //! the banner itself is covered by the web tests with a mocked bridge. The Android and iOS browsers are not here.
+use super::watch_events;
 use super::*;
 use crate::auth_tunnel::testing::{callback_request, event_log as collector, event_where as until};
 use crate::auth_tunnel::{begin, AuthTunnelState, Config, Consent, Hint, Limits};
+use crate::browser_watch::{browser_watch_start, browser_watch_stop, BrowserWatches};
 use crate::previews::PreviewState;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -25,7 +27,7 @@ const CLI: &str = include_str!("../../../../../../tests/support/auth-signin/fake
 
 /// What is true of every fake sign-in: where its files are, and the host's loopback.
 struct Rig {
-    cli: std::path::PathBuf,
+    directory: std::path::PathBuf,
     idp: String,
     _idp: owned_sshd::Process,
 }
@@ -46,7 +48,7 @@ impl Rig {
         )
         .unwrap();
         Self {
-            cli: directory.join("fake_cli.py"),
+            directory: directory.to_owned(),
             idp: format!(
                 "http://127.0.0.1:{}",
                 line.trim()
@@ -57,10 +59,20 @@ impl Rig {
         }
     }
     /// Types the fake CLI's command into the terminal, as a person would.
-    async fn run(&self, app: &App, session: &str, mode: &str, result: &Path, seconds: u32) {
+    /// `browser_idp` is the provider's address as the browser sees it, empty for the address the CLI uses.
+    async fn run(
+        &self,
+        app: &App,
+        session: &str,
+        mode: &str,
+        result: &Path,
+        seconds: u32,
+        browser_idp: &str,
+    ) {
+        // Named on the command itself: a login shell may reset the PATH that sshd set.
         let command = format!(
-            "python3 {} {mode} {} {} {seconds}\n",
-            self.cli.display(),
+            "env PATH={0}/bin:/usr/bin:/bin XDG_RUNTIME_DIR={0}/run python3 {0}/fake_cli.py {mode} {1} {2} {seconds} {browser_idp}\n",
+            self.directory.display(),
             self.idp,
             result.display()
         );
@@ -118,7 +130,9 @@ async fn closed(port: u16) {
 /// The person's browser: it asks the identity provider, follows the redirect to `localhost:HOST_PORT` as it does on a device,
 /// where that address is the device's own loopback (here, the tunnel's port), and returns what the host command answered.
 async fn browse(url: &str, device_port: u16) -> String {
+    // `idp.test` is this machine; the URL keeps its own port.
     let client = reqwest::Client::builder()
+        .resolve("idp.test", "127.0.0.1:0".parse().unwrap())
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
@@ -175,15 +189,19 @@ async fn tunnel(
     (tunnel, seen)
 }
 
-/// The sshd environment: a private home and an empty shell profile, so the person's own shell setup (prompts, spelling
-/// correction) cannot change what the typed command does. One SetEnv line: sshd keeps only the first.
+/// The sshd environment: a private home, empty shell profile and runtime directory, so the person's own shell setup
+/// and browser watcher cannot take part, with the companion under test also installed as `xdg-open`.
 pub(super) fn environment(directory: &Path) -> String {
-    fs::write(directory.join(".zshrc"), b"").unwrap();
-    format!(
-        "SetEnv HOME={} ZDOTDIR={} BASH_ENV=/dev/null ENV=/dev/null\n",
-        directory.display(),
-        directory.display()
+    let environment = super::browser_watch_fixture::with_runtime_directory(
+        directory,
+        &super::transcript_image_fixture::companion_path(directory),
+    );
+    std::os::unix::fs::symlink(
+        directory.join("bin/lazysh-agent"),
+        directory.join("bin/xdg-open"),
     )
+    .unwrap();
+    environment
 }
 
 pub(super) async fn verify(
@@ -217,7 +235,7 @@ pub(super) async fn verify(
     //    callback to the host command, which finishes its login with the redirect URI it started with.
     let (session, seen) = terminal().await;
     let result = directory.join("callback.json");
-    rig.run(app, &session, "callback", &result, 20).await;
+    rig.run(app, &session, "callback", &result, 20, "").await;
     let hint_event = until(&seen, |event| event["type"] == "authHint").await;
     let found = &hint_event["hint"];
     let (host_port, device_port) = (
@@ -314,7 +332,7 @@ pub(super) async fn verify(
     // 2. A login that uses a device code prints no redirect: nothing is detected, so nothing could be tunnelled.
     let (session, seen) = terminal().await;
     let device = directory.join("device.json");
-    rig.run(app, &session, "device", &device, 20).await;
+    rig.run(app, &session, "device", &device, 20, "").await;
     printed(&seen, "Login complete").await;
     assert!(device.exists());
     assert!(
@@ -324,4 +342,74 @@ pub(super) async fn verify(
             .all(|event| event["type"] != "authHint"),
         "a device-code login is not a sign-in tunnel"
     );
+
+    // 3. A tool that prints no address and only calls `xdg-open`: the request arrives through the real wrapper and
+    //    `browser-watch`, the tunnel is bound before the page opens on the device, and the login completes.
+    app.manage(BrowserWatches::default());
+    let (session, seen) = terminal().await;
+    let (events, watched) = watch_events::collector();
+    let watch = browser_watch_start(
+        access_lease(),
+        app.state(),
+        app.state(),
+        session.clone(),
+        events,
+    )
+    .await
+    .unwrap()
+    .into_inner()
+    .unwrap();
+    watch_events::until(&watched, |event| event["type"] == "ready").await;
+    let result = directory.join("open.json");
+    // A real provider is not on the host's loopback: a loopback page would need a tunnel of its own.
+    let provider = rig.idp.replace("127.0.0.1", "idp.test");
+    rig.run(app, &session, "open", &result, 20, &provider).await;
+    let (open, _) = watch_events::until(&watched, |event| event["type"] == "open").await;
+    assert_eq!(open["launcher"], "xdg-open");
+    let url = open["url"].as_str().unwrap();
+    // What the banner asks the native side about the page: the port its redirect needs on the device.
+    let inspection = serde_json::to_value(
+        crate::auth_browser::inspect_auth_url(access_lease(), url.to_owned())
+            .unwrap()
+            .into_inner()
+            .unwrap(),
+    )
+    .unwrap();
+    let ports = inspection["callbackPorts"].as_array().unwrap();
+    assert_eq!(ports.len(), 1, "{inspection}");
+    let host_port = ports[0].as_u64().unwrap() as u16;
+    let device_port = owned_sshd::free_port();
+    let (_, flow_seen) = tunnel(
+        app,
+        &session,
+        hint(host_port, "/oauth/callback", "launcher"),
+        device_port,
+    )
+    .await;
+    assert!(!result.exists(), "the page has not opened yet");
+    let page = browse(url, device_port).await;
+    assert!(page.contains("You can close this window."), "{page}");
+    printed(&seen, "Login complete").await;
+    let login: Value = serde_json::from_str(&fs::read_to_string(&result).unwrap()).unwrap();
+    assert_eq!(
+        login["redirect_uri"],
+        format!("http://127.0.0.1:{host_port}/oauth/callback")
+    );
+    until(&flow_seen, |event| {
+        event["type"] == "ended" && event["reason"] == "callbackDelivered"
+    })
+    .await;
+    closed(device_port).await;
+    assert!(
+        !output(&seen).contains("/authorize?")
+            && seen
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|event| event["type"] != "authHint"),
+        "the address was never in the terminal: only the launcher reported it"
+    );
+    browser_watch_stop(app.state(), session, watch)
+        .await
+        .unwrap();
 }
