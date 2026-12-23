@@ -817,7 +817,9 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       await tmux.verifyDetachedAndReattached();
       console.log('Owned packaged native rmux: window switching, detach and reattach verified against original panes');
     } else if(tmux?.metadata().agent) {
-      await tmux.verifyReportingAgent();
+      const agent=tmux.metadata().agent!;
+      // The report-style Agent view case also picks the fixture image through the system picker and sends it.
+      await tmux.verifyReportingAgent(agent.flavour==='report' && !agent.sessionSeed?await readFile(join(root,'apps/client/src-tauri/fixtures/theme-qr.png')):undefined);
       console.log(tmux.metadata().agent?.sessionSeed?'Owned packaged tmux Agent view: complete scripted session, exact pane keys and one display client':'Owned packaged tmux Agent view: each prompt once, no extra pane keys and one display client');
     } else if(tmux?.metadata().approvals) {
       await tmux.verifyApprovalOpenTerminal();

@@ -871,17 +871,24 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !proc
     await wait(async()=>(await log()).includes('HOLD_ENDED'));
     await keys(`${tmux} send-keys -l ${target} '${agent!.typed}' && ${tmux} send-keys ${target} Enter`);
     await wait(async()=>(await log()).includes('SUBMIT '+agent!.typed));
+    // The fourth is what the app sends for a picked image: the draft and the quoted host path of its upload.
+    const image=Buffer.from('owned image'),upload=`/tmp/lazysh-${owned.ssh.nonce}-lazysh-owned-attach-${crypto.randomUUID()}.png`;
+    await Bun.write(join(owned.ssh.directory,'namespace-root',upload),image);
+    await keys(`${tmux} send-keys -l ${target} "${agent!.attached} '${upload}'" && ${tmux} send-keys ${target} Enter`);
+    await wait(async()=>(await log()).includes('SUBMIT '+agent!.attached));
     // The companion's own state holds the report of this pane, readable by the app's companion over SSH.
     const reported=await keys('lazysh-agent --help >/dev/null && ls "$XDG_STATE_HOME/lazysh"');
     expect(reported).toContain('events.sqlite3');
     shell.child.stdin!.write('\x02d');
     await shell.finish('owned tmux prefix detach',5000);client=undefined;
-    await owned.verifyReportingAgent();
+    await owned.verifyReportingAgent(image);
     expect(owned.diagnostic().history).toEqual([0,1,0]);
+    await expect(owned.verifyReportingAgent(Buffer.from('other image'))).rejects.toThrow('attachment bytes differ');
+    await expect(owned.verifyReportingAgent()).rejects.toThrow('did not log the prompts once');
     // A key from any other source, such as a view switch writing to the pane, is refused.
     await keys(`${tmux} send-keys ${target} x`);
     await wait(async()=>(await Bun.file(join(owned.ssh.directory,'agent.log.keys')).text()).endsWith('120\n'));
-    await expect(owned.verifyReportingAgent()).rejects.toThrow('received a key other than its prompts');
+    await expect(owned.verifyReportingAgent(image)).rejects.toThrow('received a key other than its prompts');
   } finally {
     await client?.stop().catch(()=>{});
     await owned.stop();

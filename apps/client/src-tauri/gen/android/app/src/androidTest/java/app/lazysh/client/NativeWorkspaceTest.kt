@@ -4133,11 +4133,7 @@ class NativeWorkspaceTest {
             awaitKeyboardSettled(scenario, stage)
             awaitDocument(scenario, "the pane shows the prompt typed $stage", terminalScreenContains("> $text"))
         }
-        fun sendFromView(text: String) {
-            val composer = "$view textarea[aria-label='Draft for this terminal']"
-            val send = "$view button[aria-label='Send to the agent']"
-            // The active agent animates while Espresso waits for the WebView to idle.
-            pasteOwnedText(scenario, composer, text, label, withoutEspresso = true)
+        fun leaveComposer() {
             check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
                 androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                     .hide(WindowInsetsCompat.Type.ime())
@@ -4145,6 +4141,13 @@ class NativeWorkspaceTest {
             // The keyboard can keep the pasted last word as an open composition, which the composer answers with Send off until it ends
             // (observed on Waydroid: compositionstart and compositionupdate, never compositionend). Leaving the field ends it.
             evaluate(scenario, "(()=>{document.activeElement?.blur();return true;})()")
+        }
+        fun sendFromView(text: String) {
+            val composer = "$view textarea[aria-label='Draft for this terminal']"
+            val send = "$view button[aria-label='Send to the agent']"
+            // The active agent animates while Espresso waits for the WebView to idle.
+            pasteOwnedText(scenario, composer, text, label, withoutEspresso = true)
+            leaveComposer()
             assertEquals("Native paste must preserve the exact prompt", "true", evaluate(scenario, "document.querySelector(${JSONObject.quote(composer)})?.value===${JSONObject.quote(text)}"))
             awaitDocument(scenario, "the Agent view composer is bound to the pane", "Boolean(document.querySelector(${JSONObject.quote(send)}) && !document.querySelector(${JSONObject.quote(send)}).disabled)",
                 observe = { remaining -> evaluate(scenario, """(()=>{const row=document.querySelector(${JSONObject.quote("$view .agent-composer")});
@@ -4156,6 +4159,49 @@ class NativeWorkspaceTest {
                       active:document.activeElement?.tagName+':'+(document.activeElement?.getAttribute('aria-label')??'')});})()""", remaining) })
             awaitKeyboardSettled(scenario, "Agent composer Send")
             tapOwnedControl(scenario, send, withoutEspresso = true)
+        }
+        // A real image through the system picker: it uploads over the session's SFTP and the host checks the bytes and the one
+        // delivery of its path after the run.
+        fun sendImageFromView(draft: String) {
+            require(Regex("image [a-f0-9]{8}").matches(draft))
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val composer = "$view textarea[aria-label='Draft for this terminal']"
+            val field = "document.querySelector(${JSONObject.quote(composer)})"
+            val send = "$view button[aria-label='Send to the agent']"
+            val choose = "$view .agent-attach-menu [role=menuitem]:first-child"
+            val name = "lazysh-owned-attach-${UUID.randomUUID()}.png"
+            val staged = OwnedFileChooser.stage(instrumentation, "theme-qr.png", name)
+            try {
+                pasteOwnedText(scenario, composer, "$draft ", label, withoutEspresso = true)
+                val pasted = System.nanoTime()
+                leaveComposer()
+                awaitKeyboardSettled(scenario, "Agent composer Add attachment")
+                // SystemUI previews the pasted clip over the bottom-left, where Add attachment is.
+                awaitClipboardPreviewGone(pasted)
+                tapOwnedControl(scenario, "$view button[aria-label='Add attachment']", withoutEspresso = true)
+                awaitDocument(scenario, "the attachment menu is open", "Boolean(document.querySelector(${JSONObject.quote(choose)}))",
+                    observe = { remaining -> evaluate(scenario, """(()=>{const clip=document.querySelector(${JSONObject.quote("$view button.agent-composer-clip")});
+                        return JSON.stringify({expanded:clip?.getAttribute('aria-expanded')??null,label:clip?.getAttribute('aria-label')??null,
+                          menu:document.querySelector('.agent-attach-menu')?.textContent??null});})()""", remaining) })
+                tapOwnedControl(scenario, choose, withoutEspresso = true)
+                OwnedFileChooser.choose(instrumentation, name)
+                awaitDocument(scenario, "the picked image is a numbered draft token",
+                    "$field?.value.startsWith(${JSONObject.quote("$draft ")}) && $field.value.includes('[Image #1]')")
+                leaveComposer()
+                awaitDocument(scenario, "the uploaded image can be sent",
+                    "document.querySelector(${JSONObject.quote(send)})?.disabled===false")
+                awaitKeyboardSettled(scenario, "Agent composer Send with an image")
+                tapOwnedControl(scenario, send, withoutEspresso = true)
+                awaitDocument(scenario, "the image prompt became a turn and left the draft", """
+                    (()=>{const texts=${turnTexts()};
+                      return texts.length===4 && texts[3].includes(${JSONObject.quote("Answered: $draft '/tmp/lazysh-")}) && $field?.value==='' &&
+                        !document.querySelector(${JSONObject.quote("$view .agent-composer-receipt")});})()""",
+                    observe = ::observeAgentView)
+                leaveComposer()
+            } finally {
+                OwnedFileChooser.dismiss(instrumentation)
+                OwnedFileChooser.unstage(instrumentation, staged)
+            }
         }
         fun wholeSession() {
             // The host seeded the conversation before the display attached; every subsequent pane key comes from Agent view controls.
@@ -4244,6 +4290,11 @@ class NativeWorkspaceTest {
             tapOwnedControl(scenario, confirm, withoutEspresso = true)
             awaitDocument(scenario, "the interrupted turn reaches the conversation", visibleText("Interrupted by the user."))
             awaitDocument(scenario, "the stopped turn is not running", "Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).at(-1)?.getAttribute('data-running')===null")
+            // Switching views after the Stop writes nothing more: the host reads exactly one Escape from the pane's key log.
+            switchTo("Terminal")
+            awaitDocument(scenario, "the pane shows the stopped agent", terminalScreenContains("Interrupted by the user."))
+            switchTo("Agent")
+            awaitDocument(scenario, "the Agent view still shows the stopped turn", visibleText("Interrupted by the user."))
             println("lazysh tmux Agent view: pane delivery, mode, question, permission, background, sub-agent and stop")
         }
         sessionView(scenario, "Sessions")
@@ -4301,9 +4352,11 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "the typed prompt became a turn within one follow interval", """
             ${turnTexts()}.length===3 && ${turnTexts()}[2].includes(${JSONObject.quote("Answered: $typed")})""",
             deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5), observe = ::observeAgentView)
+        // Only the Claude-style stand-in takes attachments here; the OpenCode case shares this flow.
+        if (agent.getString("flavour") == "report") sendImageFromView(agent.getString("attached"))
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         awaitDocument(scenario, "Android Back after the typed turn shows the same terminal and node", terminalOriginal(height))
-        println("lazysh tmux Agent view: a mid-turn switch, a sent prompt, a typed prompt and Android Back followed the reporting pane")
+        println("lazysh tmux Agent view: a mid-turn switch, a sent prompt, a typed prompt, a picked image and Android Back followed the reporting pane")
         endOwnedConnection(scenario, child)
     }
 

@@ -1611,12 +1611,15 @@ Tests assert behaviour, not source text.
   **Working**; a prompt sent from the Agent view composer becomes a turn and ends the held one;
   Android Back from the bound Agent view shows the same node and the prompt once; a second typed
   prompt becomes a turn within 5 s of showing the Agent view (a phone has no **Both**, so the view is
-  shown after typing, not beside it). The host then reads the stand-in's own log and key log: each
-  of the three prompts logged once and in order, no key other than the prompts (so none from any
+  shown after typing, not beside it). Last, the Claude-style stand-in gets a picture picked in the
+  system file picker from **Add attachment**. The host then reads the stand-in's own log and key log: each
+  of the prompts (the fourth naming the uploaded file, whose bytes must match) logged once and in order, no key other than the prompts (so none from any
   view switch), the pane showing each prompt once, one display client attached and detached, and
   the original server and pane processes alive throughout. The pane identity, scrollback length and
   cursor are not sampled at the moment of the switch on Android, as the native Linux case does.
-  `ownedTmuxOpenCodeAgentViewThroughRealUi` uses the same packaged flow with the OpenCode
+  `ownedTmuxAgentSessionThroughRealUi` answers, approves and stops from the view, then switches to
+  Terminal and back: the pane shows the stopped turn and receives one Escape.
+  `ownedTmuxOpenCodeAgentViewThroughRealUi` uses the same packaged flow (without the picture) with the OpenCode
   stand-in and its SQLite database. The host requires a single bracketed paste and Enter from
   the composer and plain keys for both typed prompts. Both stand-ins passed the host readback
   on tmux 3.8. The packaged OpenCode case also passed on a private API 36 x86_64 emulator
