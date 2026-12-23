@@ -901,14 +901,18 @@ animated PNG, unsupported or oversized images retain their attachment metadata
 without admitted preview bytes, so valid neighboring text remains readable.
 Existing raw record limits still apply to the whole JSONL line.
 
-Admission requires canonical standard base64 of at most 64 KiB (48 KiB decoded),
-at most 2048 pixels on either axis and at most 1,048,576 total pixels. Native
-static raster validation requests an advisory 8 MiB decoder allocation budget
-and rejects APNG before raster decoding. This is not an enforced peak-memory
-cap: JPEG progressive coefficient buffers and other decoder allocations may
-exceed that setting. Encoded byte, decoded byte, axis and pixel limits above
-are enforced. Existing line, scan, page, checkpoint and IPC budgets still
-apply; page charging includes admitted base64. Returned preview fields are
+Admission requires canonical standard base64 of a static PNG or JPEG of at most
+8 MiB, 8192 pixels on either axis and 16,777,216 total pixels; APNG is rejected
+before raster decoding. A preview carries at most 48 KiB (64 KiB of base64),
+2048 pixels on either axis and 1,048,576 total pixels. An image within those
+bounds is sent as recorded. A larger one is sent as a reduced JPEG copy, made
+smaller until it fits, with the EXIF rotation applied to its pixels and
+transparency shown on white. A watch process makes each copy once. The decoder
+allocation budget (128 MiB) is advisory, not an enforced peak-memory cap: JPEG
+progressive coefficient buffers and other decoder allocations may exceed it.
+Encoded byte, decoded byte, axis and pixel limits above are enforced. Existing
+line, scan, page, checkpoint and IPC budgets still apply; page charging includes
+admitted base64. Returned preview fields are
 validated again by the client before display. These checks are resource limits,
 not a promise that every decoder accepts every PNG/JPEG variant.
 
