@@ -84,15 +84,7 @@ fn codex_opt_in_reports_its_transcript_with_the_pane_of_its_lifecycle_row() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollout codex 世界.jsonl");
     let payload = json!({"hook_event_name":"UserPromptSubmit","session_id":"019a-codex","cwd":"/owned","transcript_path":path,"model":"gpt","response":"never leak"});
-    let output = |args: &[&str], input: &Value| {
-        let output = run(directory.path(), args, input);
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output.stdout
-    };
+    let output = |args: &[&str], input: &Value| pane::stdout(directory.path(), args, input);
     let lookup = || {
         serde_json::from_slice::<Value>(&output(
             &["reported-history", "--session-id=019a-codex"],
