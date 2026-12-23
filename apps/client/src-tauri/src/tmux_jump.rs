@@ -348,7 +348,7 @@ pub(crate) async fn handshake(
 pub(crate) type ServerLossReport = Box<dyn FnOnce(String) -> BoxFuture<'static, ()> + Send>;
 /// The only line that proves the control client lost its server. A plain `%exit` or `%exit detached` ends a clean attach.
 fn server_loss_line(line: &[u8]) -> bool {
-    line.strip_suffix(b"\r").unwrap_or(line) == b"%exit server exited unexpectedly"
+    line == b"%exit server exited unexpectedly"
 }
 /// What one read of a control stream produced.
 pub(crate) enum Read {
@@ -419,6 +419,8 @@ pub(crate) struct Control {
     server_loss: Option<ServerLossReport>,
     /// tmux said `%exit server exited unexpectedly`: its server connection broke, not a detach.
     server_exited_unexpectedly: bool,
+    /// The id of the open `%begin` block. Its lines are command output, such as captured pane text.
+    block_output: Option<Vec<u8>>,
     /// A command write may have been interrupted, leaving a partial line.
     partial: bool,
     #[cfg(test)]
@@ -436,6 +438,7 @@ impl Control {
             focus_changed: None,
             server_loss: None,
             server_exited_unexpectedly: false,
+            block_output: None,
             partial: false,
             #[cfg(test)]
             chat_before_dispatch: None,
@@ -458,6 +461,20 @@ impl Control {
         }
         Ok(())
     }
+    /// Every received line passes here, so that only tmux itself, never command output, can report a lost server.
+    fn observe(&mut self, line: &[u8]) {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if let Some(id) = &self.block_output {
+            let end = line.strip_prefix(b"%end ");
+            if end.or_else(|| line.strip_prefix(b"%error ")) == Some(id.as_slice()) {
+                self.block_output = None;
+            }
+        } else if let Some(id) = line.strip_prefix(b"%begin ") {
+            self.block_output = Some(id.to_vec());
+        } else {
+            self.server_exited_unexpectedly |= server_loss_line(line);
+        }
+    }
     async fn write(&mut self, command: &str) -> Result<()> {
         self.partial = true;
         self.wire.write(format!("{command}\n").as_bytes()).await?;
@@ -479,7 +496,7 @@ impl Control {
                 while let Some(end) = self.bytes.iter().position(|b| *b == b'\n') {
                     let line = self.bytes.drain(..=end).collect::<Vec<_>>();
                     let line = &line[..line.len() - 1];
-                    self.server_exited_unexpectedly |= server_loss_line(line);
+                    self.observe(line);
                     let line = line.strip_suffix(b"\r").unwrap_or(line);
                     if line == b"%exit" || line.starts_with(b"%exit ") {
                         return;
@@ -507,7 +524,7 @@ impl Control {
                 }
                 *budget -= end + 1;
                 let line = self.bytes.drain(..=end).collect::<Vec<_>>();
-                self.server_exited_unexpectedly |= server_loss_line(&line[..line.len() - 1]);
+                self.observe(&line[..line.len() - 1]);
                 return String::from_utf8(line[..line.len() - 1].to_vec()).map_err(|_| protocol());
             }
             if self.bytes.len() > 64 * 1024 {
@@ -1461,6 +1478,22 @@ mod tests {
             // A transport that ended without the tmux message is not a verified server exit.
             (None, false, false),
             (None, true, false),
+            // Pane text inside a command block is not tmux speaking.
+            (
+                Some("%begin 1 2 3\n%exit server exited unexpectedly\n%end 1 2 3\n"),
+                false,
+                false,
+            ),
+            (
+                Some("%begin 1 2 3\r\n%end 9 9 9\r\n%exit server exited unexpectedly\r\n"),
+                true,
+                false,
+            ),
+            (
+                Some("%begin 1 2 3\n%error 1 2 3\n%exit server exited unexpectedly\n"),
+                false,
+                true,
+            ),
         ] {
             let reported = reported_losses(output, cancelled).await;
             assert_eq!(
