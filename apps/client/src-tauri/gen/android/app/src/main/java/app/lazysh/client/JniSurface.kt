@@ -1,6 +1,5 @@
 package app.lazysh.client
 
-import android.content.res.Resources
 import android.view.Surface
 
 /** The Rust renderer host's way to a surface (`native_terminal_surface/android.rs`); every call answers false when it cannot draw. */
@@ -52,7 +51,7 @@ internal class NativeSurfaceClient<S : Any>(
     private val background: () -> Int,
     private val native: NativeSurface<S>,
     private val fallback: SurfaceClient<S>,
-    private val density: () -> Float = { Resources.getSystem().displayMetrics.density },
+    private val density: () -> Float,
     /** Where the stages go: logcat in the app (`lazysh-native`), nowhere in a JVM test. */
     private val log: (String) -> Unit = {},
 ) : SurfaceClient<S>, AutoCloseable {

@@ -146,10 +146,12 @@ internal object TerminalSurfaces {
 
     /** Who draws a session's surface, given its id and the pane's background. The default is the Rust renderer host, which paints the background when it cannot draw. */
     @JvmField var clientFactory: (id: String, background: () -> Int) -> SurfaceClient<Surface> =
-        { id, background -> NativeSurfaceClient(id, background, JniSurface, BackgroundPainter(background), log = { Log.i("lazysh-native", it) }) }
+        { id, background -> NativeSurfaceClient(id, background, JniSurface, BackgroundPainter(background), { density(id) }, log = { Log.i("lazysh-native", it) }) }
 
     private class Entry(id: String, factory: (String, () -> Int) -> SurfaceClient<Surface>) {
         var background = Color.BLACK
+        /** The page's `devicePixelRatio`: the page sizes the grid with it, so the renderer sizes its cells with the same number. */
+        var density = 1f
         var host: SurfaceHost? = null
         val client = factory(id) { background }
         val lifecycle = SurfaceLifecycle(client)
@@ -168,11 +170,13 @@ internal object TerminalSurfaces {
         val color = Color.rgb(background shr 16 and 0xff, background shr 8 and 0xff, background and 0xff)
         val repaint = entry.background != color
         entry.background = color
+        val rescaled = entry.density != anchor.dpr.toFloat()
+        entry.density = anchor.dpr.toFloat()
         watch(activity)
         val host = entry.host
         if (host != null && host.view.parent === frame) {
             host.place(anchor)
-            if (repaint) entry.lifecycle.redraw()
+            if (repaint || rescaled) entry.lifecycle.redraw()
         } else {
             host?.let { release(it) }
             entry.host = SurfaceHost(activity, web, frame, entry.lifecycle, anchor, entry.relay)
@@ -180,6 +184,8 @@ internal object TerminalSurfaces {
         SeeThrough.set(web, true)
         return state(id)
     }
+
+    private fun density(id: String) = entries.getValue(id).density
 
     /** The sessions the page has placed or that have a client: the ones an instrumentation case can look at. */
     fun ids(): Set<String> = entries.keys.toSet()
