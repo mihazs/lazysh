@@ -70,7 +70,7 @@ test('rmux is labelled in Sessions, browsed as its own family and attached with 
 
 for(const [reason,notice] of [
   ['daemonWire','Restart the rmux daemon after upgrading.'],
-  ['capabilities','This rmux is not supported. It must report binary contract 1, wire version 8 and control mode (rmux 0.10.x).'],
+  ['capabilities','This rmux is not supported. It must report binary contract 1, wire version 8 or 9 and control mode (for example rmux 0.10.0 or 0.11.0).'],
 ] as const)test(`an unsupported rmux (${reason}) is reported with its own notice and cannot be browsed`,async({page})=>{
   const panel=await openSessions(page,{kind:'rmux',version:'0.10.0',support:'unsupported',missing:[],reason});
   await expect(panel).toContainText('rmux 0.10.0 (Unsupported)');
