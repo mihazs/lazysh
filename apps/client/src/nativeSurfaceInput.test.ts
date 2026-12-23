@@ -63,6 +63,18 @@ describe('Android surface input', () => {
     input.dispose();
   });
 
+  it('tells the core when the terminal gains and loses the keyboard, once per change', async () => {
+    const {core, input} = await setup();
+    input.focus(); input.focus();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    input.focus(); input.blur(); input.blur();
+    await settle();
+    expect(core.focuses).toEqual([true, false, true, false]);
+    input.dispose();
+  });
+
   it('draws the composing text at the cursor and removes it when the keyboard commits, without sending it', async () => {
     const {core, push, anchor, input} = await setup();
     push([{type: 'preedit', text: 'にほ'}]);
