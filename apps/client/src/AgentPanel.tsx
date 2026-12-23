@@ -21,7 +21,7 @@ import {setupConsent} from './hostSetup';
 import CompanionHooksPanel from './CompanionHooksPanel';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {archiveReport,isArchived,readArchive,reconcileArchive,restoreReport,saveArchive,type ArchivedReport} from './agentArchive';
-import {parseReports,projectGroups,reportKey,reportLabel,reportedStateNames,states,type AgentSession,type AgentState} from './agentReports';
+import {parseReports,discoveryNotice,projectGroups,reportKey,reportLabel,reportedStateNames,states,type AgentSession,type AgentState} from './agentReports';
 import AgentRename from './AgentRename';
 import {useNames,withNames} from './agentSessionNames';
 import NotificationPanel from './NotificationPanel';
@@ -122,6 +122,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   const snapshotFlight=useRef<number|null>(null);
   const [companionUpdate,setCompanionUpdate]=useState<CompanionUpdate|undefined>();
   const lastUpdate=useRef<CompanionUpdate|undefined>(undefined);
+  const [discovery,setDiscovery]=useState<ReturnType<typeof discoveryNotice>>();
   const recoveryRefresh=useRef<string|undefined>(undefined);
   const historyRequest=useRef(0);
   const historyOwner=useRef<{source:string;key:string}|null>(null);
@@ -171,7 +172,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     try {
       const value = await invoke<unknown>('agent_snapshot', { sessionId });
       const rows = parseReports(value);
-      if (visibility.current && access.current() && selectedSource.current===source && current === request.current) { onCompanionReady?.(source);noteCompanionUpdate(parseCompanionUpdate(value),source);setSessions(rows); setLoaded(true); setLoadedSessionId(sessionId); setError(''); updateArchive(previous=>reconcileArchive(previous,rows)); }
+      if (visibility.current && access.current() && selectedSource.current===source && current === request.current) { onCompanionReady?.(source);noteCompanionUpdate(parseCompanionUpdate(value),source);setDiscovery(discoveryNotice(value));setSessions(rows); setLoaded(true); setLoadedSessionId(sessionId); setError(''); updateArchive(previous=>reconcileArchive(previous,rows)); }
     } catch (e) {
       if (visibility.current && selectedSource.current===source && current === request.current) setError(captureUiError(e));
     } finally {
@@ -180,7 +181,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
       if(recoveryRefresh.current===source && selectedSource.current===source) {recoveryRefresh.current=undefined;void refresh();}
     }
   }
-  useEffect(()=>{setSessions([]);setLoaded(false);setError('');lastUpdate.current=undefined;setCompanionUpdate(undefined);},[sessionId]);
+  useEffect(()=>{setSessions([]);setLoaded(false);setError('');lastUpdate.current=undefined;setCompanionUpdate(undefined);setDiscovery(undefined);},[sessionId]);
   useEffect(()=>{
     if(panelOrSettingsVisible && !document.hidden)void refresh();
     else if(!panelOrSettingsVisible) {setBusy(false);setSelection(null);setHistoryBusy(false);setHistoryError('');setHistoryStatus('');}
@@ -261,6 +262,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     {merged ? <AllHostsBoard hosts={peers} visible={panelVisible && activityVisible} onOpen={()=>setScope('host')}/> : <>
     <div className="tool-bar"><h3>{t('agentsTitle')}</h3><SearchField query={query} onChange={setQuery}/></div>
     {ready && !error && companionUpdate && <CompanionUpdateRow update={companionUpdate}/>}
+    {ready && !error && discovery && <p className="agent-note" role="status">{t(discovery)}</p>}
     <CompanionUpdateConsent sessionId={sessionId} host={archiveHost} ready={ready && !error && !local} companionReplied={!!companionUpdate} onInstalled={()=>{request.current++;snapshotFlight.current=null;void refresh();}}/>
     {error && <div className="agent-setup"><p className="inline-error" role="alert">{uiErrorText(error)}</p><h3>{t('agentsConnect')}</h3><p>{t(local?'agentsSetupLocal':'agentsSetup')}</p><p>{t('agentsSetupDocs',{path:'docs/companion.md'})}</p></div>}
     <KeepAwakeControl sessionId={sessionId} visible={panelVisible} settingsTarget={settingsTarget ?? null} settingsActive={settingsActive} />

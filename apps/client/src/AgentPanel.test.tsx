@@ -1272,3 +1272,15 @@ it('keeps hidden Preferences setup idle and reveals a requested hook after the p
     await waitFor(()=>expect(hooks).toHaveProperty('open',true));
   } finally {target.remove();}
 });
+it.each([
+  ['unsupported','agentsDiscoveryUnsupported'],
+  ['unavailable','agentsDiscoveryUnavailable'],
+  ['available',undefined],
+  [undefined,undefined],
+] as const)('discloses %s process discovery on the Agents page',async(status,key)=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  vi.mocked(invoke).mockImplementation(noStream(()=>Promise.resolve({schemaVersion:1,sessions:[session],...status&&{liveAgents:{status,processes:[]}}})));
+  render(<AgentPanel sessionId="discovery"/>);
+  await screen.findByText('Permission requested');
+  for(const name of ['agentsDiscoveryUnsupported','agentsDiscoveryUnavailable'] as const) expect(screen.queryByText(t(name))!==null).toBe(name===key);
+});
