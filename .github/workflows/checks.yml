@@ -1289,6 +1289,15 @@ jobs:
           cargo build --locked --release --no-default-features -p lazysh --features tauri/custom-protocol,gotify-tls-acceptance
           cd apps/client
           env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/gotify.spec.ts
+      - name: Exercise encrypted sync in the owned desktop GUI
+        timeout-minutes: 20
+        env:
+          LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
+          LAZYSH_DESKTOP_SYNC: '1'
+        run: |
+          cargo build --locked --release --no-default-features -p lazysh --features tauri/custom-protocol,sync-tls-acceptance
+          cd apps/client
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/sync.spec.ts
       - name: Retain only the owned synthetic native GUI image
         if: ${{ !cancelled() && (steps.native-gui.outcome == 'success' || steps.native-gui.outcome == 'failure') }}
         uses: actions/upload-artifact@v4

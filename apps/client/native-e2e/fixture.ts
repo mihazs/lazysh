@@ -88,27 +88,29 @@ export class NativeGui {
 
   static async start() {return this.startOwned(false);}
   static async startWithDisposableVault() {return this.startOwned(true);}
-  static async startWithGotifyRoot(root:Buffer) {return this.startOwned(true,false,false,undefined,root);}
+  static async startWithGotifyRoot(root:Buffer) {return this.startOwned(true,false,false,undefined,{file:'gotify-test-ca.pem',pem:root});}
+  /** For a `sync-tls-acceptance` build, which trusts this one root for the owned loopback WebDAV server. */
+  static async startWithSyncRoot(root:string) {return this.startOwned(true,false,false,undefined,{file:'sync-test-ca.pem',pem:root});}
   static async startWithReducedMotion() {return this.startOwned(false,true);}
   /** A real IBus daemon and Pinyin engine on the owned display; the application's GTK input-method module talks to it. */
   static async startWithInputMethod() {return this.startOwned(false,false,true);}
   /** `companion` becomes the managed copy in the private data directory, so this device's companion resolves before the application starts. */
   static async startWithCompanion(companion:Buffer) {return this.startOwned(false,false,false,companion);}
   static async startWithAcpFixture() {return this.startOwned(false,false,false,undefined,undefined,'debug');}
-  private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer,gotifyRoot?:Buffer,profile='release') {
+  private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer,testRoot?:{file:string;pem:Buffer|string},profile='release') {
     if(process.platform!=='linux'||!process.getuid||process.getuid()===0)throw new Error('Native GUI acceptance requires an unprivileged Linux account');
     assertDirectDriverEnvironment(process.env);
     const binary=await executable(join(ROOT,'target',profile,'lazysh'),'fresh bundled application','lazysh');
     const testWorker=await identity(process.pid);if(!testWorker)throw new Error('Native GUI test worker identity unavailable');
     const directory=await mkdtemp('/tmp/lazysh-native-gui-');
     const fixture=new NativeGui(directory,binary,testWorker,disposableVault,inputMethod);
-    try {await fixture.setup(reducedMotion,companion,gotifyRoot);return fixture;}
+    try {await fixture.setup(reducedMotion,companion,testRoot);return fixture;}
     catch(error) {try{await fixture.stop();}catch(cleanup){throw new AggregateError([error,cleanup],'Native GUI startup and cleanup failed');}throw error;}
   }
   private async command(stage:string,program:string,args:string[]) {
     return new OwnedProcess(program,args,this.directory,this.env).finish(stage,5000);
   }
-  private async setup(reducedMotion:boolean,companion?:Buffer,gotifyRoot?:Buffer) {
+  private async setup(reducedMotion:boolean,companion?:Buffer,testRoot?:{file:string;pem:Buffer|string}) {
     await chmod(this.directory,0o700);
     for(const name of ['home','config','data','cache','runtime','services'])await mkdir(join(this.directory,name),{mode:0o700});
     if(companion) {
@@ -164,7 +166,7 @@ export class NativeGui {
     this.ports.target=port;
     this.clientObserver=new ClientTargetObserver(port,()=>{console.info(`Owned test runner target connection during ${this.stage}`);});
     const config=join(this.directory,'config','app.lazysh.client');await mkdir(config,{mode:0o700});
-    if(gotifyRoot)await writeFile(join(config,'gotify-test-ca.pem'),gotifyRoot,{mode:0o600,flag:'wx'});
+    if(testRoot)await writeFile(join(config,testRoot.file),testRoot.pem,{mode:0o600,flag:'wx'});
     await writeFile(join(config,'hosts.json'),JSON.stringify([
       {id:'gui-first',name:'Primary GUI host',hostname:'127.0.0.1',port,username:'owned'},
       {id:'gui-selected',name:'Selected GUI host',hostname:'127.0.0.1',port,username:'owned'},
@@ -324,19 +326,24 @@ export class NativeGui {
     for(const item of after)retained.set(`${item.pid}:${item.start}`,item);
     this.secretMembers=[...retained.values()];
   }
-  async assertDisposableCredential(expected:'empty'|'saved'|'unchanged') {
+  /** The app's items in the disposable Secret Service: saved host credentials, and the sync enrollment once configured. */
+  async disposableCredentialItems() {
     await this.assertSecretServiceOwner();
     const reply=await this.command('owned credential item metadata','/usr/bin/dbus-send',[
       `--bus=${this.busAddress}`,'--print-reply','--reply-timeout=1000','--dest=org.freedesktop.secrets','/org/freedesktop/secrets',
       'org.freedesktop.Secret.Service.SearchItems','dict:string:string:service,app.lazysh.client.credentials']);
     const items=credentialItemPaths(reply);
+    await this.assertSecretServiceOwner();
+    return items;
+  }
+  async assertDisposableCredential(expected:'empty'|'saved'|'unchanged') {
+    const items=await this.disposableCredentialItems();
     if(expected==='empty') {if(items.length)throw new Error('Disposable credential was not absent');}
     else {
       if(items.length!==1)throw new Error('Disposable credential item was not unique');
       if(expected==='saved') {if(this.credentialItem!==undefined)throw new Error('Disposable credential baseline was already captured');this.credentialItem=items[0];}
       else if(items[0]!==this.credentialItem)throw new Error('Disposable credential item identity changed');
     }
-    await this.assertSecretServiceOwner();
   }
   private async stopDisposableVault() {
     if(!this.secretService)return;
