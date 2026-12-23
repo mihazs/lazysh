@@ -268,16 +268,38 @@ const RATE: f64 = 240.0;
 pub struct Limit {
     tokens: f64,
     at: Instant,
+    /// A press went through and its release has not.
+    held: bool,
 }
 impl Limit {
     pub fn new(now: Instant) -> Self {
         Self {
             tokens: RATE,
             at: now,
+            held: false,
+        }
+    }
+    /// Whether an input `message` may pass at `now`. The release of a press that passed always does, so that a
+    /// flood never leaves the page's button held; each press buys one, so releases stay bounded.
+    pub fn admit(&mut self, message: &Client, now: Instant) -> bool {
+        let allowed = self.take(now);
+        match message {
+            Client::Pointer {
+                kind: PointerKind::Press,
+                ..
+            } => {
+                self.held |= allowed;
+                allowed
+            }
+            Client::Pointer {
+                kind: PointerKind::Release,
+                ..
+            } => std::mem::take(&mut self.held) || allowed,
+            _ => allowed,
         }
     }
     /// Whether a message may pass at `now`.
-    pub fn take(&mut self, now: Instant) -> bool {
+    fn take(&mut self, now: Instant) -> bool {
         let waited = now.saturating_duration_since(self.at).as_secs_f64();
         self.tokens = (self.tokens + waited * RATE).min(RATE);
         self.at = now;
@@ -685,5 +707,26 @@ mod tests {
         let quiet = later + Duration::from_secs(60);
         let after = (0..1000).filter(|_| limit.take(quiet)).count();
         assert_eq!(after, RATE as usize);
+    }
+
+    #[test]
+    fn past_the_limit_only_the_release_of_a_forwarded_press_passes_and_only_once() {
+        let now = Instant::now();
+        let mut limit = Limit::new(now);
+        let pointer = |kind: &str| {
+            message(
+                json!({"type": "pointer", "kind": kind, "x": 1, "y": 1, "button": "left", "clickCount": 1}),
+            )
+        };
+        let (press, release) = (pointer("press"), pointer("release"));
+        assert!(limit.admit(&press, now));
+        while limit.admit(&pointer("move"), now) {}
+        assert!(limit.admit(&release, now));
+        assert!(!limit.admit(&release, now));
+        assert!(!limit.admit(&press, now));
+        assert!(
+            !limit.admit(&release, now),
+            "a refused press buys no release"
+        );
     }
 }
