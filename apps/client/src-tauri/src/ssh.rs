@@ -822,6 +822,9 @@ pub(crate) struct Session {
     file_control: Option<file_control::Control>,
     /// The `mosh-server` this Mosh session's bootstrap started, when it named itself.
     pub(crate) mosh_server: std::sync::OnceLock<u32>,
+    /// The `LAZYSH_TERMINAL` identifier of a session [`agent_terminal`] started: it shares its connection with other
+    /// terminals, and this names which one is its own.
+    pub(crate) launched_terminal: std::sync::OnceLock<String>,
     pub(crate) access: AccessState,
     creation: AccessLease,
     adopted: std::sync::atomic::AtomicBool,
@@ -839,6 +842,14 @@ pub(crate) struct Session {
     validate_size: fn(u32, u32) -> Result<()>,
 }
 impl Session {
+    /// Queues input for this session's writer, which drops it when the lease is no longer valid.
+    pub(crate) fn queue_input(
+        &self,
+        data: crate::terminal_input::InputSequence,
+        lease: AccessLease,
+    ) -> bool {
+        self.input.try_send(Input::Data(data, lease)).is_ok()
+    }
     /// Whether the session's interactive shell runs on this connection: a Mosh or ET shell runs on another one.
     pub(crate) fn shell_on_this_connection(&self) -> bool {
         self.file_control.is_none()
@@ -880,6 +891,7 @@ impl Session {
             bindings: crate::bindings::Bindings::default(),
             file_control: None,
             mosh_server: Default::default(),
+            launched_terminal: Default::default(),
             input,
             cancel,
             validate_size,
@@ -4530,7 +4542,7 @@ pub async fn agent_terminal(
             let parent = state.session(&session_id).await?;
             let (channel, initial) =
                 open_terminal_for(&parent.handle, &lease, cols, rows, Some(command)).await?;
-            spawn_terminal(
+            let connected = spawn_terminal(
                 &state,
                 lease.clone(),
                 parent.handle.clone(),
@@ -4538,7 +4550,15 @@ pub async fn agent_terminal(
                 initial,
                 events,
             )
-            .await
+            .await?;
+            // A launch that already ended has no session left to name.
+            if let (Some(id), Ok(child)) = (
+                request.terminal_id(),
+                state.session(&connected.session_id).await,
+            ) {
+                let _ = child.launched_terminal.set(id.to_owned());
+            }
+            Ok(connected)
         })
         .await
 }

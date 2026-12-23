@@ -191,6 +191,11 @@ pub struct CreateRequest {
     #[serde(default)]
     terminal_id: Option<String>,
 }
+impl CreateRequest {
+    pub(crate) fn terminal_id(&self) -> Option<&str> {
+        self.terminal_id.as_deref()
+    }
+}
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

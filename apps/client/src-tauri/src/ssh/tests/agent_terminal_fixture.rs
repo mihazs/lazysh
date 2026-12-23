@@ -12,16 +12,18 @@ pub(super) fn environment(directory: &Path) -> String {
     let agent = directory.join("claude-stub");
     fs::write(
         &agent,
-        "#!/bin/sh\nprintf 'AGENT<%s>' \"$PWD\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END\\n'\nprintf 'ID<%s>\\n' \"${LAZYSH_TERMINAL-unset}\"\n",
+        "#!/bin/sh\nif [ \"$1\" = receive ]; then stty raw -echo; printf 'PID:%s:\\n' \"$$\"; exec cat > received; fi\nprintf 'AGENT<%s>' \"$PWD\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END\\n'\nprintf 'ID<%s>\\n' \"${LAZYSH_TERMINAL-unset}\"\n",
     )
     .unwrap();
     fs::set_permissions(&agent, fs::Permissions::from_mode(0o755)).unwrap();
     openssh_tool_environment(directory, agent, "claude")
 }
 
-/// What the new terminal printed, until it closed.
-async fn run(app: &App, id: &str, request: serde_json::Value) -> (String, String) {
-    let seen = Arc::new(Mutex::new((Vec::<u8>::new(), false)));
+type Seen = Arc<Mutex<(Vec<u8>, bool)>>;
+
+/// Starts the launched agent's terminal and collects what it prints, and whether it closed.
+async fn open(app: &App, id: &str, request: serde_json::Value) -> (String, Seen) {
+    let seen = Seen::default();
     let sink = seen.clone();
     let events = Channel::new(move |body| {
         if let tauri::ipc::InvokeResponseBody::Json(text) = body {
@@ -55,6 +57,12 @@ async fn run(app: &App, id: &str, request: serde_json::Value) -> (String, String
     .into_inner()
     .unwrap()
     .session_id;
+    (child, seen)
+}
+
+/// What the new terminal printed, until it closed.
+async fn run(app: &App, id: &str, request: serde_json::Value) -> (String, String) {
+    let (child, seen) = open(app, id, request).await;
     timeout(Duration::from_secs(10), async {
         while !seen.lock().unwrap().1 {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -145,6 +153,9 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     assert_ne!(resumed_child, child);
     assert!(app.state::<AppState>().session(id).await.is_ok());
 
+    #[cfg(target_os = "linux")]
+    confirmed_input(app, id, &directory_name).await;
+
     // A folder that is not there stops the terminal with the shell's own error and no agent output.
     let missing = directory.join("missing");
     let (_, output) = run(
@@ -157,4 +168,60 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     )
     .await;
     assert!(!output.contains("AGENT<"), "{output:?}");
+}
+
+/// Confirmed input over SSH (#1422): the launched terminal shares its connection with the parent's shell, and only the
+/// agent that is the foreground group of the launched one is typed into.
+#[cfg(target_os = "linux")]
+async fn confirmed_input(app: &App, id: &str, folder: &str) {
+    let request = serde_json::json!({
+        "target":{"type":"directory","label":"x","directory":folder},
+        "agent":{"kind":"claude","name":"claude-1a2b","prompt":"receive"},
+        "terminalId":"00112233445566778899aabbccddeeff",
+    });
+    let (child, seen) = open(app, id, request).await;
+    let pid = timeout(Duration::from_secs(10), async {
+        loop {
+            let output = String::from_utf8_lossy(&seen.lock().unwrap().0).into_owned();
+            if let Some(pid) = output
+                .split_once("PID:")
+                .and_then(|(_, rest)| rest.split_once(":\n"))
+            {
+                return pid.0.parse::<u32>().unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the agent did not start");
+    let send = |session: String, later: u64| async move {
+        let answer = crate::pty_foreground::pty_agent_input(
+            app.state(),
+            app.state(),
+            session,
+            crate::pty_foreground::live_agent(pid, later),
+            "hello".into(),
+            true,
+            access_lease(),
+        )
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap();
+        serde_json::to_value(answer).unwrap()
+    };
+    // Another start time is another process, and the parent's shell is another terminal.
+    assert_eq!(send(child.clone(), 1).await["reason"], "replaced");
+    assert_eq!(send(id.to_owned(), 0).await["delivered"], false);
+    let answer = send(child.clone(), 0).await;
+    assert_eq!(answer["delivered"], true, "{answer}");
+    let received = Path::new(folder).join("received");
+    timeout(Duration::from_secs(10), async {
+        while fs::read(&received).unwrap_or_default() != b"\x1b[200~hello\x1b[201~\r" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("received {:?}", fs::read(&received)));
+    disconnect(app.state(), child).await.unwrap();
 }

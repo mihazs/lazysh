@@ -25,7 +25,15 @@ export type AgentSession = {
   model?: string;
   /** A companion revalidated this report’s live process; never an input destination. */
   liveProcess?: true;
+  /** The terminal and process group of the agent in a terminal lazysh launched, which confirmed input there is proved against. */
+  paneTty?: PaneTty;
 };
+export type PaneTty = Readonly<{device: string; pgrp: number; start: number}>;
+function paneTtyOf(value: unknown): PaneTty | undefined {
+  const tty = value as Partial<PaneTty> | null | undefined;
+  return tty && typeof tty.device === 'string' && /^(pts\/|tty)\d{1,3}$/.test(tty.device) && Number.isSafeInteger(tty.pgrp) && Number(tty.pgrp) > 1 && Number.isSafeInteger(tty.start) && Number(tty.start) >= 0
+    ? {device: tty.device, pgrp: Number(tty.pgrp), start: Number(tty.start)} : undefined;
+}
 export const maxTitle = 80;
 /** Markup the agent harness injects as a prompt (task notices, messages from other sessions, reminders, command echoes): never a name. */
 const harnessMarkup = /^<(task-notification|cross-session-message|system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|user-prompt-submit-hook|bash-input)[\s>/]/;
@@ -67,11 +75,12 @@ export function parseSnapshot(value: unknown): AgentSession[] {
       || (row.background !== undefined && !validBackground(row.background))) throw new LocalUiError('agentsInvalidSession');
     // A title is a convenience: an unusable one is dropped, never a reason to reject the report.
     // A model is a convenience too: anything but a short identifier is dropped.
-    const {title, model, liveProcess, paneServerInstance, ...report} = row;
+    const {title, model, liveProcess, paneServerInstance, paneTty, ...report} = row;
+    const tty = paneTtyOf(paneTty);
     const instance=typeof paneServerInstance==='string' && /^[0-9a-f]{64}$/.test(paneServerInstance) && typeof row.paneServer==='string' && row.paneServer.startsWith('tmux:')?paneServerInstance:undefined;
     const clean = cleanTitle(title);
     const label = typeof model === 'string' && /^[\w.:/ -]{1,64}$/.test(model) ? model : undefined;
-    return {...report,...instance&&{paneServerInstance:instance}, ...(clean === undefined ? {} : {title: clean}), ...(label === undefined ? {} : {model: label}), ...(liveProcess === true ? {liveProcess} : {})} as AgentSession;
+    return {...report,...instance&&{paneServerInstance:instance}, ...(clean === undefined ? {} : {title: clean}), ...(label === undefined ? {} : {model: label}), ...(liveProcess === true ? {liveProcess} : {}), ...(tty && {paneTty: tty})} as AgentSession;
   });
 }
 

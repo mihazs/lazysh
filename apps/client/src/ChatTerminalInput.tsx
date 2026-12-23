@@ -28,7 +28,7 @@ export type PermissionMode=typeof permissionModes[number];
 export type DialogAnswerer=(answer:DialogAnswer)=>Promise<boolean>;
 export type AsyncOtherEditor=Readonly<{value:string;atEnd:boolean}>;
 /** `herdrSession` names the attached Herdr server, so a stock host can offer a named pane of it (Chat only). */
-export type TerminalInputLabels=Readonly<{backend:'tmux'|'rmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
+export type TerminalInputLabels=Readonly<{backend:'tmux'|'rmux'|'herdr'|'zellij'|'pty';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
 type Destination=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string}>;
 /** `paneCommand`: the program the pane runs (a host that predates it sends none), which names an agent that has not reported yet. */
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string;/** The pane's own process while it is a direct exec of `claude` or `codex`: the identity of a fresh pane. */freshPid?:number}>;
@@ -41,7 +41,7 @@ type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
 /** The agent pane of a Zellij session: the host writes to this pane only while it still runs this agent. */
 export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'}>;
-type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline'|'chatHerdrPromptRefused';
+type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline'|'chatHerdrPromptRefused'|'agentPtyNotForeground'|'agentPtyGone'|'agentPtyUnverified';
 class InputFailure extends Error {constructor(readonly key:FailureKey,readonly raw?:string){super(key);}}
 /** The host read the pane again before a `pick` and it no longer shows the dialog the pick was read from: nothing was written, and the binding stands. */
 class ScreenChanged extends Error {}

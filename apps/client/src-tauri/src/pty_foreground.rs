@@ -11,10 +11,12 @@
 //! `pty_agent_input` is the first writer, for a local session: the session's PTY writer thread itself proves the same
 //! thing from `/proc` right before every write to the PTY master, so the write is delivery to the master (not queue
 //! admission) and the foreground check and the write run back to back on that thread. What stays open is the window
-//! between that check and the kernel handing the bytes to the group that is foreground then. SSH, Mosh and ET sessions
-//! have no such writer yet and refuse.
+//! between that check and the kernel handing the bytes to the group that is foreground then. An SSH session has no writer
+//! on the host: each step is proved there and then queued with a receipt, so the window there is a network round trip. A
+//! Mosh or ET terminal can deliver keystrokes long after they were typed and refuses.
 //!
-//! The session's terminal is read from the PTY master for a local session. For SSH it is the one terminal the processes of
+//! The session's terminal is read from the PTY master for a local session. For a terminal New agent launched over SSH it is
+//! the one of the connection that carries its `LAZYSH_TERMINAL`; for any other SSH session the one terminal the processes of
 //! the session's own connection hold, for Mosh the one below the `mosh-server` its bootstrap reported, and more than one
 //! (or none) is an ambiguity that refuses. An ET session, and a Mosh session opened straight into a multiplexer, report no
 //! server process, so they name no terminal and refuse.
@@ -22,8 +24,8 @@ use crate::{
     app_lock::AccessLease,
     host::{Cmd, Host},
     local::LocalState,
-    ssh::{AccessResult, AppState, Result, SshError},
-    terminal_input::InputSequence,
+    ssh::{self, AccessResult, AppState, Result, SshError},
+    terminal_input::{InputSequence, STEP_DELAY},
 };
 use lazysh_common::tty_device as device;
 use serde::{Deserialize, Serialize};
@@ -159,7 +161,7 @@ fn prove(
 /// Prints each terminal held below the session's root process, once. With no argument the root is the `sshd` process of the
 /// connection this command runs on, found by climbing from this shell; with one it is that pid, which must be a `mosh-server`.
 // shortcut: a pid reused by another `mosh-server` of the host would pass; record its start time at bootstrap before a
-// remote writer relies on this.
+// Mosh writer relies on this (the remote writer refuses Mosh).
 const SESSION_TTYS: &str = r#"ps -e -o pid= -o ppid= -o tty= -o comm= | awk -v me="$$" -v server="$1" '
 { parent[$1] = $2; tty[$1] = $3; name[$1] = $4 }
 END {
@@ -179,6 +181,27 @@ END {
     }
   }
 }' | sort -u"#;
+
+/// Prints the terminal of this connection whose processes carry the identifier `$1` as `LAZYSH_TERMINAL`. The connection is
+/// shared with the other terminals opened on it, so only the terminals a direct session process holds are read (not the
+/// ones an agent opens below itself), and only the one whose environment names this launch is its own.
+const LAUNCHED_TTY: &str = r#"ps -e -o pid= -o ppid= -o tty= -o comm= | awk -v me="$$" '
+function held(pid) { return tty[pid] != "" && tty[pid] != "?" && tty[pid] != "-" }
+{ parent[$1] = $2; tty[$1] = $3; name[$1] = $4 }
+END {
+  root = me
+  for (n = 0; n < 64 && root > 1 && name[root] !~ /^sshd/; n++) root = parent[root]
+  if (name[root] !~ /^sshd/) exit
+  for (pid in parent) {
+    at = pid
+    for (n = 0; n < 64 && at > 1 && at != root; n++) at = parent[at]
+    if (at == root && held(pid)) below[pid] = 1
+  }
+  for (pid in below) if (!held(parent[pid])) channel[tty[pid]] = 1
+  for (pid in below) if (tty[pid] in channel) print pid, tty[pid]
+}' | while read -r pid terminal; do
+  tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | grep -qx "LAZYSH_TERMINAL=$1" && echo "$terminal"
+done | sort -u"#;
 
 /// The one terminal the output names, and none when it names zero or several.
 fn single_terminal(output: &str) -> Option<String> {
@@ -203,6 +226,10 @@ pub(crate) async fn session_terminal(
     let _ = (local, session_id);
     match host {
         Host::Remote(session) => {
+            if let Some(id) = session.launched_terminal.get() {
+                let command = Cmd::new(&[], &["sh", "-c", LAUNCHED_TTY, "sh", id]);
+                return Ok(single_terminal(&host.run(access, &command).await?));
+            }
             let server = if session.shell_on_this_connection() {
                 String::new()
             } else {
@@ -235,6 +262,23 @@ async fn leader_stat(host: &Host, access: &AccessLease, pgrp: u32) -> Result<Opt
     }
 }
 
+/// Reads the proof from the host as it is now.
+async fn prove_now(
+    host: &Host,
+    local: &LocalState,
+    session_id: &str,
+    agent: &AgentTty,
+    access: &AccessLease,
+) -> Result<std::result::Result<(), Refusal>> {
+    let session = session_terminal(host, local, session_id, access).await?;
+    // Nothing else is read for a session that names no terminal of its own, or one the agent is not on.
+    let leader = match session.as_deref() {
+        Some(name) if name == agent.device => leader_stat(host, access, agent.pgrp).await?,
+        _ => None,
+    };
+    Ok(prove(session.as_deref(), agent, leader.as_deref()))
+}
+
 /// Reports whether the session's own terminal currently belongs to the agent's foreground process group.
 #[tauri::command]
 pub async fn pty_foreground_proof(
@@ -253,26 +297,66 @@ pub async fn pty_foreground_proof(
                 ));
             }
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
-            let session = session_terminal(&host, &local, &session_id, &access).await?;
-            // Nothing else is read for a session that names no terminal of its own, or one the agent is not on.
-            let leader = match session.as_deref() {
-                Some(name) if name == agent.device => {
-                    leader_stat(&host, &access, agent.pgrp).await?
-                }
-                _ => None,
-            };
-            Ok(match prove(session.as_deref(), &agent, leader.as_deref()) {
-                Ok(()) => Proof {
-                    bound: true,
-                    reason: None,
-                },
-                Err(reason) => Proof {
-                    bound: false,
-                    reason: Some(reason),
-                },
+            let reason = prove_now(&host, &local, &session_id, &agent, &access)
+                .await?
+                .err();
+            Ok(Proof {
+                bound: reason.is_none(),
+                reason,
             })
         })
         .await
+}
+
+fn uncertain() -> SshError {
+    SshError::new(
+        "pty_input_uncertain",
+        "The terminal ended before the input was confirmed; it was not resent",
+    )
+}
+
+/// The writer for a shell on its own SSH connection: each step is proved on the host and then queued with a receipt, so the
+/// session's writer drops it when it cannot take it at once and the answer is what it wrote, not what was queued. The proof
+/// and the bytes cross the network one after the other; that window stays open.
+async fn write_remote(
+    host: &Host,
+    session: &ssh::Session,
+    local: &LocalState,
+    session_id: &str,
+    agent: &AgentTty,
+    steps: Vec<String>,
+    access: &AccessLease,
+) -> Result<Delivery> {
+    // Mosh and ET keep keystrokes and send them after an outage, so no proof bounds when they arrive.
+    if !session.shell_on_this_connection() {
+        return Err(SshError::new(
+            "pty_input_unsupported",
+            "A Mosh or ET terminal can deliver input long after it was proved",
+        ));
+    }
+    let mut written = false;
+    for step in steps {
+        if written {
+            tokio::time::sleep(STEP_DELAY).await;
+        }
+        if let Err(reason) = prove_now(host, local, session_id, agent, access).await? {
+            return Ok(Delivery {
+                delivered: false,
+                partial: written,
+                reason: Some(reason),
+            });
+        }
+        let (data, answer) = InputSequence::proved(step);
+        if !session.queue_input(data, access.clone()) || !matches!(answer.await, Ok(true)) {
+            return Err(uncertain());
+        }
+        written = true;
+    }
+    Ok(Delivery {
+        delivered: true,
+        partial: false,
+        reason: None,
+    })
 }
 
 /// A prompt as a bracketed paste, then Enter when `submit`: a paste keeps its newlines text, and no other escape may ride in it.
@@ -290,8 +374,8 @@ fn paste_steps(text: &str, submit: bool) -> Option<Vec<String>> {
     Some(steps)
 }
 
-/// Types `text` into the agent of a local session, only while the session's own writer proves the agent is the foreground
-/// group of the session's terminal. It answers `delivered` once the bytes are in the PTY, or the refusal that stopped them.
+/// Types `text` into the agent of a plain session, only while the agent is proved to be the foreground group of the
+/// session's terminal. It answers `delivered` once the bytes left the session's writer, or the refusal that stopped them.
 #[tauri::command]
 pub async fn pty_agent_input(
     state: State<'_, AppState>,
@@ -306,27 +390,22 @@ pub async fn pty_agent_input(
         .run(async {
             let steps = paste_steps(&text, submit)
                 .filter(|_| agent.valid())
-                .and_then(|steps| InputSequence::parse(String::new(), Some(steps)).ok())
                 .ok_or_else(|| {
                     SshError::new("pty_input_invalid", "Unsupported terminal input or record")
                 })?;
-            match Host::resolve(&state, &local, &session_id, &access).await? {
+            match &Host::resolve(&state, &local, &session_id, &access).await? {
                 #[cfg(desktop)]
                 Host::Local(_) => {
+                    let steps = InputSequence::parse(String::new(), Some(steps))
+                        .map_err(|message| SshError::new("pty_input_invalid", message))?;
                     let answer =
                         crate::local::write_guarded(&local, &session_id, steps, agent, &access)
                             .map_err(|error| SshError::new("disconnected", error))?;
-                    answer.await.map_err(|_| {
-                        SshError::new(
-                            "pty_input_uncertain",
-                            "The terminal ended before the input was confirmed; it was not resent",
-                        )
-                    })
+                    answer.await.map_err(|_| uncertain())
                 }
-                Host::Remote(_) => Err(SshError::new(
-                    "pty_input_unsupported",
-                    "Only a local session has a PTY writer that proves the agent owns the terminal",
-                )),
+                host @ Host::Remote(session) => {
+                    write_remote(host, session, &local, &session_id, &agent, steps, &access).await
+                }
             }
         })
         .await

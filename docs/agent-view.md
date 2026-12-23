@@ -721,7 +721,7 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 | A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) with native reconnect when a binding is lost, scrolling inside the card, so none sits under a keyboard. A recognized secret field or unknown list remains a native read-only card: the former does not collect a credential, the latter shows its current bounded rows. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
 | A TUI dialog is open that no source can lift | A native read-only dialog shows the bounded recognized screen context, an explicit unrecognized status and reconnect when available. It never asks the user to switch views. |
 | A previously bound direct tmux conversation's reports are temporarily unavailable | The existing editor stays available with its draft and focus while Agent view rechecks the conversation. Send is disabled during the recheck. A confirmed change of pane or conversation retires the editor and preserves its draft under the original conversation. |
-| Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | The composer keeps the native draft and disables Send with an explicit unsupported status until input can be proven. |
+| Session cannot accept confirmed input (a Zellij older than 0.45.1, a plain shell other than a terminal **New agent** launched on a Linux host, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | The composer keeps the native draft and disables Send with an explicit unsupported status until input can be proven. |
 | rmux without a live verified 0.11 remote display | Native input is unavailable; no stage or terminal-directed recovery is offered by Agent view. |
 | rmux 0.11.0 (wire 9) SSH/Mosh display with a live control binding, one exact labelled Claude/Codex report and matching pane program | Ordinary confirmed native prompts use the same display/pane receipt actor, including bounded 64 KiB paste; multiline requires active bracketed paste. Stop, dialog keys, draft mirror, rewind and first-run controls remain unqualified on rmux. A waiting request holds Send rather than offering a terminal handoff. rmux 0.10 and local rmux attachments do not gain confirmed input. |
 | Zellij 0.45.1 or newer, the agent's pane named by its own hook report | One report of the attached session binds by itself; with several, the list asks which, and the pick takes input to its own pane. See [Zellij input](#zellij-input). |
@@ -1684,8 +1684,9 @@ Limits: a prompt is at most 4,096 bytes (no long paste), the mode key stays in t
 only when its pane is named exactly (see [approvals](approvals.md#in-the-agent-view)), and the pane test reads only the first two words
 of the pane's command line. A
 stale report of an agent that has since exited leaves a shell in its pane, which the foreground check
-refuses. rmux (Limited until its confirmed input is verified, #1675) and plain PTY or local sessions (no proof that the
-agent is the foreground process of the session's PTY, #1133) keep the native draft without enabling Send until foreground identity can be proven.
+refuses. rmux (Limited until its confirmed input is verified, #1675) and a plain shell or local session other than a
+terminal **New agent** launched on a Linux host (see [Plain session proof](chat-terminal-input.md#plain-session-pty-proof))
+keep the native draft without enabling Send until foreground identity can be proven.
 
 ## Terminals lazysh starts
 
