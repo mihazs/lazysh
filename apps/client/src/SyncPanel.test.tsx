@@ -99,3 +99,23 @@ it("keeps this device's toolbar key height, private keyboard and terminal engine
   expect(getPreferences().privateKeyboard).toBe(true);
   expect(getPreferences().terminalEngine).toBe("native");
 });
+
+it("enables a category's preview and upload only once its ticked box is saved, and disables them as soon as it is cleared", async () => {
+  vi.mocked(invoke).mockImplementation(async (command) =>
+    command === "sync_status"
+      ? { configured: true, endpoint: "https://dav.example/", username: "dev", settingsEnabled: true, credentialsEnabled: false }
+      : { recipient: "shared-recovery-v1" },
+  );
+  render(<SyncPanel onHostsChanged={vi.fn()} />);
+  const upload = await screen.findByRole("button", { name: "Upload credentials" });
+  const preview = screen.getByRole("button", { name: "Preview remote credentials" });
+  const box = screen.getByRole("checkbox", { name: /credential/i });
+  fireEvent.click(box);
+  expect(upload.matches(":disabled")).toBe(true);
+  expect(preview.matches(":disabled")).toBe(true);
+  fireEvent.submit(box.closest("form")!);
+  await vi.waitFor(() => expect(upload.matches(":disabled")).toBe(false));
+  expect(preview.matches(":disabled")).toBe(false);
+  fireEvent.click(box);
+  expect(upload.matches(":disabled")).toBe(true);
+});
