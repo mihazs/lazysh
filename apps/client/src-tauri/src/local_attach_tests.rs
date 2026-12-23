@@ -1458,6 +1458,32 @@ esac"#;
         desktop::disconnect(&state, &id);
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_local_rmux_attach_starts_a_rmux_control_client_only_for_a_qualified_version() {
+        let script = r#"T="$(dirname "$0")/.."
+case "$*" in
+  "capabilities --json") if [ -e "$T/v11" ]; then v='0.11.0'; w=9; else v='0.10.0'; w=8; fi
+    echo "{\"version\":\"$v\",\"binary_contract_version\":1,\"wire_version\":$w,\"public_contract\":[\"control-mode\"],\"control_mode\":{\"entrypoint\":\"rmux -C\"}}";;
+  *"-C attach-session"*) exit 1;;
+  *) exec sleep 30;;
+esac"#;
+        // A tmux stand-in that would answer a control client records any call it gets.
+        let tools = Tools::new(&[("rmux", script), ("tmux", "exit 1")]);
+        let state = tools.state(true);
+        let attach = json!({"kind":"rmux","name":"work","createIfMissing":true});
+        let (old, _rx) = connect(&state, attach.clone()).await;
+        desktop::disconnect(&state, &old.unwrap());
+        assert!(!tools.calls("rmux").contains("-C attach-session"));
+        tools.flag("v11", true);
+        let (new, _rx) = connect(&state, attach).await;
+        desktop::disconnect(&state, &new.unwrap());
+        assert!(tools
+            .calls("rmux")
+            .contains("-u -L default -C attach-session -f no-output,ignore-size -t =work"));
+        assert_eq!(tools.calls("tmux"), "");
+    }
+
     #[tokio::test]
     async fn a_tmux_attach_needs_a_working_tool_and_an_existing_session_unless_it_creates_one() {
         let tools = Tools::new(&[("tmux", TMUX)]);
