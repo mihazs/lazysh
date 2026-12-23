@@ -65,7 +65,8 @@ stty() {
   return async () => {
     const file=await open(receipt,'r');
     try {
-      const bytes=Buffer.alloc(128);
+      // The native session opens over a dozen owned shells before its size queries, so the bound holds a few hundred events.
+      const bytes=Buffer.alloc(4096);
       const {bytesRead}=await file.read(bytes);
       const text=bytes.toString('utf8',0,bytesRead);
       return bytesRead<bytes.length && /^(?:(?:shell|query|reply|error)\n)*$/.test(text)
