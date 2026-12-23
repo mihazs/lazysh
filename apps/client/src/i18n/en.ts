@@ -3115,7 +3115,7 @@ export const english = {
   agentComposerStopConfirm: "Tap again to stop the agent",
   agentImagesShow: "Show image previews",
   agentImageView: "Image {{width}} × {{height}} · View",
-  agentImageOverLimit: "This image cannot be previewed here: only PNG and JPEG images up to 48 KiB and about one megapixel are shown.",
+  agentImageOverLimit: "This image cannot be previewed here: PNG and JPEG images up to 8 MiB and 16 megapixels are shown, and an older host companion shows only those up to 48 KiB.",
   agentViewStageOnly: "Confirmed input is unavailable for this session. Your draft stays in Agent view.",
   agentToolRunning: "Running",
   agentToolOk: "Done",
