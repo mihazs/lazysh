@@ -34,6 +34,7 @@ export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=fa
     if(command==='set_companion_timer'&&withSchedule){if(timerFailure){timerFailure=false;throw {message:'scheduler unavailable'};}const {enabled}=(args as {enabled:boolean});schedule={...schedule,timer:{...schedule.timer,enabled,installed:enabled}};return schedule;}
     if(command==='companion_update_notice')return notice??null;
     if(command==='get_notification_policy')return notificationPolicy;
+    if(command==='get_account_quota_policy')return {schemaVersion:1,revision:0,accountQuotaEnabled:true,collectorEnabled:true,collectorIntervalMinutes:30};
     if(command==='update_companion_settings'){
       if(conflict){conflict=false;throw {message:'SettingsConflict'};}
       const {expectedRevision:_,autoUpdate,...settings}=(args as {settings:Omit<typeof hostSettings,'autoUpdate'> & {expectedRevision:number;autoUpdate?:{expectedRevision:number;policy:'install'|'notify'|'off'}}}).settings;
