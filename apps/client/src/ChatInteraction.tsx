@@ -181,7 +181,7 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen
     </fieldset>)}
     {answerer && !answered && answerable(card.questions, keys)
       ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys} screen={screen}/>
-      : <p role="note">{t(answered ? 'chatQuestionAnswered' : 'chatQuestionUnanswered')} {t('chatQuestionTerminal')}</p>}
+      : <p role="note">{answered ? t('chatQuestionAnswered') : `${t('chatQuestionUnanswered')} ${t('chatQuestionTerminal')}`}</p>}
     {onOpenTerminal && !answered && <button type="button" onClick={onOpenTerminal}>{t('chatOpenTerminal')}</button>}
   </section>;
 }
