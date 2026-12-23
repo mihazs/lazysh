@@ -209,8 +209,10 @@ Inspect or Install button, even when its profile is typed by hand. The same rule
 `lazysh_common::valid_windows_profile_path` by the companion's discovery and the app's command.
 
 Qualified on a hosted Windows runner by `discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only_for_qualified_providers`
-in `apps/agent/tests/hook_setup_windows.rs`, and by Vitest cases for the panel. The panel against a real
-Windows companion over SSH is not exercised yet (#1961).
+in `apps/agent/tests/hook_setup_windows.rs`, and by Vitest cases for the panel. Over SSH the app sends the panel's
+commands to an identified Windows host through the same PowerShell adapter as its other companion commands,
+and applies Windows path rules to that host's profile roots; this is covered against a scripted SSH server.
+The panel against a real Windows companion over SSH is not exercised yet (#1961).
 
 Configuration is separate from live reporting. Provider disable settings,
 selected-layer overrides and Codex trust review still apply. Lazysh never
