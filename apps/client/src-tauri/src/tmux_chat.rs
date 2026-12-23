@@ -1773,6 +1773,12 @@ fn stream_unavailable() -> SshError {
         "This pane cannot verify bracketed paste",
     )
 }
+fn one_line_only() -> SshError {
+    SshError::new(
+        "tmux_chat_stream_unavailable_one_line",
+        "This pane takes only one short first line",
+    )
+}
 fn literal_uncertain() -> SshError {
     SshError::new(
         "tmux_chat_uncertain",
@@ -3226,7 +3232,12 @@ impl Control {
                     if !(literal_stage || legacy && literal || bracketed && !literal) {
                         self.discard_prompt(bound.staged.take(), budget).await?;
                         self.chat = Some(bound);
-                        return Err(stream_unavailable());
+                        // Name the one draft this pane does take, so the view can say so.
+                        return Err(if legacy {
+                            one_line_only()
+                        } else {
+                            stream_unavailable()
+                        });
                     }
                 }
                 if self.binary == Binary::Rmux
