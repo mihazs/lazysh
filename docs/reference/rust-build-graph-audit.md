@@ -37,9 +37,24 @@ The cut line in finding 7 was wrong: `multiplexer.rs`, `herdr.rs`, `zellij.rs` a
 | 1 | `packages/host-base` (`lazysh-host-base`, depends on `serde` only): `SshError`, `ConnectReason`, `Result`, `quote` and the native-built `Cmd`. The client re-exports them, so no call site changes except `Cmd::exec_ssh`, now `host::exec_ssh(&cmd, ...)`. | Done |
 | 2a | `packages/access-lease` (`lazysh-access-lease`): `AccessState`, `AccessLease`, `Guarded` and `GuardedError`, split out of `tauri-plugin-lazysh-vault`. Their Tauri `CommandArg` and `IpcResponse` impls sit behind the crate's `tauri` feature, which the vault plugin enables; the plugin re-exports the crate as `access` and manages the shared `AccessState` at setup. `lazysh-host-base` gains the `CmdExec` trait, implemented by the SSH `Session` and the local host, so logic generic over a host builds on the base alone. | Done |
 | 2b | `packages/multiplexer-protocol` (`lazysh-multiplexer-protocol`, depends on `lazysh-host-base`, `lazysh-common` and `serde`): `tmux_server` (`Binary`, `TmuxServer`), `tmux` (`MultiplexerKind`, `parse_tree`, the tool support table, `action_cmd`, the server-identity fence, `history_command`), `herdr` (snapshot parser, `HerdrAction`, `action_command`, exact-target rules) and `zellij` (`ZellijAction`, tab, pane and client parsers), each with its pure tests. The client re-exports them; the host calls, discovery scripts, Tauri commands and tests on the host harness stay in the client. | Done |
-| 3 | The glue, the before/after measurements of `cargo test -p <crate> --no-run` and `cargo test -p lazysh --lib --no-run`, `cargo tree -p <crate>` showing no `tauri`, `wry`, `webkit2gtk` or `gtk`, and the moon graph update. | Open |
+| 3 | Measurements and dependency graph, below. The glue (host calls, discovery scripts, Tauri commands) stays in the client. The moon graph picks the three crates up from their Cargo path dependencies, so [moon-tasks.md](moon-tasks.md) needs no change; `tests/moon-graph.test.ts` passes. | Done |
 
 Slices 1 and 2a move no compile time yet: they create the Tauri-free base the later slices build on. `cargo tree -p lazysh-host-base -e normal,build` lists 24 lines and no `tauri`, `wry`, `webkit2gtk` or `gtk` (`serde`, `tokio` with its sync, macros, rt and time features, and `uuid`).
+
+### Before and after
+
+Clean `cargo test --no-run --locked --timings` builds on one machine, one after another, before (`db30830e`, the parent of slice 2b, the only slice that moved code with tests) and after (`71acd31a`, slice 2b). CPU and peak RSS come from the run's cgroup, wall from cargo's `Finished` line.
+
+| Run | Commit | Load before | Wall | CPU (user + system) | Peak RSS | Target dir | Units |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `lazysh` lib tests, before | `db30830e` | 7.9 | 224 s | 1,251 + 118 = 1,370 s | 6.2 GB | 5.5 GB | 914 |
+| `lazysh` lib tests, after | `71acd31a` | 25.3 | 197 s | 1,185 + 105 = 1,290 s | 5.6 GB | 5.5 GB | 915 |
+| `lazysh-multiplexer-protocol` tests, after | `71acd31a` | 13.9 | 4.7 s | 16.5 + 2.9 = 19.4 s | 1.1 GB | 226 MB | 58 |
+
+- The client's test build is essentially unchanged: one unit more, and the CPU and wall differences are single runs on a shared machine under different loads, so they are not claimed as a speed-up.
+- The gain is for work on the pure protocol code: its tests build with 58 units instead of 914, about 1.4 % of the CPU time.
+- `cargo tree -p lazysh-multiplexer-protocol -e normal,build,dev` lists no `tauri`, `wry`, `webkit2gtk` or `gtk`.
+- On `main` at `fa49c0f9` the crate's 43 tests pass, and `cargo test -p lazysh --lib` passes (1,046 passed, 132 ignored).
 
 ## Not measured
 
