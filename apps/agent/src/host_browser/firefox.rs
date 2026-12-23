@@ -788,7 +788,9 @@ impl<'l, 'a> Stream<'l, 'a> {
         }
         match input::bidi_commands(message, self.viewport) {
             Err(reason) => self.refuse(reason)?,
-            Ok(_) if !self.limit.take(Instant::now()) => self.refuse(input::RATE_LIMITED)?,
+            Ok(_) if !self.limit.admit(message, Instant::now()) => {
+                self.refuse(input::RATE_LIMITED)?
+            }
             Ok(calls) => {
                 for (method, mut params) in calls {
                     params["context"] = self.launched.context.clone().into();
