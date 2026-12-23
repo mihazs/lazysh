@@ -279,7 +279,13 @@ fn rollback_command(host: &resolve::Host, previous_sha256: &str) -> Result<Strin
 fn legacy_help(text: &str) -> bool {
     if !text
         .lines()
-        .any(|line| line.trim() == "Usage: lazysh-agent <COMMAND>")
+        // clap names the program as it was run, so a Windows companion prints its `.exe`.
+        .any(|line| {
+            matches!(
+                line.trim(),
+                "Usage: lazysh-agent <COMMAND>" | "Usage: lazysh-agent.exe <COMMAND>"
+            )
+        })
     {
         return false;
     }
@@ -388,17 +394,9 @@ impl Operation {
         if output.status == Some(73) {
             return Err(failure(27));
         }
-        // A Windows companion always has `update`: no companion is exit 127, anything else is not understood.
-        let resolve::Host::Unix(unix) = host else {
-            return if output.status == Some(127) {
-                Ok(None)
-            } else {
-                Err(invalid())
-            };
-        };
         if output.status == Some(2) {
             let version = self
-                .probe_command(unix.command("lazysh-agent --version")?)
+                .probe_command(host.command("lazysh-agent --version")?)
                 .await?;
             let valid_version = version.status == Some(0)
                 && std::str::from_utf8(&version.stdout)
@@ -410,7 +408,7 @@ impl Operation {
                 return Err(invalid());
             }
             let help = self
-                .probe_command(unix.command("lazysh-agent --help")?)
+                .probe_command(host.command("lazysh-agent --help")?)
                 .await?;
             if help.status == Some(0)
                 && std::str::from_utf8(&help.stdout)
@@ -421,6 +419,10 @@ impl Operation {
             }
         }
         if output.status == Some(127) {
+            // The Windows adapter answers 127 only when it found no companion to run.
+            let resolve::Host::Unix(unix) = host else {
+                return Ok(None);
+            };
             let script = format!("p={}; if [ ! -e \"$p\" ] && [ ! -L \"$p\" ] && ! command -v lazysh-agent >/dev/null 2>&1; then printf 'lazysh-companion-absent-v1\\n'; else exit 1; fi", ssh::quote(&unix.managed()));
             let absent = self
                 .probe_command(format!("sh -c {}", ssh::quote(&script)))
@@ -560,6 +562,10 @@ impl Operation {
             work.possible_commit = None;
         }
         self.confirm(work, &host, &selection.version).await?;
+        // This connection chose the Windows program before a managed copy existed: choose again.
+        if matches!(&host, resolve::Host::Windows(windows) if windows.managed.is_none()) {
+            self.session.handle.host_probe.forget().await;
+        }
         Ok(result(
             if reused { "reused" } else { "installed" },
             &selection.version,
@@ -985,6 +991,74 @@ mod tests {
                 operation.probe(&host).await.is_err(),
                 "{stdout:?} exit {exit}"
             );
+        }
+    }
+    #[tokio::test]
+    async fn an_older_windows_companion_is_replaced_and_the_same_connection_then_runs_the_managed_copy(
+    ) {
+        let access = ssh::test_support::unlocked_access();
+        let lease = ssh::test_support::ready_lease(&access);
+        let fixture = ssh::guard_admission_fixture(lease.clone()).await;
+        fixture.windows();
+        // Identifies the host: the probe, then the read of a managed namespace that does not exist yet.
+        let version = crate::companion::version_of(&fixture.session, &lease)
+            .await
+            .unwrap();
+        assert!(serde_json::to_value(&version).unwrap()["installable"]
+            .as_bool()
+            .unwrap());
+        fixture.script_sequence(&[("lazysh-agent 1.89.1\r\n", 0)]);
+        let version = crate::companion::version_of(&fixture.session, &lease)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(&version).unwrap()["version"], "1.89.1");
+        // A companion from before `update` existed: clap on Windows names itself with its `.exe`.
+        let help = "Usage: lazysh-agent.exe <COMMAND>\r\n\r\nCommands:\r\n  ingest  report\r\n  snapshot  state\r\n  help  help\r\n\r\nOptions:\r\n  -h, --help  help\r\n  -V, --version  version\r\n";
+        let done = "{\"schemaVersion\":1,\"event\":\"result\",\"action\":\"update\",\"outcome\":\"updated\",\"exitCode\":0}\n";
+        fixture.script_sequence(&[
+            ("lazysh-agent 1.2.0\r\n", 0),
+            ("", 2),
+            ("lazysh-agent 1.2.0\r\n", 0),
+            (help, 0),
+            (done, 0),
+            ("lazysh-agent 9.9.9\r\n", 0),
+        ]);
+        let publisher = release::Publisher::owned(vec![7; 32], "9.9.9".into());
+        let operation = Operation::start(
+            Route::Host,
+            fixture.session.clone(),
+            &lease,
+            Channel::new(|_| Ok(())),
+            5,
+        )
+        .unwrap();
+        let installed = operation
+            .perform_host(&mut Work::default(), &publisher)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&installed).unwrap()["status"],
+            "installed"
+        );
+        let sent = fixture.sent();
+        assert!(script_of(&sent[sent.len() - 2]).contains("-windows-agent-x64.exe"));
+        let identified = sent.len();
+        crate::companion::exec(&fixture.session, "lazysh-agent snapshot".into(), &lease)
+            .await
+            .unwrap();
+        assert!(
+            fixture.sent()[identified..]
+                .iter()
+                .any(|command| script_of_opt(command).contains("lazysh-windows-managed-v1")),
+            "the host must be identified again once the managed copy exists"
+        );
+    }
+    /// The script of a command line, or nothing for one that is not PowerShell.
+    fn script_of_opt(command: &str) -> String {
+        if command.starts_with("powershell.exe ") {
+            script_of(command)
+        } else {
+            String::new()
         }
     }
     /// Runs the embedded script exactly as the login shell would receive it, with `curl` replaced by a copy

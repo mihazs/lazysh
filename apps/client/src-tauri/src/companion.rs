@@ -20,7 +20,7 @@ pub mod setup;
 mod transfer;
 /// A connection's host probe result (see `resolve::detect`), shared by every companion command on it.
 #[derive(Default)]
-pub(crate) struct HostProbe(tokio::sync::OnceCell<Option<resolve::Host>>);
+pub(crate) struct HostProbe(tokio::sync::Mutex<Option<Option<resolve::Host>>>);
 impl HostProbe {
     /// Runs `probe` unless this connection already has an answer. Concurrent first callers share one probe.
     async fn resolve<F, Fut>(&self, probe: F) -> Result<Option<resolve::Host>>
@@ -28,21 +28,18 @@ impl HostProbe {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<resolve::Probed>>,
     {
-        let answer = self
-            .0
-            .get_or_try_init(|| async {
-                match probe().await {
-                    Ok(resolve::Probed::Known(host)) => Ok(host),
-                    Ok(resolve::Probed::Unknown) => Err(None),
-                    Err(error) => Err(Some(error)),
-                }
-            })
-            .await;
-        match answer {
-            Ok(host) => Ok(host.clone()),
-            Err(None) => Ok(None),
-            Err(Some(error)) => Err(error),
+        let mut known = self.0.lock().await;
+        if let Some(host) = known.as_ref() {
+            return Ok(host.clone());
         }
+        Ok(match probe().await? {
+            resolve::Probed::Known(host) => known.insert(host).clone(),
+            resolve::Probed::Unknown => None,
+        })
+    }
+    /// Asks again on the next command: an install changed what the answer names.
+    pub(crate) async fn forget(&self) {
+        *self.0.lock().await = None;
     }
 }
 pub(crate) async fn positive_unix(session: &Session, lease: &AccessLease) -> Result<bool> {
@@ -163,9 +160,8 @@ pub struct Version {
     schema_version: u8,
     /// `X.Y.Z` of `lazysh-agent --version`; none when there is no companion or it did not answer.
     version: Option<String>,
-    /// A positively identified Unix shell: the only kind of host the app sends its version to and
-    /// can install a companion on.
-    unix: bool,
+    /// The app can install a companion on this host: a Unix shell, or a Windows host with a published one.
+    installable: bool,
 }
 fn parse_version(text: &str) -> Option<String> {
     let version = text.trim().strip_prefix("lazysh-agent ")?;
@@ -178,31 +174,29 @@ pub async fn companion_version(
     access: AccessLease,
 ) -> std::result::Result<Guarded<Version>, GuardedError<SshError>> {
     access
-        .run(async {
-            let session = state.session(&session_id).await?;
-            // A Windows host is identified too, but the app neither sends its version there nor installs.
-            let Some(unix) = resolve::detect(&session, &access)
-                .await?
-                .and_then(resolve::Host::unix)
-            else {
-                return Ok(Version {
-                    schema_version: 1,
-                    version: None,
-                    unix: false,
-                });
-            };
-            // A host without a companion, or one that does not answer, simply has no version.
-            let answer =
-                ssh::exec_for_access(&session, unix.command("lazysh-agent --version")?, &access)
-                    .await
-                    .ok();
-            Ok(Version {
-                schema_version: 1,
-                version: answer.as_deref().and_then(parse_version),
-                unix: true,
-            })
-        })
+        .run(async { version_of(&*state.session(&session_id).await?, &access).await })
         .await
+}
+pub(crate) async fn version_of(session: &Session, lease: &AccessLease) -> Result<Version> {
+    let Some(host) = resolve::detect(session, lease)
+        .await?
+        .filter(|host| host.target().is_some())
+    else {
+        return Ok(Version {
+            schema_version: 1,
+            version: None,
+            installable: false,
+        });
+    };
+    // A host without a companion, or one that does not answer, simply has no version.
+    let answer = ssh::exec_for_access(session, host.command("lazysh-agent --version")?, lease)
+        .await
+        .ok();
+    Ok(Version {
+        schema_version: 1,
+        version: answer.as_deref().and_then(parse_version),
+        installable: true,
+    })
 }
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
