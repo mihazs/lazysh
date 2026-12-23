@@ -140,6 +140,7 @@ export async function zellijDetachedMarker(
 export class ZellijFixture {
   readonly name:string;
   private history:ActiveTab[]=[];
+  private zooms:boolean[]=[false];
   private constructor(readonly ssh:SshFixture,private readonly markers:Record<(typeof tabNames)[number],string>,name?:string) {this.name=name??`owned-zellij-${ssh.nonce.slice(0,12)}`;}
   /** `name` fixes the session's name for a saved host that must name it before the fixture exists. */
   static async start(binary=process.env.LAZYSH_TEST_ZELLIJ,name?:string) {
@@ -175,10 +176,17 @@ export class ZellijFixture {
       await delay(25);
     }
   }
-  private read() {return zellijActiveTabSettled(()=>this.ssh.zellij(['--session',this.name,'action','list-tabs','--json']));}
-  /** One host sample of the session's own active tab; only changes are kept. */
+  private listTabs() {return this.ssh.zellij(['--session',this.name,'action','list-tabs','--json']);}
+  private read() {return zellijActiveTabSettled(()=>this.listTabs());}
+  /** One host sample of the session's own active tab and whether any tab has a zoomed pane; only changes are kept. */
   async observe() {
-    const active=await this.read();
+    let tabs='';
+    const active=await zellijActiveTabSettled(async()=>tabs=await this.listTabs());
+    const zoomed=(JSON.parse(tabs) as {is_fullscreen_active?:unknown}[]).some(tab=>tab.is_fullscreen_active===true);
+    if(this.zooms.at(-1)!==zoomed) {
+      if(this.zooms.length>=8)throw new Error('Owned Zellij zoom history exceeded');
+      this.zooms.push(zoomed);
+    }
     if(this.history.at(-1)!==active) {
       if(this.history.length>=12)throw new Error('Owned Zellij attach history exceeded');
       this.history.push(active);
@@ -206,6 +214,10 @@ export class ZellijFixture {
     if(!zellijTabHistoryVerified(this.history))throw new Error('Owned Zellij attach, numbered tabs and detach were not observed');
     // The original command panes ran exactly once: no detach, reattach or tab switch restarted them.
     await this.checkOriginal();
+  }
+  /** One pinch zoomed a pane and the next one restored it, as the session itself reported them. */
+  verifyPinchZoom() {
+    if(this.zooms.join()!=='false,true,false')throw new Error('Owned Zellij pinch zoom and unzoom were not observed');
   }
   private async checkOriginal() {
     if((await this.ssh.zellij(['list-sessions','--short','--no-formatting'])).trim()!==this.name)throw new Error('Owned Zellij sessions changed');

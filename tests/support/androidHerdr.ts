@@ -65,6 +65,12 @@ export function herdrPanelRows(snapshot:{workspaces?:Record<string,unknown>[];ta
   if(tabPanes.length!==1 || tabPanes[0].workspace_id!==id)throw new Error('Owned Herdr panel topology changed');
   return {workspaceId:id,tabId:tabs[0].tab_id as string,paneCwds:panes.map(value=>value.cwd),createdTab:{tabId:labelled[0].tab_id,paneCwds:tabPanes.map(value=>value.cwd)}};
 }
+/** The zoom flag of the split tab in the workspace labelled `label`; undefined until Herdr reports that split. */
+export function herdrSplitZoom(snapshot:{workspaces?:Record<string,unknown>[];panes?:Record<string,unknown>[];layouts?:Record<string,unknown>[]},label:string) {
+  const id=snapshot.workspaces?.find(value=>value.label===label)?.workspace_id;
+  const layout=snapshot.layouts?.find(value=>id!==undefined && value.workspace_id===id && snapshot.panes?.filter(pane=>pane.tab_id===value.tab_id).length===2);
+  return layout && layout.zoomed===true;
+}
 export function herdrHistoryFailureStage(error:unknown) {
   try {
     if(!(error instanceof Error))return 'unknown';
@@ -512,6 +518,18 @@ export class HerdrFixture {
     if(sample.offset<=0 || sample.oldRows===0 || sample.newTail
       || JSON.parse(await this.run(['api','snapshot'])).result.snapshot.focused_pane_id!==this.agent?.paneId)
       throw new Error('Owned remote history did not scroll and restore');
+  }
+  private zooms:boolean[]=[];
+  /** One host sample of the panel-made split's zoom flag while the app runs; only changes are kept. */
+  async observeZoom(label:string) {
+    const zoomed=herdrSplitZoom(JSON.parse(await this.run(['api','snapshot'])).result.snapshot,label);
+    if(zoomed===undefined || zoomed===this.zooms.at(-1))return;
+    if(this.zooms.length>=8)throw new Error('Owned Herdr zoom history exceeded');
+    this.zooms.push(zoomed);
+  }
+  /** The panel zoomed the split, then one pinch restored it and the next zoomed it again. */
+  verifyPinchZoom() {
+    if(!this.zooms.join().endsWith('true,false,true'))throw new Error('Owned Herdr pinch unzoom and zoom were not observed');
   }
   /**
    * The Android Herdr panel created a workspace in the fixture directory, renamed it, split its pane down, zoomed it and created a tab in it.
