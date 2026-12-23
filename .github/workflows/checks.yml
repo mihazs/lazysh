@@ -1719,6 +1719,15 @@ jobs:
       - name: Exercise managed hook setup against native Windows ACLs, links, streams and the commit boundary
         if: runner.os == 'Windows'
         run: cargo test --locked -p lazysh-agent --test hook_setup_windows
+      - name: Exercise the Copilot hooks with the real Copilot CLI on Windows, without an account
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/copilot-cli"
+          npm install --prefix "$prefix" --no-save @github/copilot-win32-x64@1.0.105
+          export LAZYSH_TEST_COPILOT_CLI="$prefix/node_modules/@github/copilot-win32-x64/copilot.exe"
+          cargo test --locked -p lazysh-agent --test hook_setup_windows the_real_copilot_cli -- --ignored
       - name: Build pinned Parakeet runtime and exercise native ACL storage
         run: bunx moon run parakeet-runtime:test-rust parakeet-runtime:lint parakeet-runtime:format-check
       - name: Exercise native desktop launch parsing and original-lease admission
