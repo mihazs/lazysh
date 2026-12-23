@@ -9,6 +9,8 @@ type Handle = {id:string;sessionId:string;entries?:Entry[]};
 type Entry = {role:'user'|'agent'|'tool';text:string};
 type Permission = {token:string;title:string;toolCallId:string;input:unknown;options:{id:string;name:string;kind:'allow_once'|'reject_once'}[];expiresInSeconds:number};
 const LIMIT = 200_000;
+// The host refuses a larger prompt (half of one ACP frame, in UTF-8 bytes) and the conversation ends.
+const PROMPT_BYTES = 32 * 1024;
 type RestoreReceipt = {id:string;expires:number};
 const remembered = new Map<string,Promise<RestoreReceipt|undefined>>();
 
@@ -131,6 +133,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     } catch {if(alive.current && access.current())setState('error');}
     finally {opening.current=false;}
   }
+  const tooLong=new TextEncoder().encode(draft.trim()).length>PROMPT_BYTES;
   async function submit() {
     const current=handle.current, text=draft.trim();
     if(!current || !owns(current.id) || flight.current || !text)return;
@@ -199,8 +202,9 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     {permission && <div role="group" aria-label={t('agentAcpPermissionRequest')}><h4>{permission.title}</h4><p>{t('agentAcpToolId',{id:permission.toolCallId})}</p><pre>{JSON.stringify(permission.input,null,2)}</pre><div className="button-row">{permission.options.map(option=><button type="button" key={option.id} onClick={()=>void decide(option.id)}>{t(option.kind==='allow_once'?'agentAcpAllow':'agentAcpReject')}: {option.name}</button>)}<button type="button" onClick={()=>void cancel()}>{t('agentAcpDismiss')}</button></div></div>}
     {form && <AgentAcpForm key={form.token} request={form} busy={formBusy} submitError={formError} onAnswer={(action,content)=>void answerForm(action,content)}/>}
     {(state==='ready'||state==='busy'||state==='cancelling') && <div className="button-row">
-      <label>{t('agentAcpMessage')}<textarea value={draft} maxLength={32768} onChange={event=>setDraft(event.target.value)} disabled={state!=='ready'}/></label>
-      <button type="button" disabled={state!=='ready'||!draft.trim()} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
+      <label>{t('agentAcpMessage')}<textarea value={draft} onChange={event=>setDraft(event.target.value)} disabled={state!=='ready'}/></label>
+      <button type="button" disabled={state!=='ready'||!draft.trim()||tooLong} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
+      {tooLong && <p role="alert">{t('agentAcpTooLong')}</p>}
       {state==='ready' && <>
         <button type="button" onClick={()=>void reconnect()}>{t('agentAcpReconnect')}</button>
         <button type="button" onClick={()=>void reconnect(true)}>{t('agentAcpReloadHistory')}</button>
