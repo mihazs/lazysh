@@ -185,7 +185,8 @@ impl Record {
                     let mut events = std::collections::BTreeSet::new();
                     for entry in &owned.entries {
                         if !events.insert(&entry.event)
-                            || (entry.created_event && self.agent != Agent::Claude)
+                            || ((entry.created_event || entry.created_hooks)
+                                && self.agent != Agent::Claude)
                             || entry.group
                                 != super::render::template_entry(
                                     self.agent,
