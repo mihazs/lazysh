@@ -283,6 +283,29 @@ and end of measurement. Its output
 covers this workload only. The full Android gate still requires the
 remaining workloads and paired Waydroid runs.
 
+## Surface lifecycle run (#1327)
+
+The command whose evidence closes the lifecycle half of gate G13: placement and z-order, stop and start, rotation, keyboard, Activity recreation, process restart and input, in one lane run. The two `NativeProcessRestartTest` steps must stay in this order, each its own instrumentation process, and the composition cases run one by one ([why](#composition-cases-and-the-native-probe-on-the-guest-2383-2381)). Use the APKs of a `checks` run on `main` that has that class. The `--uninstall` flags delete the guest app's data.
+
+```sh
+gh run download <checks run on main> -n lazysh-android-debug-x86_64 -D /tmp/apks
+runner=app.lazysh.client.test/androidx.test.runner.AndroidJUnitRunner
+steps=''
+for class in NativeTerminalSurfaceTest NativeRecreateTest NativeResumeCoverTest NativeSurfaceCompositionTest \
+  NativeTerminalCompositionTest#thePageShowsTheSurfaceThroughItsNativePaneWithItsOverlayAboveAndTheWebViewIsOpaqueAgainWhenItEnds \
+  NativeTerminalCompositionTest#aPlacedSurfaceChangesNothingOnAPageThatIsNotANativePane \
+  NativeTerminalCompositionTest#aRecreatedActivityStartsOpaqueAndShowsTheSurfaceAgainOnceItsPagePlacesIt \
+  NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart \
+  NativeProcessRestartTest#aNativeSessionIsOpenWhenTheProcessEnds NativeProcessRestartTest#theSavedChoiceAndHostOpenANativeSessionAgain \
+  NativeTerminalInputTest NativeAcceptanceTest; do
+  steps="$steps --instrument $runner app.lazysh.client.$class"
+done
+WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 sh apps/client/bench/waydroid-lane.sh \
+  --out docs/architecture/benchmarks/terminal-lane-lifecycle-waydroid.json --label surface-lifecycle --owned-ssh-fixture \
+  --uninstall app.lazysh.client.test --uninstall app.lazysh.client \
+  --apk /tmp/apks/universal/debug/app-universal-debug.apk --apk /tmp/apks/androidTest/universal/debug/app-universal-debug-androidTest.apk $steps
+```
+
 ## Exit codes
 
 | Code | Meaning | Evidence file |

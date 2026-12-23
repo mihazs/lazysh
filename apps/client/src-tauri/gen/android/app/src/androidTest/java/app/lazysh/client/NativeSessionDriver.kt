@@ -80,6 +80,9 @@ internal class NativeSessionDriver {
         previousSoftwareGpu?.let { NativeSoftwareGpu.swap(it) }
     }
 
+    /** An earlier process saved the host and chose Native: [leaveTheAppAsFound] of this one gives both back. */
+    fun adoptSavedState() { savingHost = true; choseEngine = true; connectingHost = true }
+
     /** Ends the connection to the owned host, the way a user does. */
     fun endSession() {
         if (js("window.__lz.click(\"button[aria-label='Disconnect $hostName']\")") != "true") {
