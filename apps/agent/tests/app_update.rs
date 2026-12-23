@@ -59,8 +59,12 @@ fn a_newer_app_updates_the_companion_once_however_many_connect_at_once() {
 #[test]
 fn the_reply_comes_back_before_the_update_ends() {
     // `Command::output` waits for the pipes to close: a runner that kept the exec channel's
-    // descriptors would hold this call open until it finished.
+    // descriptors would hold this call open until it finished. The download is slow enough that
+    // the two cannot be confused.
     let host = Host::new();
+    host.fixture
+        .server
+        .fault(Some(Fault::SlowAsset(Duration::from_secs(10))));
     let started = Instant::now();
     let update = host.connect(NEW).unwrap();
     assert_eq!(update["state"], "started");

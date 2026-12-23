@@ -110,6 +110,8 @@ pub enum Fault {
     LyingLength(u64),
     /// Companion body is reset after this many bytes.
     DropAsset(usize),
+    /// Every asset download answers only after this long.
+    SlowAsset(std::time::Duration),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,8 +298,12 @@ async fn reference(State(state): State<Shared>, Path(tag): Path<String>) -> Resp
     }
 }
 async fn asset(State(state): State<Shared>, Path(id): Path<u64>) -> Response {
-    match &state.lock().unwrap().fault {
-        Some(Fault::RedirectTo(url)) => redirect(url),
+    let fault = state.lock().unwrap().fault.clone();
+    if let Some(Fault::SlowAsset(delay)) = fault {
+        tokio::time::sleep(delay).await;
+    }
+    match fault {
+        Some(Fault::RedirectTo(url)) => redirect(&url),
         _ => redirect(&format!("/cdn/{id}")),
     }
 }
