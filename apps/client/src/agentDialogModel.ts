@@ -54,6 +54,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'mcp-approval', when: /MCP servers? found in this project/, danger: [[/all future MCP servers/, 'dangerous'], [/^Use this MCP server|^Enable selected/, 'caution']]},
   {agent: 'Claude Code', id: 'api-key', when: /custom API key in your environment/, danger: [[/^Yes\b/, 'caution']]},
   {agent: 'Claude Code', id: 'theme', when: /^Choose the text style|^Theme$/},
+  {agent: 'Claude Code', id: 'sign-in', when: /^Select login method:$|^Browser didn't open\? Use the URL below to sign in\b/},
   {agent: 'Claude Code', id: 'model', when: /^Select model$/},
   {agent: 'Claude Code', id: 'resume', when: /^Resume session$/},
   {agent: 'Claude Code', id: 'rewind', when: /^Rewind$/},
@@ -151,6 +152,22 @@ function inputOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | u
     rows: Object.freeze(lines.slice(from + above.slice(from).findIndex(Boolean), top + 3)), signature: JSON.stringify([title, body, label])};
 }
 
+/** Claude Code's sign-in page has no box: the address to open, then `Paste code here if prompted` over an empty `>` and `esc to go back`. The code is a secret. */
+function codeOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
+  const lines = trimmed(screen);
+  const prompt = lastWhere(lines, line => /^ Paste code here if prompted$/.test(line));
+  const from = lastWhere(lines, (line, index) => index < prompt && /^ Browser didn't open\? Use the URL below\b/.test(line));
+  // A multiplexer draws its status row (or two) under the pane.
+  const hintRow = lines.findIndex((line, index) => index > prompt + 1 && !!line);
+  if (agent !== 'Claude Code' || prompt < 0 || from < 0 || lines[prompt + 1] !== ' >' || lines[hintRow]?.trim() !== 'esc to go back' || lines.slice(hintRow + 1).filter(Boolean).length > 2) return undefined;
+  const [heading = [], address = []] = lines.slice(from, prompt).join('\n').split(/\n{2,}/).map(block => block.split('\n').map(row => row.trim()).filter(Boolean));
+  if (!address[0]?.startsWith('https://')) return undefined;
+  // The address wraps at the pane width and is one string; it is never clipped, since a cut one does not sign in.
+  const title = clip(heading.join(' ')), body = [address.join('')], label = lines[prompt].trim();
+  return {agent, kind: 'input', id: classify(agent, title, body, []).id ?? 'input', title, body, options: [], selected: -1, input: {label, secret: true},
+    cancel: true, danger: 'none', hint: [lines[hintRow].trim()], text: textOf(agent, screen), rows: Object.freeze(lines.slice(from, hintRow + 1)), signature: JSON.stringify([title, body, label])};
+}
+
 /** The dialog the agent has open on this screen, or `undefined` when none is. A dialog no reader takes exactly (tabs, a search box, a table, a footer not recorded) is `unknown`
  * with the terminal's own rows, never dropped; nothing is sent for it. */
 export function readDialog(agent: DialogAgent, screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): AgentDialog | undefined {
@@ -158,7 +175,7 @@ export function readDialog(agent: DialogAgent, screen: readonly string[], styled
   if (lifted.kind === 'none') return undefined;
   if (lifted.kind === 'dialog') return choiceOf(agent, lifted.dialog, screen);
   const text = textOf(agent, screen);
-  return multiOf(agent, screen) ?? inputOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
+  return multiOf(agent, screen) ?? inputOf(agent, screen) ?? codeOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
 }
 
 const moves = (from: number, to: number, across?: true) => Array<string>(Math.abs(to - from)).fill(to > from ? across ? 'Right' : 'Down' : across ? 'Left' : 'Up');
