@@ -2792,6 +2792,7 @@ jobs:
             'host::tests::local::local_uploads_create_private_distinct_files_and_never_replace_one: test' \
             'host::tests::local::only_the_three_newest_finished_copies_stay_staged_for_other_apps: test' \
             'host::tests::local::wsl::a_distribution_reports_files_and_repository_only_when_git_starts_inside_it: test' \
+            'host::tests::local::wsl::a_host_whose_companion_cannot_resolve_relay_events_owns_none: test' \
             'host::tests::local::wsl::a_link_resolves_to_a_path_of_the_distribution_and_never_outside_it: test' \
             'host::tests::local::wsl::a_wsl_companion_serves_event_journal_pages_and_an_old_one_is_reported_unsupported: test' \
             'host::tests::local::wsl::a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments: test' \
