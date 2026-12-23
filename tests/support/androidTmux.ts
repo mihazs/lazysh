@@ -3,7 +3,7 @@ import {chmod,lstat,mkdir,open,readdir,readFile,readlink,realpath,writeFile} fro
 import {setTimeout as delay} from 'node:timers/promises';
 import {OwnedProcess,descendants,identity,type OwnedPid} from './ownedProcess';
 import {SshFixture,stopOwnedTree} from './sshFixture';
-import {agentSessionPrompts,reportingAgentSessionDeliveredOnce,reportingAgentDeliveredOnce,reportingAgentForms,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript,reportingAgentTranscript,type ReportingAgentFlavour} from './androidTmuxAgent';
+import {agentSessionPrompts,reportingAgentSessionDeliveredOnce,reportingAgentDeliveredOnce,reportingAgentForms,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript,reportingAgentTranscript,reportingAgentUpload,type ReportingAgentFlavour} from './androidTmuxAgent';
 
 type OwnedChat={transcript:string;record:string;draft:string;window:'alpha'};
 export const agentLaunchLog='agent-launches';
@@ -280,7 +280,7 @@ export class TmuxFixture {
     if(approvals && (kind!=='tmux' || !agent || reporting || launch))throw new Error('The approvals fixture needs pinned tmux and the current-source companion alone');
     const flavour=flavours[kind];
     if(!binary || !binary.startsWith('/'))throw new Error(`Explicit pinned ${kind} binary required`);
-    const ssh=await SshFixture.start(undefined,{privateTtyGroup:true,...(kind==='rmux'?{rmuxBinary:binary}:{tmuxBinary:binary,agentBinary:agent,tmuxSftp:launch})});
+    const ssh=await SshFixture.start(undefined,{privateTtyGroup:true,...(kind==='rmux'?{rmuxBinary:binary}:{tmuxBinary:binary,agentBinary:agent,tmuxSftp:launch||reporting==='report'})});
     const owned=new TmuxFixture(ssh,kind);
     try {
       owned.version=await muxVersion(kind,(args,server)=>owned.run(args,server));
@@ -645,9 +645,10 @@ time.sleep(3600)
 
   /**
    * After the run: the display client attached once and detached, the original server and panes survived, and the stand-in
-   * received exactly the three prompts once each, in order, with no other key from any view switch.
+   * received exactly the prompts once each, in order, with no other key from any view switch. With `image`, the Android case
+   * also attached those bytes: a fourth prompt names the uploaded copy, which must hold them.
    */
-  async verifyReportingAgent() {
+  async verifyReportingAgent(image?:Uint8Array) {
     const agent=this.agent,alpha=this.windows[0];
     if(!agent || alpha?.name!=='alpha')throw new Error('Owned tmux reporting agent fixture required');
     await this.untilDetached();
@@ -655,7 +656,16 @@ time.sleep(3600)
     const pane=await this.run(['capture-pane','-p','-J',...(this.sessionSeed?['-S','-']:[]),'-t',alpha.paneId]);
     const log=await this.agentLog(),keys=await this.agentFile('agent.log.keys');
     if(this.sessionSeed)reportingAgentSessionDeliveredOnce(log,keys,pane,[this.sessionSeed]);
-    else reportingAgentDeliveredOnce(log,keys,pane,[agent.hold,agent.sent,agent.typed],reportingAgentForms(agent.flavour));
+    else {
+      const prompts=[agent.hold,agent.sent,agent.typed];
+      if(image) {
+        const upload=reportingAgentUpload(log,agent.attached);
+        // The owned sshd has its own root, so its /tmp is inside the fixture and goes with it.
+        if(!(await readFile(join(this.ssh.directory,'namespace-root',upload.path))).equals(image))throw new Error('Owned tmux Agent view attachment bytes differ');
+        prompts.push(upload.prompt);
+      }
+      reportingAgentDeliveredOnce(log,keys,pane,prompts,reportingAgentForms(agent.flavour));
+    }
   }
   /** After the run: the confirmed draft is in the original pane only (by pane id), once, and that pane is the same process. */
   async verifyChatInput() {

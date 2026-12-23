@@ -14,10 +14,23 @@ export const reportingAgentTranscript=(flavour:ReportingAgentFlavour)=>flavour==
  */
 export const reportingAgentForms=(flavour:ReportingAgentFlavour)=>flavour==='opencode'?[false,true,false]:undefined;
 
-/** One prompt per delivery path, distinct per run; none starts with a word the stand-in treats as a command except `hold`. */
+/**
+ * One prompt per delivery path, distinct per run; none starts with a word the stand-in treats as a command except `hold`.
+ * `attached` is only the draft typed before the Android case picks an image for it (see `reportingAgentUpload`).
+ */
 export function reportingAgentPrompts(nonce:string) {
   const tag=nonce.slice(0,8);
-  return {hold:`hold ${tag}`,sent:`send ${tag}`,typed:`type ${tag}`};
+  return {hold:`hold ${tag}`,sent:`send ${tag}`,typed:`type ${tag}`,attached:`image ${tag}`};
+}
+
+/** The one submitted prompt that names an uploaded image after `draft`, and the host path the app uploaded it to. */
+export function reportingAgentUpload(log:string,draft:string) {
+  const found=lines(log).flatMap(row=>{
+    const match=/^SUBMIT ((.*) '(\/tmp\/lazysh-[a-f0-9]+-lazysh-owned-attach-[0-9a-f-]+\.png)' ?)$/.exec(row);
+    return match && match[2]===draft ? [{prompt:match[1],path:match[3]}] : [];
+  });
+  if(found.length!==1)throw new Error(`Owned tmux Agent view attachment prompt was delivered ${found.length} times`);
+  return found[0];
 }
 
 const codes=(text:string)=>Array.from(text,character=>String(character.codePointAt(0)));
