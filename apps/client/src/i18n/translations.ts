@@ -2884,6 +2884,8 @@ const translations = {
   agentAnswerSent: ["Enviado ao terminal. A resposta aparece aqui quando o agente a registrar.", "Enviado al terminal. La respuesta aparece aquí cuando el agente la registre."],
   agentQuestionStep: ["Pergunta {{n}} de {{m}}", "Pregunta {{n}} de {{m}}"],
   agentQuestionYours: ["sua resposta", "tu respuesta"],
+  agentQuestionDeclined: ["Você recusou esta pergunta.", "Rechazaste esta pregunta."],
+  agentQuestionTimedOut: ["Sem resposta a tempo. O agente continuou sem ela.", "Sin respuesta a tiempo. El agente continuó sin ella."],
   agentQuestionReadOnly: ["A resposta nativa ainda não está disponível para esta pergunta.", "La respuesta nativa aún no está disponible para esta pregunta."],
   agentQuestionStalled: ["O agente não passou para a próxima página, então nada mais foi enviado. Aguarde uma atualização.", "El agente no pasó a la página siguiente, así que no se envió nada más. Espera una actualización."],
   agentQuestionReview: ["Revise suas respostas", "Revisa tus respuestas"],
