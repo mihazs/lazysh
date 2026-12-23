@@ -761,6 +761,180 @@ fn android_owned_emulator_video_gestures_follow_the_display_size() {
     );
 }
 
+pub(super) fn wait_until(what: &str, limit: Duration, mut condition: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < limit, "timed out waiting for {what}");
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+fn adb(id: &str, command: &[&str]) -> Option<String> {
+    let arguments = args(&[&["-s", id], command].concat());
+    let output = sdk_runner().output(Tool::Adb, &arguments, MAX_SDK_TEXT);
+    Some(String::from_utf8(output.ok()?).ok()?.trim().to_owned())
+}
+fn booted(id: &str) -> bool {
+    adb(id, &["shell", "getprop", "sys.boot_completed"]).as_deref() == Some("1")
+}
+/// The devices the production inventory lists.
+fn android_devices() -> Vec<Value> {
+    let command = DeviceCommand::List {
+        platform: Platform::Android,
+    };
+    let mut inventory = execute(&mut sdk_runner(), command).expect("real SDK discovery");
+    assert_eq!(inventory["warnings"], json!([]));
+    serde_json::from_value(inventory["devices"].take()).unwrap()
+}
+/// The running emulator of this AVD, if one is listed.
+fn running_avd(avd: &str) -> Option<String> {
+    android_devices()
+        .iter()
+        .filter(|device| device["kind"] == "emulator" && device["state"] == "running")
+        .filter_map(|device| device["id"].as_str())
+        .find(|id| {
+            adb(id, &["emu", "avd", "name"]).is_some_and(|name| name.lines().next() == Some(avd))
+        })
+        .map(str::to_owned)
+}
+fn lifecycle_request(command: DeviceCommand) {
+    let result = execute(&mut sdk_runner(), command).expect("real SDK lifecycle request");
+    assert_eq!(result["status"], "requested");
+}
+#[test]
+#[ignore = "requires an explicitly selected owned Android emulator and installed SDK"]
+fn android_owned_emulator_accessibility_click_opens_the_listed_screen() {
+    struct Home(String);
+    impl Drop for Home {
+        fn drop(&mut self) {
+            adb(
+                &self.0,
+                &["shell", "am", "force-stop", "com.android.settings"],
+            );
+        }
+    }
+    let id = owned_emulator();
+    let _home = Home(id.clone());
+    adb(&id, &["shell", "am", "force-stop", "com.android.settings"]);
+    adb(
+        &id,
+        &[
+            "shell",
+            "am",
+            "start",
+            "-W",
+            "-a",
+            "android.settings.SETTINGS",
+        ],
+    )
+    .expect("open Settings");
+    let ui = |command| {
+        execute(
+            &mut sdk_runner(),
+            DeviceCommand::Android {
+                id: id.clone(),
+                action: android::AndroidAction::Ui { command },
+            },
+        )
+    };
+    // uiautomator answers no tree while the screen is still animating.
+    let find = |label: &str| {
+        let tree = ui(ui::UiCommand::Tree).ok()?;
+        let nodes = tree["nodes"].as_array()?;
+        nodes.iter().find(|node| node["text"] == label).cloned()
+    };
+    let limit = Duration::from_secs(60);
+    let mut row = None;
+    wait_until("the Settings list", limit, || {
+        row = find("Network & internet");
+        row.is_some()
+    });
+    let row = row.unwrap();
+    let click = |text: &str| {
+        ui(ui::UiCommand::Act {
+            kind: ui::UiActionKind::Click,
+            resource_id: row["resourceId"].as_str().unwrap().into(),
+            text: text.into(),
+            content_desc: String::new(),
+            occurrence: row["occurrence"].as_u64().unwrap() as u32,
+        })
+    };
+    assert!(matches!(
+        click("no element has this text"),
+        Err(Error::Device("AccessibilityNodeNotFound"))
+    ));
+    assert_eq!(
+        click("Network & internet").expect("the listed row")["status"],
+        "requested"
+    );
+    wait_until("the network screen", limit, || {
+        find("Airplane mode").is_some()
+    });
+    println!("owned Android accessibility: a listed row was clicked and its screen opened");
+}
+
+/// Ends the emulator it was given: run it last, against a disposable AVD.
+#[test]
+#[ignore = "reboots, stops and boots an explicitly selected owned Android emulator"]
+fn android_owned_emulator_lifecycle_reboots_shuts_down_and_boots() {
+    struct Stop(String);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            if let Some(id) = running_avd(&self.0) {
+                adb(&id, &["emu", "kill"]);
+            }
+        }
+    }
+    let id = owned_emulator();
+    let avd = std::env::var("LAZYSH_TEST_ANDROID_AVD")
+        .expect("name the disposable AVD with LAZYSH_TEST_ANDROID_AVD");
+    assert_eq!(
+        running_avd(&avd).as_ref(),
+        Some(&id),
+        "the selected serial must be the named AVD"
+    );
+    let _stop = Stop(avd.clone());
+    let platform = Platform::Android;
+    let limit = Duration::from_secs(300);
+    let boot_id = |id: &str| adb(id, &["shell", "cat", "/proc/sys/kernel/random/boot_id"]);
+    let before = boot_id(&id).expect("boot id before the reboot");
+    lifecycle_request(DeviceCommand::Reboot {
+        platform,
+        id: id.clone(),
+    });
+    wait_until("the rebooted guest", limit, || {
+        boot_id(&id).is_some_and(|after| after != before) && booted(&id)
+    });
+    let shut_down = |id: String| {
+        lifecycle_request(DeviceCommand::Shutdown {
+            platform,
+            id: id.clone(),
+        });
+        wait_until("shutdown", limit, || {
+            android_devices().iter().all(|device| device["id"] != *id)
+        });
+    };
+    shut_down(id);
+    // The stopped emulator leaves adb before its process releases the AVD, and a boot sent in
+    // between is refused by the emulator itself, so ask again until it is listed.
+    let mut id = None;
+    wait_until("the booted emulator", limit, || {
+        if id.is_none() {
+            lifecycle_request(DeviceCommand::Boot {
+                platform,
+                id: avd.clone(),
+            });
+            let started = Instant::now();
+            while id.is_none() && started.elapsed() < Duration::from_secs(60) {
+                thread::sleep(Duration::from_secs(2));
+                id = running_avd(&avd);
+            }
+        }
+        id.as_deref().is_some_and(booted)
+    });
+    shut_down(id.unwrap());
+    println!("owned Android lifecycle: reboot, shutdown, boot and shutdown reached their states");
+}
+
 #[test]
 fn ios_screenshot_uses_a_private_temporary_filename_and_cleans_it_afterwards() {
     let mut runner = FakeRunner::new(vec![Ok(Vec::new())]);

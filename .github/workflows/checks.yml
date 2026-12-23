@@ -2243,8 +2243,8 @@ jobs:
             if (( fdroid_result != 0 )); then exit "$fdroid_result"; fi;
             LAZYSH_ANDROID_QR_EMULATOR_PID_FILE="$RUNNER_TEMP/lazysh-qr-emulator.pid" bun run test:android-qr || exit $?;
             bun run test:android-voice || exit $?;
-            for device_case in devices::tests::android_owned_emulator_inventory_and_screenshot devices::android::tests::owned_device::owned_emulator_video_delivers_frames_while_idle_and_after_a_change devices::tests::android_owned_emulator_video_gestures_follow_the_display_size; do
-            LAZYSH_TEST_ANDROID_SERIAL="$ANDROID_SERIAL" cargo test --locked -p lazysh-agent --lib "$device_case" -- --ignored --exact --nocapture || exit $?;
+            for device_case in devices::tests::android_owned_emulator_inventory_and_screenshot devices::android::tests::owned_device::owned_emulator_video_delivers_frames_while_idle_and_after_a_change devices::tests::android_owned_emulator_video_gestures_follow_the_display_size devices::tests::android_owned_emulator_accessibility_click_opens_the_listed_screen devices::tests::android_owned_emulator_lifecycle_reboots_shuts_down_and_boots; do
+            LAZYSH_TEST_ANDROID_SERIAL="$ANDROID_SERIAL" LAZYSH_TEST_ANDROID_AVD=lazysh-runtime-api36 cargo test --locked -p lazysh-agent --lib "$device_case" -- --ignored --exact --nocapture || exit $?;
             done;
             exit 0;
             '
