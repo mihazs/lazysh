@@ -99,7 +99,7 @@ export default function PushSettingsPanel() {
       </button></details>}
     </div>
     {apple && <p>{t('pushApnsHint')}</p>}
-    <details className="push-help"><summary>{t('pushSetupHelp')}</summary>{status?.enabled && privacy}{status && status.provider !== 'none' && <p>{t('pushScope',{provider})}</p>}{unified && <><p>{t('pushUnifiedSetup')}</p><p>{t('pushUnifiedHint')}</p></>}<p>{t('pushRelayDestinations')}</p><button type="button" className="text-button" onClick={() => { setGuideError(''); void openWebPage(page => api.openWebUrl(page), relayGuide).catch(e => setGuideError(errorMessage(e))); }}>{t('pushRelayGuide')}</button>{guideError && <p role="alert">{guideError}</p>}</details>
+    <details className="push-help"><summary>{t('pushSetupHelp')}</summary>{status?.enabled && privacy}{status && status.provider !== 'none' && <p>{t('pushScope',{provider})}</p>}{unified && <><p>{t('pushUnifiedSetup')}</p><p>{t('pushUnifiedHint')}</p><p>{t('pushUnifiedLimits')}</p></>}<p>{t('pushRelayDestinations')}</p><button type="button" className="text-button" onClick={() => { setGuideError(''); void openWebPage(page => api.openWebUrl(page), relayGuide).catch(e => setGuideError(errorMessage(e))); }}>{t('pushRelayGuide')}</button>{guideError && <p role="alert">{guideError}</p>}</details>
     {error && <p role="alert">{t(error)}</p>}
   </section>;
 }
