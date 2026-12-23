@@ -18,7 +18,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
   const [state,setState]=useState<'idle'|'starting'|'ready'|'busy'|'cancelling'|'reconnecting'|'error'>('idle');
   const [draft,setDraft]=useState('');
   const [restoreReceipt,setRestoreReceipt]=useState<RestoreReceipt>();
-  const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'replayed'|'unavailable'>();
+  const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'replayed'|'unavailable'|'historyUnavailable'>();
   const [entries,setEntries]=useState<Entry[]>([]);
   const [permission,setPermission]=useState<Permission>();
   const [form,setForm]=useState<FormRequest>();
@@ -99,7 +99,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
           setEntries(frame.entries);reconnecting.current=undefined;setNotice('replayed');setState('ready');
         } else if(frame.type==='resumed' || frame.type==='resumeUnavailable') {
           if(!reconnecting.current || (frame.type==='resumed' && reconnecting.current!=='resume'))throw new Error('unexpected resume');
-          reconnecting.current=undefined;setNotice(frame.type==='resumed'?'resumed':'unavailable');setState('ready');
+          setNotice(frame.type==='resumed'?'resumed':reconnecting.current==='history'?'historyUnavailable':'unavailable');reconnecting.current=undefined;setState('ready');
         } else if(frame.type!=='accepted')throw new Error('invalid frame');
       }
     } catch {
@@ -191,7 +191,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
       {restoreReceipt && <button type="button" onClick={()=>void start(true)}>{t('agentAcpRestore')}</button>}
     </>}
     {state==='starting' && <p role="status">{t('agentAcpStarting')}</p>}
-    {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':'agentAcpEnded')}</p>}
+    {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':notice==='historyUnavailable'?'agentAcpHistoryUnavailable':'agentAcpEnded')}</p>}
     {state==='reconnecting' && <p role="status">{t('agentAcpReconnecting')}</p>}
     {state==='ready' && <p>{t('agentAcpResumeNote')}</p>}
     {state==='error' && <><p role="alert">{t('agentAcpError')}</p><p>{t('agentAcpSetupHint')}</p><button type="button" onClick={()=>void start()}>{t('agentAcpRetry')}</button></>}
