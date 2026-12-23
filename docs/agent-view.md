@@ -798,6 +798,7 @@ states, on phone and desktop. It opens a dialog that follows the session's multi
 | Session | Under the hood |
 | --- | --- |
 | tmux | a new window of the attached session, running the agent (`tmux new-window -c <folder> -- <agent> [<prompt>]`), which becomes the session's current window |
+| rmux | a new window of the attached session on its server, the same words with `rmux` (`rmux -u -L <server> new-window …`). The view follows the new agent only on a bound rmux 0.11 display; on 0.10 the terminal shows the new window |
 | Zellij | a new pane of the attached session, running the agent (`zellij run --cwd <folder> -- <agent> [<prompt>]`) |
 | Herdr (host companion with the launcher) | a new workspace (the default) or a new tab of an existing workspace, plus `herdr agent start` in its first pane, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses that workspace |
 | No multiplexer | a new terminal session on the same host and SSH connection that runs the agent in the folder (`cd <folder> && exec <agent> [<prompt>]`, every word a literal argument), opened as its own session tab and shown in its Agent view |
@@ -958,7 +959,7 @@ Not covered yet: opening a plain terminal session in the folder when no multiple
 
 #### With no multiplexer
 
-A session that is not attached to tmux, Zellij or Herdr has no window to open, so **New agent**
+A session that is not attached to tmux, rmux, Zellij or Herdr has no window to open, so **New agent**
 opens a new terminal session instead. The dialog is the same, and the review lists the same checks
 (the agent with `command -v`, then `mkdir -p`, `test -d` or `git worktree add`) followed by one last
 step, **Open a terminal session in the folder running the agent**: the exact command the host's
