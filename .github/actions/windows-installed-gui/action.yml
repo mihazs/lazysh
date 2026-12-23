@@ -4,6 +4,9 @@ inputs:
   revision:
     description: Source revision embedded in the packaged application; defaults to this job's commit
     default: ''
+  pattern:
+    description: Which cases of tests/windows-installed-gui.test.ts to run
+    default: actual Windows installed GUI
 runs:
   using: composite
   steps:
@@ -51,7 +54,8 @@ runs:
       env:
         LAZYSH_TEST_WINDOWS_GUI: '1'
         LAZYSH_EXPECTED_SOURCE_REVISION: ${{ inputs.revision || github.sha }}
-      run: bun test tests/windows-installed-gui.test.ts --test-name-pattern 'actual Windows installed GUI'
+        PATTERN: ${{ inputs.pattern }}
+      run: bun test tests/windows-installed-gui.test.ts --test-name-pattern "$PATTERN"
     - name: Retain only the owned synthetic application window
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v4
