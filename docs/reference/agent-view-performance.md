@@ -332,12 +332,26 @@ settled with 23 visible message bubbles, 1,639 DOM nodes and the same recorded h
 counts stayed within the same observed 3–4 range. The absolute under-100 ms revisit target and 50 ms longest-task target remain
 unmet on this model. The latest-message identity and bottom-position guards do not use wall-clock thresholds.
 
+### First open: paint the newest turn first
+
+A first read of more than 40 messages now paints its newest complete turn and mounts the older ones two frames later, as the warm cache
+does. No earlier page is asked for while only that turn is drawn. Five and seven runs per side, desktop Chromium on the Ryzen 9 5900X,
+modelled SSH link (not a phone), 2026-12-22, under heavy concurrent load (load average 6-28), so only the direction is meaningful:
+
+| Scenario (first open, 4x CPU) | First content before | First content after |
+| --- | ---: | ---: |
+| tmux, LAN, 5 runs / 7 runs | 896 / 854 ms | 759 / 563 ms |
+| Herdr, mobile link, 5 runs / 7 runs | 1,233 / 1,209 ms | 1,097 / 1,097 ms |
+
+The DOM at first paint went from 982 to 173 nodes. The longest task did not improve consistently: the older turns still mount in one
+commit, and the open takes two more React commits (7, was 5).
+
 ### Guardrails that do not depend on the clock
 
 Wall-clock thresholds are flaky on shared machines, so the regression guards count work instead:
 
 - `ChatPanel.openBudget.test.tsx` (Vitest) opens the recorded 100-message `typical` page and asserts one host read, at most 3 message
-  projections and at most 5 React commits (measured: 3 and 5); one more message over a poll costs one read, one projection and at most 3 commits.
+  projections and at most 7 React commits (measured: 3 and 7); one more message over a poll costs one read, one projection and at most 3 commits.
 - The `agent-view-bench.spec.ts` smoke run (part of the default e2e run) asserts the native commands of an open: a tmux open reads
   the reports once and issues at most 6 native commands before its first conversation read, and a Herdr revisit starts reading the
   remembered conversation before the tree answers.

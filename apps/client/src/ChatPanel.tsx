@@ -803,6 +803,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       }
       if (!currentRequest(current)) return;
       if (reset) openedCacheKey.current=cacheKey;
+      // A long first read with nothing on screen is staged like a warm open: the newest turn paints before the older ones mount.
+      if (reset && !slice && timeline && !messagesRef.current.length && page.messages.length>40) setStagedCache(cacheKey);
       setOpened(source);
       if (prepare || (reset && bound)) {setFollowing(true); followRef.current = true;}
       if (reset) {atLatestRef.current = true; setAtLatest(true);}
@@ -872,12 +874,12 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const filledFrom = useRef<string | undefined>(undefined);
   useEffect(() => {
     const list = messageList.current, first = messages[0]?.id;
-    if (!list || !first || busy || (opened?.agent==='codex' && edges.older) || !history.older || history.newer || opened?.view !== 'conversation' || filledFrom.current === first) return;
+    if (!list || !first || busy || stagedCache!==undefined || (opened?.agent==='codex' && edges.older) || !history.older || history.newer || opened?.view !== 'conversation' || filledFrom.current === first) return;
     if (!list.clientHeight || list.scrollHeight > list.clientHeight) return;
     filledFrom.current = first;
     if (atLatestRef.current) scrollTo.current = 'bottom';
     loadOlder();
-  }, [messages,busy,edges.older,history.older,history.newer,opened,shown,visible]);
+  }, [messages,busy,edges.older,history.older,history.newer,opened,shown,visible,stagedCache]);
   // Coming back to a conversation read before shows what was last known at once; the host's answer replaces it.
   const [stale,setStale]=useState(false);
   useEffect(()=>{
@@ -887,7 +889,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     setMessages(messagesRef.current);setHistory({paging:true,older:cached.older,newer:false,ended:false});setSession(cached.session);setStale(true);
     if(timeline && cached.messages.length>4)setStagedCache(cacheKey);
   },[cacheKey,opened,access]);
-  useEffect(()=>{if(opened){setStale(false);setStagedCache(undefined);}},[opened]);
+  useEffect(()=>{if(opened)setStale(false);},[opened]);
   useEffect(()=>{
     if(cacheKey && openedCacheKey.current===cacheKey && opened && sourceMatches && messages.length && !history.newer)rememberConversation(cacheKey,{messages,older:history.older,queued,session});
   },[cacheKey,opened,sourceMatches,messages,history.older,history.newer,queued,session]);
@@ -896,20 +898,19 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // A conversation view shows what the harness wrote as compact events, not as the person's bubbles.
   const flow = useMemo(() => opened?.view === 'conversation' || timeline ? projectMessages(messages) : messages, [opened?.view, timeline, messages]);
   const turns = useMemo(() => timeline ? groupTurns(flow) : [], [timeline, flow]);
-  // On a warm open, paint the newest complete turn before mounting older cached Markdown.
-  const staged = stale && !opened && stagedCache!==undefined && stagedCache===cacheKey && !reading?.search && turns.length>1;
+  // On an open, paint the newest complete turn before mounting the older Markdown.
+  const staged = stagedCache!==undefined && stagedCache===cacheKey && !reading?.search && turns.length>1;
   useEffect(() => {
     if(!staged){if(stagedCache!==undefined)setStagedCache(undefined);return;}
-    const cached=messagesRef.current;
     let next=0;
     const first=requestAnimationFrame(()=>{next=requestAnimationFrame(()=>{
-      if(!mounted.current || !access.current() || messagesRef.current!==cached)return;
+      if(!mounted.current || !access.current())return;
       if(atLatestRef.current)scrollTo.current='bottom';
       else holdPosition();
       setStagedCache(undefined);
     });});
     return()=>{cancelAnimationFrame(first);cancelAnimationFrame(next);};
-  },[staged,stagedCache,messages]);
+  },[staged,stagedCache]);
   const renderedTurns = staged ? turns.slice(-1) : turns;
   // Only a call of the turn in progress can still be running; an older one with no result recorded just has none.
   const liveCalls = useMemo(() => new Set(!history.newer && (activity === 'working' || activity === 'waiting') ? turns.at(-1)?.activity.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id).map(block => block.id!) : []), [history.newer, activity, turns]);
@@ -1252,7 +1253,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           atLatestRef.current = latest; setAtLatest(latest);
         }
       }}>
-        {opened?.view === 'conversation' && <ChatHistoryEdge edge="top" root={messageList} more={history.older} first={messages.length > 0} busy={busy} loading={edges.loading === 'older'} paused={selecting} error={edges.older} revision={completed} onMore={loadOlder} />}
+        {opened?.view === 'conversation' && <ChatHistoryEdge edge="top" root={messageList} more={history.older && !staged} first={messages.length > 0} busy={busy} loading={edges.loading === 'older'} paused={selecting} error={edges.older} revision={completed} onMore={loadOlder} />}
         {timeline ? renderedTurns.map((turn, index) => <section key={turn.key} data-anchor={turn.key} data-running={turnRunning && index === renderedTurns.length - 1 || undefined} className="agent-turn" aria-label={t('agentViewTurn')}>
           {turn.event && renderMessage(turn.event)}
           {turn.prompt && renderMessage(turn.prompt)}
