@@ -389,12 +389,12 @@ describe('selection on a native session',()=>{
   });
 });
 describe('the composer on a native session',()=>{
-  async function composeOnNative(draft:string,bracketed=false) {
+  async function composeOnNative(draft:string,bracketed=false,reportError=vi.fn()) {
     mocks.invoke.mockResolvedValue({});
     const core=createHeadlessCore({rows:4,columns:20,feed:true});
     const adapter=await openNativeTerminalAdapter(core);
     if (bracketed) await adapter.write!(new TextEncoder().encode('\x1b[?2004h'));
-    render(<TerminalPane session={{id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession} active reportError={vi.fn()} />);
+    render(<TerminalPane session={{id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession} active reportError={reportError} />);
     fireEvent.click(screen.getByRole('button',{name:'Compose'}));
     fireEvent.change(screen.getByRole('textbox',{name:'Compose text'}),{target:{value:draft}});
     return core;
@@ -406,6 +406,16 @@ describe('the composer on a native session',()=>{
     await waitFor(()=>expect(screen.queryByRole('textbox',{name:'Compose text'})).toBeNull());
     expect(core.inputs.map(({data})=>data)).toEqual(['\x1b[200~ls -l\x1b[201~','\r']);
     expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it('keeps a draft the core would refuse as too large, and sends no Enter',async()=>{
+    const reportError=vi.fn(),draft='好'.repeat(22_000);
+    const core=await composeOnNative(draft,false,reportError);
+    fireEvent.click(screen.getByRole('button',{name:/Send/}));
+    await waitFor(()=>expect(reportError).toHaveBeenCalledWith(new LocalUiError('terminalPasteLimit')));
+    await act(async()=>{});
+    expect((screen.getByRole('textbox',{name:'Compose text'}) as HTMLTextAreaElement).value).toBe(draft);
+    expect(core.inputs).toEqual([]);
   });
 
   it('Insert pastes the draft without Enter and clears the composer',async()=>{

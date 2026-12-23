@@ -93,6 +93,55 @@ it('tells the core when the editor gains and loses focus, keeping a selection', 
   } finally { await adapter.dispose(); }
 });
 
+it("hands the selection to the browser's copy on the empty editor, and leaves a copy without one alone", async () => {
+  const {adapter} = await open({feed: true});
+  const copy = () => {
+    const setData = vi.fn(), event = Object.assign(new Event('copy', {cancelable: true}), {clipboardData: {setData}});
+    adapter.inputElement()!.dispatchEvent(event);
+    return {setData, prevented: event.defaultPrevented};
+  };
+  try {
+    await adapter.write!(text('hello world'));
+    expect(copy()).toMatchObject({prevented: false});
+    adapter.select({start: {x: 6, y: 0}, end: {x: 10, y: 0}});
+    const {setData, prevented} = copy();
+    expect(prevented).toBe(true);
+    expect(setData).toHaveBeenCalledWith('text/plain', 'world');
+  } finally { await adapter.dispose(); }
+});
+
+it('selects everything on Cmd+A on macOS and leaves Ctrl+Shift+V to the browser, sending neither', async () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  const {adapter, core} = await open();
+  const down = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', {cancelable: true, ...init});
+    adapter.inputElement()!.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  try {
+    expect(down({key: 'a', code: 'KeyA', keyCode: 65, metaKey: true})).toBe(true);
+    expect(adapter.selectionRange()?.start).toEqual({x: 0, y: 0});
+    expect(down({key: 'V', code: 'KeyV', keyCode: 86, ctrlKey: true, shiftKey: true})).toBe(false);
+    await sleep(10);
+    expect(core.keys).toEqual([]);
+    expect(adapter.hasSelection()).toBe(true);
+  } finally { await adapter.dispose(); vi.restoreAllMocks(); }
+});
+
+it('refuses a paste larger than the core takes, and says so instead of dropping it', async () => {
+  const {adapter, core} = await open();
+  const refused = vi.fn();
+  adapter.subscribe(refused, ['pasteRefused']);
+  try {
+    // 3 bytes of UTF-8 each: under 64 Ki characters and over 64 KiB.
+    expect(adapter.paste('好'.repeat(22_000))).toBe(false);
+    adapter.paste('x'.repeat(64 * 1024));
+    await sleep(10);
+    expect(refused).toHaveBeenCalledOnce();
+    expect(core.inputs.map(input => input.data.length)).toEqual([64 * 1024]);
+  } finally { await adapter.dispose(); }
+});
+
 it.each([false, true])('drops a retired composition after refocusing, including final input=%s', async finalInput => {
   const {adapter,core}=await open();
   const area=adapter.inputElement()!;

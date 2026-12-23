@@ -717,6 +717,7 @@ export const english = {
   terminalSelectionEnd: "Selection end handle",
   terminalCompose: "Compose",
   terminalDraftLimit: "The combined draft exceeds 65,536 characters. Shorten the current draft first.",
+  terminalPasteLimit: "This text is over 64 KiB, so nothing was pasted. Paste it in smaller parts.",
   terminalCopyUnavailable: "Clipboard access was unavailable. Use your system copy menu.",
   terminalBrowserUnavailable: "The system browser could not open this link. Copy its URL instead.",
   terminalPasteUnavailable: "Clipboard access was unavailable. Paste using your keyboard or system menu.",
