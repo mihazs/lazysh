@@ -960,3 +960,14 @@ it('offers Cancel on a first-run page where Esc goes back', async () => {
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('button', {name: t('agentPickerCancel')})).toBeTruthy();
 });
+it('reverts Gemini CLI code only after a second tap', async () => {
+  bind(false);
+  mount(fixture('gemini-0.72.0-rewind-confirm'), {agent: 'Gemini CLI'});
+  const revert = 'Rewind conversation and revert code changes';
+  await waitFor(() => expect(option(revert).disabled).toBe(false));
+  fireEvent.click(option(revert));
+  expect(keys()).toEqual([]);
+  const confirm = screen.getByRole('region', {name: t('agentPickerDangerTitle')});
+  fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerDangerApply')}));
+  await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
+});
