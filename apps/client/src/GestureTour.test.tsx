@@ -214,3 +214,10 @@ it('draws no handle line in the tour while the gesture lines are hidden and tell
   await walkGestureSteps(userEvent.setup(), 0, 'gestureTourStrip');
   expect(screen.queryByText(t('gestureTourHandles'))).toBeNull();
 });
+
+it('does not send the user to an on-screen bar for the bottom swipe, which the app no longer draws', async () => {
+  render(<GestureTour notes={all} finish={vi.fn()} />);
+  await userEvent.setup().click(screen.getByRole('button', {name: t('gestureTourNext')}));
+  expect(screen.getByRole('heading', {name: t('gestureTourBottomTitle')})).toBeTruthy();
+  expect(document.querySelector('.gt-copy')!.textContent).not.toMatch(/small bar/);
+});
