@@ -60,6 +60,15 @@ pub(super) struct Windows {
     forwards_exit: bool,
 }
 
+/// The version this build tells a Windows companion it is. An owned-server case claims a newer one.
+fn app_version() -> std::borrow::Cow<'static, str> {
+    #[cfg(test)]
+    if let Ok(claimed) = std::env::var("LAZYSH_TEST_APP_VERSION") {
+        return claimed.into();
+    }
+    env!("CARGO_PKG_VERSION").into()
+}
+
 fn sid(value: &str) -> bool {
     let parts = value.strip_prefix("S-1-").map(|rest| rest.split('-'));
     parts.is_some_and(|parts| {
@@ -287,7 +296,7 @@ impl Windows {
         };
         format!(
             "{find}\n$env:LAZYSH_APP_VERSION={}",
-            literal(env!("CARGO_PKG_VERSION"))
+            literal(&app_version())
         )
     }
     pub(super) fn command(&self, original: &str) -> Result<String> {
@@ -307,7 +316,7 @@ exit $LASTEXITCODE"
         self.checked(&format!(
             "{UTF8}\n$e={}\n$env:LAZYSH_APP_VERSION={}\nif(-not(Test-Path -LiteralPath $e -PathType Leaf)){{exit 127}}\n$LASTEXITCODE=1\n& $e{arguments}\nexit $LASTEXITCODE",
             literal(&self.managed_executable()),
-            literal(env!("CARGO_PKG_VERSION"))
+            literal(&app_version())
         ))
     }
     /// The one line that downloads the release file from `url` to a private staging file, checks its size and
