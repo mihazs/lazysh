@@ -130,7 +130,16 @@ pub(crate) async fn execute(
     request: Request,
     access: &AccessLease,
 ) -> Result<serde_json::Value> {
-    let command = request.command(host.uses_windows_paths())?;
+    // An SSH host's path rules are those of the shell it was identified as, not of this device.
+    let windows = match host {
+        Host::Remote(session) => matches!(
+            resolve::detect(session, access).await?,
+            Some(resolve::Host::Windows(_))
+        ),
+        #[cfg(desktop)]
+        Host::Local(_) => host.uses_windows_paths(),
+    };
+    let command = request.command(windows)?;
     // The plan a status prints covers the executable's own path, so every action runs from one.
     execute_command(host, &command, access, true).await
 }
@@ -182,16 +191,13 @@ async fn execute_command(
 ) -> Result<serde_json::Value> {
     let text = match host {
         Host::Remote(session) => {
-            let unix = resolve::detect(session, access)
-                .await?
-                .and_then(resolve::Host::unix)
-                .ok_or_else(|| {
-                    error(
-                        "companion_install_unsupported",
-                        "Hook setup requires an identified Unix SSH shell",
-                    )
-                })?;
-            ssh::exec_for_access(session, unix.command(command)?, access).await?
+            let shell = resolve::detect(session, access).await?.ok_or_else(|| {
+                error(
+                    "companion_install_unsupported",
+                    "Hook setup requires an identified SSH shell",
+                )
+            })?;
+            ssh::exec_for_access(session, shell.command(command)?, access).await?
         }
         // The companion itself says what this platform supports (templates only on Windows).
         #[cfg(desktop)]
