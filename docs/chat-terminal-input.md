@@ -381,7 +381,9 @@ takes the session id and the `paneTty` the companion recorded for the agent (`de
 1. The session names its own terminal, and it is the agent's `device`. A local session reads it from its PTY master. An SSH
    session takes the one terminal held by the processes of its own connection (the `sshd` process above the command and
    everything below it), so zero or several terminals refuse (`no_session_tty`), as does any other terminal
-   (`other_terminal`). A Mosh or ET session runs its shell on another connection and always refuses `no_session_tty`.
+   (`other_terminal`). A Mosh session takes the one terminal held below the `mosh-server` its own bootstrap reported
+   (`[mosh-server detached, pid = N]`), with the same refusals. An ET session, and a Mosh session opened straight into a
+   multiplexer, report no server process and always refuse `no_session_tty`.
 2. The leader still exists (`gone`), is the group's own pid and has the recorded start time (`replaced`: a reused pid is another process).
 3. The leader is still on that terminal and its group is the terminal's foreground group (`not_foreground`): a prompt written
    at a shell would run as a command.

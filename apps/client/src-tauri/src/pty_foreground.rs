@@ -15,8 +15,9 @@
 //! have no such writer yet and refuse.
 //!
 //! The session's terminal is read from the PTY master for a local session. For SSH it is the one terminal the processes of
-//! the session's own connection hold, and more than one (or none) is an ambiguity that refuses. A Mosh or ET session runs
-//! its shell on another connection, so it names no terminal and refuses.
+//! the session's own connection hold, for Mosh the one below the `mosh-server` its bootstrap reported, and more than one
+//! (or none) is an ambiguity that refuses. An ET session, and a Mosh session opened straight into a multiplexer, report no
+//! server process, so they name no terminal and refuse.
 use crate::{
     app_lock::AccessLease,
     host::{Cmd, Host},
@@ -57,7 +58,7 @@ impl AgentTty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// The session names no terminal of its own (Mosh, ET, several PTYs on one connection, a non-Linux host).
+    /// The session names no terminal of its own (ET, several PTYs under one session, a non-Linux host).
     NoSessionTty,
     /// The agent is on another terminal than the session's shell.
     OtherTerminal,
@@ -155,14 +156,21 @@ fn prove(
     Ok(())
 }
 
-/// Prints each terminal the processes of the SSH connection this command runs on hold, once: it climbs from this shell to the
-/// connection's `sshd` process and lists the terminals of everything below it.
-const CONNECTION_TTYS: &str = r#"ps -e -o pid= -o ppid= -o tty= -o comm= | awk -v me="$$" '
+/// Prints each terminal held below the session's root process, once. With no argument the root is the `sshd` process of the
+/// connection this command runs on, found by climbing from this shell; with one it is that pid, which must be a `mosh-server`.
+// shortcut: a pid reused by another `mosh-server` of the host would pass; record its start time at bootstrap before a
+// remote writer relies on this.
+const SESSION_TTYS: &str = r#"ps -e -o pid= -o ppid= -o tty= -o comm= | awk -v me="$$" -v server="$1" '
 { parent[$1] = $2; tty[$1] = $3; name[$1] = $4 }
 END {
-  root = me
-  for (n = 0; n < 64 && root > 1 && name[root] !~ /^sshd/; n++) root = parent[root]
-  if (name[root] !~ /^sshd/) exit
+  if (server != "") {
+    root = server
+    if (name[root] !~ /^mosh-server/) exit
+  } else {
+    root = me
+    for (n = 0; n < 64 && root > 1 && name[root] !~ /^sshd/; n++) root = parent[root]
+    if (name[root] !~ /^sshd/) exit
+  }
   for (pid in parent) {
     at = pid
     for (n = 0; n < 64 && at > 1; n++) {
@@ -185,7 +193,7 @@ fn single_terminal(output: &str) -> Option<String> {
     }
 }
 
-async fn session_terminal(
+pub(crate) async fn session_terminal(
     host: &Host,
     local: &LocalState,
     session_id: &str,
@@ -194,12 +202,18 @@ async fn session_terminal(
     #[cfg(not(desktop))]
     let _ = (local, session_id);
     match host {
-        Host::Remote(session) if session.shell_on_this_connection() => Ok(single_terminal(
-            &host
-                .run(access, &Cmd::new(&[], &["sh", "-c", CONNECTION_TTYS, "sh"]))
-                .await?,
-        )),
-        Host::Remote(_) => Ok(None),
+        Host::Remote(session) => {
+            let server = if session.shell_on_this_connection() {
+                String::new()
+            } else {
+                match session.mosh_server.get() {
+                    Some(pid) => pid.to_string(),
+                    None => return Ok(None),
+                }
+            };
+            let command = Cmd::new(&[], &["sh", "-c", SESSION_TTYS, "sh", &server]);
+            Ok(single_terminal(&host.run(access, &command).await?))
+        }
         #[cfg(desktop)]
         Host::Local(_) => crate::local::session_tty(local, session_id, access)
             .map_err(|error| SshError::new("disconnected", error)),
@@ -429,16 +443,16 @@ mod tests {
     }
 
     /// A `ps` that prints a fixed process table, so the connection script runs as a real shell script against known processes.
-    fn terminals_of(table: &str, me: &str) -> Option<String> {
+    fn terminals_of(table: &str, me: &str, server: &str) -> Option<String> {
         let dir = tempdir();
         let ps = dir.join("ps");
         std::fs::write(&ps, format!("#!/bin/sh\ncat <<'EOF'\n{table}\nEOF\n")).unwrap();
         std::fs::set_permissions(&ps, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
         // `$$` is the shell the script runs in: the table names it through the placeholder.
-        let script = CONNECTION_TTYS.replace("$$", me);
+        let script = SESSION_TTYS.replace("$$", me);
         let output = Command::new("sh")
-            .args(["-c", &script])
+            .args(["-c", &script, "sh", server])
             .env("PATH", path)
             .output()
             .unwrap();
@@ -454,13 +468,24 @@ mod tests {
     #[test]
     fn the_connection_script_names_the_one_terminal_below_the_sessions_sshd() {
         let one = "  1     0 ?       systemd\n 10     1 ?       sshd\n 20    10 ?       sshd-session\n 30    20 pts/3   bash\n 40    30 pts/3   claude\n 50    20 ?       sh\n 60    50 ?       sh\n 99     1 pts/9   bash";
-        assert_eq!(terminals_of(one, "60").as_deref(), Some("pts/3"));
+        assert_eq!(terminals_of(one, "60", "").as_deref(), Some("pts/3"));
         // A second terminal on the connection, a command with no sshd above it and a connection with none are all refusals.
         let two = format!("{one}\n 70    20 pts/4   bash");
-        assert_eq!(terminals_of(&two, "60"), None);
-        assert_eq!(terminals_of(one, "99"), None);
+        assert_eq!(terminals_of(&two, "60", ""), None);
+        assert_eq!(terminals_of(one, "99", ""), None);
         let none = " 1 0 ? systemd\n 10 1 ? sshd\n 20 10 ? sshd-session\n 50 20 ? sh";
-        assert_eq!(terminals_of(none, "50"), None);
+        assert_eq!(terminals_of(none, "50", ""), None);
+    }
+
+    #[test]
+    fn the_session_script_names_the_one_terminal_below_the_reported_mosh_server() {
+        let one = "  1     0 ?       systemd\n 80     1 ?       mosh-server\n 81    80 pts/5   bash\n 82    81 pts/5   claude\n 90     1 pts/9   bash";
+        assert_eq!(terminals_of(one, "1", "80").as_deref(), Some("pts/5"));
+        let two = format!("{one}\n 83    81 pts/6   bash");
+        assert_eq!(terminals_of(&two, "1", "80"), None);
+        // A pid that is gone, or that another program holds now, names nothing.
+        assert_eq!(terminals_of(one, "1", "70"), None);
+        assert_eq!(terminals_of(one, "1", "90"), None);
     }
 
     /// Spawns `program` as the only process of a real pseudo-terminal, which makes it that terminal's session leader and

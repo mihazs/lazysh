@@ -71,7 +71,8 @@ pub(crate) async fn read_bootstrap(
     limit: usize,
     kind: &'static str,
     overflow: &str,
-) -> Result<(Zeroizing<Vec<u8>>, Option<u32>)> {
+) -> Result<(Zeroizing<Vec<u8>>, Option<u32>, Vec<u8>)> {
+    let mut errors = Vec::new();
     let mut output = Zeroizing::new(Vec::new());
     let mut received = 0usize;
     let mut status = None;
@@ -89,12 +90,13 @@ pub(crate) async fn read_bootstrap(
                 if received > limit {
                     return Err(SshError::new(kind, overflow));
                 }
+                errors.extend_from_slice(&data);
             }
             ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
             _ => {}
         }
     }
-    Ok((output, status))
+    Ok((output, status, errors))
 }
 
 pub(crate) async fn bootstrap(
@@ -127,7 +129,7 @@ pub(crate) async fn bootstrap(
         channel.exec(true, options.command()).await?;
         channel.data(input.as_bytes()).await?;
         channel.eof().await?;
-        let (output, status) = read_bootstrap(
+        let (output, status, _) = read_bootstrap(
             &mut channel,
             65536,
             "et_bootstrap",

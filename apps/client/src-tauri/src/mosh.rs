@@ -103,6 +103,8 @@ pub(crate) fn check_size(cols: u32, rows: u32) -> Result<()> {
 pub(crate) struct Bootstrap {
     key: Zeroizing<String>,
     remote: SocketAddr,
+    /// The pid `mosh-server` reported when it detached: the session's shell runs below it.
+    pub(crate) server: Option<u32>,
 }
 fn parse_bootstrap(bytes: &[u8], mut address: SocketAddr, options: &Options) -> Result<Bootstrap> {
     let fail = || {
@@ -141,7 +143,21 @@ fn parse_bootstrap(bytes: &[u8], mut address: SocketAddr, options: &Options) -> 
     Ok(Bootstrap {
         key: Zeroizing::new(key.to_owned()),
         remote: address,
+        server: None,
     })
+}
+/// `mosh-server` names its detached process on stderr; no line, or more than one, names none.
+fn server_pid(stderr: &[u8]) -> Option<u32> {
+    let text = String::from_utf8_lossy(stderr);
+    let mut pids = text.lines().filter_map(|line| {
+        line.trim()
+            .strip_prefix("[mosh-server detached, pid = ")?
+            .strip_suffix(']')?
+            .parse::<u32>()
+            .ok()
+            .filter(|pid| *pid > 1)
+    });
+    pids.next().filter(|_| pids.next().is_none())
 }
 fn utf8_locale(bytes: &[u8]) -> Result<String> {
     let text = std::str::from_utf8(bytes)
@@ -185,7 +201,7 @@ async fn bootstrap_exec(
     session: &Session,
     lease: &crate::app_lock::AccessLease,
     command: String,
-) -> Result<Zeroizing<Vec<u8>>> {
+) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>)> {
     let mut cancelled = session.cancel.subscribe();
     if *cancelled.borrow() {
         return Err(SshError::new("cancelled", "Mosh connection was cancelled"));
@@ -199,9 +215,9 @@ async fn bootstrap_exec(
         result = timeout(Duration::from_secs(15), async {
             lease.check()?;
             channel.exec(true, command).await?;
-            let (bytes, status) = crate::et::read_bootstrap(&mut channel, 8192, "mosh_bootstrap", "Mosh bootstrap output exceeds 8 KiB").await?;
+            let (bytes, status, errors) = crate::et::read_bootstrap(&mut channel, 8192, "mosh_bootstrap", "Mosh bootstrap output exceeds 8 KiB").await?;
             if status != Some(0) { return Err(SshError::new("mosh_bootstrap", "Mosh server failed to start. Check its executable path and UTF-8 locales.")); }
-            Ok(bytes)
+            Ok((bytes, errors))
         }) => match result { Ok(result) => result, Err(_) => Err(SshError::new("mosh_bootstrap", "Mosh bootstrap timed out")) },
     };
     let _ = timeout(Duration::from_secs(2), channel.close()).await;
@@ -236,10 +252,12 @@ pub(crate) async fn bootstrap(
     options: Options,
 ) -> Result<Bootstrap> {
     let address = route(session, &options)?;
-    let locales = bootstrap_exec(session, lease, "locale -a".into()).await?;
+    let (locales, _) = bootstrap_exec(session, lease, "locale -a".into()).await?;
     let locale = utf8_locale(&locales)?;
-    let bytes = bootstrap_exec(session, lease, options.command(&locale)).await?;
-    parse_bootstrap(&bytes, address, &options)
+    let (bytes, errors) = bootstrap_exec(session, lease, options.command(&locale)).await?;
+    let mut bootstrap = parse_bootstrap(&bytes, address, &options)?;
+    bootstrap.server = server_pid(&errors);
+    Ok(bootstrap)
 }
 
 pub(crate) fn entry_failed() -> SshError {
@@ -510,7 +528,7 @@ pub(crate) async fn bootstrap_entry(
         _ => return Err(entry_failed()),
     }
     startup_stage!("executable-admitted");
-    let locales = bootstrap_exec(session, lease, "locale -a".into()).await?;
+    let (locales, _) = bootstrap_exec(session, lease, "locale -a".into()).await?;
     let locale = utf8_locale(&locales)?;
     startup_stage!("locale-admitted");
     entry.prepare(session, lease).await?;
@@ -869,6 +887,19 @@ mod tests {
             .await
             .unwrap();
     }
+    #[test]
+    fn only_one_detached_line_names_the_mosh_server() {
+        let banner = b"\nmosh-server (mosh 1.4.0)\n\n[mosh-server detached, pid = 4321]\n";
+        assert_eq!(super::server_pid(banner), Some(4321));
+        for bad in [
+            "",
+            "[mosh-server detached, pid = 1]\n",
+            "[mosh-server detached, pid = x]\n",
+            "[mosh-server detached, pid = 5]\n[mosh-server detached, pid = 6]\n",
+        ] {
+            assert_eq!(super::server_pid(bad.as_bytes()), None, "{bad:?}");
+        }
+    }
     #[tokio::test]
     async fn native_display_marker_cannot_replace_private_receipt_and_pending_entry_cancels() {
         use crate::ssh::test_support::{ready_lease, unlocked_access};
@@ -1095,6 +1126,7 @@ mod tests {
         let bootstrap = Bootstrap {
             key: Zeroizing::new("AAAAAAAAAAAAAAAAAAAAAA".into()),
             remote: socket.local_addr().unwrap(),
+            server: None,
         };
         let (_input, input) = mpsc::channel(1);
         let (cancel, cancelled) = watch::channel(false);

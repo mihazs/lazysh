@@ -820,6 +820,8 @@ pub(crate) struct Session {
     pub(crate) handle: Arc<SshHandle>,
     pub(crate) bindings: crate::bindings::Bindings,
     file_control: Option<file_control::Control>,
+    /// The `mosh-server` this Mosh session's bootstrap started, when it named itself.
+    pub(crate) mosh_server: std::sync::OnceLock<u32>,
     pub(crate) access: AccessState,
     creation: AccessLease,
     adopted: std::sync::atomic::AtomicBool,
@@ -877,6 +879,7 @@ impl Session {
             handle,
             bindings: crate::bindings::Bindings::default(),
             file_control: None,
+            mosh_server: Default::default(),
             input,
             cancel,
             validate_size,
@@ -2345,6 +2348,7 @@ async fn connect_mosh_inner(
             ))]
             {
                 let recovery_events = events.clone();
+                let server = bootstrap.server;
                 let connected = spawn_native_terminal(
                     &state,
                     lease.clone(),
@@ -2363,6 +2367,10 @@ async fn connect_mosh_inner(
                     },
                 )
                 .await?;
+                if let Some(pid) = server {
+                    let session = state.session(&connected.session_id).await?;
+                    let _ = session.mosh_server.set(pid);
+                }
                 if let Some(app) = app {
                     let session = state.session(&connected.session_id).await?;
                     file_control::start_automatic(
@@ -9440,6 +9448,36 @@ mod tests {
             .into_inner()
             .unwrap();
             marker(&mut rx, &native_session, "MOSH_SIZE_40_120").await;
+            // The pty proof names the terminal of this session's own shell, below its `mosh-server`.
+            #[cfg(target_os = "linux")]
+            {
+                let file = dir.path().join("mosh-tty.txt");
+                write_stdin(
+                    access_lease(),
+                    app.state(),
+                    mosh_id.clone(),
+                    format!("tty > '{}'; printf 'MOSH_%s\\n' TTY\r", file.display()),
+                    None,
+                )
+                .await
+                .unwrap()
+                .into_inner()
+                .unwrap();
+                marker(&mut rx, &native_session, "MOSH_TTY").await;
+                let terminal = crate::pty_foreground::session_terminal(
+                    &crate::host::Host::Remote(native_session.clone()),
+                    &Default::default(),
+                    &mosh_id,
+                    &access_lease(),
+                )
+                .await
+                .unwrap()
+                .expect("a Mosh session names its terminal");
+                assert_eq!(
+                    std::fs::read_to_string(file).unwrap().trim(),
+                    format!("/dev/{terminal}")
+                );
+            }
             let file = dir
                 .path()
                 .join("mosh-control.txt")
