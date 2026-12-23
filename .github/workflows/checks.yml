@@ -2470,6 +2470,8 @@ jobs:
           if [ "$FLAVOR" = foss ]; then features=fdroid,native-terminal; fi
           sh .github/scripts/retry-zig-fetch.sh bun run --cwd apps/client tauri android build --target aarch64 --apk --ci --features "$features" -- --locked
       - run: sh .github/scripts/native-lib-size.sh arm64-v8a
+      - name: The release APK's native libraries are stripped
+        run: sh .github/scripts/apk-symbols.sh apps/client/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
       - name: Hold the APK to the release size ceiling
         run: bun .github/scripts/apk-budget.ts android-${{ matrix.flavor }}-arm64 apps/client/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
       - name: Hold the APK to the engine its kill switch calls for
