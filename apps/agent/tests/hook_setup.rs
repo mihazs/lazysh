@@ -439,6 +439,27 @@ fn a_version_2_record_binds_the_exec_form_and_no_other_agent_or_version_confuses
     );
 }
 
+#[test]
+fn the_gemini_windows_form_is_a_powershell_call_with_a_literal_path() {
+    let binary = std::env::temp_dir().join("Companion's \u{2019} 100% ! ^ & $HOME é.exe");
+    let entries = render::entries_in(record::Agent::Gemini, &binary, 2).unwrap();
+    let quoted = binary
+        .to_str()
+        .unwrap()
+        .replace('\'', "''")
+        .replace('\u{2019}', "\u{2019}\u{2019}");
+    assert_eq!(
+        entries[0].group["hooks"][0]["command"],
+        format!("& '{quoted}' ingest --agent gemini")
+    );
+    // Gemini CLI would rewrite its own placeholder inside the quoted path.
+    let placeholder = std::env::temp_dir().join("$GEMINI_CWD.exe");
+    assert_eq!(
+        render::entries_in(record::Agent::Gemini, &placeholder, 2).unwrap_err(),
+        "HooksInvalidBinary"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn rendered_plugins_execute_their_absolute_companion_with_an_empty_path() {
