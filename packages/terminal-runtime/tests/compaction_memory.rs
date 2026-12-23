@@ -9,7 +9,7 @@ use support::*;
 #[test]
 fn ten_idle_detached_sessions_give_back_most_of_their_scrollback_memory() {
     let Some(start) = rss_kib() else {
-        return; // no /proc: nothing to measure here
+        return; // this OS has no resident-memory reading
     };
     // The shipped delay (2 s), so the fill below finishes before the first session is compacted.
     let hub = Hub::new(HubConfig::default());
@@ -24,7 +24,12 @@ fn ten_idle_detached_sessions_give_back_most_of_their_scrollback_memory() {
         filled > 30 * 1024,
         "ten sessions at 4 MiB of scrollback hold about 40 MiB, saw {filled} KiB"
     );
-    wait_until(|| rss_kib().unwrap() - start < filled / 2);
+    wait_until(|| rss_kib().unwrap().saturating_sub(start) < filled / 2);
+    settle_compaction(&fixtures); // for the figure: the wait above returns mid-compaction
+    report(format_args!(
+        "ten idle sessions: filled {filled} KiB, compacted {} KiB",
+        rss_kib().unwrap().saturating_sub(start)
+    ));
     for fixture in &fixtures {
         assert_eq!(
             fixture.session.stats().unwrap().processed,
