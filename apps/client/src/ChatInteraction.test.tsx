@@ -41,7 +41,7 @@ it('marks recorded answers, renders the approved plan as Markdown and reports an
   await open(pages.claudeIdle);
   expect(screen.getByText('Agent is idle')).toBeTruthy();
   const question=screen.getByRole('region',{name:'Question'});
-  expect(within(question).getByRole('note').textContent).toMatch(/^An answer is recorded\./);
+  expect(within(question).getByRole('note').textContent).toBe('An answer is recorded.');
   expect(within(question).queryByRole('button')).toBeNull();
   const proposed=screen.getByRole('region',{name:'Proposed plan'});
   expect(within(proposed).getByRole('heading',{name:'Fixture plan'})).toBeTruthy();
@@ -58,7 +58,7 @@ it('renders the Codex plan-mode item and records-view plan and question cards',a
   await open(pages.codexRecords,'codex','records');
   const plan=screen.getByRole('region',{name:'Plan'});
   expect(within(plan).getByText('Fixture work in order.')).toBeTruthy();
-  expect(within(screen.getByRole('region',{name:'Question'})).getByRole('note').textContent).toMatch(/^An answer is recorded\./);
+  expect(within(screen.getByRole('region',{name:'Question'})).getByRole('note').textContent).toBe('An answer is recorded.');
   // Records pages are partial, so no turn state is shown.
   expect(screen.queryByText(/^Agent (is|turn|state)/)).toBeNull();
 });

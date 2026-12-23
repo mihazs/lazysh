@@ -42,7 +42,7 @@ test('a Claude question waits for a terminal answer, then the refreshed branch s
 
   await page.getByRole('button',{name:'Refresh new messages',exact:true}).click();
   await expect(status).toContainText('Agent is idle');
-  await expect(question.getByRole('note')).toContainText('An answer is recorded.');
+  await expect(question.getByRole('note')).toHaveText('An answer is recorded.');
   const proposed=page.getByRole('region',{name:'Proposed plan',exact:true});
   await expect(proposed.getByRole('heading',{name:'Fixture plan'})).toBeVisible();
   await fitsViewport(page,proposed);
