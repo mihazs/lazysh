@@ -18,6 +18,8 @@ vi.mock('./syntax',async original=>({...await original<typeof import('./syntax')
 // Deterministic guardrails for the cost of opening the Agent view's conversation (docs/reference/agent-view-performance.md, #1459):
 // counts of renders, projection passes and host reads on the page the real companion recorded for the seeded fixture. No wall-clock budget.
 const settle=()=>act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+// A long first read paints its newest turn and mounts the older ones two frames later.
+const reveal=()=>act(async()=>{await vi.advanceTimersByTimeAsync(64);});
 let commits=0,answer:unknown=recorded;
 function open() {
   return render(<Profiler id="chat" onRender={()=>{commits++;}}><ChatPanel sessionId="budget" shown bound={{agent:'claude',path:'/host/a.jsonl'}} timeline allowStage={false}/></Profiler>);
@@ -29,17 +31,17 @@ afterEach(()=>{cleanup();vi.useRealTimers();});
 
 describe('a recorded 100 message conversation',()=>{
   it('opens with one host read, a bounded number of message projections and a bounded number of commits',async()=>{
-    open();await settle();
+    open();await settle();await reveal();
     expect(document.querySelectorAll('.agent-bubble').length).toBeGreaterThan(0);
-    // Measured 2026-12-08: 5 commits, 3 projections, 1 read. A regression that renders or projects more often fails here.
-    expect(reads()).toBe(1);expect(projections()).toBeLessThanOrEqual(3);expect(commits).toBeLessThanOrEqual(5);
+    // Measured 2026-12-22: 7 commits (two of them mount the turns older than the newest), 3 projections, 1 read. A regression that renders or projects more often fails here.
+    expect(reads()).toBe(1);expect(projections()).toBeLessThanOrEqual(3);expect(commits).toBeLessThanOrEqual(7);
   });
 
   it('constructs a timestamp formatter once per render, not once for every visible message', async () => {
     const Original = Intl.DateTimeFormat;
     const formatter = vi.spyOn(Intl, 'DateTimeFormat');
     try {
-      open(); await settle();
+      open(); await settle(); await reveal();
       const stamps = [...document.querySelectorAll<HTMLTimeElement>('.agent-stamp')];
       expect(stamps.length).toBeGreaterThan(10);
       const dates = new Original('en', {dateStyle: 'medium', timeStyle: 'short'});
@@ -49,8 +51,19 @@ describe('a recorded 100 message conversation',()=>{
     } finally { formatter.mockRestore(); }
   });
 
-  it('takes one more message with one more read, one projection and a bounded number of commits',async()=>{
+  it('paints the newest turn of a first open before it mounts the older turns, without asking for an earlier page',async()=>{
     open();await settle();
+    const first=document.querySelectorAll('.agent-turn');
+    expect(first).toHaveLength(1);
+    await reveal();
+    const turns=document.querySelectorAll('.agent-turn');
+    expect(turns.length).toBeGreaterThan(1);
+    expect(turns[turns.length-1]).toBe(first[0]);
+    expect(reads()).toBe(1);
+  });
+
+  it('takes one more message with one more read, one projection and a bounded number of commits',async()=>{
+    open();await settle();await reveal();
     const [opened,projected,read]=[commits,projections(),reads()];
     const next={...recorded,messages:[...recorded.messages.slice(1),{id:'budget-new',role:'assistant',blocks:[{type:'text',text:'One more answer'}]}]};
     answer=next;
