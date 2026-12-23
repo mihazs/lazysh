@@ -142,21 +142,24 @@ No F-Droid.org listing or automatic update is claimed at present; see #333/#424.
 
 ### Maintainers: a release without the native terminal engine
 
-Both Android APKs published on GitHub (Google and FOSS) carry the native terminal engine. If a release must
+Both Android APKs published on GitHub (Google and FOSS) carry the native terminal engine, and so do the Linux
+deb and AppImage, where Auto still picks xterm.js and Native is an opt-in. If a release must
 stop users reaching the engine, build the next one with the kill switch ([#1342](https://github.com/mihazs/lazysh/issues/1342)),
-which needs no code change. The release builds then refuse the engine in the client and leave it out of the Android app: Native shows as
+which needs no code change. The release builds then refuse the engine in the client and leave it out of the Android and Linux apps: Native shows as
 disabled ("the native engine is disabled in this build") in Settings, Terminal engine, and every new session runs xterm.js whatever a user chose.
 
 1. Set the repository variable: `gh variable set LAZYSH_NATIVE_TERMINAL --body off --repo mihazs/lazysh`. Only `on` and `off` are accepted; the
    release stops before building on anything else.
 2. Optional rehearsal that publishes nothing: `gh workflow run release-artifacts.yml --ref main -f platform=android -f native-terminal=off`
    (the input beats the variable for that run). The android job builds both flavors and fails when an APK does not carry what its flavor and the
-   switch call for.
+   switch call for. For the Linux packages, use `-f platform=desktop`; the job then builds without the `native-terminal` feature.
 3. Release a version. A release is cut by the Changesets version pull request, so merge a user-facing fragment first, for example
    `fix(terminal): the native terminal engine is switched off in this release`. The release workflow reads the variable.
 4. Verify the published APKs before saying the rollback is done: download them with `SHA256SUMS`, check the sums, and for each run
    `bun .github/scripts/apk-engine.ts <apk> google off` and `bun .github/scripts/apk-engine.ts <apk> foss off`. Both must exit 0. The same script with `google on` exits 0
    only for an APK that carries the engine (the surface host's JNI entry points and the renderer's strings in `lib/arm64-v8a/liblazysh_lib.so`).
+   No script inspects the Linux deb or AppImage for the engine: check their sums, run one, and confirm Settings, Terminal engine shows Native
+   disabled with that reason.
 5. To go back, delete the variable (`gh variable delete LAZYSH_NATIVE_TERMINAL --repo mihazs/lazysh`) and release another version; the next
    release builds the engine again, and the same check with `google on` confirms it.
 
