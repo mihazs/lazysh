@@ -279,7 +279,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const bytes=canStream?Infinity:singleLimit;
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
-  const blocked=problem?.key==='chatHerdrBlocked'||problem?.key==='chatTerminalStreamUnavailable';
+  const blocked=problem?.key==='chatHerdrBlocked'||problem?.key==='chatTerminalStreamUnavailable'||problem?.key==='chatTerminalOneLineOnly';
   const retryDraftChanged=()=>!!receipt && (receipt.revision!==revision.current || receipt.text!==text);
   const canRetryCurrentDraft=()=>!blocked && !uncertainDraft && !retryDraftChanged();
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;

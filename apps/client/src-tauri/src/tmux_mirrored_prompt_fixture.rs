@@ -1116,7 +1116,16 @@ async fn legacy_first_prompt(
     staged: &str,
     editor_text: &str,
 ) -> (Editor, serde_json::Value, u32) {
-    let mut editor = start_editor_as(f, servers, editor_text, "claude", true, true).await;
+    legacy_first_prompt_as(f, servers, staged, editor_text, "claude").await
+}
+async fn legacy_first_prompt_as(
+    f: &Fixture,
+    servers: &NamedServers<'_>,
+    staged: &str,
+    editor_text: &str,
+    agent: &str,
+) -> (Editor, serde_json::Value, u32) {
+    let mut editor = start_editor_as(f, servers, editor_text, agent, true, true).await;
     assert_eq!(
         servers.direct("chat-a", &["display-message", "-p", "#{version}"]),
         "3.4",
@@ -1127,6 +1136,7 @@ async fn legacy_first_prompt(
         &["display-message", "-p", "-t", "%0", "#{pane_pid}"],
     );
     editor.source = fresh_source(&pid);
+    editor.source["agent"] = agent.into();
     let receipt = editor.bind().await;
     let operation = match editor
         .call(
@@ -1138,8 +1148,9 @@ async fn legacy_first_prompt(
     {
         Ok(staged) => staged["nextOperation"].as_u64().unwrap() as u32,
         Err(refused) => {
+            // The refusal names the one draft this pane does take.
             assert!(
-                refused.contains("tmux_chat_stream_unavailable"),
+                refused.contains("tmux_chat_stream_unavailable_one_line"),
                 "{refused}"
             );
             0
@@ -1179,6 +1190,27 @@ async fn real_tmux_legacy_first_prompt_types_one_verified_line_or_refuses() {
             assert_eq!(operation, 0, "{text:?}");
             assert_eq!(fs::read(&editor.log).unwrap(), b"");
         }
+        // Codex: the same line is typed, read back at its End and submitted once.
+        let f = Fixture::new().await;
+        let servers = NamedServers::chat_a(&f);
+        let (editor, receipt, operation) =
+            legacy_first_prompt_as(&f, &servers, "first prompt", "", "codex").await;
+        let rule = "─".repeat(80);
+        editor
+            .call(
+                &receipt,
+                operation,
+                json!({"kind":"commit_prompt","seen":[
+                    rule,
+                    "› Ask Codex to do anything",
+                    rule,
+                    "  gpt-5.4 default · /owned",
+                    "  ← for agents · ? for shortcuts",
+                ]}),
+            )
+            .await
+            .unwrap();
+        chat_fixture_bytes(&editor.log, b"first prompt\r").await;
         // A line the editor would wrap is refused after staging and before any key.
         let f = Fixture::new().await;
         let servers = NamedServers::chat_a(&f);
