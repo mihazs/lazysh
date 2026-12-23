@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.60.1] - 2026-12-23
+
+### Fixed
+
+- **agents:** use the Claude Settings card again on Claude Code 2.1.354 ([#5259](https://github.com/mihazs/lazysh/pull/5259))
+- **agents:** send a mirrored draft from Agent view to Codex, OpenCode, Zellij and stock Herdr ([#5226](https://github.com/mihazs/lazysh/pull/5226))
+- **agents:** drop turns undone in Kimi Code from the Agent view ([#5253](https://github.com/mihazs/lazysh/pull/5253))
+- **android:** move with the number pad while NumLock is off on the native terminal ([#5263](https://github.com/mihazs/lazysh/pull/5263))
+- **hooks:** use the Hooks panel on Windows hosts over SSH ([#5268](https://github.com/mihazs/lazysh/pull/5268))
+
 ## [2.60.0] - 2026-12-23
 
 ### New

@@ -1,5 +1,45 @@
 # @lazysh/client
 
+## 2.60.1
+
+### Patch Changes
+
+- fix(agents): use the Claude Settings card again on Claude Code 2.1.354 ([#5259](https://github.com/mihazs/lazysh/pull/5259))
+
+  <details><summary>Details</summary>
+
+  Claude Code 2.1.354 redrew `/config`, `/status`, `/usage` and `/stats`, which left the Agent view card without its Config switches and with the tabs and Close disabled. The card reads both the new and the older screens.
+
+  </details>
+- fix(agents): send a mirrored draft from Agent view to Codex, OpenCode, Zellij and stock Herdr ([#5226](https://github.com/mihazs/lazysh/pull/5226))
+
+  <details><summary>Details</summary>
+
+  Send kept the draft forever once it had been copied into the agent's input box. It now empties that box, checks it is empty, and sends the draft once. A box edited in the terminal is left alone.
+
+  </details>
+- fix(agents): drop turns undone in Kimi Code from the Agent view ([#5253](https://github.com/mihazs/lazysh/pull/5253))
+
+  <details><summary>Details</summary>
+
+  After `/undo` or the undo picker in Kimi Code, the read-only records view now shows the conversation as the agent holds it. Update the companion on the host to get it.
+
+  </details>
+- fix(android): move with the number pad while NumLock is off on the native terminal ([#5263](https://github.com/mihazs/lazysh/pull/5263))
+
+  <details><summary>Details</summary>
+
+  On a hardware keyboard with NumLock off, the number pad's arrows, Home, End, Page Up, Page Down, Insert and Delete did nothing when the native terminal engine was selected. They now reach the program as those keys.
+
+  </details>
+- fix(hooks): use the Hooks panel on Windows hosts over SSH ([#5268](https://github.com/mihazs/lazysh/pull/5268))
+
+  <details><summary>Details</summary>
+
+  Discovery, Inspect, Install and Remove were refused on a Windows SSH host with "Hook setup requires an identified Unix SSH shell", and drive-letter profile folders were rejected.
+
+  </details>
+
 ## 2.60.0
 
 ### Minor Changes
