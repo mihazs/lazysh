@@ -169,6 +169,15 @@ enum Command {
         #[arg(long)]
         pane: String,
     },
+    /// Experimental: list the terminals of a running Rex server on this host, or attach one here.
+    #[cfg(unix)]
+    Rex {
+        /// The server's Unix socket, when it is not at its usual place.
+        #[arg(long, global = true)]
+        socket: Option<std::path::PathBuf>,
+        #[command(subcommand)]
+        command: lazysh_agent::rex::Command,
+    },
     /// Count the attached displays in one structured Zellij session snapshot.
     ZellijClients {
         #[arg(long)]
@@ -694,6 +703,11 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         }
         Command::HerdrEvents { session, .. } => {
             lazysh_agent::herdr_events::run_stdio(&session)?;
+            None
+        }
+        #[cfg(unix)]
+        Command::Rex { socket, command } => {
+            lazysh_agent::rex::run(socket, command)?;
             None
         }
         Command::Licenses => Some(serde_json::json!({
