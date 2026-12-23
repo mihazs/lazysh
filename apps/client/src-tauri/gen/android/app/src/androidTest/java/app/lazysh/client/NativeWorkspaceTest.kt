@@ -5617,9 +5617,10 @@ class NativeWorkspaceTest {
     /**
      * Installed Wry asks for the declared CAMERA permission before the explicit Photo action opens a camera, and answers the
      * file chooser with null when it is denied. Over a staged draft this denies the real system sheet and proves that no
-     * camera opens and the draft is unchanged, then proves the ordinary Choose file input selects an owned PNG through the real
-     * system chooser: the draft shows that file (name and size) with no upload and no error, and [restage] puts the case's own
-     * draft back because choosing replaces it. The Allow branch is not exercised.
+     * camera opens and the draft is unchanged. A second Photo action allows the sheet, takes a picture with the emulator's
+     * own camera app and stages that JPEG without uploading it. It then proves the ordinary Choose file input selects an owned
+     * PNG through the real system chooser: the draft shows that file (name and size) with no upload and no error, and
+     * [restage] puts the case's own draft back because capturing and choosing replace it.
      */
     private fun verifyAttachmentPhotoDenied(scenario: ActivityScenario<MainActivity>, panel: String, destination: String, restage: () -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -5675,6 +5676,22 @@ class NativeWorkspaceTest {
                 Thread.sleep(200)
             } while (System.nanoTime() < settled)
             println("lazysh attachment photo: real CAMERA sheet denied; permission still denied; no camera opened; draft unchanged")
+            tapOwnedControl(scenario, photo)
+            chooseOwnedCameraPermission("permission_allow_foreground_only_button")
+            for (id in listOf("shutter_button", "done_button")) {
+                val control = By.res("com.android.camera2", id)
+                assertTrue("The system camera app must offer $id after Allow", device.wait(Until.hasObject(control), 30_000))
+                device.findObject(control).click()
+            }
+            awaitDocument(scenario, "captured photo staged in the attachment draft",
+                "/^JPEG_\\S+\\.jpg · [1-9][0-9,]* bytes$/.test(document.querySelector(${JSONObject.quote(panel)} + ' .attachment-selected > summary')?.textContent??'')")
+            assertTrue("The allowed Photo action must have opened a camera", observation.openedAny())
+            val captured = JSONObject(evaluate(scenario, draft))
+            assertEquals("A captured photo must not be uploaded or raise an error", 0, captured.getInt("uploaded") + captured.getInt("alerts"))
+            println("lazysh attachment photo: real CAMERA sheet allowed; system camera capture staged, no upload, no error")
+            // Staging a draft closes the sources group.
+            if (evaluate(scenario, "document.querySelector(${JSONObject.quote(sources)})?.open===true") != "true")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, "$sources > summary")).perform(webScrollIntoView()).perform(webClick())
             fixture = OwnedFileChooser.stage(instrumentation, "theme-qr.png", fixtureName)
             tapOwnedControl(scenario, chooser)
             OwnedFileChooser.choose(instrumentation, fixtureName)
@@ -5781,6 +5798,29 @@ class NativeWorkspaceTest {
         sessionView(scenario, "Terminal")
         selectOwnedConnection(scenario, fixture.getString("name"), true)
         verifyClosedControlUploadRecovery(scenario, fixture, label, ::stage, ::uploadedTo, ::click)
+        // Inline token: the composer's own Attach uploads the PNG, and Send hands the shell its uploaded host path.
+        sessionView(scenario, "Terminal")
+        val composer = ".terminal-compose textarea"
+        fun tap(selector: String) = onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
+        if (evaluate(scenario, "Boolean(document.querySelector('$composer'))") != "true") tap("button[aria-label='Compose']")
+        // The pause lets the Mosh screen settle after the soft keyboard closes before the digest is printed.
+        pasteOwnedText(scenario, composer, "sleep 5; sha256sum ", label)
+        closeSoftKeyboard()
+        tap(".terminal-compose button[aria-label='Attach']")
+        val composed = "owned-composer-$nonce.png"
+        awaitDocument(scenario, "attachment panel opened from the composer", "document.querySelectorAll('$panel').length===1")
+        pasteDraft(composed)
+        click("Upload attachment")
+        awaitDocument(scenario, "composer attachment uploaded", uploadedTo(composed))
+        click("Add to the terminal draft")
+        awaitDocument(scenario, "inline image token in the draft",
+            "document.querySelector('$composer')?.value.includes('sha256sum [Image #1]')")
+        closeSoftKeyboard()
+        tap(".terminal-compose button[aria-label='Send']")
+        closeSoftKeyboard()
+        // Only the remote shell can print this digest: it needs the expanded path of the uploaded bytes.
+        awaitDocument(scenario, "the shell read the file behind the sent token", terminalScreenContains(digest.take(16)))
+        println("lazysh composer token: [Image #1] sent as the uploaded host path; the host digest matches")
         println("lazysh manual attachment: large valid protected PNG uploaded; pre-existing destination rejected with SFTP Failure; closed SSH control recovered by manual reauthentication; original Mosh display selected")
     }
 
