@@ -23,6 +23,7 @@ async function openConnectedTerminal(page:Page,testInfo:TestInfo,preferences?:Re
       if(command==='multiplexer_sessions')return [];
       if(command==='get_companion_settings')return {schemaVersion:1,revision:1,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true};
       if(command==='get_host_browser_settings')return {schemaVersion:1,revision:0,hostBrowserEnabled:false};
+      if(command==='get_account_quota_policy')return {schemaVersion:1,revision:0,accountQuotaEnabled:true,collectorEnabled:true,collectorIntervalMinutes:30};
       if(command==='get_notification_policy')return {schemaVersion:1,revision:0,nestedAgentSuppressionEnabled:false,suppressWhileDesktopUnlocked:false};
       if(command==='board_keep_awake_status')return {available:false,active:false,reason:'Synthetic keep-awake unavailable',epoch:'0/11111111-1111-4111-8111-111111111111',ticket:1};
       if(command==='apple_status_capability')return {available:false,reason:'Synthetic status unavailable'};

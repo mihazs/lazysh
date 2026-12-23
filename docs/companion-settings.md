@@ -58,7 +58,7 @@ While it is off, or its file is unreadable, every host-browser command refuses b
 
 ## Forbid account quota reads on a host
 
-`lazysh-agent account-usage` reads each configured provider's quota with the host's own sign-ins and makes outbound requests to those providers. By default any connected lazysh app may ask for it. To forbid it on a host, run on that host (the app does not offer this switch yet):
+`lazysh-agent account-usage` reads each configured provider's quota with the host's own sign-ins and makes outbound requests to those providers. By default any connected lazysh app may ask for it. To forbid it on a host, open the host settings in the app, clear **Allow account usage reads on this host** under **Account usage** and select **Save account usage switch**, or run on that host:
 
 ```sh
 lazysh-agent usage-collection show
