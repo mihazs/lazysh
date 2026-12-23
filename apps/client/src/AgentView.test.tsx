@@ -2622,7 +2622,7 @@ describe('draw cost of a long conversation',()=>{
     const turns=Array.from({length:24},(_,index)=>turn(`Prompt ${index}`,`Answer ${index}`)).flat();
     host('claude',[row('Claude Code','%3')],'available',[turns]);
     render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
-    await advance(0);
+    await advance(0);await advance(64); // the turns older than the newest mount two frames after a first open
     const timeline=screen.getByRole('region',{name:'Agent view'});
     expect(screen.getByText('Answer 23')).toBeTruthy();
     // Twenty-four finished turns: forty-eight bubbles, and none of the seventy-two tool calls or their results are drawn yet.
