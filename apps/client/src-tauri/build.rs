@@ -348,6 +348,8 @@ fn main() {
         "update_host_browser_settings",
         "get_notification_policy",
         "update_notification_policy",
+        "get_account_quota_policy",
+        "update_account_quota_policy",
         "get_host_features",
         "update_host_features",
         "host_browser_clear_data",

@@ -8567,6 +8567,8 @@ mod tests {
             "herdr_backend_select",
             "get_notification_policy",
             "update_notification_policy",
+            "get_account_quota_policy",
+            "update_account_quota_policy",
             "host_browser_clear_data",
             "host_browser_discover",
             "host_browser_navigate",
