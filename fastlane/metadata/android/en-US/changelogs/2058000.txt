@@ -1,0 +1,2 @@
+- say on the Agents page when a host cannot detect running agent processes
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.58.0
