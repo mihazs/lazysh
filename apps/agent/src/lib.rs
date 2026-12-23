@@ -52,6 +52,8 @@ pub mod relay;
 pub mod reported_history;
 pub mod reported_startup;
 pub mod review;
+#[cfg(unix)]
+pub mod rex;
 mod session_model;
 mod session_title;
 pub use session_title::Title;
@@ -144,6 +146,7 @@ pub enum Error {
     Browser(&'static str),
     Listeners(&'static str),
     Review(&'static str),
+    Rex(&'static str),
     /// `auto-update enable|disable`: a fixed word and, through `exit_code`, the status it exits with.
     AutoUpdate(&'static str),
     Io(io::Error),
@@ -160,7 +163,9 @@ impl Error {
             Self::Device(kind) | Self::Herdr(kind) => kind,
             Self::Settings(kind) => kind,
             Self::Relay(kind) => kind,
-            Self::Browser(kind) | Self::Listeners(kind) | Self::Review(kind) => kind,
+            Self::Browser(kind) | Self::Listeners(kind) | Self::Review(kind) | Self::Rex(kind) => {
+                kind
+            }
             Self::AutoUpdate(kind) => kind,
             Self::Io(_) => "IoError",
             Self::Storage(_) => "StorageError",
