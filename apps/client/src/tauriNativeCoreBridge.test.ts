@@ -270,6 +270,18 @@ describe('the native core over the Tauri commands', () => {
     await adapter.dispose();
   });
 
+  it('sends a focus change as the input the core reports to programs that asked', async () => {
+    const {adapter} = await open();
+    adapter.sendFocus(true);
+    adapter.sendFocus(false);
+    await flush();
+    expect(invoke.mock.calls.slice(1).map(([command, args]) => [command, args])).toEqual([
+      ['terminal_core_input', {sessionId: 'local:7', input: {type: 'focus', focused: true}}],
+      ['terminal_core_input', {sessionId: 'local:7', input: {type: 'focus', focused: false}}],
+    ]);
+    await adapter.dispose();
+  });
+
   it('asks the core for the selected text and for a search, and tells it which cells to highlight', async () => {
     const {adapter} = await open();
     invoke.mockClear();

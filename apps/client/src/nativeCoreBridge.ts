@@ -79,6 +79,8 @@ export interface NativeCoreBridge {
   key(input: CoreKeyInput): Promise<void>;
   /** A mouse report for a program that tracks the mouse (wheel notches from a finger or a wheel); the core encodes it for the mode the program set. Absent: the adapter sends none. */
   mouse?(input: CoreMouseInput): Promise<void>;
+  /** The terminal's editor gained or lost focus; the core reports it only to a program that enabled focus events (mode 1004). */
+  focus?(focused: boolean): Promise<void>;
   /** Present only when the WebView hands transport bytes to the core (a core-only build, tests). A runtime that owns the transport has none. */
   feed?(bytes: Uint8Array): Promise<NativeCoreSnapshot>;
   /** Present when the WebView sizes the core itself; with a transport the core follows the PTY resize instead. */
