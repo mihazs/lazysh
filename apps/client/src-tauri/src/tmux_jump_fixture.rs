@@ -433,12 +433,10 @@ impl Fixture {
     }
     async fn display_with_prefix(&self, session: &str, prefix: &str) -> Display {
         let marker = format!("LAZYSH_ATTACH_{}", uuid::Uuid::new_v4().simple());
+        let attach = format!("{} attach-session -t {}", self.prefix(), quote(session));
         let command = format!(
-            "{}printf '{}\\t%s\\t%s\\n' \"$$\" \"$(tty)\"; exec {} attach-session -t {}",
-            prefix,
-            marker,
-            self.prefix(),
-            quote(session)
+            "{prefix}{}",
+            crate::tmux_jump::startup_command(&attach, &marker, false)
         );
         let (mut channel, mut bytes) = open_terminal(self.handle(), 80, 24, Some(command))
             .await
