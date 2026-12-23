@@ -4,6 +4,5 @@
 .phone-active-sessions li { flex: 0 0 min(240px, 78%); scroll-snap-align: start; }
 .phone-active-sessions button { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 88px; padding: 10px 12px; text-align: left; border-radius: 12px; background: var(--theme-panel); }
 .phone-active-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.phone-active-title strong, .phone-active-sessions small, .phone-active-sessions code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-active-title strong, .phone-active-sessions small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone-active-sessions small { color: var(--theme-muted); }
-.phone-active-sessions code { min-height: 1.3em; font-size: 12px; color: var(--theme-muted); }

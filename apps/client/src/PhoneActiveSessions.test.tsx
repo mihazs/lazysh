@@ -29,8 +29,14 @@ it('lists connected sessions with host, transport and last output line, and acti
 it('follows new output and renders nothing without a connected session',()=>{
   const build=session('build','Build',['one']);
   const view=render(<PhoneActiveSessions sessions={[build]} onChoose={vi.fn()}/>);
-  build.rows.push('two');act(()=>build.listeners.forEach(listener=>listener()));
-  expect(screen.getByRole('button',{name:'Open active session Build'}).textContent).toContain('two');
+  build.rows.push('two','three','four','five','','');act(()=>build.listeners.forEach(listener=>listener()));
+  // The miniature holds the last four lines with output, not the trailing blank ones.
+  expect(screen.getByRole('button',{name:'Open active session Build'}).querySelector('code')?.textContent).toBe('two\nthree\nfour\nfive');
   view.rerender(<PhoneActiveSessions sessions={[{...build,connected:false}]} onChoose={vi.fn()}/>);
   expect(screen.queryByRole('region')).toBeNull();
+});
+it('shows the output of a fresh shell at the top of a tall screen',()=>{
+  const fresh=session('fresh','Fresh',['owner@host:~$ make','build finished',...Array<string>(48).fill('')]);
+  render(<PhoneActiveSessions sessions={[fresh]} onChoose={vi.fn()}/>);
+  expect(screen.getByRole('button',{name:'Open active session Fresh'}).textContent).toContain('build finished');
 });

@@ -1535,6 +1535,10 @@ esac
             (&listed["name"], &listed["windows"], &listed["attached"]),
             (&"renamed;".into(), &2.into(), &false.into())
         );
+        // The sheet after a row connect shows each session's age.
+        assert!(listed["created"]
+            .as_u64()
+            .is_some_and(|seconds| seconds > 0));
         // Another named server is another namespace: it knows none of these sessions.
         let other = ok(multiplexer_tree(
             app.state(),

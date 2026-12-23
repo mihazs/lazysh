@@ -4318,6 +4318,8 @@ pub struct MuxSession {
     name: String,
     windows: u32,
     attached: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created: Option<u64>,
 }
 #[tauri::command]
 pub async fn list_multiplexer_sessions(
@@ -4346,7 +4348,7 @@ pub async fn list_multiplexer_sessions(
                     &server.cmd(&[
                         "list-sessions",
                         "-F",
-                        "#{session_id}\t#{session_name}\t#{session_windows}\t#{session_attached}",
+                        "#{session_id}\t#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}",
                     ]),
                 )
                 .await?;
@@ -4354,7 +4356,7 @@ pub async fn list_multiplexer_sessions(
                 .lines()
                 .filter_map(|line| {
                     let f = line.split('\t').collect::<Vec<_>>();
-                    if f.len() != 4 {
+                    if f.len() != 5 {
                         return None;
                     }
                     Some(MuxSession {
@@ -4362,6 +4364,7 @@ pub async fn list_multiplexer_sessions(
                         name: f[1].into(),
                         windows: f[2].parse().ok()?,
                         attached: f[3] != "0",
+                        created: f[4].parse().ok(),
                     })
                 })
                 .collect())

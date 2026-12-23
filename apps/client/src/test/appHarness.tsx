@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
     tmuxJumpSnapshot: vi.fn(),
     tmuxJump: vi.fn(),
   },
-  terminal: { write: vi.fn(), dispose: vi.fn(), onSelectionChange: () => ({ dispose() {} }), hasSelection: () => false, buffer: { active: { type: 'normal' } } },
+  terminal: { write: vi.fn(), dispose: vi.fn(), onSelectionChange: () => ({ dispose() {} }), onWriteParsed: () => ({ dispose() {} }), hasSelection: () => false, buffer: { active: { type: 'normal' } } },
   createTerminal: vi.fn(),
   installMoshResize: vi.fn(),
   invoke: vi.fn(),
