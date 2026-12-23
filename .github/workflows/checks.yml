@@ -1733,6 +1733,16 @@ jobs:
           # A renamed case must not turn this step into a zero-test pass.
           cargo test --locked -p lazysh-agent --lib herdr:: -- --list | grep -Fx 'herdr::tests::real_named_pipe_carries_the_focus_request_and_reports_a_missing_pipe: test'
           cargo test --locked -p lazysh-agent --lib herdr::
+      # The pane identity a companion records and the client's tap on it must hold on both hosts (#1146, #1690).
+      - name: Exercise pane identity and inbox pane taps on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # A renamed case must not turn this step into a zero-test pass.
+          case_name=tests::names_the_pane_of_tmux_else_zellij_else_a_launched_terminal_and_nothing_malformed
+          cargo test --locked -p lazysh-agent --lib -- --list --exact "$case_name" | grep -Fx -- "$case_name: test"
+          cargo test --locked -p lazysh-agent --lib -- pane_server:: "$case_name"
+          bun run --cwd apps/client vitest run src/notificationStore.test.ts
       # The OSC 52 handler is client code (xterm parser, bounded decoding, consent), so Windows runs its unit tests; the real native multiplexers run through a local ConPTY in the step below (#1925), not through this handler (#1747).
       - name: Exercise the client OSC 52 handler
         if: runner.os == 'Windows'
@@ -2886,12 +2896,12 @@ jobs:
           herdr --version
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --list --ignored --exact | grep -c ': test$' | grep -Fx 1
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --ignored --exact
-      # A hook runs in a pane of a named-server tmux, an rmux and a Zellij; the tap the app makes for its board row focuses exactly that pane (#1146, #1690).
-      - name: Focus the exact pane of a hook in real tmux, rmux and Zellij panes from a tap over owned OpenSSH
+      # A hook runs in a pane of a named-server tmux, an rmux, a Zellij and a Herdr; the tap the app makes for its board row focuses exactly that pane (#1146, #1690).
+      - name: Focus the exact pane of a hook in real tmux, rmux, Zellij and Herdr panes from a tap over owned OpenSSH
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          CASE_NAME: ssh::tests::openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_and_zellij_panes
+          CASE_NAME: ssh::tests::openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_zellij_and_herdr_panes
         run: |
           cargo build --locked -p lazysh-agent --bin lazysh-agent
           # The client uploads the companion, which it caps at 64 MiB; the debug build is larger until stripped.

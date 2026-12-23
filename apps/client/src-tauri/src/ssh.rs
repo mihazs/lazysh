@@ -9109,8 +9109,8 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
-    #[ignore = "requires owned OpenSSH, a current-source companion binary, tmux, Zellij and rmux (LAZYSH_TEST_RMUX)"]
-    async fn openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_and_zellij_panes() {
+    #[ignore = "requires owned OpenSSH, a current-source companion binary, tmux, Zellij, Herdr and rmux (LAZYSH_TEST_RMUX)"]
+    async fn openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_zellij_and_herdr_panes() {
         openssh_interoperability(OpenSshCheck::AgentPaneTap).await;
     }
 

@@ -11,10 +11,10 @@ const moves=(page:Page)=>page.evaluate(names=>window.tapFixture.calls.filter(cal
 const tap=(page:Page,detail:Record<string,unknown>)=>page.evaluate(detail=>window.dispatchEvent(new CustomEvent('lazysh-inbox-open',{detail:{sessionId:'tap-display',...detail}})),detail);
 
 /** A display restored onto a multiplexer server, whose commands the fixture records; a notification tap arrives as the app's own `lazysh-inbox-open` event. */
-async function open(page:Page,kind:Kind,tmuxServer?:string) {
+async function open(page:Page,kind:Kind,tmuxServer?:string,plainTab=false) {
   await installNativeBridge(page);
-  await page.addInitScript(({kind,tmuxServer})=>{
-    localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'box',attached:{kind,name:'work',...(tmuxServer?{tmuxServer}:{})}}]));
+  await page.addInitScript(({kind,tmuxServer,plainTab})=>{
+    localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'box',attached:{kind,name:'work',...(tmuxServer?{tmuxServer}:{})}},...(plainTab?[{hostId:'box'}]:[])]));
     localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,appTheme:'forest',theme:'forest'}));
     const MOVES_IN_PAGE=['tmux_action','zellij_action','herdr_action'];
     const fixture={calls:[] as Call[]};window.tapFixture=fixture;
@@ -35,7 +35,7 @@ async function open(page:Page,kind:Kind,tmuxServer?:string) {
       if(MOVES_IN_PAGE.includes(command)||['resize','ack_output','disconnect','write_stdin','probe_connections','cancel_credential_auth','has_credentials','adopt_session'].includes(command))return;
       throw new Error(`Tap fixture does not provide ${command}`);
     };
-  },{kind,tmuxServer});
+  },{kind,tmuxServer,plainTab});
   await page.goto('/');
   await page.locator('.workspace-restore').getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   await expect(page.locator('.terminal-canvas:visible .xterm-screen')).toBeVisible();
@@ -79,4 +79,19 @@ test('herdr: a tap focuses the pane of the attached server while it exists',asyn
   await tap(page,{paneId:'herdr:default:w3V:p1'});
   await tap(page,{paneId:'herdr:work:w3V:p1'});
   await expect.poll(async()=>(await moves(page)).length).toBe(2);
+});
+
+test('a report collected over another tab of the host opens the tab that holds its pane',async({page})=>{
+  await open(page,'tmux','agents',true);
+  const tabs=page.locator('.session-tabs [role=tab]');
+  await expect(tabs).toHaveCount(2);
+  await tabs.nth(1).click();
+  // The monitor reads each host once, so its row can name the plain shell tab.
+  await tap(page,{sessionId:'tap-shell',paneId:'%7',paneServer:'tmux:agents'});
+  await expect.poll(()=>moves(page)).toEqual([{command:'tmux_action',args:{sessionId:'tap-display',action:{type:'selectPane',target:'%7'},tmuxServer:'agents'}}]);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected','true');
+  // A companion that names no server is never carried to another tab: the reporting tab opens.
+  await tap(page,{sessionId:'tap-shell',paneId:'%8'});
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected','true');
+  expect(await moves(page)).toHaveLength(1);
 });

@@ -269,7 +269,8 @@ export class TmuxFixture {
    * `binary` is the explicit pinned executable of that multiplexer (rmux: the `bin/rmux` of its install tree), by default from `LAZYSH_TEST_TMUX` or `LAZYSH_TEST_RMUX`.
    * With an `agent` companion the fixture also owns a synthetic Claude transcript, so the app can open it and send Chat input.
    * With `reporting` too, window alpha runs the hook-reporting stand-in agent instead of `sleep`, so the Agent view binds to a real pane.
-   * With `approvals` the companion holds two waiting permission requests, one from beta's pane and one from a second owned server.
+   * With `approvals` the companion holds two waiting permission requests, one from beta's pane and one from a second owned server,
+   * and one attention report from alpha's pane for the inbox.
    */
   static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting:ReportingAgentFlavour|'session'|false=false,launch=false,approvals=false) {
     binary??=process.env[muxVariable[kind]];
@@ -509,6 +510,10 @@ export class TmuxFixture {
     await this.runOther(['new-session','-d','-s',approvalOtherServer,'-x','80','-y','24','-c',directory,'exec sleep 3600']);
     const otherPane=(await this.runOther(['list-panes','-a','-F','#{pane_id}'])).trim();
     if(otherPane!==alpha.paneId)throw new Error('Owned second tmux pane id differs from alpha');
+    // Alpha's pane reports too: the inbox row the app taps last, which brings alpha back after the request's Open terminal showed beta.
+    const report=join(directory,'inbox-alpha.json');
+    await writeFile(report,JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',session_id:'inbox-tmux-alpha',cwd:'/work/inbox-alpha'}),{mode:0o600,flag:'wx'});
+    await this.run(['run-shell','-t',alpha.paneId,`export TMUX_PANE='#{pane_id}'; exec lazysh-agent ingest --agent claude < '${report}'`]);
     const pids:number[]=[];
     for(const [name,run,pane] of [['pane',(args:string[])=>this.run(args),beta.paneId],['other',(args:string[])=>this.runOther(args),otherPane]] as const) {
       const file=(kind:string)=>join(directory,`approval-${name}.${kind}`);
@@ -535,8 +540,8 @@ export class TmuxFixture {
   }
   /**
    * After the run: both requests are still waiting and undecided, the first is bound to the owned server and beta's pane and the other
-   * to the second server and alpha's pane id, the app selected beta's pane and nothing else (alpha was shown, then beta, never alpha again),
-   * and no pane received a byte.
+   * to the second server and alpha's pane id, the app selected beta's pane for the request and then alpha's pane for the inbox row and
+   * nothing else (alpha was shown, then beta, then alpha), and no pane received a byte.
    */
   async verifyApprovalOpenTerminal() {
     const approvals=this.approvals,[alpha,beta]=this.windows;
@@ -548,11 +553,11 @@ export class TmuxFixture {
     if(first[0].paneServer!=='tmux:default' || first[0].paneId!==beta.paneId || second[0].paneServer!==`tmux:${approvalOtherServer}` || second[0].paneId!==alpha.paneId
       || !first[0].paneServerInstance || !second[0].paneServerInstance || first[0].paneServerInstance===second[0].paneServerInstance)throw new Error('Owned approval requests do not name their panes and servers');
     for(const name of ['pane','other'])if((await readFile(join(this.ssh.directory,`approval-${name}.decision`),'utf8'))!=='')throw new Error('Owned approval hook printed a decision');
-    if(JSON.stringify(this.views.map(view=>view.window+(view.zoomed?'+zoom':'')))!==JSON.stringify(['alpha','beta']))throw new Error('Owned tmux Open terminal did not select beta and nothing else');
+    if(JSON.stringify(this.views.map(view=>view.window+(view.zoomed?'+zoom':'')))!==JSON.stringify(['alpha','beta','alpha']))throw new Error('Owned tmux Open terminal and inbox tap did not select beta, then alpha, and nothing else');
     const rows=tmuxPaneRows(await this.panes());
     for(const window of this.windows) {
       const row=rows.find(value=>value.paneId===window.paneId);
-      if(!row || row.dead || row.pid!==window.pane.pid || row.active!==(window===beta))throw new Error('Owned tmux Open terminal left another pane active');
+      if(!row || row.dead || row.pid!==window.pane.pid || row.active!==(window===alpha))throw new Error('Owned tmux inbox tap left another pane active');
       // A pane shows only its own marker and, in beta's shell, one prompt: a typed byte or Enter would add text or a second prompt line.
       const lines=(await this.run(['capture-pane','-p','-J','-t',window.paneId])).split('\n').map(line=>line.trim()).filter(Boolean);
       const [marker,...rest]=lines;

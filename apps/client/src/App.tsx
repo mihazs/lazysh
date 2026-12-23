@@ -127,7 +127,7 @@ import { ConnectionRecovery, useNetworkOnline, type RecoveryOutcome } from "./co
 import { ConnectionRecoveryBanner, NetworkOfflineNotice } from "./ConnectionBanner";
 import NotificationPanel, { NotificationMonitor } from "./NotificationPanel";
 import RemoteTapMonitor from "./RemoteTapMonitor";
-import { focusInboxPane, isUnread, useInbox } from "./notificationStore";
+import { focusInboxPane, inboxPaneSession, isUnread, useInbox } from "./notificationStore";
 import FirstRunGate from "./FirstRunGate";
 import { attachedPaneServer } from "./agentPaneIdentity";
 import {agentViewShortcut, appShortcut, navigationShortcut, shiftedChordHint, useCapturedShortcut} from './keyboard';
@@ -2131,15 +2131,16 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     )
       return false;
     const reachable = (id: string) => inboxSessionsRef.current.find((session) => session.id === id && session.connected);
-    const source = reachable(detail.sessionId);
-    if (!source) return false;
+    const reported = reachable(detail.sessionId);
+    if (!reported) return false;
     // The pane comes first so the Agent view that opens next follows the agent that raised the event.
     const strict = 'openTerminal' in detail && detail.openTerminal === true;
-    const paneFocused = "paneId" in detail && typeof detail.paneId === "string"
-      ? await focusInboxPane(invoke, source, detail.paneId, 'paneServer' in detail && typeof detail.paneServer === 'string' ? detail.paneServer : undefined, strict)
-      : false;
-    if ((strict && 'paneId' in detail && typeof detail.paneId === 'string' && !paneFocused) || !mounted.current || (native && !lease.current()) || !reachable(detail.sessionId)) return false;
-    const target=detail.sessionId;
+    const paneId = "paneId" in detail && typeof detail.paneId === "string" ? detail.paneId : undefined;
+    const paneServer = 'paneServer' in detail && typeof detail.paneServer === 'string' ? detail.paneServer : undefined;
+    const source = inboxPaneSession(inboxSessionsRef.current, reported, paneId, paneServer);
+    const paneFocused = paneId !== undefined ? await focusInboxPane(invoke, source, paneId, paneServer, strict) : false;
+    if ((strict && paneId !== undefined && !paneFocused) || !mounted.current || (native && !lease.current()) || !reachable(source.id)) return false;
+    const target=source.id;
     setActiveId(target);
     setView('terminal');setInbox(false);setPreferences(false);
     // A needs-you notification leads to the pending card in the Agent view; other events open the agents list.

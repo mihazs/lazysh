@@ -821,7 +821,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       console.log(tmux.metadata().agent?.sessionSeed?'Owned packaged tmux Agent view: complete scripted session, exact pane keys and one display client':'Owned packaged tmux Agent view: each prompt once, no extra pane keys and one display client');
     } else if(tmux?.metadata().approvals) {
       await tmux.verifyApprovalOpenTerminal();
-      console.log('Owned packaged tmux approvals: Open terminal selected beta\'s pane on the owned server, nothing was written to a pane or decided, and the request of the other server selected nothing');
+      console.log('Owned packaged tmux approvals: Open terminal selected beta\'s pane on the owned server, the inbox row selected alpha\'s, nothing was written to a pane or decided, and the request of the other server selected nothing');
     } else if (nativeTmux) {
       await tmux!.verifyNativeControls();
       console.log('Owned Android native tmux: copy mode, clipboard consent, numbered windows and Jump To verified');
