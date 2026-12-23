@@ -1,0 +1,6 @@
+- use the Claude Settings card again on Claude Code 2.1.354
+- send a mirrored draft from Agent view to Codex, OpenCode, Zellij and stock Herdr
+- drop turns undone in Kimi Code from the Agent view
+- move with the number pad while NumLock is off on the native terminal
+- use the Hooks panel on Windows hosts over SSH
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.60.1
