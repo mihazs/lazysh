@@ -7,14 +7,14 @@ import {captureUiError, uiErrorText, type UiErrorCause} from './i18n/localError'
 import {captureAccess} from './access';
 import {isArchived, readArchives} from './agentArchive';
 import {readHostNames, withNames} from './agentSessionNames';
-import {parseReports, projectGroups, reportKey, reportLabel, reportedStateNames, states, type AgentSession, type AgentState} from './agentReports';
+import {discoveryNotice, parseReports, projectGroups, reportKey, reportLabel, reportedStateNames, states, type AgentSession, type AgentState} from './agentReports';
 import {ReportRowContent, SearchField, StateFilter} from './AgentReportParts';
 import {dispatchInboxOpen} from './notificationStore';
 import {pathBasename, useNow} from './relativeTime';
 
 /** One connected host: the session that reads its companion and the saved host that owns its archive. */
 export type BoardHost = Readonly<{sessionId: string; hostKey: string; hostLabel: string}>;
-type HostResult = Readonly<{rows: readonly AgentSession[]; error: UiErrorCause}>;
+type HostResult = Readonly<{rows: readonly AgentSession[]; error: UiErrorCause; discovery?: ReturnType<typeof discoveryNotice>}>;
 
 // The same budget as the inbox monitor: up to 32 hosts, four reads at once. The board polls as often as a single host's board.
 const maxHosts = 32;
@@ -70,7 +70,10 @@ export default function AllHostsBoard({hosts, visible, onOpen}: {hosts: readonly
         // Hold the slot until native IPC settles, even if the lease changes meanwhile. The wrapper
         // rejects early on an epoch change; this read uses the captured headers and checks the lease
         // before dispatch (in pump) and again before publishing its result.
-        try { result = {rows: parseReports(await invoke('agent_snapshot', {sessionId: host.sessionId}, {headers: access.headers})), error: ''}; }
+        try {
+          const value = await invoke('agent_snapshot', {sessionId: host.sessionId}, {headers: access.headers});
+          result = {rows: parseReports(value), error: '', discovery: discoveryNotice(value)};
+        }
         catch (error) { result = {rows: [], error: captureUiError(error)}; }
         activeReads.delete(host.sessionId);
         if (mounted.current && access.current() && current.current.some(item => item.sessionId === host.sessionId)) setResults(previous => ({...previous, [host.sessionId]: result}));
@@ -111,6 +114,7 @@ export default function AllHostsBoard({hosts, visible, onOpen}: {hosts: readonly
   return <>
     <div className="tool-bar"><h3>{t('agentsScopeAll')}</h3><SearchField query={query} onChange={setQuery}/></div>
     {failures.map(host => <p key={host.sessionId} className="inline-error agent-host-error" role="alert"><strong>{host.hostLabel}</strong> {uiErrorText(results[host.sessionId].error)}</p>)}
+    {shown.map(host => { const notice = results[host.sessionId]?.discovery; return notice && <p key={host.sessionId} className="agent-note" role="status"><strong>{host.hostLabel}</strong> {t(notice)}</p>; })}
     <div className="agent-discovery">
       <StateFilter filter={filter} onChange={setFilter} count={state => matching.filter(({row}) => state === 'all' || row.state === state).length}/>
       <p className="agent-result-count" role="status">{t('agentsResultCount', {shown: formatNumber(rows.length), total: formatNumber(listed.length)})}</p>

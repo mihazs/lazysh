@@ -6,6 +6,7 @@ import {AgentPanel} from './AgentPanel';
 import AllHostsBoard, {distinctHosts, type BoardHost} from './AllHostsBoard';
 import {archiveReport, saveArchive} from './agentArchive';
 import {applyAccessStatus} from './access';
+import {t} from './i18n/core';
 
 vi.mock('@tauri-apps/api/core', async original => ({...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn(), Channel: class {onmessage?: unknown;}}));
 vi.mock('./ApprovalPanel', () => ({default: () => null}));
@@ -101,6 +102,20 @@ describe('board that merges connected hosts', () => {
     const other=await screen.findByText('Staging report');
     expect(other.closest('button')?.hasAttribute('aria-description')).toBe(false);
     expect(screen.getByText('Live process').closest('button')?.getAttribute('aria-description')).toBe('Live process');
+  });
+
+  it('says which host cannot detect running processes, and nothing for one that can', async () => {
+    const status: Record<string, string> = {'ssh-build': 'unsupported', 'ssh-staging': 'available'};
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command !== 'agent_snapshot') return {};
+      const id = (args as {sessionId: string}).sessionId;
+      return {schemaVersion: 1, sessions: [report(id, '/srv/app', `Report ${id}`)], liveAgents: {status: status[id], processes: []}};
+    });
+    render(<AgentPanel sessionId="ssh-build" hostKey="host-build" hostLabel="Build box" hosts={[build, staging]} showHerdr={false}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'All hosts'}));
+    await screen.findByText('Report ssh-staging');
+    const notes = screen.getAllByText(t('agentsDiscoveryUnsupported'), {exact: false});
+    expect(notes.map(note => note.textContent)).toEqual([`Build box ${t('agentsDiscoveryUnsupported')}`]);
   });
 
   it('shows a failing host its own error row, keeps the others and recovers on a later read', async () => {
