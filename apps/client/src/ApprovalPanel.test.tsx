@@ -241,6 +241,16 @@ it('says a request was answered elsewhere and sends nothing when the host no lon
   expect(screen.getByRole('status').textContent).toContain('already answered');
   expect(screen.queryByRole('button',{name:'Allow this request'})).toBeNull();
 });
+it('focuses the request a review asked for, and says so when the host no longer lists it',async()=>{
+  vi.mocked(invoke).mockImplementation(async()=>({schemaVersion:1,requests:[request]}));
+  const view=render(<ApprovalPanel sessionId="ssh1" compactEmpty focusRequest={{id:request.id}}/>);
+  await act(async()=>{});
+  expect(document.activeElement?.getAttribute('aria-labelledby')).toBe(`approval-${request.id}`);
+  view.rerender(<ApprovalPanel sessionId="ssh1" compactEmpty focusRequest={{id:'b714333f-82b1-4ee0-a383-6fd6dc1eca09'}}/>);
+  await act(async()=>{});
+  expect(screen.getByRole('status').textContent).toContain('already answered');
+  expect(vi.mocked(invoke).mock.calls.some(([command])=>command==='resolve_agent_approval')).toBe(false);
+});
 it('says nothing about a request that the agent answered here or that expired',async()=>{
   vi.mocked(invoke).mockImplementation(async command=>command==='agent_approvals'?{schemaVersion:1,requests:[request]}:{schemaVersion:1,accepted:true});
   render(<ApprovalPanel sessionId="ssh1" match={mine} compactEmpty/>);
