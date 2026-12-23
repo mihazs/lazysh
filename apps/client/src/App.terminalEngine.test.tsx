@@ -83,6 +83,7 @@ it.each([
   ['Android', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126 Mobile Safari/537.36'],
   ['iOS', 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'],
   ['macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'],
+  ['Windows', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36'],
 ])('keeps new sessions off the native engine while %s reports a screen reader and records why', async (_platform, agent) => {
   const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent);
   try {
