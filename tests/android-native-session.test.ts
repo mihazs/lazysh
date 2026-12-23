@@ -1,5 +1,6 @@
 import {expect,spyOn,test} from 'bun:test';
-import {readFile} from 'node:fs/promises';
+import {appendFile,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {stripVTControlCharacters} from 'node:util';
 import {nativeBenchmarkInstrumentationCommand} from '../apps/client/bench/androidNativeBench';
@@ -8,6 +9,18 @@ import {SshFixture} from './support/sshFixture';
 
 const report=(rows:string[])=>`<?xml version="1.0"?><testsuites><testsuite tests="${rows.length}">${rows.join('')}</testsuite></testsuites>`;
 const row=([className,name]:readonly [string,string],body='')=>`<testcase name="${name}" classname="${className}" time="1">${body}</testcase>`;
+
+test('the PTY size receipt survives a whole native session and stays bounded',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'lazysh-pty-receipt-'));
+  try {
+    const observe=await watchOwnedPtySize({directory} as SshFixture);
+    const events=[...Array<string>(16).fill('shell'),...Array.from({length:8},()=>['query','reply']).flat()];
+    await appendFile(join(directory,'no-profile.pty-size-events'),events.join('\n')+'\n');
+    expect(await observe()).toEqual({events});
+    await appendFile(join(directory,'no-profile.pty-size-events'),'shell\n'.repeat(1000));
+    expect(await observe()).toEqual({invalid:true});
+  } finally {await rm(directory,{recursive:true,force:true});}
+});
 
 test('the native session report counts its one case passing exactly once',()=>{
   const [only]=sessionCases;
