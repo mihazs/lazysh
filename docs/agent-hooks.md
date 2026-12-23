@@ -110,8 +110,8 @@ check. A companion reached through a symbolic link is refused, and on macOS
 `/tmp`, `/var` and `/etc` are symbolic links (the first hosted run failed on
 exactly this with a temporary directory); install the companion under a
 physical path such as your home directory or `/usr/local/bin`.
-On a Windows host only Claude Code and the OpenCode, Cline and Amp plugins are managed (see
-below); every other agent's writes remain unsupported and its preview returns the
+On a Windows host only Claude Code, GitHub Copilot CLI and the OpenCode, Cline and Amp plugins are
+managed (see below); every other agent's writes remain unsupported and its preview returns the
 existing unbound print-only templates, without an executable binding, and does
 not quote a Windows executable as a POSIX command. Preview labels POSIX shell,
 shell-free exec, Bun JavaScript or Cline JavaScript dialect. These limits do not disable the existing
@@ -119,11 +119,19 @@ print-only configuration commands below.
 
 ### Windows hosts
 
-On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage four providers:
+On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage five providers:
 three whose hook is a JavaScript plugin that spawns the companion as an argument vector
-(OpenCode, Cline and Amp) and Claude Code. The plugin holds the absolute `lazysh-agent.exe`
+(OpenCode, Cline and Amp), Claude Code and GitHub Copilot CLI. The plugin holds the absolute `lazysh-agent.exe`
 path as a JSON string literal, so no shell dialect quotes it, and `hooks preview` reports
-`binaryBinding: currentExecutable` for these four.
+`binaryBinding: currentExecutable` for these five.
+
+Copilot CLI's hook file (`hooks\lazysh.json`) already names the executable in `exec` with an
+`args` array, the same as on Linux, so Windows installs the same file. The hosted Windows job
+installs the real Copilot CLI 1.0.105 (win32 x64) without an account, against a scripted loopback
+model provider, and runs one print-mode turn through hooks installed for a companion whose path
+has spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the companion must
+report the session as `copilot`, `done`. Not exercised: an authenticated session or a real
+provider, the interactive UI, `notification` events, later CLI releases and ARM64.
 
 Claude Code runs a hook `command` string through Git Bash on Windows, or PowerShell when Git
 Bash is not installed, and no single quoting is true for both. Lazysh therefore writes the
@@ -136,11 +144,11 @@ version's entries). The minimum Claude Code version that honours `args` is not d
 an older release would ignore `args` and run the bare path as a shell command, so keep Claude
 Code current on a Windows host.
 
-Every other provider (Codex, Droid, Gemini CLI, Cursor CLI, GitHub Copilot CLI) keeps the
+Every other provider (Codex, Droid, Gemini CLI, Cursor CLI) keeps the
 unbound print-only template (`binaryBinding: unboundTemplate`, `managedSetupSupported: false`),
 `hooks status` answers `HooksAclUnsupported` and `install` and `remove` refuse: a Windows path
 is never quoted as a POSIX command, and no launcher of those providers has been shown to run a
-path with spaces yet (tracked in #1959 and #1960). The additive `readiness` of `hooks status` reports its
+path with spaces yet (tracked in #1959). The additive `readiness` of `hooks status` reports its
 local-event fact as `notChecked` on Windows: the event store has no owner or link-count
 admission there, so it is not read.
 
@@ -191,7 +199,7 @@ and at most 16 `PATHEXT` extensions), and never runs an executable or reads a pr
   listed above). A path must be a drive path or a UNC share with no `.` or `..` segment, no device namespace
   (`\\?\`, `\\.\`) and no stream name; anything else is `invalid`. `%APPDATA%` and `%LOCALAPPDATA%` are not
   searched because none of the managed providers keeps its profile there.
-- `agents[].setup` is `managed` only for a provider this host qualifies (Claude Code, OpenCode, Cline and Amp); the others
+- `agents[].setup` is `managed` only for a provider this host qualifies (Claude Code, GitHub Copilot CLI, OpenCode, Cline and Amp); the others
   are `manual`, and Aider stays `healthOnly`. `managedSetupSupported` is true while at least one provider is
   qualified, so a client reads the per-agent value to decide what to offer.
 
