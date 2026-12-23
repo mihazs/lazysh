@@ -2485,13 +2485,15 @@ it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired', 'left alon
       const view = render(pane);
       await waitFor(() => expect(adapter.proposeSize()).toEqual({columns:49,rows:14}));
       mocks.resize.mockClear().mockImplementationOnce(() => first);
+      if (outcome === 'left alone') mocks.resize.mockImplementationOnce(() => Promise.reject({kind:'backpressure',message:'Local terminal input queue is full'}));
       pixels = 1254;
       fit();
       expect(mocks.resize.mock.calls).toEqual([['local:resize',49,28]]);
       if (outcome === 'left alone') {
         // No layout change follows: the refused size is sent again by itself.
         await act(async () => refuse({kind:'backpressure',message:'Local terminal input queue is full'}));
-        await waitFor(() => expect(mocks.resize.mock.calls).toEqual([['local:resize',49,28], ['local:resize',49,28]]));
+        await waitFor(() => expect(mocks.resize.mock.calls).toEqual(Array(3).fill(['local:resize',49,28])));
+        expect(reportError).toHaveBeenCalledTimes(1);
         return;
       }
       if (outcome === 'dropped while locked') {
@@ -2539,6 +2541,23 @@ it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired', 'left alon
       await adapter.dispose();
     }
   });
+
+it('sends an xterm.js size dropped while locked when the next pane mounts',async()=>{
+  let resize!:(size:{cols:number;rows:number})=>void;
+  terminal.onResize=callback=>{resize=callback;return{dispose(){}};};
+  const session={id:'ssh',name:'Host',connected:true,terminal,adapter:adapterOf(terminal)} as unknown as LiveSession;
+  const pane=<TerminalPane session={session} active reportError={vi.fn()}/>;
+  const view=render(pane);
+  act(()=>access(true));
+  // xterm.js takes the size, so no later fit of the same pane size raises another intent.
+  Object.assign(terminal,{cols:72,rows:19});
+  await act(async()=>resize({cols:72,rows:19}));
+  expect(mocks.resize).not.toHaveBeenCalled();
+  view.unmount();
+  act(()=>access());
+  render(pane);
+  await waitFor(()=>expect(mocks.resize).toHaveBeenCalledWith('ssh',72,19));
+});
 
 it('keeps ordinary non-Mosh fits and resize notifications on the stock path',async()=>{
   const width=vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400);let resize!:(size:{cols:number;rows:number})=>void;
