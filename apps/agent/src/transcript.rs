@@ -342,19 +342,28 @@ fn read_page_options(
         limit,
         inline_images,
     )?;
-    // The goal is the state of the whole journal, so only the page that reaches its end reports it, beside the page's mode.
-    if let (TranscriptAgent::KimiCode, false, Some(mut goal)) =
-        (agent, page.has_more, kimi_code_journal::session(path))
-    {
-        page.session = Some(match page.session.take() {
-            Some(mut session) => {
-                session["goal"] = goal["goal"].take();
-                session
-            }
-            None => goal,
-        });
+    if matches!(agent, TranscriptAgent::KimiCode) {
+        apply_kimi_journal(&mut page, kimi_code_journal::scan(path));
     }
     Ok(page)
+}
+
+/// Drops the turns `/undo` removed, names the branch so a reader holding them starts over, and adds the
+/// goal, which is the state of the whole journal, to the page that reaches its end.
+fn apply_kimi_journal(page: &mut TranscriptPage, journal: kimi_code_journal::Journal) {
+    page.messages.retain(|message| {
+        let offset = message["id"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("record-")?.parse::<u64>().ok());
+        !offset.is_some_and(|at| journal.undone.iter().any(|range| range.contains(&at)))
+    });
+    page.branch_id = journal
+        .undone
+        .last()
+        .map(|range| format!("kimi-undo-{}", range.end));
+    if let (false, Some(goal)) = (page.has_more, journal.goal) {
+        page.session.get_or_insert_with(|| json!({}))["goal"] = goal;
+    }
 }
 
 fn read_records(

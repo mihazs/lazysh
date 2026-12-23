@@ -419,6 +419,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const previewRetained = preview && messages.some(message=>message.id===preview.messageId && message.blocks[preview.blockIndex]?.imagePreview?.data===preview.image.data);
   useEffect(()=>{if(preview && !previewRetained)setPreview(undefined);},[preview,previewRetained]);
   const [offset, setOffset] = useState(0);
+  // The branch the shown records were read from; an undo in the agent changes it.
+  const recordsBranch = useRef<string | undefined>(undefined);
   const [checkpoint, setCheckpoint] = useState<string>();
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -802,9 +804,13 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if (page.messages.every(message => loaded.has(message.id))) throw new LocalUiError('chatInvalidResponse');
       }
       if (!currentRequest(current)) return;
+      // Records are read on from a cursor, so turns the agent has since undone would stay: start over from the first one.
+      const records = source.view !== 'conversation';
+      if (records && cursor && page.branchId !== recordsBranch.current) {setOffset(0); setMessages([]); setMore(true); return;}
       if (reset) openedCacheKey.current=cacheKey;
       // A long first read with nothing on screen is staged like a warm open: the newest turn paints before the older ones mount.
       if (reset && !slice && timeline && !messagesRef.current.length && page.messages.length>40) setStagedCache(cacheKey);
+      recordsBranch.current = page.branchId;
       setOpened(source);
       if (prepare || (reset && bound)) {setFollowing(true); followRef.current = true;}
       if (reset) {atLatestRef.current = true; setAtLatest(true);}
@@ -827,7 +833,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       const exhausted = !!end && page.messages.length === 0;
       if (source.view === 'conversation') place(slice ?? {kind: 'tail'}, page.messages, {older: !exhausted && page.truncated === true, newer: !exhausted && page.hasNewer === true}, reset && !slice);
       else setMessages((previous) => {
-        const combined = replace
+        // A first page on another branch replaces what an earlier visit cached.
+        const combined = replace || (records && !cursor && page.branchId)
           ? page.messages
           : [...previous, ...page.messages];
         return [
