@@ -10,6 +10,29 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.60.0] - 2026-12-23
+
+### New
+
+- **agents:** read quick Herdr command output over SSH in Agent view ([#5236](https://github.com/mihazs/lazysh/pull/5236))
+- **agents:** stop a running reply in the private Codex Plan conversation ([#5244](https://github.com/mihazs/lazysh/pull/5244))
+- **terminal:** keep the terminal readable by Narrator and NVDA on Windows ([#5238](https://github.com/mihazs/lazysh/pull/5238))
+- **agents:** show text typed in the Gemini CLI input box in the Agent view ([#5248](https://github.com/mihazs/lazysh/pull/5248))
+
+### Fixed
+
+- **rmux:** say which rmux versions Sessions accepts and where Jump To works ([#5261](https://github.com/mihazs/lazysh/pull/5261))
+- **agents:** keep both drafts when another window saved one first ([#5241](https://github.com/mihazs/lazysh/pull/5241))
+- **agents:** switch Codex Session status tabs after Codex has copied the status ([#5230](https://github.com/mihazs/lazysh/pull/5230))
+- **companion:** answer at once while a Windows host updates its companion ([#5245](https://github.com/mihazs/lazysh/pull/5245))
+- **sync:** keep a category's buttons off until your choice is saved ([#5256](https://github.com/mihazs/lazysh/pull/5256))
+- **terminal:** tell programs about focus changes on the Native engine ([#5237](https://github.com/mihazs/lazysh/pull/5237))
+- **tmux:** keep Jump To when a busy host drops the attach handshake ([#5233](https://github.com/mihazs/lazysh/pull/5233))
+- **agents:** say how many Claude Config settings the Agent view card does not show ([#5246](https://github.com/mihazs/lazysh/pull/5246))
+- **agents:** show a read-only model badge for Cline, Copilot, Kimi, Droid, Cursor, Amp and Pi ([#5240](https://github.com/mihazs/lazysh/pull/5240))
+- **terminal:** redraw the Native terminal at the right scale after moving to another screen ([#5234](https://github.com/mihazs/lazysh/pull/5234))
+- **host-browser:** a burst of input no longer leaves the host's mouse button held ([#5232](https://github.com/mihazs/lazysh/pull/5232))
+
 ## [2.59.0] - 2026-12-23
 
 ### New
