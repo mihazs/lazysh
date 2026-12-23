@@ -1406,6 +1406,16 @@ one background colour and weight (`TerminalAdapter.readStyledRows`, next to `rea
 - **Recorded.** `opencode-2.3.2-*.ansi.txt` (tmux `capture-pane -e`, 100 columns) are replayed into xterm.js by the tests, with the highlight on the first row and moved, and the plain `.txt` screens are the
   unstyled read. Not recorded: a Select model list with several providers and the other versions of OpenCode (1.x has none of these modals). The MCP servers list is recorded with two configured servers (a row each, `Disabled ○` as its detail) and empty.
 
+### OpenCode permission prompt
+
+Without the OpenCode background service (`opencode --standalone`), a permission request is answered on tmux from the same dialog card. It is a panel in the composer's place with **Allow once**, **Always allow** and **Reject** side by side, highlighted by colour alone, so it needs the styled read above.
+
+- **Allow once** and **Reject** are answered with Left and Right, the highlight read back, then Enter. There is no **Cancel the dialog**.
+- **Always allow** is shown and cannot be chosen: OpenCode keeps the rule on one Enter, and the card does not show which rule. With it highlighted in the terminal the prompt is read-only.
+- A command panel of 8 rows or more is read-only: OpenCode 2.6.7 clips a longer command without a mark.
+- When the service holds the request, its card ([opencode-service.md](opencode-service.md)) is the only one shown.
+- **Recorded.** `opencode-2.6.7-permission*.ansi.txt`, from the real OpenCode 2.6.7 in tmux with an offline stand-in model (100 and 44 columns). Not recorded: an edit permission with a diff.
+
 ### Dialog model and registry
 
 Every reader returns one typed `AgentDialog` (`agentDialogModel.ts`, `readDialog(agent, screen)`): `kind` (`choice`, `multi`, `input` or `unknown`), `id` (`folder-trust`,
@@ -1447,6 +1457,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.174.0 | Update available (`Update now (runs ...)`, `Skip`, `Skip until next version`; `enter continue · esc skip`), 100 and 40 columns | choice `update` | caution on Update now | yes |
 | Codex 0.174.0 and 0.175.0 | `/status` (Overview, Configuration, Session) | tabs `codex-status` | none | yes: arrows change the observed tab and Escape closes. On stock Herdr and Zellij the pane is read again right before the arrows and nothing is sent unless it still shows the same panel once; Zellij opens `/status` with a paste. |
 | Codex 0.174.0 | `/resume` | unknown or none | none | terminal text |
+| OpenCode 2.6.7 | Permission request (Allow once, Always allow, Reject) | choice `permission`, buttons (`across`), styled read | none | yes, tmux; Always allow and a command panel of 8 rows or more stay in the terminal |
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |

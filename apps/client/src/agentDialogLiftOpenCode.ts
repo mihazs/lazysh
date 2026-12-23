@@ -37,8 +37,37 @@ function cell(runs: readonly StyledRun[], panel: string): Cell {
 
 const modalRow = (runs: readonly StyledRun[], panel: string) => runs.some(run => run.background === panel);
 
+/** The permission prompt is not a modal: it takes the composer's place, with three buttons side by side (recorded from OpenCode 2.6.7). */
+const permissionHead = /^\s*┃\s+△ Permission required$/;
+const permissionButtons = ['Allow once', 'Always allow', 'Reject'];
+const permissionRow = /^\s*┃\s+Allow once\s+Always allow\s+Reject(?:\s|$)/;
+/** The panel shows 8 rows of a command and clips the rest without a mark (measured with a 31-line command), so a full panel may hide part of it. */
+const permissionWindow = 8;
+
+function liftPermission(lines: readonly string[], styled?: readonly (readonly StyledRun[])[]): Lift | undefined {
+  const top = lastWhere(lines, line => permissionHead.test(line));
+  // Only the panel at the bottom of the screen: a message that quotes it has the composer under it.
+  if (top < 0 || lines.slice(top).some(line => line && !line.trimStart().startsWith('┃'))) return undefined;
+  const at = lines.findIndex((line, index) => index > top && permissionRow.test(line));
+  // A narrow terminal puts the key hints on their own row under the buttons.
+  const end = lines.findIndex((line, index) => at >= 0 && index >= at && /⇆ select\s+enter conf/.test(line));
+  const body = lines.slice(top + 1, at).map(line => line.replace(/^\s*┃\s*/, '')).filter(Boolean);
+  if (!styled || at < 0 || end < 0 || end > at + 2 || !body.length || body.length >= permissionWindow) return unliftable;
+  const text = styled[at].map(run => run.text).join(''), backgrounds = styled[at].flatMap(run => Array<string>(run.text.length).fill(run.background));
+  const colours = permissionButtons.map(label => backgrounds[text.indexOf(label)]);
+  const highlighted = colours.findIndex(colour => colours.filter(other => other === colour).length === 1);
+  // With `Always allow` highlighted the panel lists what it would keep instead of the command: the card cannot say what it would approve.
+  if (highlighted < 0 || highlighted === 1 || new Set(colours).size !== 2) return unliftable;
+  const title = 'Permission required', hint = [clip(lines[end].replace(/^\s*┃\s*/, '').replace(/\s{2,}/g, ' · '))];
+  const options = permissionButtons.map(label => ({label, ...label === 'Always allow' ? {unavailable: true as const} : {}}));
+  return {kind: 'dialog', dialog: Object.freeze({id: 'permission', title, body: body.map(clip), options: Object.freeze(options), highlighted, hint, across: true, noCancel: true,
+    signature: JSON.stringify([title, body, hint]), rows: Object.freeze(lines.slice(top, end + 1))})};
+}
+
 export function liftOpenCodeDialog(screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): Lift {
   const lines = screen.map(line => line.trimEnd());
+  const permission = liftPermission(lines, styled);
+  if (permission) return permission;
   // Without styles the modal is recognized by its title row only, to say that it waits in the terminal.
   if (!styled) return lines.some((line, index) => screenTitle.test(line) && !lines[index + 1]) ? unliftable : none;
   let top = -1, panel = '';

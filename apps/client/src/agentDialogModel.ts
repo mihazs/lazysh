@@ -76,6 +76,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Codex', id: 'theme', when: /^Select Syntax Theme$/},
   {agent: 'Codex', id: 'hooks-review', when: /^Hooks need review$/, danger: [[/^Trust all and continue/, 'dangerous']]},
   {agent: 'Codex', id: 'update', when: /^Update available\b/, danger: [[/^Update now/, 'caution']]},
+  {agent: 'OpenCode', id: 'permission', when: /^Permission required$/},
   {agent: 'OpenCode', id: 'update', when: /^Update available$/, danger: [[/^Update$/, 'caution']]},
   {agent: 'OpenCode', id: 'model', when: /^Select model$/},
   {agent: 'OpenCode', id: 'connect', when: /^Connect an integration$/},
