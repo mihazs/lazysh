@@ -189,10 +189,25 @@ enum Lost {
     /// The request may have been written and no intact answer came back; it is never resent.
     Uncertain,
 }
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Ids {
+    tab_id: String,
+    pane_id: String,
+    terminal_id: String,
+}
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct Text {
+    pub(crate) text: String,
+    pub(crate) truncated: bool,
+}
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
     Occupant(Occupant),
     Delivered,
+    /// The IDs of the tab the pinned server's own `tab.create` reply named.
+    Launch(Ids),
+    Output(Text),
     /// Nothing was written; the actor keeps serving.
     Refused(String),
     /// The pinned server is gone; nothing was written.
@@ -216,6 +231,12 @@ impl Outcome {
                 .ok()
                 .map(Self::Occupant),
             "delivered" => Some(Self::Delivered),
+            "launch" => serde_json::from_value(value["launch"].clone())
+                .ok()
+                .map(Self::Launch),
+            "output" => serde_json::from_value(value["output"].clone())
+                .ok()
+                .map(Self::Output),
             "refused" => reason().map(Self::Refused),
             "retired" => reason().map(Self::Retired),
             "uncertain" => Some(Self::Uncertain),
@@ -393,7 +414,14 @@ where
             .map_err(|_| Lost::Uncertain)?;
         writer.flush().await.map_err(|_| Lost::Uncertain)?;
         let line = lines.next().await.ok().flatten().ok_or(Lost::Uncertain)?;
-        json_line(&line)
+        let answer = json_line(&line).ok_or(Lost::Uncertain)?;
+        // The actor announces a retirement instead of answering only before it takes a request: a companion that
+        // does not know the request says so this way, and nothing was written.
+        if answer["event"] == "retired" {
+            let reason = answer["reason"].as_str().unwrap_or("retired");
+            return Err(Lost::Retired(reason.into()));
+        }
+        Some(answer)
             .filter(|answer| answer["id"] == call.id)
             .ok_or(Lost::Uncertain)
     };
@@ -538,9 +566,60 @@ impl Control {
             Ok(Outcome::Retired(reason)) | Err(Lost::Retired(reason)) => {
                 (None, Err(retired(&reason)))
             }
-            Ok(Outcome::Occupant(_) | Outcome::Uncertain) | Err(Lost::Uncertain) => {
-                (None, Err(uncertain()))
+            Ok(_) | Err(Lost::Uncertain) => (None, Err(uncertain())),
+        }
+    }
+}
+
+/// The actor that created one quick-command tab, kept to read that tab's root pane and nothing else.
+pub(crate) struct Launch {
+    wire: tokio::sync::Mutex<Wire>,
+    pub(crate) tab: String,
+    pub(crate) pane: String,
+    terminal: String,
+}
+impl Launch {
+    /// Creates an unfocused tab on the pinned server. `None` means nothing was created, so the caller may create the
+    /// tab another way; an error means the tab may exist and it must not be created again.
+    pub(crate) async fn create(
+        actor: Actor,
+        workspace: &str,
+        label: &str,
+        cwd: &str,
+    ) -> Result<Option<Self>> {
+        let mut wire = Wire { actor, last: 0 };
+        let outcome = wire
+            .ask(|id| json!({"op":"create","id":id,"workspace":workspace,"label":label,"cwd":cwd}))
+            .await;
+        match outcome {
+            Ok(Outcome::Launch(ids))
+                if lazysh_common::valid_herdr_id(&ids.tab_id, Some('t'))
+                    && lazysh_common::valid_herdr_id(&ids.pane_id, Some('p')) =>
+            {
+                Ok(Some(Self {
+                    wire: tokio::sync::Mutex::new(wire),
+                    tab: ids.tab_id,
+                    pane: ids.pane_id,
+                    terminal: ids.terminal_id,
+                }))
             }
+            Ok(Outcome::Refused(_) | Outcome::Retired(_)) | Err(Lost::Retired(_)) => Ok(None),
+            Ok(_) | Err(Lost::Uncertain) => Err(SshError::new(
+                "herdr_pane_input_uncertain",
+                "Herdr did not confirm the new tab. Check the terminal before running the command again.",
+            )),
+        }
+    }
+    /// The root pane's recent text, only while the pinned server still holds the launched terminal there.
+    pub(crate) async fn read(&self) -> Option<Text> {
+        let mut wire = self.wire.lock().await;
+        let (pane, terminal) = (&self.pane, &self.terminal);
+        match wire
+            .ask(|id| json!({"op":"read","id":id,"pane":pane,"terminal":terminal,"lines":200}))
+            .await
+        {
+            Ok(Outcome::Output(text)) => Some(text),
+            _ => None,
         }
     }
 }
@@ -609,7 +688,7 @@ where
     }
 }
 
-async fn open(session: &Session, lease: &AccessLease, name: &str) -> Result<Actor> {
+pub(crate) async fn open(session: &Session, lease: &AccessLease, name: &str) -> Result<Actor> {
     let unix = crate::herdr_path::admit(session, lease).await?;
     let command = crate::companion::required_command(
         session,

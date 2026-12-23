@@ -1,12 +1,13 @@
 use crate::{
     app_lock::AccessLease,
     herdr_create::{args, OnHost, Remote},
+    herdr_pane_input::Launch,
     host::Host,
     ssh::{AccessResult, AppState, Result, SshError},
     tmux_server::TmuxServer,
 };
 use serde::Serialize;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tauri::State;
 
 pub(super) const IDENTITY: &str =
@@ -110,9 +111,51 @@ fn tagged(value: &str, prefix: char) -> bool {
         .is_some_and(|id| id.parse::<u32>().is_ok())
 }
 
+/// The pane one launch can be read back from.
+#[derive(Clone)]
+pub(crate) enum Launched {
+    Tmux(Target),
+    Herdr(Arc<(String, Launch)>),
+}
+impl Launched {
+    pub(super) fn herdr(launch: Launch) -> Self {
+        Self::Herdr(Arc::new((uuid::Uuid::new_v4().to_string(), launch)))
+    }
+    pub(super) fn token(&self) -> &str {
+        match self {
+            Self::Tmux(target) => &target.token,
+            Self::Herdr(launch) => &launch.0,
+        }
+    }
+    pub(super) async fn read(&self, remote: &mut impl Remote) -> Result<QuickOutput> {
+        match self {
+            Self::Tmux(target) => target.read(remote).await,
+            Self::Herdr(launch) => {
+                let read = launch.1.read().await.ok_or_else(unavailable)?;
+                Ok(QuickOutput {
+                    text: read.text,
+                    truncated: read.truncated,
+                })
+            }
+        }
+    }
+}
+// Two launches are the same only when they carry the same receipt.
+impl PartialEq for Launched {
+    fn eq(&self, other: &Self) -> bool {
+        self.token() == other.token()
+    }
+}
+impl Eq for Launched {}
+impl std::fmt::Debug for Launched {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Launched")
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Receipt {
-    pub(super) target: Target,
+    pub(super) target: Launched,
     pub(super) generation: u64,
 }
 #[derive(Serialize)]
@@ -146,7 +189,8 @@ pub async fn terminal_tab_output(
                 current
                     .as_ref()
                     .filter(|current| {
-                        current.target.token == receipt && current.generation == access.generation()
+                        current.target.token() == receipt
+                            && current.generation == access.generation()
                     })
                     .ok_or_else(unavailable)?
                     .target
@@ -159,7 +203,7 @@ pub async fn terminal_tab_output(
                     access: &access,
                 })
                 .await?;
-            if !std::sync::Arc::ptr_eq(&session, &state.session(&session_id).await?) {
+            if !Arc::ptr_eq(&session, &state.session(&session_id).await?) {
                 return Err(unavailable());
             }
             // A newer launch or renewed renderer must not get an older command's capture.
@@ -172,7 +216,7 @@ pub async fn terminal_tab_output(
                 if *session.cancel.borrow()
                     || !current
                         .as_ref()
-                        .is_some_and(|current| current.target.token == receipt)
+                        .is_some_and(|current| current.target.token() == receipt)
                 {
                     return Err(unavailable());
                 }
