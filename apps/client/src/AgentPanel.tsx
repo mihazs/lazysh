@@ -21,7 +21,7 @@ import {setupConsent} from './hostSetup';
 import CompanionHooksPanel from './CompanionHooksPanel';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {archiveReport,isArchived,readArchive,reconcileArchive,restoreReport,saveArchive,type ArchivedReport} from './agentArchive';
-import {parseReports,projectGroups,reportKey,reportLabel,reportedStateNames,states,type AgentSession,type AgentState} from './agentReports';
+import {parseReports,processCheckMissing,projectGroups,reportKey,reportLabel,reportedStateNames,states,type AgentSession,type AgentState} from './agentReports';
 import AgentRename from './AgentRename';
 import {useNames,withNames} from './agentSessionNames';
 import NotificationPanel from './NotificationPanel';
@@ -72,6 +72,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   const [error, setError] = useState<UiErrorCause>('');
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [processUnchecked, setProcessUnchecked] = useState(false);
   const [hookSetupRequest,setHookSetupRequest]=useState<Readonly<{sessionId:string}>>();
   const [pendingHookSetup,setPendingHookSetup]=useState<Readonly<{sessionId:string}>>();
   useEffect(()=>{if(settingsActive && settingsTarget && pendingHookSetup?.sessionId===sessionId){setHookSetupRequest(pendingHookSetup);setPendingHookSetup(undefined);}},[settingsActive,settingsTarget,pendingHookSetup,sessionId]);
@@ -171,7 +172,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     try {
       const value = await invoke<unknown>('agent_snapshot', { sessionId });
       const rows = parseReports(value);
-      if (visibility.current && access.current() && selectedSource.current===source && current === request.current) { onCompanionReady?.(source);noteCompanionUpdate(parseCompanionUpdate(value),source);setSessions(rows); setLoaded(true); setLoadedSessionId(sessionId); setError(''); updateArchive(previous=>reconcileArchive(previous,rows)); }
+      if (visibility.current && access.current() && selectedSource.current===source && current === request.current) { onCompanionReady?.(source);noteCompanionUpdate(parseCompanionUpdate(value),source);setSessions(rows); setProcessUnchecked(processCheckMissing(value,rows)); setLoaded(true); setLoadedSessionId(sessionId); setError(''); updateArchive(previous=>reconcileArchive(previous,rows)); }
     } catch (e) {
       if (visibility.current && selectedSource.current===source && current === request.current) setError(captureUiError(e));
     } finally {
@@ -266,6 +267,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     <KeepAwakeControl sessionId={sessionId} visible={panelVisible} settingsTarget={settingsTarget ?? null} settingsActive={settingsActive} />
     {settingsTarget && createPortal(configuration,settingsTarget)}
     {showHerdr && <HerdrAgentsPanel sessionId={sessionId} herdrSession={herdrSession} visible={panelVisible} reports={reportSource} />}
+    {ready && !error && processUnchecked && <p className="agent-note">{t('agentsProcessCheckMissing')}</p>}
     <div className="agent-discovery">
       <StateFilter filter={filter} onChange={setFilter} count={ready && !error ? state=>state==='all'?matching.length:matching.filter(row=>row.state===state).length : undefined}/>
       {ready && !error && <p className="agent-result-count" role="status">{t('agentsResultCount',{shown:formatNumber(visible.length),total:formatNumber(activeReports.length)})}</p>}

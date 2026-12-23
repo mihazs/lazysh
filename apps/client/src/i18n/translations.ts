@@ -2180,6 +2180,7 @@ const translations = {
   agentsEmptyHint: ["O companion está conectado. Inicie um agente com hooks de ciclo de vida para ver sua atividade aqui.", "El companion está conectado. Inicia un agente con hooks de ciclo de vida para ver su actividad aquí."],
   agentsReported: ["Informado em {{time}}", "Comunicado el {{time}}"],
   agentsLiveProcess: ["Processo ativo", "Proceso activo"],
+  agentsProcessCheckMissing: ["Este host não consegue verificar quais processos de agentes estão em execução, então nenhum relatório é marcado como “Processo ativo”.", "Este host no puede comprobar qué procesos de agentes se están ejecutando, así que ningún informe se marca como “Proceso activo”."],
   agentsUnsupportedSnapshot: ["Snapshot de agentes incompatível. Atualize o companion do servidor.", "Snapshot de agentes no compatible. Actualiza el companion del servidor."],
   agentsInvalidSession: ["Sessão de agente inválida.", "Sesión de agente no válida."],
   approvalsTitle: ["Aprovações pendentes", "Aprobaciones pendientes"],

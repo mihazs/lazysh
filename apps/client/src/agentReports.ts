@@ -75,6 +75,12 @@ export function parseSnapshot(value: unknown): AgentSession[] {
   });
 }
 
+/** The host said it cannot look for agent processes, and no row carries a verified one. A companion that says nothing is not reported. */
+export function processCheckMissing(value: unknown, rows: readonly AgentSession[]): boolean {
+  const status = (value as {liveAgents?: {status?: unknown}} | null)?.liveAgents?.status;
+  return (status === 'unsupported' || status === 'unavailable') && rows.length > 0 && !rows.some(row => row.liveProcess);
+}
+
 /** A board's snapshot: valid rows with one row per agent session. */
 export function parseReports(value: unknown): AgentSession[] {
   const rows = parseSnapshot(value);

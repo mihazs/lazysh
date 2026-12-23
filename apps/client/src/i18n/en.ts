@@ -2186,6 +2186,7 @@ export const english = {
   agentsEmptyHint: "The companion is connected. Start an agent with lifecycle hooks to see its activity here.",
   agentsReported: "Reported {{time}}",
   agentsLiveProcess: "Live process",
+  agentsProcessCheckMissing: "This host can’t check which agent processes are running, so no report is marked “Live process”.",
   agentsUnsupportedSnapshot: "Unsupported agent snapshot. Update the host companion.",
   agentsInvalidSession: "Invalid agent session.",
   approvalsTitle: "Pending approvals",
