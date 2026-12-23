@@ -2972,6 +2972,7 @@ const translations = {
   agentPickerDangerTrustHooks: ["A configuração desta pasta pode carregar hooks, servidores MCP ou permissões pré-aprovadas que executam comandos ou permitem ações sem perguntar. Será escolhido:", "La configuración de esta carpeta puede cargar hooks, servidores MCP o permisos preaprobados que ejecutan comandos o permiten acciones sin preguntar. Se elegirá:"],
   agentPickerDangerDangerous: ["Isto remove uma proteção: o agente age sem perguntar antes. Será escolhido:", "Esto quita una protección: el agente actúa sin preguntar antes. Se elegirá:"],
   agentPickerDangerCaution: ["Isto muda o que o agente pode fazer ou carregar. Será escolhido:", "Esto cambia lo que el agente puede hacer o cargar. Se elegirá:"],
+  agentPickerAlwaysInTerminal: ["Permitir sempre não pode ser escolhido aqui.", "Permitir siempre no se puede elegir aquí."],
   agentPickerInstallNote: ["Atualizar instala uma nova versão do agente. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente. No se instala nada hasta que confirmes."],
   agentPickerInstallTitle: ["Confirme uma atualização", "Confirma una actualización"],
   agentPickerInstall: ["Isto instala uma nova versão do agente. Será escolhido:", "Esto instala una nueva versión del agente. Se elegirá:"],

@@ -8,7 +8,7 @@ import {codexAsyncNavigation, codexAsyncTextPlaceholder, codexEditedOtherValue, 
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
-import {publishDialogOpen, useComposerControl, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
+import {publishDialogOpen, useComposerControl, useDockedCard, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
 import {t} from './i18n/core';
 import ClaudeRewindDock from './ClaudeRewindDock';
 import {rule as claudeRule} from './agentDialogLift';
@@ -133,6 +133,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
   // records do not have it yet, or are not read) is still shown here, as drawn, without guessing its keys.
   const questionCard = useQuestionCard(sessionId);
+  // OpenCode's background service, when the host runs it, answers the same permission prompt from its own card.
+  const servicePermission = useDockedCard(sessionId, 'opencode-permission');
   const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!blockingScreen || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
   const blockingAnswerer=useBlockingQuestionAnswerer(sessionId);
@@ -623,7 +625,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const confirm = confirmation?.signature === signature ? confirmation?.index : undefined;
   useEffect(() => setConfirmation(undefined), [signature]);
   // An option that keeps a permission rule, installs a new version, or that the model rates caution or dangerous, is never one tap: it first shows what it keeps or causes.
-  const choose = (index: number) => {if(freshUpdate){if(dialog?.options[index]?.label==='Skip')void answer();return;}if(dialog?.memory?.focus==='files'){void focusMemory(index);return;}const picked = dialog?.options[index]; if (picked?.remember || picked?.installs || picked?.danger) {if (signature) setConfirmation({signature, index});} else {setConfirmation(undefined); void answer(index);}};
+  const choose = (index: number) => {if(dialog?.options[index]?.unavailable)return;if(freshUpdate){if(dialog?.options[index]?.label==='Skip')void answer();return;}if(dialog?.memory?.focus==='files'){void focusMemory(index);return;}const picked = dialog?.options[index]; if (picked?.remember || picked?.installs || picked?.danger) {if (signature) setConfirmation({signature, index});} else {setConfirmation(undefined); void answer(index);}};
   const update = dialog?.id === 'update';
   const order = dialog?.options.map((_, index) => index) ?? [];
   if (update && dialog) {
@@ -704,16 +706,17 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !available, onClick: () => void navigateClaudeSettings()}, ...reconnect],
     }}/>;
   }
+  if (dialog?.id === 'permission' && servicePermission) return null;
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.statusTabs ? t('agentCodexStatus') : dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : dialog.statusTabs ? 'agentCodexStatus' : 'agentPickerTitle'), body: dialog.statusTabs ? undefined : dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: dialog.memory?.clipped&&!dialog.toggle?dialog.memory.files.map(file=>({...file})): [
-      ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.statusTabs ? t(statusTabLabels[index]) : dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : option.label, detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || (freshUpdate && option.label!=='Skip') || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
+      ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.statusTabs ? t(statusTabLabels[index]) : dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : option.label, detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!option.unavailable || (freshUpdate && option.label!=='Skip') || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
       ...dialog.memory?.focus==='toggle'?dialog.memory.files.map(file=>({...file})):[],
     ],
     note:dialog.memory?.clipped?t('agentPickerMemoryClipped'):dialog.memory&&!control?.memoryFocus?t('agentPickerMemoryFocusUnavailable'):undefined,
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
-    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more && !dialog.listScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
+    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.options.some(option => option.unavailable) ? [t('agentPickerAlwaysInTerminal')] : [], ...dialog.more && !dialog.listScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: dialog.statusTabs ? <pre className="agent-dialog-screen">{dialog.body.join('\n')}</pre> : confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>

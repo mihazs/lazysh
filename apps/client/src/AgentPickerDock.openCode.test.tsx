@@ -2,7 +2,7 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import AgentPickerDock, {type ScreenSource} from './AgentPickerDock';
-import {publishComposerControl} from './agentDialogAnswer';
+import {publishComposerControl, publishDocked} from './agentDialogAnswer';
 import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 import {t} from './i18n/core';
 import {styledScreen} from './test/openCodeScreens';
@@ -84,4 +84,27 @@ it('keeps the modal read-only in Agent view, and sends nothing, when the backend
   await screen.findByText(t('agentDialogUnrecognized'));
   expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
   expect(answers).toEqual([]);
+});
+
+const mountPermission = () => mount('opencode-2.6.7-permission.ansi', {moved: 'opencode-2.6.7-permission-reject.ansi', closed: 'opencode-2.3.2-idle.ansi'});
+
+it('rejects a permission prompt with Right twice, reads the highlight back, then presses Enter, and never offers Always allow', async () => {
+  await mountPermission();
+  await waitFor(() => expect(option('Reject').disabled).toBe(false));
+  const card = screen.getByRole('region', {name: t('agentPickerTitle')});
+  expect(card.textContent).toContain('$ touch hello.txt');
+  expect(card.textContent).toContain(t('agentPickerAlwaysInTerminal'));
+  expect(option('Always allow').disabled).toBe(true);
+  expect(screen.queryByRole('button', {name: t('agentPickerCancel')})).toBeNull();
+  fireEvent.click(option('Reject'));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: 2, enter: false, across: true}, {kind: 'pick', rows: 0, enter: true}]);
+});
+
+it('leaves a permission prompt to the card of the OpenCode service when that one holds it', async () => {
+  act(() => publishDocked('s', 'opencode-permission', true));
+  await mountPermission();
+  expect(screen.queryByRole('region')).toBeNull();
+  act(() => publishDocked('s', 'opencode-permission', false));
+  expect(screen.getByRole('region', {name: t('agentPickerTitle')})).toBeTruthy();
 });
