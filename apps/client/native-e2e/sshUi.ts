@@ -74,6 +74,16 @@ export async function workspaceToolNames(gui:NativeGui) {
   return names;
 }
 
+/** The notification inbox is a page inside Preferences. */
+export const inboxSelector='[role="dialog"][aria-label="Preferences"] [data-settings-page="inbox"]';
+export async function openInboxSettings(gui:NativeGui) {
+  await workspaceAction(gui,'Preferences');
+  const browser=gui.browser!,preferences=await browser.$('[role="dialog"][aria-label="Preferences"]');await preferences.waitForDisplayed();
+  await (await preferences.$('button[data-settings-target="inbox"]')).click();
+  const inbox=await browser.$(inboxSelector);await inbox.waitForDisplayed();
+  return inbox;
+}
+
 export async function typeText(browser:NonNullable<NativeGui['browser']>,text:string) {
   const action=browser.action('key');
   // keys([...]) holds the entire sequence as a chord; controlled fields need individual presses.
