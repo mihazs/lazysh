@@ -308,7 +308,7 @@ function retain(fixture:ReturnType<typeof ownedSshGui>,server:Pick<SshFixture,'s
 }
 
 /** An owned SSH server whose managed companion path holds `image`, by default the current-source companion (`LAZYSH_TEST_AGENT_BIN`); `tmux` adds a real tmux (the system one, or the binary it names) in the same owned root. */
-export async function ownedCompanionSsh(fixture:ReturnType<typeof ownedSshGui>,image?:Buffer,options:{tmux?:boolean|string}={}) {
+export async function ownedCompanionSsh(fixture:ReturnType<typeof ownedSshGui>,image?:Buffer,options:{tmux?:boolean|string;shellSeconds?:number}={}) {
   if(!image) {
     const source=process.env.LAZYSH_TEST_AGENT_BIN;
     if(!source?.startsWith('/'))throw new Error('An owned current-source companion binary is required');
