@@ -1346,8 +1346,9 @@ conversation binds and the view used to say only "No agent conversation for this
   whose first option names the command it runs (`Update now (runs `npm install -g @openai/codex`)`, a `brew` install names its own command) with **Skip** and **Skip until next version**; Update now is a `caution`, is never preselected
   by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) offers **More themes above** and **More themes below** when the picker shows those directions.
   Browsing moves the highlight to reveal new themes, and a separate choice confirms a theme. The card handles both the side-by-side and narrow diff previews.
-  Native filter input is tracked in #4114. A dialog of Codex that reviews hooks and Claude Code's update
-  prompt were not captured and show the banner when their footer is not one of those above.
+  Native filter input is tracked in #4114. Codex's hook review (`Hooks need review`, recorded with 0.179.0 at 100 and 40 columns) is a list of **Review hooks**, **Trust all and continue** (`dangerous`: it takes a second tap) and
+  **Continue without trusting**, and Esc skips. The hook table that **Review hooks** opens has no native card yet. Claude Code's update
+  prompt was not captured and shows the banner when its footer is not one of those above.
 - **Answering a fresh pane (tmux).** The Agent view binds `tmux_chat` to the pane with a dialog-only source (`{agent, path: '', view: 'dialog', inlineImages: false}`, agent `claude` or `codex`),
   which has no transcript. The host takes only `pick` and `dismiss` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `back`, `next`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
   program the pane runs (`#{pane_current_command}`, `claude` or `codex` for that agent) and captures the pane, and sends nothing (`tmux_chat_screen`, the binding stays) unless the pane still runs that agent and shows the tapped
@@ -1415,6 +1416,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Claude Code 2.1.326 | `/config`, `/permissions`, `/status` | unknown | none | terminal text |
 | Codex 0.174.0 | Sign-in pages | choice `sign-in` / unknown (link) / input (API key, secret) | none | choice yes |
 | Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
+| Codex 0.179.0 | Hooks need review (`enter confirm · esc skip`), 100 and 40 columns | choice `hooks-review` | dangerous on Trust all | yes |
 | Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
 | Codex 0.174.0 and 0.175.0 | `/theme` (Select Syntax Theme, `↑` and `↓` rows, current marker, wide and narrow previews) | choice `theme` | none | yes, including browsing hidden rows |

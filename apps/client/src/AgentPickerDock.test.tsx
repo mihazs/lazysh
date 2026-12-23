@@ -916,6 +916,14 @@ it('focuses Skip first for a Codex update and requires the named install confirm
   await closedByOneEnter();
 });
 
+it.each(['codex-0.179.0-hooks-review', 'codex-0.179.0-hooks-review-narrow'])('asks for a second tap before trusting every new Codex hook (%s)', async name => {
+  mount(onTmux(fixture(name)), {agent: 'Codex', fresh: true});
+  await waitFor(() => expect(option('Trust all and continue').disabled).toBe(false));
+  await act(async () => {fireEvent.click(option('Trust all and continue'));});
+  expect(screen.getByRole('region', {name: t('agentPickerDangerTitle')})).toBeTruthy();
+  expect(keys()).toEqual([]);
+});
+
 it('keeps an unrecognized update choice native and read-only', async () => {
   mount(onTmux(fixture('codex-0.174.0-update').map(row => row.replace('Skip until next version', 'Install another version'))), {agent: 'Codex', fresh: true});
   expect(await screen.findByText(t('agentDialogUnrecognized'))).toBeTruthy();
