@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   voiceProps: vi.fn(),
   hostBrowser: vi.fn(),
   realAgents:false,
+  appleApprovalId:undefined as string|undefined,
   launchReceipt: null as string|null,
   hostLaunchReceipt: null as string|null,
   prepareError: null as string|null,
@@ -116,9 +117,9 @@ vi.mock('../PushSettingsPanel',()=>({default:()=> <div>Native push registration 
 
 vi.mock('../AppleStatusPanel',async()=>{
   const {useState}=await import('react');
-  return {default:(props:{sessionId:string;usage?:unknown;onReview:()=>void})=>{
+  return {default:(props:{sessionId:string;usage?:unknown;onReview:(approvalId?:string)=>void})=>{
     const [sharing,setSharing]=useState(false);mocks.appleProps(props);
-    return <div>Apple controls for {props.sessionId}<button onClick={props.onReview}>Review Apple approval</button><button onClick={()=>setSharing(true)}>Start test Apple sharing</button>{sharing && <p>Apple sharing remains active</p>}</div>;
+    return <div>Apple controls for {props.sessionId}<button onClick={()=>props.onReview(mocks.appleApprovalId)}>Review Apple approval</button><button onClick={()=>setSharing(true)}>Start test Apple sharing</button>{sharing && <p>Apple sharing remains active</p>}</div>;
   }};
 });
 
@@ -146,7 +147,7 @@ export const host: Host = {
 
 beforeEach(() => {
   generationBase+=10;
-  vi.clearAllMocks();mocks.realAgents=false;mocks.accountUsageDisconnected=false;mocks.accountUsageCompanionRequired=false;
+  vi.clearAllMocks();mocks.realAgents=false;mocks.appleApprovalId=undefined;mocks.accountUsageDisconnected=false;mocks.accountUsageCompanionRequired=false;
   mocks.launchReceipt=null;mocks.hostLaunchReceipt=null;mocks.prepareError=null;
   vi.stubGlobal("localStorage", {
     setItem: vi.fn(),

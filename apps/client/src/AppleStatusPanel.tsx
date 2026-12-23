@@ -9,7 +9,7 @@ import { parseApprovals } from './ApprovalPanel';
 import { sampleFreshness, type AppleUsageReport } from './UsagePanel';
 
 type Capability = {liveActivities:boolean; watchPaired:boolean; watchInstalled:boolean; watchReachable:boolean; reason:string};
-type Props = {sessionId:string; usage?:AppleUsageReport|null; onReview?:()=>void};
+type Props = {sessionId:string; usage?:AppleUsageReport|null; onReview?:(approvalId?:string)=>void};
 type ReviewIntent = {subscriptionId:string;sessionId:string;expiresAt:number;approvalId?:string};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -42,14 +42,14 @@ export default function AppleStatusPanel({sessionId, usage=null, onReview}:Props
       const intent=pendingReview.current;
       const now=Math.floor(Date.now()/1000);
       if(!intent || intent.subscriptionId!==active.current || intent.sessionId!==sessionId || intent.expiresAt<=now || intent.expiresAt>now+65) {pendingReview.current=undefined;return;}
-      if(!document.hidden){pendingReview.current=undefined;review.current?.();}
+      if(!document.hidden){pendingReview.current=undefined;review.current?.(intent.approvalId);}
     };
     const unlisten=listen<unknown>('lazysh-apple-review',event=>{
       const value=event.payload as ReviewIntent|null;
       if(!value || typeof value!=='object' || typeof value.subscriptionId!=='string' || !uuid.test(value.subscriptionId)
         || typeof value.sessionId!=='string' || !uuid.test(value.sessionId) || !Number.isSafeInteger(value.expiresAt)
         || (value.approvalId!==undefined && value.approvalId!==null && (typeof value.approvalId!=='string' || !uuid.test(value.approvalId))))return;
-      pendingReview.current={subscriptionId:value.subscriptionId,sessionId:value.sessionId,expiresAt:value.expiresAt};deliverReview();
+      pendingReview.current={subscriptionId:value.subscriptionId,sessionId:value.sessionId,expiresAt:value.expiresAt,approvalId:value.approvalId??undefined};deliverReview();
     });
     document.addEventListener('visibilitychange',deliverReview);
     return ()=>{
