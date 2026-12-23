@@ -3042,6 +3042,7 @@ export const english = {
   agentComposerOpensPicker: "Opens a picker",
   agentComposerKindSkill: "Skill",
   agentComposerKindCommand: "Custom command",
+  agentComposerUndoFilesNote: "OpenCode also restores the files changed since that prompt. /redo brings both back.",
   agentComposerPickerNote: "{{command}} opens a dialog. Send it, then choose in the native dialog card.",
   agentModeBash: "Shell command",
   agentModeMemory: "Memory note",

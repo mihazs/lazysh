@@ -3040,6 +3040,7 @@ const translations = {
   agentComposerOpensPicker: ["Abre um seletor", "Abre un selector"],
   agentComposerKindSkill: ["Skill", "Skill"],
   agentComposerKindCommand: ["Comando personalizado", "Comando personalizado"],
+  agentComposerUndoFilesNote: ["O OpenCode também restaura os arquivos alterados desde esse prompt. /redo traz os dois de volta.", "OpenCode también restaura los archivos cambiados desde ese prompt. /redo recupera ambos."],
   agentComposerPickerNote: ["{{command}} abre um diálogo. Envie-o e escolha no cartão nativo.", "{{command}} abre un diálogo. Envíalo y elige en la tarjeta nativa."],
   agentModeBash: ["Comando de shell", "Comando de shell"],
   agentModeMemory: ["Nota de memória", "Nota de memoria"],

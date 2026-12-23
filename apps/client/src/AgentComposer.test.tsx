@@ -1240,6 +1240,19 @@ function streamReply(digest:string,commit?:()=>Promise<unknown>,generation?:stri
   });
 }
 
+it('offers OpenCode undo, says that it restores files, and sends it with no space after it',async()=>{
+  const target={agent:'opencode' as const,path:'/owned/opencode.db',transcriptSessionId:'ses_undo',report:{sessionId:'ses_undo',agent:'OpenCode',paneId:'%3'}};
+  await bound({conversation:target});
+  type('/un');
+  fireEvent.keyDown(box(),{key:'Enter'});
+  expect(box().value).toBe('/undo');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(screen.getByText(t('agentComposerUndoFilesNote'))).toBeTruthy();
+  fireEvent.keyDown(box(),{key:'Enter'});
+  await waitFor(()=>expect(inputs()).toHaveLength(1));
+  expect((inputs()[0].input as {text:string}).text).toBe('/undo');
+});
+
 it.each(['multiline','single line'])('streams a large %s OpenCode draft from the verified normal conversation editor',async shape=>{
   const rows=dialogScreen('opencode-input-empty-s'),pane=paneScreen(rows);
   const target={agent:'opencode' as const,path:'/owned/opencode.db',transcriptSessionId:'ses_stream',report:{sessionId:'ses_stream',agent:'OpenCode',paneId:'%3'}};

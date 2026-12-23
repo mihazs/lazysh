@@ -1,7 +1,7 @@
 import type {BoundConversation} from './ChatPanel';
 
 /** A command of an agent's own prompt box. `picker` ones open a dialog in the terminal UI, which the Agent view answers when `liftDialog` can read it and leaves to the terminal otherwise. */
-export type SlashCommand = Readonly<{name: string; picker?: true; kind?: 'skill' | 'command'}>;
+export type SlashCommand = Readonly<{name: string; picker?: true; /** Sent without the space after it: the agent reads `/name ` as a prompt for the model. */ bare?: true; kind?: 'skill' | 'command'}>;
 type Agent = BoundConversation['agent'];
 
 /** From each agent's public command reference; the agent's own `/help` stays the authority, so this lists the common
@@ -17,8 +17,8 @@ export const slashCommands: Record<Agent, readonly SlashCommand[]> = {
     {name: 'compact'}, {name: 'diff'}, {name: 'init'}, {name: 'new'}, {name: 'review'}, {name: 'status', picker: true},
     {name: 'model', picker: true}, {name: 'approvals', picker: true}, {name: 'resume', picker: true}, {name: 'mcp'}, {name: 'mention', picker: true},
   ],
-  // No command is offered that nothing here could verify; a prompt that starts with / is sent as typed.
-  opencode: [],
+  // Only what a real session showed (2.6.7): `/undo` and `/redo` with a space after them go to the model as a prompt.
+  opencode: [{name: 'undo', bare: true}, {name: 'redo', bare: true}],
   'grok-acp': [],
   gemini: [
     {name: 'about'}, {name: 'clear'}, {name: 'compress'}, {name: 'copy'}, {name: 'help'}, {name: 'init'}, {name: 'mcp'}, {name: 'plan'},
@@ -45,7 +45,7 @@ export function matchSlash(agent: Agent, draft: string, extra: readonly SlashCom
   return items.length ? items : undefined;
 }
 
-export const slashText = (command: SlashCommand) => `/${command.name} `;
+export const slashText = (command: SlashCommand) => `/${command.name}${command.bare ? '' : ' '}`;
 
 /** The first character that switches the prompt box into another mode in the agent's own UI. */
 export type PromptMode = 'bash' | 'memory';
