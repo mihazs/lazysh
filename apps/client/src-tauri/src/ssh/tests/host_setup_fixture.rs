@@ -34,7 +34,7 @@ fn files(directory: &Path) -> BTreeMap<&'static str, Option<Vec<u8>>> {
         .map(|name| (name, fs::read(directory.join(name)).ok()))
         .collect()
 }
-/// `settings.json` as the agent reads it: setup may reformat it, never change its other keys.
+/// `settings.json` as the agent reads it.
 fn settings(files: &BTreeMap<&'static str, Option<Vec<u8>>>) -> Value {
     serde_json::from_slice(files[".claude/settings.json"].as_ref().unwrap()).unwrap()
 }
@@ -174,7 +174,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         json!({"shim": true, "hooks": ["claude"]})
     );
 
-    // Removal gives every file back: startup files byte for byte, the profile with its own keys, nothing left over.
+    // Removal gives every file back byte for byte, the profile included.
     let removed: Value = serde_json::from_str(
         &crate::companion::exec(&session, "lazysh-agent uninstall --json".into(), &lease)
             .await
@@ -182,27 +182,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     )
     .unwrap();
     assert_eq!(removed["complete"], true, "{removed}");
-    let after = files(directory);
-    for name in FILES
-        .into_iter()
-        .filter(|name| *name != ".claude/settings.json")
-    {
-        assert_eq!(after[name], fresh[name], "{name}");
-    }
-    // The hook installer leaves its event keys behind, empty: the agent's own settings and no command of ours remain.
-    let mut left = settings(&after);
-    let events = left.as_object_mut().unwrap().remove("hooks").unwrap();
-    assert!(
-        events
-            .as_object()
-            .unwrap()
-            .values()
-            .all(|handlers| handlers == &json!([])),
-        "{events}"
-    );
-    assert_eq!(left, settings(&fresh));
-    let profile = String::from_utf8_lossy(after[".claude/settings.json"].as_ref().unwrap());
-    assert!(!profile.contains("lazysh"), "{profile}");
+    assert_eq!(files(directory), fresh);
     let resolved = shell("command -v xdg-open").await;
     assert!(
         !resolved.contains(directory.to_str().unwrap()),

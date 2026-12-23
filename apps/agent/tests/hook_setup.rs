@@ -50,6 +50,7 @@ fn owned(command: &str) -> Entry {
         event: "Stop".into(),
         group: json!({"hooks":[{"type":"command","command":command,"timeout":3}]}),
         created_event: false,
+        created_hooks: false,
     }
 }
 #[cfg(unix)]
@@ -849,6 +850,23 @@ fn claude_install_update_remove_restores_absent_events_and_preserves_foreign_one
     );
     assert_eq!(fixture.apply_current(Action::Remove).status, "removed");
     assert_eq!(fs::read_to_string(fixture.provider()).unwrap(), foreign);
+}
+
+#[test]
+fn claude_removal_drops_the_hooks_object_it_added() {
+    use files::Action;
+    use std::fs;
+
+    let mut fixture = ProfileFixture::new(record::Agent::Claude);
+    let original = "{\"model\":\"keep\"}\n";
+    fs::write(fixture.provider(), original).unwrap();
+    assert_eq!(fixture.apply_current(Action::Install).status, "configured");
+    let updated = fixture._root.path().join("updated companion");
+    copy_fixture_companion(&updated);
+    fixture.companion = updated;
+    assert_eq!(fixture.apply_current(Action::Install).status, "configured");
+    assert_eq!(fixture.apply_current(Action::Remove).status, "removed");
+    assert_eq!(fs::read_to_string(fixture.provider()).unwrap(), original);
 }
 
 #[test]

@@ -1572,7 +1572,7 @@ Tracking: [#3944](https://github.com/mihazs/lazysh/issues/3944). The case `ssh::
 - **A link reaches the app.** `xdg-open https://...` run in that shell arrives as an `open` event of `browser-watch`.
 - **A hook event arrives.** The command `setup` wrote into the profile reports a session that appears on the board, bound to the managed companion's path.
 - **Re-running changes nothing.** A second consent and a repair leave every startup file and the profile byte for byte as they were.
-- **Removal gives the host back.** `uninstall` returns every shell startup file byte for byte and deletes the ones `setup` created. The profile keeps its own settings and none of ours, but the hook installer leaves its event keys behind as empty lists, so the file is equal, not identical.
+- **Removal gives the host back.** `uninstall` returns every shell startup file byte for byte and deletes the ones `setup` created. The Claude profile returns byte for byte too: the hook installer removes the event lists and the `hooks` object it added.
 
 Limits: Linux only (the same owned sshd and hook fixture as the agent board), no real device and no Windows host; the app-side card and the remove button are not driven here, because the case calls the same closed commands they use.
 
