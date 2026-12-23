@@ -27,6 +27,11 @@ export const modelAgent = (agent: BoundConversation['agent']) => agent === 'grok
 const reportedModelAgents: Record<string, string> = {Antigravity: 'antigravity'};
 export const reportedModelAgent = (agent: string) => Object.hasOwn(reportedModelAgents, agent) ? reportedModelAgents[agent] : undefined;
 
+/** Agents the view cannot switch a model for, by the name their hooks or process report uses (Cline only names its configured one).
+ * Their badge is read-only with the host's reason; the host needs no pane or session id to give it. */
+const fixedModelAgents: Record<string, string> = {'Cline CLI': 'cline', 'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi', Droid: 'droid', 'Cursor CLI': 'cursor', Amp: 'amp', Pi: 'pi'};
+export const fixedModelAgent = (agent: string) => Object.hasOwn(fixedModelAgents, agent) ? fixedModelAgents[agent] : undefined;
+
 /** Agents whose model list exists only on their own screen: the host opens their `/model` dialog to read it, so the list is asked
  * for when the person opens the picker, never while they merely look at the session. */
 export const listsOnOpen = (agent: string) => agent === 'gemini';

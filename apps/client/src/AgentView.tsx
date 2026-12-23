@@ -28,7 +28,7 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishBlockingQuestionGuard, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
-import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
+import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
@@ -455,10 +455,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : proof?.kind === 'zellij' ? {paneId: `zellij:${proof.session}:${proof.pane}`, agentSessionId: row?.sessionId}
     : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.path}
     : undefined;
-  // Cline has no conversation to read, so its pane is named by the hook report.
-  const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
-  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
-    target: shown && fresh && !childOpen && modelKind && modelPane ? {sessionId, agent: modelKind, ...modelPane} : undefined});
+  // An agent with no way to switch needs no pane: its badge only asks the host for the reason (and Cline for its configured model).
+  const fixedKind = !kept && row ? fixedModelAgent(row.agent) : undefined;
+  const modelKind = kept ? modelAgent(kept.agent) : fixedKind;
+  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : row?.model} : {model: info?.model, effort: info?.effort}, invoke,
+    target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = !startup && !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
@@ -681,7 +682,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {rechecking && <p role="status">{t('agentViewRecheckingDraft')}</p>}
     {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && !freshConversation && <div className="agent-view-fallback">
       {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
-      {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
+      {fixedKind && row && <div className="agent-view-model"><AgentModelChip session={{model: records ? info?.model : row.model}} picker={modelPicker} agent={row.agent.replace(/ CLI$/, '')}/></div>}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       {shown && access.current() && binding.kind==='partial' && binding.row.agent==='Antigravity' && validAbsolutePath(binding.row.project) && <AgentAntigravity key={JSON.stringify([sessionId,binding.row.sessionId,binding.row.paneId,binding.row.project])} hostSession={sessionId} cwd={binding.row.project} owner={JSON.stringify([binding.row.sessionId,binding.row.paneId])} access={access} invoke={invoke}/>}
       {binding.kind === 'none' && <div className="button-row">{launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}</div>}

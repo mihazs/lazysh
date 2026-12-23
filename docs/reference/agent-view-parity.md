@@ -177,6 +177,8 @@ remaining parity work: a row turns into mapped elements, issue by issue, and an 
 | Copilot CLI | Records-only read | Fallback line in the records view for a non-ephemeral record of a type that is neither mapped nor bookkeeping (`session.*` except `session.error`, `session.warning` and `session.info`, `hook.*`, `subagent.*`, `system.*`, `skill.*`, `assistant.turn_*`, `assistant.usage`, `assistant.intent`, `tool.*`): the label is the type alone and `data` stays private. The bookkeeping list is from Copilot's documented event names, not measured against a real session. |
 | Kimi, Droid, Cursor, Amp, Pi and the rest | Records-only reads | Not covered by a conversation view; the records view lists what the reader keeps. Gap. |
 
+Model and effort: Cline, Copilot CLI, Kimi, Droid, Cursor, Amp and Pi show a read-only badge with the reason and offer no switch, because no run of these agents has been observed for a change ([#2240](https://github.com/mihazs/lazysh/issues/2240)).
+
 ### Records-only adapters
 
 The agents that have no conversation view here show one of two things for a pane that reports a session, and neither has a composer. GitHub Copilot CLI,

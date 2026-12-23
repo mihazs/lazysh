@@ -659,11 +659,12 @@ it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose reco
 describe('Cline pane (state only)',()=>{
   const configured={schemaVersion:1,agent:'cline',source:'clineProviderSettings',current:{model:'anthropic/claude-sonnet-4.5',effort:'high'},models:[],
     capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'providerSettings',readOnly:'agent_cannot_switch'},actions:{listModels:false,setModel:false,setEffort:false}};
-  const mount=()=>{host('codex',[row('Cline','%3','done')],'missing',[[]]);render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);};
+  const mount=()=>{host('codex',[row('Cline CLI','%3','done')],'missing',[[]]);render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);};
 
   it('shows the configured model and effort on the badge as configured, with the specific reason it cannot be changed',async()=>{
     modelHost=()=>configured;mount();await advance(0);
-    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'cline',paneId:'%3',server:'tmux:work',agentSessionId:'Cline-session'}]);
+    // The host's Cline session ids hold a colon that the model commands refuse, so no pane or session is named.
+    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'cline'}]);
     const chip=screen.getByRole('button',{name:"Model anthropic/claude-sonnet-4.5, effort high. Cline can't change model from here."});
     expect(chip.getAttribute('title')).toBe("Set in Cline's settings; the running session may use another.");
     fireEvent.click(chip);
@@ -676,6 +677,18 @@ describe('Cline pane (state only)',()=>{
     modelHost=()=>({...configured,current:undefined,reason:'ProviderSettingsMissing'});mount();await advance(0);
     expect(screen.getByRole('button',{name:/Cline can't change model from here\./}).textContent).toContain('—');
   });
+});
+
+it.each([['GitHub Copilot CLI','copilot','GitHub Copilot'],['Kimi CLI','kimi','Kimi'],['Kimi Code','kimi','Kimi Code'],['Droid','droid','Droid'],['Cursor CLI','cursor','Cursor'],['Amp','amp','Amp'],['Pi','pi','Pi']])(
+  'shows %s a read-only model badge with the reason it cannot be changed',async(agent,kind,name)=>{
+  modelHost=()=>({schemaVersion:1,agent:kind,models:[],capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'none',readOnly:'agent_cannot_switch'},actions:{listModels:false,setModel:false,setEffort:false}});
+  host('codex',[row(agent,'%3','done')],'missing',[[]]);
+  render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button',{name:new RegExp(`${name} can't change model from here\\.`)}));
+  expect(screen.getByText(`${name} can't change model from here.`,{selector:'.agent-model-chip-note'})).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:kind}]);
 });
 
 const kimiCodeRecords={...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}};
@@ -733,6 +746,7 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
     await mount([reported()],records.discovery,[{...page,session:{mode:'auto',model:'testkit'}},{...page,nextOffset:page.nextOffset+10,messages:[],session:{mode:'yolo'}},{...page,nextOffset:page.nextOffset+20,messages:[]}]);
     expect(screen.getByTitle('Mode').textContent).toBe('Auto');
     expect(screen.getByTitle('Model').textContent).toBe('testkit');
+    expect(screen.getByRole('button',{name:/^Model testkit\./})).toBeTruthy();
     await advance(5000);
     expect(screen.getByTitle('Mode').textContent).toBe('yolo');
     // A page that changed no mode keeps the last one.
