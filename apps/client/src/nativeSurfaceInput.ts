@@ -4,14 +4,17 @@
  * this forwards it to the core through the adapter, which keeps the order, and draws the composing text at the cursor, as the
  * desktop editor does for xterm.js' composition. The core is the lease's: a locked app or a replaced renderer is refused there.
  */
-import {mountPreedit} from './nativeInputCapture';
+import {hostKey, mountPreedit, type NativeInputOptions} from './nativeInputCapture';
 import type {NativeTerminalAdapter} from './nativeTerminalAdapter';
-import type {Disposable, TerminalPreferences} from './terminalAdapter';
+import type {Disposable} from './terminalAdapter';
 import {nativeSurface} from './terminalSurfaceAnchor';
+import type {CoreKeyInput} from './terminalPlatformKeys';
 
 /** Pause before asking again after the shell refused (no surface placed yet, app locked). */
 export const RETRY_MS = 500;
 const noop = () => {};
+/** The chords xterm.js lets through to the page, where the app's session shortcuts listen; the program keeps every other one. */
+const reachesPage = ({mods, code}: CoreKeyInput) => !mods.alt && !mods.shift && (mods.meta || (mods.ctrl && /^Digit[129]$/.test(code)));
 let nextTicket = 0;
 
 type FocusCall = {focused: (element: HTMLElement) => void; blurred: (element: HTMLElement) => void};
@@ -46,10 +49,13 @@ export class SurfaceInput implements Disposable {
   private focusRequest = 0;
   private marking = Promise.resolve();
   private readonly pending = new Map<number, () => Promise<void>>();
+  /** Keys whose press the app or the pane took, so their release does not reach the program alone. */
+  private readonly taken = new Set<string>();
+  private applyingKey = false;
 
   constructor(
     private readonly adapter: NativeTerminalAdapter, private readonly session: string, private readonly anchor: HTMLElement,
-    private readonly preferences: () => TerminalPreferences | undefined, private readonly api = nativeSurface,
+    private readonly options: NativeInputOptions, private readonly api = nativeSurface,
   ) {
     this.mounted = mountPreedit(anchor); this.preedit = this.mounted.preedit;
     document.addEventListener('focusin', this.pageField);
@@ -101,6 +107,8 @@ export class SurfaceInput implements Disposable {
   }
 
   afterInput(action: () => Promise<void>) {
+    // Raised by the key being applied: its place is now, behind what the core was just given, not behind the rest of the batch.
+    if (this.applyingKey) { void action().catch(noop); return; }
     if (this.pending.size >= 64) throw new Error('Terminal input queue is full');
     const ticket = nextTicket = nextTicket % 0x7fffffff + 1;
     this.pending.set(ticket, action);
@@ -145,8 +153,29 @@ export class SurfaceInput implements Disposable {
   private apply(event: Exclude<Awaited<ReturnType<typeof nativeSurface.takeInput>>['events'][number], {type: 'barrier'}>) {
     if (event.type === 'text') this.adapter.sendInput(event.text, 'ime');
     else if (event.type === 'paste') this.adapter.paste(event.text);
-    else if (event.type === 'key') this.adapter.sendKey(event);
+    else if (event.type === 'key') this.key(event);
     else this.show(event.text);
+  }
+
+  /**
+   * The keyboard's editor is a native view, so the page never sees a hardware key (#1328). A press is raised here as the DOM would raise it
+   * in xterm.js' editor: the app's captured shortcuts first, then the pane's interceptor (search, the toolbar's armed modifiers), and the
+   * core only for what neither took. Inside an open dialog the app's shortcuts stay off, as they do for the page's own keys.
+   */
+  private key(input: CoreKeyInput) {
+    if (input.release) { if (!this.taken.delete(input.code)) this.adapter.sendKey(input); return; }
+    const {shift, ctrl, alt, meta} = input.mods;
+    const event = new KeyboardEvent('keydown', {key: input.key, code: input.code, shiftKey: shift, ctrlKey: ctrl, altKey: alt, metaKey: meta,
+      repeat: input.repeat, cancelable: true, bubbles: reachesPage(input)});
+    let taken: boolean;
+    this.applyingKey = true;
+    try {
+      (document.activeElement?.closest('[role="dialog"]') ?? this.anchor).dispatchEvent(event);
+      taken = event.defaultPrevented || this.options.intercepts(event) || hostKey(this.adapter, event);
+    } finally { this.applyingKey = false; }
+    if (taken) { this.taken.add(input.code); return; }
+    this.taken.delete(input.code);
+    this.adapter.sendKey(input);
   }
 
   /** On the cursor's cell in the container's coordinates, in the terminal's own font and colours. */
@@ -155,7 +184,7 @@ export class SurfaceInput implements Disposable {
     preedit.textContent = text ?? '';
     preedit.hidden = !text;
     if (!text) return;
-    const {x, y} = this.adapter.cursor(), {cellWidth, cellHeight} = this.adapter.metrics(), preferences = this.preferences();
+    const {x, y} = this.adapter.cursor(), {cellWidth, cellHeight} = this.adapter.metrics(), preferences = this.options.preferences();
     Object.assign(preedit.style, {
       left: `${x * cellWidth}px`, top: `${y * cellHeight}px`, height: `${Math.max(1, cellHeight)}px`, lineHeight: `${Math.max(1, cellHeight)}px`,
       fontFamily: preferences?.fontFamily ?? '', fontSize: preferences ? `${preferences.fontSize}px` : '',
