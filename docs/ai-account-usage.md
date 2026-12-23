@@ -10,7 +10,9 @@ How the pane's agent is found, while the item is on screen:
 
 - **Herdr:** the agent Herdr reports for the focused pane of the attached server (`panes[].focused` of the same snapshot the Agent view reads), every 5 seconds.
 - **tmux:** the newest companion hook report whose `TMUX_PANE` is the attached pane (reports from before the agent's `Session ended` event are ignored), every 5 seconds. This needs a companion that records hook reports; an older companion shows no agent.
-- **Anything else** (a plain shell connection, Zellij, a local terminal): no pane identity exists, so no agent is detected and the default account shows.
+- **Anything else** (a plain shell connection, Zellij): no pane identity exists, so no agent is detected and the default account shows.
+
+A local tmux or Herdr terminal follows its pane the same way, through the companion on this device; without that companion the default account shows.
 
 | Agent (Herdr label or hook-report name) | Account (report entry id) |
 | --- | --- |

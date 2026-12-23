@@ -1655,15 +1655,15 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useEffect(()=>{if(active && activeSessionView!=='terminal')setAgentMounted(ids=>ids.includes(active.id)?ids:[...ids,active.id]);},[active,activeSessionView]);
   // A closed session's id never comes back.
   useEffect(()=>{setAgentMounted(ids=>ids.every(id=>sessions.some(session=>session.id===id))?ids:ids.filter(id=>sessions.some(session=>session.id===id)));},[sessions]);
-  // The status bar's usage item follows the agent in the current pane unless Preferences pin an account or hide it; the pane is read only while the item has a box on screen.
-  const [usageBarShown,setUsageBarShown]=useState(false);
-  const paneAgent=useCurrentPaneAgent(active?.id??null,native&&!active?.local?active?.attached:undefined,usageBarShown&&usageItem==='follow');
-  const accountUsage=useAccountUsage(active?.connected ? active.id : null,usageItem!=='hidden'||view==='usage'||inbox==='usage',usageTarget(usageItem,usageProvider,paneAgent));
   const navigationState=useRef(navigation);navigationState.current=navigation;
   const remoteActive=!!active?.connected && !active.local;
   const localHerdr=!!active?.connected && !!active.local && (active.target??'default')==='default' && localTool(localCapability,'herdr',active.target)===true;
   /** The Agents board, transcripts and usage run through the companion: the host's for a remote session, this device's for a local one that has it. */
   const companionActive=!!active?.connected && (!active.local || localView(localCapability,'agents',active.target));
+  // The status bar's usage item follows the agent in the current pane unless Preferences pin an account or hide it; the pane is read only while the item has a box on screen.
+  const [usageBarShown,setUsageBarShown]=useState(false);
+  const paneAgent=useCurrentPaneAgent(active?.id??null,native&&companionActive?active?.attached:undefined,usageBarShown&&usageItem==='follow');
+  const accountUsage=useAccountUsage(active?.connected ? active.id : null,usageItem!=='hidden'||view==='usage'||inbox==='usage',usageTarget(usageItem,usageProvider,paneAgent));
   /** The inbox follows every connected session that has a companion; one poll serves all sessions of a host key. */
   const inboxSessions=sessions.filter(session=>!session.local || localView(localCapability,'agents',session.target));
   const inboxSessionsRef=useRef(inboxSessions);inboxSessionsRef.current=inboxSessions;
@@ -2565,7 +2565,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const renderHerdrNavigation=(reports?:ReportedSessionSource)=>active && <div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>;
   const usageContent=active?.connected && <div className="usage-view">
     <AccountUsageDetails model={accountUsage} onOpenCompanion={companionActive ? ()=>{setInbox(false);showAgentSetup(active);}:undefined}/>
-    {!active.local && <UsageCollectorPanel key={`collector-${active.id}`} sessionId={active.id} />}
+    {(!active.local || companionActive) && <UsageCollectorPanel key={`collector-${active.id}`} sessionId={active.id} />}
     {companionActive && <UsagePanel key={active.id} sessionId={active.id} onShareAppleUsage={report=>setAppleUsage(previous=>({...previous,[active.id]:report}))} />}
   </div>;
   return (
