@@ -302,7 +302,7 @@ it('browses, labels and attaches rmux sessions on their own server and lists no 
   await waitFor(()=>expect(attach).toHaveBeenCalledWith('rmux work','rmux',undefined));
   expect(screen.getByText('rmux: rmux work', {exact:false})).toBeTruthy();
   expect(screen.getByText('rmux server')).toBeTruthy();
-  expect(screen.getByRole('note').textContent).toContain('Jump To and native Agent messages need an rmux 0.11.0 session attached over SSH or Mosh.');
+  expect(screen.getByRole('note').textContent).toContain('Jump To and native Agent messages need an rmux 0.11.0 session attached over SSH, over Mosh or on this Linux device.');
   expect(invoke).toHaveBeenCalledWith('multiplexer_tree',{sessionId:'ssh1',kind:'rmux'},expect.anything());
   fireEvent.click(screen.getByRole('button',{name:'Select %9'}));
   await waitFor(()=>expect(invoke).toHaveBeenCalledWith('tmux_action',{sessionId:'ssh1',action:{type:'selectPane',target:'%9'},kind:'rmux'},expect.anything()));

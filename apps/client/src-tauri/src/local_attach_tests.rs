@@ -220,7 +220,9 @@ mod real {
             tests::local::{lease, ok, Isolated},
             Cmd, Host,
         },
-        multiplexer::{multiplexer_sessions, MultiplexerKind},
+        multiplexer::{
+            multiplexer_sessions, multiplexer_tree, tmux_action, MultiplexerKind, TmuxAction,
+        },
         zellij::{zellij_action, zellij_tabs, ZellijAction},
     };
     use std::{future::Future, time::Duration};
@@ -463,6 +465,121 @@ mod real {
             .any(|item| item.workspace_id == workspace.workspace_id && item.focused));
         desktop::disconnect(&app.state::<LocalState>(), &id);
         herdr(&["server", "stop"]).await;
+    }
+
+    /// rmux is the one tmux-family multiplexer with a native Windows build. Jump To needs the display client's PID and
+    /// terminal, which a ConPTY does not give, so a jump here is the workspace tree's window selection.
+    #[tokio::test]
+    #[ignore = "requires the pinned rmux on PATH; runs an isolated rmux daemon on a local PTY"]
+    async fn local_rmux_lists_attaches_acts_and_jumps() {
+        let home = Isolated::new();
+        let (app, host) = home.session_on_process_path().await;
+        let server = unique("lazysh-");
+        struct Stop<'a>(&'a Isolated, &'a str);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                let _ = self
+                    .0
+                    .command("rmux")
+                    .args(["-L", self.1, "kill-server"])
+                    .output();
+            }
+        }
+        let _stop = Stop(&home, &server);
+        let name = unique("r");
+        let (id, mut rx, _lease) = attach(
+            &app.state::<LocalState>(),
+            json!({"kind":"rmux","name":name,"tmuxServer":server,"createIfMissing":true}),
+        )
+        .await;
+        attached_screen(&mut rx).await;
+        let tree = || async {
+            let tree = ok(multiplexer_tree(
+                app.state(),
+                app.state(),
+                host.clone(),
+                Some(server.clone()),
+                Some(MultiplexerKind::Rmux),
+                lease(),
+            ))
+            .await;
+            serde_json::to_value(tree).unwrap()
+        };
+        let listed = eventually_async("the attached rmux session was not listed", || async {
+            let tree = tree().await;
+            (tree["sessions"][0]["name"] == name.as_str()).then_some(tree)
+        })
+        .await;
+        assert_eq!(listed["rmuxAvailable"], true, "{listed}");
+        // The attached terminal reports what its own control client can do: the app shows Jump To from this list.
+        let bound = ok(multiplexer_tree(
+            app.state(),
+            app.state(),
+            id.clone(),
+            Some(server.clone()),
+            Some(MultiplexerKind::Rmux),
+            lease(),
+        ))
+        .await;
+        let bound = serde_json::to_value(bound).unwrap();
+        let tool = bound["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["kind"] == "rmux")
+            .unwrap();
+        // Only a Linux local session with the qualified rmux 0.11.0 gets a control client of its own.
+        let missing = if cfg!(target_os = "linux") && tool["version"] == "0.11.0" {
+            json!(["history"])
+        } else {
+            json!(["jump", "confirmedInput"])
+        };
+        assert_eq!(tool["missing"], missing, "{bound}");
+        let act = |action| {
+            ok(tmux_action(
+                app.state(),
+                app.state(),
+                host.clone(),
+                action,
+                Some(server.clone()),
+                Some(MultiplexerKind::Rmux),
+                lease(),
+            ))
+        };
+        act(TmuxAction::CreateWindow {
+            target: listed["sessions"][0]["id"].as_str().unwrap().into(),
+            name: "second".into(),
+            directory: home.path().to_str().unwrap().into(),
+        })
+        .await;
+        let windows = tree().await["sessions"][0]["windows"].clone();
+        assert_eq!(windows[1]["name"], "second", "{windows}");
+        let shown = || {
+            let output = home
+                .command("rmux")
+                .args(["-L", &server, "display-message", "-p", "-t", &name])
+                .arg("#{window_id}")
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        assert_eq!(shown(), windows[0]["id"].as_str().unwrap());
+        let second = windows[1]["id"].as_str().unwrap().to_owned();
+        act(TmuxAction::SelectWindow {
+            target: second.clone(),
+        })
+        .await;
+        assert_eq!(shown(), second);
+        // Closing the terminal detaches; the daemon keeps the session for the next attach.
+        desktop::disconnect(&app.state::<LocalState>(), &id);
+        let (id, mut rx, _lease) = attach(
+            &app.state::<LocalState>(),
+            json!({"kind":"rmux","name":name,"tmuxServer":server}),
+        )
+        .await;
+        attached_screen(&mut rx).await;
+        assert_eq!(shown(), second);
+        desktop::disconnect(&app.state::<LocalState>(), &id);
     }
 
     /// No native Windows tmux exists: it is neither offered nor attached, only reached through a WSL target.
@@ -722,20 +839,28 @@ mod runtime {
     #[tokio::test]
     #[ignore = "requires tmux on PATH; runs an isolated tmux server and a local PTY"]
     async fn real_local_attach_tmux_streams_output_and_navigation_moves_the_displayed_client() {
+        jump_to_moves_the_displayed_client("tmux").await;
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires rmux 0.11.0 on PATH; runs an isolated rmux daemon and local PTY"]
+    async fn rmux_0_11_jump_to_moves_the_displayed_client() {
+        jump_to_moves_the_displayed_client("rmux").await;
+    }
+
+    async fn jump_to_moves_the_displayed_client(mux: &str) {
         let home = Isolated::new();
         let state = home.state();
         let server = unique("lazysh-");
-        let tmux = |args: &[&str]| text(home.command("tmux").args(["-L", &server]).args(args));
+        let run = |args: &[&str]| text(home.command(mux).args(["-L", &server]).args(args));
         // Spaces and quotes stay one literal name through argv.
         let first = "al pha's \"q\"";
-        tmux(&["new-session", "-d", "-x", "80", "-y", "24", "-s", first]);
-        tmux(&["new-session", "-d", "-x", "80", "-y", "24", "-s", "beta"]);
-        let (id, mut rx, lease) = attach(
-            &state,
-            json!({"kind":"tmux","name":first,"tmuxServer":server}),
-        )
-        .await;
-        // tmux switches to the alternate screen once the client is attached.
+        run(&["new-session", "-d", "-x", "80", "-y", "24", "-s", first]);
+        run(&["new-session", "-d", "-x", "80", "-y", "24", "-s", "beta"]);
+        let (id, mut rx, lease) =
+            attach(&state, json!({"kind":mux,"name":first,"tmuxServer":server})).await;
+        // The multiplexer switches to the alternate screen once the client is attached.
         until(&mut rx, "\u{1b}[?1049h").await;
         let app = tempfile::tempdir().unwrap();
         let app = AppState::new(app.path().into()).unwrap();
@@ -752,7 +877,14 @@ mod runtime {
                 .to_owned(),
         );
         let tty = desktop::display_identity(&state, &id).unwrap().tty;
-        let displayed = || tmux(&["display-message", "-p", "-c", &tty, "#{session_name}"]);
+        // rmux ignores `display-message -c` for session formats, so the client list is read.
+        let displayed = || {
+            let clients = run(&["list-clients", "-F", "#{client_tty}|#{session_name}"]);
+            let row = clients
+                .lines()
+                .find_map(|row| row.strip_prefix(&format!("{tty}|")));
+            row.expect("the displayed client is listed").to_owned()
+        };
         assert_eq!(displayed(), first);
         let after = snapshot(Some(Target::new(
             before["generation"].as_str().unwrap().to_owned(),
@@ -769,32 +901,42 @@ mod runtime {
         // The displayed client, not the control client, moved: checked on the same server.
         assert_eq!(displayed(), "beta");
         desktop::disconnect(&state, &id);
-        home.stop_tmux(&server);
+        home.quiet(mux, &["-L", &server, "kill-server"]);
     }
 
     #[tokio::test]
     #[ignore = "requires tmux on PATH; runs an isolated tmux server and a local PTY"]
     async fn real_local_tmux_chat_targets_only_the_attached_pane() {
+        chat_targets_only_the_attached_pane("tmux").await;
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires rmux 0.11.0 on PATH; runs isolated rmux daemons and a local PTY"]
+    async fn rmux_0_11_chat_targets_only_the_attached_pane() {
+        chat_targets_only_the_attached_pane("rmux").await;
+    }
+
+    async fn chat_targets_only_the_attached_pane(mux: &str) {
         let home = Isolated::new();
         let state = home.state();
         let server = unique("lazysh-chat-");
         let other = unique("lazysh-other-");
         let output = home.temp.path().join("received");
         let untouched = home.temp.path().join("other");
+        // rmux confirms input only to a pane that runs the recorded agent's program, so the receiver carries its name.
+        let receiver = home.temp.path().join("claude");
+        std::fs::copy("/bin/cat", &receiver).unwrap();
         for (name, path) in [(&server, &output), (&other, &untouched)] {
             let command = format!(
-                "stty raw -echo; exec cat > {}",
+                "stty raw -echo; exec {} > {}",
+                crate::ssh::quote(receiver.to_str().unwrap()),
                 crate::ssh::quote(path.to_str().unwrap())
             );
-            text(home.command("tmux").args([
-                "-L",
-                name,
-                "new-session",
-                "-d",
-                "-s",
-                "work",
-                &command,
-            ]));
+            text(
+                home.command(mux)
+                    .args(["-L", name, "new-session", "-d", "-s", "work", &command]),
+            );
         }
         eventually("both owned receivers start", || {
             (output.exists() && untouched.exists()).then_some(())
@@ -802,7 +944,7 @@ mod runtime {
         .await;
         let (id, mut rx, lease) = attach(
             &state,
-            json!({"kind":"tmux","name":"work","tmuxServer":server}),
+            json!({"kind":mux,"name":"work","tmuxServer":server}),
         )
         .await;
         until(&mut rx, "\u{1b}[?1049h").await;
@@ -813,7 +955,7 @@ mod runtime {
         };
         let snapshot =
             serde_json::to_value(call(json!({"kind":"snapshot"})).await.unwrap()).unwrap();
-        let other_pane = text(home.command("tmux").args([
+        let other_pane = text(home.command(mux).args([
             "-L",
             &other,
             "display-message",
@@ -841,7 +983,7 @@ mod runtime {
         assert!(std::fs::read(&untouched).unwrap().is_empty());
         // Two servers with one label-free pane id are told apart by the live process, not by the label.
         let live = |name: &str| {
-            let row = text(home.command("tmux").args([
+            let row = text(home.command(mux).args([
                 "-L",
                 name,
                 "display-message",
@@ -860,7 +1002,7 @@ mod runtime {
         assert!(bound.is_some());
         assert_eq!(bound, live(&server));
         assert_ne!(bound, live(&other));
-        let row = |instance: &Option<String>| json!({"sessionId":"s","paneId":snapshot["destination"]["paneId"],"paneServer":"tmux:default","paneServerInstance":instance});
+        let row = |instance: &Option<String>| json!({"sessionId":"s","paneId":snapshot["destination"]["paneId"],"paneServer":format!("{mux}:default"),"paneServerInstance":instance});
         let mut reports = json!({"sessions":[row(&bound), row(&live(&other))]});
         crate::tmux_jump::chat::retain_attached_server(&mut reports, &id, &lease, &app, &state)
             .await
@@ -868,8 +1010,8 @@ mod runtime {
         assert_eq!(reports["sessions"], json!([row(&bound)]));
         desktop::disconnect(&state, &id);
         assert!(call(json!({"kind":"snapshot"})).await.is_err());
-        home.stop_tmux(&server);
-        home.stop_tmux(&other);
+        home.quiet(mux, &["-L", &server, "kill-server"]);
+        home.quiet(mux, &["-L", &other, "kill-server"]);
     }
 
     #[tokio::test]
