@@ -46,6 +46,14 @@ export function givenAnswers(text: string | undefined, questions: readonly Quest
   return undefined;
 }
 
+/** Claude Code's notes to its agent for a question that got no answer, in the person's words. */
+function unanswered(text: string) {
+  if (text.startsWith('No response after ')) return t('agentQuestionTimedOut');
+  if (!text.startsWith("The user doesn't want to proceed with this tool use.")) return;
+  const said = /To tell you how to proceed, the user said:\n([\s\S]*?)(?:\n\nNote:|$)/.exec(text)?.[1].trim();
+  return said ? `${t('agentQuestionDeclined')} ${said.slice(0, 500)}` : t('agentQuestionDeclined');
+}
+
 /** What the agent recorded for the question: each answer, with typed ones marked, or the result text as it is. */
 export function QuestionReceipt({questions, result, input, pending}: {questions: readonly Question[]; result?: string; input?: string; pending?: 'submitted'|'live'}) {
   if(pending)return <div className="chat-question-receipt"><p>{questions.map(title).join(' · ')}</p><p role="status">{t(pending==='submitted'?'agentQuestionReceiptPending':'agentQuestionWaitingLive')}</p></div>;
@@ -55,7 +63,8 @@ export function QuestionReceipt({questions, result, input, pending}: {questions:
     const typed = !entry.answer.split(', ').every(answer => labels.includes(answer));
     return <li key={index}><span>{title(questions[index])}</span> <strong>{entry.answer}</strong>{typed && <small> · {t('agentQuestionYours')}</small>}</li>;
   })}</ul>;
-  return <p className="chat-question-receipt">{result?.trim() ? result.trim().slice(0, 500) : t('chatQuestionAnswered')}</p>;
+  const text = result?.trim();
+  return <p className="chat-question-receipt">{text ? unanswered(text) ?? text.slice(0, 500) : t('chatQuestionAnswered')}</p>;
 }
 
 export function QuestionDockPrompt({questions,dock}: {questions:readonly Question[];dock?:string}) {
