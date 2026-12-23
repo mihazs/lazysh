@@ -2194,7 +2194,10 @@ impl Binding {
         } else {
             EXCLUSIVE
         };
-        let permit = if matches!(&action, Action::Input { input, .. } if input.prompt_stage()
+        // A refused release would leave the binding held, and every later preparation busy.
+        let release = matches!(&action, Action::Release { .. });
+        let permit = if release
+            || matches!(&action, Action::Input { input, .. } if input.prompt_stage()
             || matches!(input, Input::DiscardRejectedCodex { .. }))
             || matches!(&action, Action::ObserveRejectedCodex { .. })
         {
@@ -2203,7 +2206,7 @@ impl Binding {
             tokio::select! { biased;
                 _ = lease.cancelled() => return Err(Fault::Stale.error()),
                 _ = cancel.changed() => return Err(Fault::Unavailable.error()),
-                result = self.reserve_waiting(kind, DEADLINE, |owner| owner == OBSERVING_FRESH) => result?,
+                result = self.reserve_waiting(kind, DEADLINE, |owner| release || owner == OBSERVING_FRESH) => result?,
             }
         } else {
             self.reserve(kind).map_err(|_| Fault::Busy.error())?
