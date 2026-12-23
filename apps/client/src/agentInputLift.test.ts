@@ -199,3 +199,29 @@ it('takes only OpenCode’s recorded empty normal Build editor, never a home or 
     expect(emptyAgentPromptSeen(fakeTerminal(onTmux(changed)).terminal,'OpenCode')).toBeUndefined();
   }
 });
+
+describe('Gemini CLI input box', () => {
+  const rows = (name: string) => dialogScreen(`gemini-0.72.0-input-${name}`);
+  const gemini = (name: string, cursor?: {x: number; y: number}) => liftInputBox('Gemini CLI', rows(name), cursor);
+  const wrapped = 'and now a much longer line of typed text that will certainly wrap around the pane width of one hundred columns wide okay and a-very-long-unbroken-word';
+
+  it('reads typed, multi-line, wrapped, recalled and YOLO mode text, with the caret from the cursor', () => {
+    expect(gemini('typed')).toEqual({kind: 'text', text: 'hello wor'});
+    expect(gemini('caret', {x: 9, y: 3})).toEqual({kind: 'text', text: 'hello wor', caret: 6});
+    expect(gemini('multiline')).toEqual({kind: 'text', text: 'first line\nsecond line\n\n  indented after a blank'});
+    expect(gemini('wrapped')).toEqual({kind: 'text', text: wrapped});
+    expect(gemini('narrow')).toEqual({kind: 'text', text: 'a narrow pane draft that wraps over two rows of the box'});
+    expect(gemini('recalled')).toEqual({kind: 'text', text: 'say hello'});
+    expect(gemini('yolo')).toEqual({kind: 'text', text: 'yolo mode'});
+    expect(gemini('placeholder')).toEqual({kind: 'empty'});
+  });
+  it('fails closed on the slash and file lists, shell mode, a pasted-text token, a full row and an echoed prompt', () => {
+    for (const name of ['slash', 'at', 'shell', 'pasted', 'full-row']) expect(gemini(name), name).toEqual({kind: 'unknown'});
+    const echo = rows('recalled');
+    expect(liftInputBox('Gemini CLI', [...echo.slice(0, echo.findIndex(row => row.startsWith('▀')) + 1), '', '✦ Working'])).toEqual({kind: 'unknown'});
+  });
+  it('reads its own screens only, and no other agent reads them', () => {
+    for (const name of ['claude-input-typed', 'codex-input-typed', 'opencode-input-typed-s']) expect(liftInputBox('Gemini CLI', dialogScreen(name)), name).toEqual({kind: 'unknown'});
+    for (const agent of ['Claude Code', 'Codex', 'OpenCode']) for (const name of ['typed', 'multiline', 'placeholder', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
+  });
+});
