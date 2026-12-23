@@ -75,6 +75,12 @@ export function parseSnapshot(value: unknown): AgentSession[] {
   });
 }
 
+/** What to tell the user when the host could not look for running agent processes; older companions say nothing. */
+export function discoveryNotice(value: unknown) {
+  const status = (value as {liveAgents?: {status?: unknown}} | null)?.liveAgents?.status;
+  return status === 'unsupported' ? 'agentsDiscoveryUnsupported' : status === 'unavailable' ? 'agentsDiscoveryUnavailable' : undefined;
+}
+
 /** A board's snapshot: valid rows with one row per agent session. */
 export function parseReports(value: unknown): AgentSession[] {
   const rows = parseSnapshot(value);
