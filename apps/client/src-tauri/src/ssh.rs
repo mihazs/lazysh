@@ -4102,8 +4102,10 @@ pub async fn agent_relay_resolve(
         .run(async {
             let command = relay_resolve_command(&event_id, &account_id, &source_id)?;
             let host = crate::host::Host::resolve(&state, &local, &session_id, &lease).await?;
+            // A host without a companion that knows relay events owns none of them. Failing it
+            // would stop the app from opening the event on any other connected host.
             Ok(serde_json::from_str(
-                &host.companion(&lease, command).await?,
+                &host.companion_required(&lease, command, "null").await?,
             )?)
         })
         .await
