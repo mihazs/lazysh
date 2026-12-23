@@ -636,3 +636,43 @@ fn jcode_rejects_malformed_or_oversized_snapshots_and_retries_partial_journal_ta
         .unwrap();
     assert!(read_page(&path, TranscriptAgent::Jcode, 0, 50).is_err());
 }
+
+#[test]
+fn kimi_code_drops_the_turns_undo_removed_from_a_recorded_session() {
+    // Recorded on Kimi Code 2.6.3: three prompts, `/undo 2`, two prompts, `/undo 1`, then the picker.
+    let recorded = include_str!("fixtures/kimi-code-undo.jsonl");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let path = kimi_session(&root.join("wd_project/session_123"), "session_123");
+    let read = |journal: &str, offset| {
+        fs::write(&path, journal).unwrap();
+        serde_json::to_value(read_page(&path, TranscriptAgent::KimiCode, offset, 50).unwrap())
+            .unwrap()
+    };
+    let prompts = |page: &serde_json::Value| -> Vec<String> {
+        page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "user")
+            .map(|message| message["blocks"][0]["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let before = &recorded[..recorded.find(r#"{"type":"agent.switched""#).unwrap()];
+    let page = read(before, 0);
+    assert_eq!(
+        prompts(&page),
+        ["first prompt", "second prompt", "third prompt"]
+    );
+    assert!(page["branchId"].is_null());
+    let fifth_undone = &recorded[..recorded.rfind(r#"{"type":"agent.switched""#).unwrap()];
+    let undone = read(fifth_undone, 0);
+    assert_eq!(prompts(&undone), ["first prompt", "fourth prompt"]);
+    // A reader following from a cursor learns that what it holds changed, and nothing undone follows.
+    let followed = read(fifth_undone, page["nextOffset"].as_u64().unwrap());
+    assert_eq!(prompts(&followed), ["fourth prompt"]);
+    assert_eq!(followed["branchId"], undone["branchId"]);
+    let last = read(recorded, 0);
+    assert_eq!(prompts(&last), ["first prompt"]);
+    assert_ne!(last["branchId"], undone["branchId"]);
+}

@@ -741,6 +741,21 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
     expect(calls('agent_transcript')).toEqual([]);
   });
 
+  it.runIf(records.adapter==='kimi-code')('drops the turns an undo in the terminal removed, reading the records again from the start',async()=>{
+    const say=(id:string,text:string)=>({id,role:'user',blocks:[{type:'text',text}]});
+    const page=records.page as {nextOffset:number};
+    const before={...page,messages:[say('kept','Keep this prompt'),say('gone','Undo this prompt')]};
+    const added={...page,nextOffset:page.nextOffset+10,messages:[],branchId:'kimi-undo-9'};
+    const after={...added,messages:[say('kept','Keep this prompt')]};
+    await mount([reported()],records.discovery,[before,added,after]);
+    expect(screen.getByText('Undo this prompt')).toBeTruthy();
+    await advance(5000);
+    await advance(0);
+    expect(screen.queryByText('Undo this prompt')).toBeNull();
+    expect(screen.getByText('Keep this prompt')).toBeTruthy();
+    expect(calls('agent_transcript').map(args=>(args as {offset:number}).offset)).toEqual([0,page.nextOffset,0]);
+  });
+
   it.runIf(records.adapter==='kimi-code')('shows the permission mode the journal records in the header and follows a change',async()=>{
     const page=records.page as {nextOffset:number;messages:unknown[]};
     await mount([reported()],records.discovery,[{...page,session:{mode:'auto',model:'testkit'}},{...page,nextOffset:page.nextOffset+10,messages:[],session:{mode:'yolo'}},{...page,nextOffset:page.nextOffset+20,messages:[]}]);

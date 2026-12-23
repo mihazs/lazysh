@@ -84,20 +84,38 @@ pub(super) fn open(_: &Path) -> Result<File> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-/// shortcut: a journal larger than this is not scanned for its goal, so the goal reads as unknown; raise it or index the journal if real sessions outgrow it.
-const MAX_GOAL_SCAN: u64 = 64 * 1024 * 1024;
+/// shortcut: a journal larger than this is not scanned, so its goal reads as unknown and undone turns stay shown; raise it or index the journal if real sessions outgrow it.
+const MAX_SCAN: u64 = 64 * 1024 * 1024;
 
-/// The `session` object of a Kimi Code journal: the goal its durable `goal.create`, `goal.update`,
-/// `goal.clear` and `forked` records leave, folded the way Kimi's own replay does. Absent is unknown
-/// or no goal; an oversized, unreadable or concurrently rewritten journal reports nothing.
+/// What only a read of the whole journal can tell a page of it.
+#[derive(Default)]
+pub(super) struct Journal {
+    /// The `session.goal` the durable records leave. Absent is unknown or no goal.
+    pub goal: Option<Value>,
+    /// Byte ranges of the turns `/undo` removed from the conversation; the records stay in the file.
+    pub undone: Vec<std::ops::Range<u64>>,
+}
+
+/// The goal its `goal.create`, `goal.update`, `goal.clear` and `forked` records leave, folded the way
+/// Kimi's own replay does, and the turns each `context.undone` record drops: everything from the
+/// `turn.prompt` of its `fromTurnId` up to itself. An oversized, unreadable or concurrently
+/// rewritten journal reports nothing.
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-pub(super) fn session(path: &Path) -> Option<Value> {
+pub(super) fn scan(path: &Path) -> Journal {
+    read(path).unwrap_or_default()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn read(path: &Path) -> Option<Journal> {
     let file = open(path).ok()?;
-    if file.metadata().ok()?.len() > MAX_GOAL_SCAN {
+    if file.metadata().ok()?.len() > MAX_SCAN {
         return None;
     }
     let mut reader = BufReader::new(file);
     let mut goal: Option<Value> = None;
+    let mut turns: Vec<(u64, u64)> = Vec::new();
+    let mut undone = Vec::new();
+    let mut next = 0;
     loop {
         let line = super::read_record_line(&mut reader).ok()?;
         if line.is_empty() {
@@ -106,7 +124,12 @@ pub(super) fn session(path: &Path) -> Option<Value> {
         if line.last() != Some(&b'\n') {
             break;
         }
-        if !(contains(&line, b"goal.") || contains(&line, b"forked")) {
+        let offset = next;
+        next += line.len() as u64;
+        if ![&b"goal."[..], b"forked", b"turn.prompt", b"context.undone"]
+            .iter()
+            .any(|needle| contains(&line, needle))
+        {
             continue;
         }
         let Ok(record) = serde_json::from_slice::<Value>(&line) else {
@@ -120,6 +143,18 @@ pub(super) fn session(path: &Path) -> Option<Value> {
             .and_then(chrono::DateTime::from_timestamp_millis)
             .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
         match record["type"].as_str() {
+            Some("turn.prompt") => {
+                if let Some(turn) = record["turnId"].as_u64() {
+                    turns.push((turn, offset));
+                }
+            }
+            Some("context.undone") => {
+                if let Some(from) = record["fromTurnId"].as_u64() {
+                    if let Some(&(_, start)) = turns.iter().find(|(turn, _)| *turn >= from) {
+                        undone.push(start..offset);
+                    }
+                }
+            }
             Some("goal.create") => {
                 goal = record["objective"].as_str().map(|objective| {
                     let mut state = json!({"objective": objective, "status": "active"});
@@ -141,8 +176,8 @@ pub(super) fn session(path: &Path) -> Option<Value> {
         goal["objective"]
             .as_str()
             .is_some_and(|text| !text.trim().is_empty() && text.len() <= 16_384)
-    })?;
-    Some(json!({"goal": goal}))
+    });
+    Some(Journal { goal, undone })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -186,6 +221,6 @@ fn stamp(goal: &mut Value, at: Option<String>) {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub(super) fn session(_: &Path) -> Option<serde_json::Value> {
-    None
+pub(super) fn scan(_: &Path) -> Journal {
+    Journal::default()
 }
