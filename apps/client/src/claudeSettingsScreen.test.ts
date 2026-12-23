@@ -56,3 +56,25 @@ it('offers no Config rows from a narrow pane that wraps every value', async () =
   const {rows, styled} = screenOf(await settings('config', 40));
   expect(readClaudeSettings(rows, styled)?.config).toBeUndefined();
 });
+
+const current = (name: string) => styledScreen(`claude-settings/claude-2.1.354-settings-${name}.ansi`);
+
+it.each([
+  ['config-tabs', 'tabs', 0, false],
+  ['config-search', 'search', 0, false],
+  ['config-list', 'list', 2, true],
+] as const)('reads the Claude Code 2.1.354 Config list from %s', async (name, focus, row, changeable) => {
+  const {rows, styled} = screenOf(await current(name));
+  const found = readClaudeSettings(rows, styled);
+  expect(found?.config).toMatchObject({focus, current: row, changeable});
+  expect(found?.config?.rows.slice(0, 3)).toMatchObject([
+    {label: 'Auto-compact', value: 'on'}, {label: 'Auto-compact window', value: 'auto (400k tokens) ›'}, {label: 'Idle compaction', value: 'on'},
+  ]);
+  expect(found?.navigationReady).toBe(focus === 'tabs');
+});
+
+it.each([['status', 'Status'], ['usage', 'Usage'], ['stats', 'Stats']] as const)('offers tab navigation from the Claude Code 2.1.354 %s tab', async (name, tab) => {
+  const {rows, styled} = screenOf(await current(name));
+  expect(readClaudeSettings(rows, styled)).toMatchObject({tab, navigationReady: true});
+  expect(readClaudeSettings(rows)).toMatchObject({tab});
+});

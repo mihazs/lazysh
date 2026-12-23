@@ -1251,7 +1251,11 @@ impl Input {
                     || *enter
                         && !seen
                             .last()
-                            .is_some_and(|row| row.contains("Enter/Space to change"))
+                            // Claude Code 2.1.326 and 2.1.354; Enter flips the row on both.
+                            .is_some_and(|row| {
+                                row.contains("Enter/Space to change")
+                                    || row.contains("space to toggle")
+                            })
                     || !seen.iter().any(|row| row.contains("⌕ Search settings…")))
             {
                 return Err(invalid());
@@ -4386,6 +4390,8 @@ mod tests {
             .validate_for(&source)
             .is_err());
         assert!(pick(0, false, true, list).validate_for(&source).is_err());
+        let toggle = config("  ↑/↓ to navigate · space to toggle · / to search · esc to close");
+        assert!(pick(0, true, false, toggle).validate_for(&source).is_ok());
         let fixed = config("   / to search · Esc to close");
         assert!(pick(0, true, false, fixed).validate_for(&source).is_err());
         let usage = [

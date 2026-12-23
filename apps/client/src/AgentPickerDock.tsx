@@ -401,10 +401,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   /** One guarded Settings flight: `run` sends keys one at a time, each from a pane read again just before it, and ends on a note; leaving the pane or the session ends it silently. */
   async function claudeSettingsFlow(
     allowed: (initial: LiftedDialog) => boolean,
-    run: (flight: {initial: LiftedDialog; screen: ScreenSource; scoped: () => unknown; read: () => LiftedDialog | undefined; end: (note: Exclude<Phase, 'sending'>) => void}) => Promise<void>,
+    run: (flight: {initial: LiftedDialog; screen: ScreenSource; scoped: () => unknown; read: () => LiftedDialog | undefined; end: (note: Exclude<Phase, 'sending'>) => void;
+      press: (rows: number, enter: boolean, from: (now: ClaudeConfig) => boolean, arrived: (now: ClaudeConfig) => boolean) => Promise<boolean>}) => Promise<void>,
   ) {
     const {dialog: initial, terminal: screen, control: bound} = latest.current;
-    if (busy || !latest.current.answerable || settingsFlight.current || initial?.id !== 'claude-settings' || initial.noCancel ||
+    if (busy || !latest.current.answerable || settingsFlight.current || initial?.id !== 'claude-settings' || (initial.noCancel && initial.settingsConfig?.focus !== 'search') ||
       !screen || !bound?.claudeSettingsTabs || !allowed(initial)) return;
     const flight = Symbol();
     settingsFlight.current = flight;
@@ -420,8 +421,26 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       return lifted.kind === 'dialog' && lifted.dialog.id === 'claude-settings' ? lifted.dialog : undefined;
     };
     let result: Exclude<Phase, 'sending'> = 'stale';
+    const end = (note: Exclude<Phase, 'sending'>) => {result = note;};
+    /** One Config key, from a pane read again just before it; true once the list shows the keyboard where that key should have left it. */
+    const press = async (rows: number, enter: boolean, from: (now: ClaudeConfig) => boolean, arrived: (now: ClaudeConfig) => boolean) => {
+      await screen.readAgain?.();
+      if (!scoped() || !await guard() || !scoped()) return false;
+      const pane = read(), active = latest.current.control;
+      if (!pane?.settingsConfig || !from(pane.settingsConfig) || !active?.ready || active.busy) return false;
+      if (!await active.answer({kind: 'pick', rows, enter, seen: pane.rows})) {end('failed'); return false;}
+      end('notMoved');
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await pause(150);
+        await screen.readAgain?.();
+        if (!scoped()) return false;
+        const now = read()?.settingsConfig;
+        if (now && arrived(now)) return true;
+      }
+      return false;
+    };
     try {
-      await run({initial, screen, scoped, read, end: note => {result = note;}});
+      await run({initial, screen, scoped, read, end, press});
     } catch {
       result = 'failed';
     } finally {
@@ -433,11 +452,17 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     }
   }
 
-  const navigateClaudeSettings = (target?: number) => claudeSettingsFlow(initial => target !== initial.highlighted, async ({initial, screen, scoped, read, end}) => {
+  const navigateClaudeSettings = (target?: number) => claudeSettingsFlow(initial => target !== initial.highlighted, async ({initial, screen, scoped, read, end, press}) => {
     const count = initial.options.length;
     const forward = target === undefined ? 0 : (target - initial.highlighted + count) % count;
     const direction = forward > count / 2 ? -1 : 1;
     let prior = initial;
+    // Claude Code 2.1.354 opens `/config` in the search box, where Left, Right and Esc do not act on the tabs: Up first.
+    if (initial.settingsConfig?.focus === 'search') {
+      if (!await press(-1, false, now => now.focus === 'search', now => now.focus === 'tabs')) return;
+      prior = read()!;
+      end('stale');
+    }
     for (let step = 0; step < count; step++) {
       await screen.readAgain?.();
       if (!scoped() || !await guard() || !scoped()) return;
@@ -468,29 +493,13 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     }
   });
 
-  /** Flips one on/off switch of Claude's Config list (Claude Code saves it at once): Down to the search box, Down into the list, to the row, Enter, then Up past the list and the search box back to the tabs.
+  /** Flips one on/off switch of Claude's Config list (Claude Code saves it at once): Down to the search box unless the keyboard is already there, Down into the list, to the row, Enter, then Up past the list and the search box back to the tabs.
    * Every key is sent from a pane read again just before it, and the next one only once the list shows the keyboard where that key should have left it. */
-  const toggleClaudeConfig = (row: number) => claudeSettingsFlow(initial => initial.settingsConfig?.focus === 'tabs' && isConfigSwitch(initial.settingsConfig.rows[row]), async ({initial, screen, scoped, read, end}) => {
+  const toggleClaudeConfig = (row: number) => claudeSettingsFlow(initial => !!initial.settingsConfig && initial.settingsConfig.focus !== 'list' && isConfigSwitch(initial.settingsConfig.rows[row]), async ({initial, end, press}) => {
     const start = initial.settingsConfig!, flipped = start.rows[row].value === 'on' ? 'off' : 'on';
     const unchanged = (now: ClaudeConfig, except?: number) => now.rows.length === start.rows.length && now.rows.every((each, index) => each.label === start.rows[index].label && (index === except || each.value === start.rows[index].value));
-    const press = async (rows: number, enter: boolean, from: (now: ClaudeConfig) => boolean, arrived: (now: ClaudeConfig) => boolean) => {
-      await screen.readAgain?.();
-      if (!scoped() || !await guard() || !scoped()) return false;
-      const pane = read(), active = latest.current.control;
-      if (!pane?.settingsConfig || !from(pane.settingsConfig) || !active?.ready || active.busy) return false;
-      if (!await active.answer({kind: 'pick', rows, enter, seen: pane.rows})) {end('failed'); return false;}
-      end('notMoved');
-      for (let attempt = 0; attempt < 20; attempt++) {
-        await pause(150);
-        await screen.readAgain?.();
-        if (!scoped()) return false;
-        const now = read()?.settingsConfig;
-        if (now && arrived(now)) return true;
-      }
-      return false;
-    };
     const at = (now: ClaudeConfig, focus: ClaudeConfig['focus'], current: number) => now.focus === focus && now.current === current && unchanged(now);
-    if (await press(1, false, now => at(now, 'tabs', start.current), now => at(now, 'search', start.current)) &&
+    if ((start.focus === 'search' || await press(1, false, now => at(now, 'tabs', start.current), now => at(now, 'search', start.current))) &&
       await press(1, false, now => at(now, 'search', start.current), now => at(now, 'list', start.current)) &&
       (row === start.current || await press(row - start.current, false, now => at(now, 'list', start.current), now => at(now, 'list', row))) &&
       await press(0, true, now => at(now, 'list', row) && now.changeable, now => now.focus === 'list' && now.current === row && now.rows[row].value === flipped && unchanged(now, row)) &&
@@ -676,12 +685,12 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
   const customReady=!!control?.inspectAsyncOther&&(!editedValue||confirmedOther?.value==='');
   if (dialog?.id === 'claude-settings' && !ownCard) {
-    const live = !!control?.claudeSettingsTabs, available = live && !dialog.noCancel, config = dialog.settingsConfig;
+    const live = !!control?.claudeSettingsTabs, config = dialog.settingsConfig, available = live && (!dialog.noCancel || config?.focus === 'search');
     return <DialogDock sessionId={sessionId} dialog={{
       id: 'claude-settings', title: t('agentClaudeSettingsTitle'), label: t('agentClaudeSettingsTitle'), fresh,
       children: <div className="agent-dialog-body">{config ? <>
         {config.rows.map((row, index) => isConfigSwitch(row)
-          ? <label key={index} className="agent-dialog-row"><input type="checkbox" role="switch" aria-label={row.label} checked={row.value === 'on'} disabled={busy || !available || config.focus !== 'tabs'} onChange={() => void toggleClaudeConfig(index)}/>{row.label}</label>
+          ? <label key={index} className="agent-dialog-row"><input type="checkbox" role="switch" aria-label={row.label} checked={row.value === 'on'} disabled={busy || !available || config.focus === 'list'} onChange={() => void toggleClaudeConfig(index)}/>{row.label}</label>
           : <p key={index} className="agent-dialog-row">{row.label}: {row.value}</p>)}
         {!!config.hidden && <p>{t('agentClaudeConfigHidden', {count: config.hidden})}</p>}
         <p>{t('agentClaudeConfigSaved')}</p>
