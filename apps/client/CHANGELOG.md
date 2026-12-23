@@ -1,5 +1,166 @@
 # @lazysh/client
 
+## 2.59.0
+
+### Minor Changes
+
+- feat(settings): set tmux and Herdr prefix keys in Preferences without a session ([#5206](https://github.com/mihazs/lazysh/pull/5206))
+
+  <details><summary>Details</summary>
+
+  Preferences → Keyboard and gestures → Multiplexer prefix key holds the same saved keys as the shortcut panel in Workspaces (tmux also covers rmux).
+
+  </details>
+- feat(agents): sign in to a new Claude Code from the Agent view ([#5222](https://github.com/mihazs/lazysh/pull/5222))
+
+  <details><summary>Details</summary>
+
+  The first-run sign-in method page now shows as tappable options, and the sign-in code page shows the full address with a masked field for the code (tmux).
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): let managed Herdr folder trust be answered from the Agent view ([#5218](https://github.com/mihazs/lazysh/pull/5218))
+
+  <details><summary>Details</summary>
+
+  On a managed Herdr, the folder-trust card of a new Claude Code or Codex pane stayed disabled with "This connection cannot safely answer the folder-trust request yet": the card asked the host for the pane while the message box was still being prepared, and was refused as busy. It now waits for that preparation to be released.
+
+  </details>
+- fix(terminal): say how an SSH session ended instead of only "Session closed" ([#5217](https://github.com/mihazs/lazysh/pull/5217))
+
+  <details><summary>Details</summary>
+
+  The ended-session notice now names the remote program's exit status or signal, says when the connection to
+  the host was lost, and says when the host closed the session without an exit status. Closing a tab yourself
+  is unchanged.
+
+  </details>
+- fix(zellij): say when Zellij answered Jump To with an empty client list ([#5215](https://github.com/mihazs/lazysh/pull/5215))
+
+  <details><summary>Details</summary>
+
+  Jump To called an empty reply from Zellij an unreadable client list. It now says the list was empty. Jumping stays refused either way, and Refresh reads the list again.
+
+  </details>
+- fix(terminal): keep the grid the size of its pane after a lost resize ([#5275](https://github.com/mihazs/lazysh/pull/5275))
+
+  <details><summary>Details</summary>
+
+  A size the app could not send (app locked) or a busy local terminal refused is sent again instead of being forgotten. On Android the native terminal now sizes its cells with the same display density the page uses to size the grid.
+
+  </details>
+- fix(agents): stop terminal mirroring from deleting the Agent view draft ([#5273](https://github.com/mihazs/lazysh/pull/5273))
+
+  <details><summary>Details</summary>
+
+  Mirroring is now silent (no status line), and a lagging, partial or empty terminal reading no longer replaces what you are typing.
+
+  </details>
+- fix(companion): removing lazysh from a host leaves your Claude settings as they were ([#5224](https://github.com/mihazs/lazysh/pull/5224))
+
+  <details><summary>Details</summary>
+
+  Removing the lifecycle hooks no longer leaves an empty `hooks` object in a Claude Code `settings.json` that had none before. Hooks installed by an earlier version keep the previous behavior.
+
+  </details>
+- fix(agents): say when Antigravity history cannot be reloaded ([#5214](https://github.com/mihazs/lazysh/pull/5214))
+
+  <details><summary>Details</summary>
+
+  A failed **Reload conversation history** was reported as a failed reconnect. The current conversation stays open in both cases.
+
+  </details>
+- fix(agents): keep a long Antigravity message instead of ending the conversation and losing it ([#5227](https://github.com/mihazs/lazysh/pull/5227))
+
+  <details><summary>Details</summary>
+
+  A message over 32 KB of UTF-8 (for example 17,000 accented characters) was accepted by the box, refused by the host, and the conversation closed with the text gone. A longer paste was also silently cut at 32,768 characters. The whole text now stays in the box with a note about the limit, and Send is off until it fits.
+
+  </details>
+- fix(agents): say a question was declined or timed out instead of showing the agent's internal note ([#5220](https://github.com/mihazs/lazysh/pull/5220))
+
+  <details><summary>Details</summary>
+
+  When you declined a Claude Code question, or did not answer it in time, the answered card in the Agent view showed the
+  instructions Claude Code writes for its agent. It now says which of the two happened, and keeps any reply you gave.
+
+  </details>
+- fix(accessibility): notice a screen reader turned on while a terminal session is open ([#5201](https://github.com/mihazs/lazysh/pull/5201))
+
+  <details><summary>Details</summary>
+
+  When you return to lazysh after turning on TalkBack or another screen reader, open terminal sessions now expose their rows to it without being reopened.
+
+  </details>
+- perf(agents): show the newest turn first when a long conversation is opened ([#5213](https://github.com/mihazs/lazysh/pull/5213))
+
+  <details><summary>Details</summary>
+
+  Opening a conversation of more than 40 messages in the Agent view paints its newest turn right away and adds the older turns a moment later.
+
+  </details>
+- fix(onboarding): stop the gesture tour from pointing to a bottom bar that is no longer drawn ([#5203](https://github.com/mihazs/lazysh/pull/5203))
+- fix(terminal): follow a Herdr pane switch made in lazysh in the composer at once ([#5212](https://github.com/mihazs/lazysh/pull/5212))
+
+  <details><summary>Details</summary>
+
+  After you switched Herdr pane, tab or workspace from lazysh, the Terminal composer could keep the previous pane's draft for up to five seconds. It now re-reads the pane as soon as the switch returns. A switch made inside Herdr itself still shows on the next periodic read.
+
+  </details>
+- fix(terminal): redraw the native terminal at its new size as soon as it is resized ([#5275](https://github.com/mihazs/lazysh/pull/5275))
+
+  <details><summary>Details</summary>
+
+  With the Native engine, a shorter terminal could keep drawing the previous, taller grid until the program printed again, leaving its
+  bottom rows hidden under the key bar.
+
+  </details>
+- fix(agents): say what a new agent on tmux 3.4 takes as its first prompt ([#5228](https://github.com/mihazs/lazysh/pull/5228))
+
+  <details><summary>Details</summary>
+
+  When a longer or multiline first prompt is refused on tmux 3.4, the Agent view now says that one short plain line can still be sent, and keeps your draft.
+
+  </details>
+- fix(chat): stop asking for a terminal answer once a question's answer is recorded ([#5225](https://github.com/mihazs/lazysh/pull/5225))
+
+  <details><summary>Details</summary>
+
+  An answered question card in Chat now says only that an answer is recorded.
+  An open question that Chat cannot answer still points to the terminal.
+
+  </details>
+- fix(notifications): stop pane text from raising a false "multiplexer stopped" alert ([#5211](https://github.com/mihazs/lazysh/pull/5211))
+
+  <details><summary>Details</summary>
+
+  A pane that showed the line `%exit server exited unexpectedly`, such as a log or source file, could be read by the app's tmux control connection as tmux reporting a lost server. Only tmux's own notice now raises the alert.
+
+  </details>
+- fix(notifications): open the right pane when another connected host has no companion ([#5208](https://github.com/mihazs/lazysh/pull/5208))
+
+  <details><summary>Details</summary>
+
+  Tapping an Android notification fell back to the inbox whenever any connected host had no companion, or one too old to resolve events. Such a host is now skipped, so the event still opens on the host that raised it. A host that cannot be reached still leads to the inbox.
+
+  </details>
+- fix(agents): answer Codex's "Hooks need review" dialog from the Agent view ([#5221](https://github.com/mihazs/lazysh/pull/5221))
+
+  <details><summary>Details</summary>
+
+  With new or changed hooks, the Agent view now shows Codex's three choices. **Trust all and continue** takes a second confirming tap. The hook table behind **Review hooks** has no card yet.
+
+  </details>
+- feat(rmux): show Jump To for a local rmux 0.11.0 session on Linux ([#5180](https://github.com/mihazs/lazysh/pull/5180))
+
+  <details><summary>Details</summary>
+
+  A local rmux session attached on this device now gets the same Jump To navigation as a remote one when its capability record is the qualified 0.11.0 release. Any other rmux version stays an ordinary terminal, and the control client always runs rmux itself, never a tmux server with the same label.
+
+  </details>
+
 ## 2.58.0
 
 ### Minor Changes
