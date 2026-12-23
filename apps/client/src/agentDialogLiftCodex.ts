@@ -13,7 +13,7 @@ import {liftFolderTrust} from './agentDialogLiftTrust';
  * in, and `tab to add notes | enter to submit answer | esc to interrupt`. Enter submits the highlighted option and goes on to the next question;
  * Esc interrupts the turn instead of closing the dialog, so the card offers no Cancel. The notes box (Tab) is a text field and stays in the terminal. */
 /** Each captured footer says Enter takes the highlighted row and Esc leaves; another footer (a question with notes, a full-screen table) is not read. */
-const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/, /^ {2}enter continue · esc skip$/];
+const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/, /^ {2}enter continue · esc skip$/, /^ {2}enter confirm · esc skip$/];
 /** Codex 0.174.0's sign-in pages (`codex-0.174.0-signin*.txt`): `Welcome to Codex ...`, a question, options drawn as `> 1. Sign in with ChatGPT` (a `›` in some builds) with their description a row
  * below and a blank row between them, and `Press ...` footers. Only a page whose footer says Enter continues with the highlighted row is a list; the link and key pages take text or a browser. */
 const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) to \S.*$/, welcomeOption = /^([>›] | {2})(\d)\. (\S.*)$/;
