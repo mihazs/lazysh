@@ -53,6 +53,8 @@ export type MuxSession = {
   name: string;
   windows: number;
   attached: boolean;
+  /** When the server started the session, in seconds since the epoch. */
+  created?: number;
 };
 export type Credentials = {
   password?: string;

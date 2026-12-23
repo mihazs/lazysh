@@ -13,7 +13,10 @@ import {SideMenuChoices} from './SideMenuChoices';
 import {useSideMenuGestures} from './useSideMenuGestures';
 import {useShowActionBar, useShowTopBar, useSideMenuMode, useTouchScreen} from './sideMenuMode';
 import WorkspaceSessions from './WorkspaceSessions';
+import {createPortal} from 'react-dom';
 import PhoneActiveSessions from './PhoneActiveSessions';
+import SessionThumbnail from './SessionThumbnail';
+import ConnectedSheet from './ConnectedSheet';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import {formatNumber, t, useUi} from './i18n/core';
 import {appVersion} from './version';
@@ -788,6 +791,7 @@ export function ConnectDialog({
   recovery,
   reconnect,
   editHost,
+  row,
 }: {
   host: Host;
   hosts: Host[];
@@ -799,8 +803,11 @@ export function ConnectDialog({
   /** The saved intent of a lost tab: its transport and multiplexer attachment come back after sign-in. */
   reconnect?: SessionIntent;
   editHost?: (id: string) => void;
+  /** Started from a host row: saved credentials connect without the dialog, with the progress drawn in `slot`. */
+  row?: {slot: HTMLElement | null};
 }) {
   useUi();
+  const [quiet,setQuiet]=useState(!!row);
   const [lease] = useState(() => launch?.lease ?? captureAccess());
   const invoke = useMemo(() => bindProtectedInvoke(lease), [lease]);
   const api = useMemo(() => bindProtectedApi(nativeApi, lease), [lease]);
@@ -905,6 +912,12 @@ export function ConnectDialog({
       ?? form?.querySelector<HTMLButtonElement>('button[type="submit"]'))?.focus();
   }, [credentialsReady, capabilitiesReady]);
 
+  useEffect(() => {
+    if (!quiet || !credentialsReady || !capabilitiesReady) return;
+    if (savedCredentials) void connect();
+    else setQuiet(false);
+  }, [credentialsReady, capabilitiesReady]);
+
   async function connect(accept = false) {
     if (connecting.current || (transport === 'auto' && !capabilitiesReady)) return;
     connecting.current = true;
@@ -978,6 +991,8 @@ export function ConnectDialog({
       await connectingSessions.current.closeAll().catch(() => {});
       disposeTerminal(session);
       if (!alive.current || !lease.current()) return;
+      // Anything that needs the person (an error, a host key) opens the full dialog.
+      setQuiet(false);
       const detail = e as SshError;
       if (!recovery && detail?.kind === "unknown_host_key" && detail.fingerprint) {
         setTrustHostId(detail.hostId || host.id);
@@ -1009,6 +1024,10 @@ export function ConnectDialog({
     } catch(error) { if(alive.current && lease.current()){setFailure(undefined);setError(captureUiError(error));} }
   }
   const failureHost = failure && hosts.find(item=>item.id===(failure.hostId ?? host.id));
+  if (quiet) return row?.slot ? createPortal(<div className="row-connect">
+    <p role="status">{t("appConnecting")}</p>
+    <button type="button" className="subtle-button" onClick={()=>{void cancel();}}>{t("appCancel")}</button>
+  </div>, row.slot) : null;
   return (
     <Dialog
       mobilePresentation={trust ? "sheet" : "page"}
@@ -1352,6 +1371,11 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [editor, setEditor] = useState<Host | "new" | null>(null);
   const [editorMux,setEditorMux]=useState(false);
   const [connectingHost, setConnectingHost] = useState<Host | null>(null);
+  // A connection started from a phone home row shows its progress there, then offers what runs on the host.
+  const [rowHost,setRowHost]=useState<Host|null>(null);
+  const [rowSlot,setRowSlot]=useState<HTMLElement|null>(null);
+  const [connectedOffer,setConnectedOffer]=useState<string|null>(null);
+  const fromRow=!!connectingHost && rowHost===connectingHost;
   const [fileRecovery,setFileRecovery]=useState<{sessionId:string;host:Host;current?:()=>boolean;restored:()=>void}|null>(null);
   const [hostLaunch, setHostLaunch] = useState<DesktopHostLaunch>();
   const [muxLaunch, setMuxLaunch] = useState<DesktopMuxRequest>();
@@ -1894,6 +1918,11 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     if(!native)return;
     return watchAndroidBack(() => backOpen.current ? (handleBack.current(), true) : false);
   },[]);
+  // Leaving the home cancels a row connect instead of letting it take over the screen later.
+  useEffect(()=>{
+    if(fromRow && activeId){setConnectingHost(null);setRowHost(null);}
+    if(connectedOffer && activeId!==connectedOffer)setConnectedOffer(null);
+  },[activeId]);
   function chooseLiveSession(id:string) {
     agentDrawerOffset.current=undefined;
     if(pendingMuxRequest || !sessionsRef.current.some(session=>session.id===id && session.connected))return;
@@ -2330,6 +2359,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   function closePalette() { setPalette(false); setSearch(""); }
   function chooseHost(host: Host) {
     setHostLaunch(undefined);
+    setRowHost(null);
     setConnectingHost(host);
     setPalette(false);
     setSidebar(false);
@@ -2343,7 +2373,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     setActiveId(session.id);if(typing)setTypingTerminal(session.id);
     if(launch?.mux)setMuxLaunch(Object.freeze({sessionId:session.id,lease:launch.lease,mux:launch.mux}));
     setView(launch?.mux || chooseSession ? "sessions" : "terminal");
-    setConnectingHost(null);setHostLaunch(undefined);
+    setConnectingHost(null);setHostLaunch(undefined);setRowHost(null);
     if(!session.local)void loadHosts();
   }
   function adoptRetained(session: LiveSession) {
@@ -3003,16 +3033,17 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           <section className="phone-home" aria-labelledby="phone-home-title" hidden={sidebar}>
             {firstRunCard}
             <PhoneActiveSessions sessions={sessions} onChoose={chooseLiveSession}/>
-            <div className="phone-home-heading"><h1 id="phone-home-title">{t('homeSavedConnections')}</h1>
-              <button type="button" className="subtle-button" disabled={!native} onClick={()=>setEditor('new')}><Plus size={16} aria-hidden="true"/>{t('appAddHost')}</button></div>
+            <div className="phone-home-heading"><h1 id="phone-home-title">{t('homeSavedConnections')}</h1></div>
             {!loaded ? <p role="status">{t('appLoadingHosts')}</p> : <ul className="phone-home-hosts">{hosts.map(host=><li key={host.id}>
-              <button type="button" aria-label={t('homeOpenSavedValue1',{value1:host.name})} aria-describedby={host.transport==='mosh' || host.transport==='et' ? `${hostListId}-${host.id}-home-transport` : undefined} onClick={()=>chooseHost(host)}>
+              <button type="button" aria-label={t('homeOpenSavedValue1',{value1:host.name})} aria-describedby={host.transport==='mosh' || host.transport==='et' ? `${hostListId}-${host.id}-home-transport` : undefined} onClick={()=>{chooseHost(host);setRowHost(host);}}>
                 <span className="host-symbol" data-tone={hostTone(host.name)} aria-hidden="true">{Array.from(host.name.trim())[0]?.toLocaleUpperCase() ?? <Server size={17}/>}</span>
                 <span className="phone-home-host-text"><strong>{host.name}</strong><small>{host.username}@{host.hostname}{host.port!==22 ? `:${host.port}` : ''}</small></span>
                 {(host.transport==='mosh' || host.transport==='et') && <span className="host-transport" id={`${hostListId}-${host.id}-home-transport`}>{host.transport==='mosh'?'Mosh':'ET'}</span>}
                 <ChevronRight size={17} aria-hidden="true"/>
               </button>
+              {fromRow && connectingHost===host && <div ref={setRowSlot}/>}
             </li>)}</ul>}
+            <button type="button" className="primary-button phone-home-add" disabled={!native} onClick={()=>setEditor('new')}><Plus size={18} aria-hidden="true"/>{t('appAddHost')}</button>
           </section>
         ) : (
           <div className="welcome">
@@ -3067,11 +3098,19 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           hosts={hostLaunch ? [...hostLaunch.hosts] : hosts}
           host={connectingHost}
           launch={hostLaunch}
-          connected={(session,chooseSession)=>sessionConnected(session,hostLaunch,true,chooseSession)}
+          row={fromRow ? {slot:rowSlot} : undefined}
+          connected={(session,chooseSession)=>{
+            if(fromRow && !chooseSession && !connectingHost.defaultMultiplexer)setConnectedOffer(session.id);
+            sessionConnected(session,hostLaunch,true,chooseSession);
+          }}
           editHost={hostLaunch ? undefined : id=>{const target=hosts.find(item=>item.id===id);if(target){setConnectingHost(null);setEditor(target);}}}
-          close={() => {setConnectingHost(null);setHostLaunch(undefined);}}
+          close={() => {setConnectingHost(null);setHostLaunch(undefined);setRowHost(null);}}
         />
       )}
+      {connectedOffer && active?.id===connectedOffer && active.connected && !connectingHost && <ConnectedSheet key={connectedOffer} sessionId={connectedOffer}
+        close={()=>setConnectedOffer(null)}
+        onAttach={(name,kind,existing)=>attachTmux(active,name,kind,undefined,lease,undefined,undefined,true,existing)}
+        onType={text=>api.write(active.id,text)} />}
       {deleting && (
         <Dialog title={t("appDeleteHost")} close={() => setDeleting(null)}>
           <div className="form-stack">
@@ -3144,7 +3183,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
 
       {switcher && <Dialog title={t("appSwitchTerminalSession")} close={()=>setSwitcher(false)}>
         <div className="session-switcher" data-layout={sessionLayout}>
-          {sessions.map(session=><button className="session-choice" key={session.id} type="button" aria-current={session.id === activeId ? "true" : undefined} onClick={()=>{setActiveId(session.id);setSwitcher(false);setView('terminal');}}><span className="session-choice-name">{session.name}</span><span className="session-choice-destination">{session.destination}</span></button>)}
+          {sessions.map(session=><button className="session-choice" key={session.id} type="button" aria-current={session.id === activeId ? "true" : undefined} onClick={()=>{setActiveId(session.id);setSwitcher(false);setView('terminal');}}><span className="session-choice-name">{session.name}</span><span className="session-choice-destination">{session.destination}</span>{session.connected && <SessionThumbnail adapter={session.adapter}/>}</button>)}
           <p>{t("sessionCount", {count: sessions.length})}</p>
           {!wideSidebar && active && <button className="session-home-choice" type="button" onClick={()=>{setActiveId(null);setSwitcher(false);setView('terminal');setSidebar(false);}}><span>{t('homeShowHome')}</span></button>}
           {!sessions.length && <p>{t("appNoTerminalSessionsAreOpen")}</p>}
