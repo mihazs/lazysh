@@ -32,7 +32,7 @@ import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendRecei
 import {streamReceipt as makeStreamReceipt,streamRuntimeMatches,streamSettled,type StoredStreamReceipt,type StreamIdentity} from './agentStreamReceipt';
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
-import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,useInputMirror} from './useInputMirror';
+import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
 import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,codexPromptLengthRefusalRows,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import {opencodeStreamText} from './agentPromptChunks';
@@ -219,6 +219,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [first,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const [recovered,setRecovered]=useState(false);
+  const [takingBack,setTakingBack]=useState(false);
+  const submitAfterTakeBack=useRef<{target:string;revision:number}|undefined>(undefined);
   const [discardConfirmation,setDiscardConfirmation]=useState<{target:string;id:string;input:RejectedCodexInput}>();
   const [discardAttempt,setDiscardAttempt]=useState<string>();
   const discardFlight=useRef(false);
@@ -263,7 +265,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const committingStream=heldStream&&!!streamDispatch.current&&receipt?.phase==='pending'&&!!control?.busy;
   const retainedSend=(receipt?.mirrored||receipt?.streamed) && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
   const retainedMirror=retainedSend && receipt?.mirrored;
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -285,7 +287,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
   // A fresh pane's refusal proves nothing was written (the host retired no keys), so its one attempt is still unspent.
   useEffect(()=>{if(fresh&&receipt?.phase==='refused')setFirstAttempt(undefined);},[fresh,receipt?.phase]);
-  const sendable=ready && !moving && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && !moving && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !takingBack && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
@@ -492,7 +494,25 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   function startReceipt(mirrored?:boolean,streamed?:boolean) {
     setReceipt({text,phase:'pending',at:Date.now(),before:streamed?0:promptsLike(prompts,text),beforeQueued:streamed?0:promptsLike(queuedPrompts,text),mirrored,streamed,revision:revision.current});
   }
-  function submit() {
+  // Where the host cannot submit a mirrored draft in place, Send empties the box of it first and then sends it as an unmirrored one.
+  async function takeBack(writer:NonNullable<typeof boxWriter>,source:ScreenSource) {
+    const pending={target:submissionTarget,revision:revision.current};
+    setTakingBack(true);setMirrorBlocked(false);
+    let emptied=false;
+    try {
+      await source.readAgain?.();
+      emptied=await takeBackMirror(key,{writer,draft,agent:agentNames[agent],read:()=>readScreenBox(source,agentNames[agent]).box});
+    } catch { /* unverified: keep the draft */ }
+    if(emptied)submitAfterTakeBack.current=pending;else if(revision.current===pending.revision)setMirrorBlocked(true);
+    setTakingBack(false);
+  }
+  useEffect(()=>{
+    const pending=submitAfterTakeBack.current;
+    if(!pending||takingBack||control?.busy)return;
+    submitAfterTakeBack.current=undefined;
+    if(shown&&pending.target===submissionTarget&&pending.revision===revision.current&&access.current())submit(true);
+  });
+  function submit(takenBack?:boolean) {
     const unresolved=readDraft(stored)?.streamReceipt;if(unresolved){setSavedStream({key:stored,receipt:unresolved});return;}
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
@@ -505,6 +525,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
       // Managed Claude must show its own positive empty-editor marker, not just a bare caret.
       const positiveClaude=backend!=='herdr'||agent!=='claude'||(!!candidateEmpty&&!!screen&&(!!readScreenBox(screen,'Claude Code').suggestion||!!candidateEmpty.at(-1)?.includes(' · ← for agents')));
       const emptySeen=streamed&&positiveClaude&&candidateEmpty;
+      const inPlace=backend==='tmux'&&agent==='claude';
+      if(!takenBack&&!inPlace&&!emptySeen&&boxWriter&&screen&&box?.kind==='text'&&box.text===draft){void takeBack(boxWriter,screen);return;}
       if(streamed&&!emptySeen||!emptySeen&&(mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
       setMirrorBlocked(false);setStreamSaveFailed(false);streamDispatch.current=undefined;
       if(startupKey)setFirstAttempt(startupKey);

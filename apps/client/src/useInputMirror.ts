@@ -133,6 +133,15 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
 }
 
+/** Takes the mirrored draft back out of the box, only while the box holds exactly it, so an ordinary Send cannot double it. True once the box reads empty. */
+export async function takeBackMirror(key: string, {draft, ...box}: {read: () => InputBox; writer: BoxWriter; draft: string; agent?: string}): Promise<boolean> {
+  const outcome = await replaceBox({...box, text: '', last: draft, onBox: text => void synced.set(key, {text})});
+  if (outcome !== 'synced' || box.read().kind !== 'empty') return false;
+  synced.set(key, {text: ''});
+  attempted.delete(key);
+  return true;
+}
+
 /** What the line under the field says: text taken, a write running, or why one did not happen (`other` text in the box, the terminal `failed` to take it, the box would not empty). */
 export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck' | 'unverified' | 'clipped';
 /** One reading of the agent's input box against the composer draft and the text both last held. A screen reading can lag or be partial, so
