@@ -715,7 +715,7 @@ fn requests_stored_by_an_older_companion_still_resolve() {
     let database = rusqlite::Connection::open(dir.path().join("approvals/events.sqlite3")).unwrap();
     database
         .execute_batch(
-            "ALTER TABLE approvals DROP COLUMN options; ALTER TABLE approvals DROP COLUMN option; ALTER TABLE approvals DROP COLUMN message; ALTER TABLE approvals DROP COLUMN agent;",
+            "DROP TRIGGER approval_result; ALTER TABLE approvals DROP COLUMN options; ALTER TABLE approvals DROP COLUMN option; ALTER TABLE approvals DROP COLUMN message; ALTER TABLE approvals DROP COLUMN agent;",
         )
         .unwrap();
     drop(database);
@@ -1059,4 +1059,63 @@ fn tmux_names_the_pane_before_zellij_and_herdr_and_a_malformed_tmux_pane_is_refu
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(!refused.exists());
+}
+
+/// The results `approval-history` prints, newest first.
+fn history(directory: &Path) -> Vec<Value> {
+    let output = run(directory, &["approval-history"], b"");
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("PRIVATE_APPROVAL_TOOL_INPUT_MARKER"));
+    serde_json::from_str::<Value>(&text).unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+#[test]
+fn every_ended_request_records_its_result_once_without_the_tool_input() {
+    let dir = tempfile::tempdir().unwrap();
+    for decision_name in ["allow", "deny"] {
+        let hook = start(dir.path(), "30");
+        let request = pending(dir.path());
+        assert!(resolve(dir.path(), &request, decision_name)
+            .status
+            .success());
+        decision(hook);
+        assert!(!resolve(dir.path(), &request, decision_name)
+            .status
+            .success());
+        let latest = history(dir.path()).remove(0);
+        for field in ["id", "expectedHash", "agent", "sessionId", "toolName"] {
+            assert_eq!(latest[field], request[field], "{field}");
+        }
+        assert_eq!(latest["result"], decision_name);
+        assert!(latest["endedAt"].is_string());
+    }
+    decision(start(dir.path(), "1"));
+    let cancelled = start(dir.path(), "30");
+    pending(dir.path());
+    drop(cancelled);
+    let results: Vec<_> = history(dir.path())
+        .iter()
+        .map(|result| result["result"].clone())
+        .collect();
+    assert_eq!(results, ["withdrawn", "expired", "deny", "allow"]);
+}
+#[test]
+fn the_result_record_keeps_only_the_latest_five_hundred() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(history(dir.path()).is_empty());
+    rusqlite::Connection::open(dir.path().join("approvals/events.sqlite3"))
+        .unwrap()
+        .execute_batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)
+            INSERT INTO approval_results SELECT 'old-'||i,'hash','claude','session','/p',NULL,'Bash','allow',0 FROM n;")
+        .unwrap();
+    decision(start(dir.path(), "1"));
+    let output = run(dir.path(), &["approval-history", "--limit", "500"], b"");
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let results = value["results"].as_array().unwrap();
+    assert_eq!(results.len(), 500);
+    assert_eq!(results[0]["result"], "expired");
+    assert_eq!(results[499]["id"], "old-2");
 }

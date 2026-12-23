@@ -16,6 +16,9 @@ use std::{
 };
 
 const MAX_TOOL_INPUT: usize = 16 * 1024;
+const MAX_RESULTS: u16 = 500;
+/// Unix time in milliseconds inside SQLite, on any SQLite version.
+const NOW_MILLIS: &str = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 const MAX_PENDING: i64 = 32;
 const MAX_OPTIONS: usize = 8;
 const MAX_MESSAGE: usize = 500;
@@ -169,6 +172,21 @@ impl ApprovalStore {
             }
         }
         transaction.commit()?;
+        // Every way a request ends deletes its row (answer consumed, deadline, ended hook), so the result is recorded
+        // there, without the tool input or a deny message. It names columns the migration above adds.
+        store.connection.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS approval_results (
+                id TEXT NOT NULL, hash TEXT NOT NULL, agent TEXT NOT NULL, session_id TEXT NOT NULL,
+                project TEXT NOT NULL, pane_id TEXT, tool_name TEXT NOT NULL, result TEXT NOT NULL,
+                ended INTEGER NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS approval_result AFTER DELETE ON approvals BEGIN
+                INSERT INTO approval_results VALUES (OLD.id, OLD.hash, COALESCE(OLD.agent,'claude'),
+                    OLD.session_id, OLD.project, OLD.pane_id, OLD.tool_name,
+                    COALESCE(OLD.decision, CASE WHEN OLD.expires <= {NOW_MILLIS} THEN 'expired' ELSE 'withdrawn' END),
+                    {NOW_MILLIS});
+                DELETE FROM approval_results WHERE rowid <= last_insert_rowid() - {MAX_RESULTS};
+            END;"
+        ))?;
         Ok(Self { store, directory })
     }
     fn lease_path(&self, id: &str) -> PathBuf {
@@ -577,16 +595,27 @@ fn record(
     Ok(())
 }
 
-pub fn list(directory: &Path, limit: u8) -> Result<Value> {
-    if !(1..=20).contains(&limit) {
+/// A stored Unix millisecond column as the RFC 3339 text the client reads.
+fn timestamp(row: &rusqlite::Row, column: usize) -> rusqlite::Result<String> {
+    Ok(chrono::DateTime::from_timestamp_millis(row.get(column)?)
+        .ok_or(rusqlite::Error::InvalidQuery)?
+        .to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+
+/// The store a bounded listing reads, with ended requests already removed.
+fn readable(directory: &Path, limit: u16, maximum: u16) -> Result<ApprovalStore> {
+    if !(1..=maximum).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
     let mut store = ApprovalStore::open(directory)?;
     store.clean()?;
+    Ok(store)
+}
+
+pub fn list(directory: &Path, limit: u8) -> Result<Value> {
+    let store = readable(directory, u16::from(limit), 20)?;
     let mut statement = store.store.connection.prepare("SELECT id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance FROM approvals WHERE decision IS NULL AND expires>?1 ORDER BY created,id LIMIT ?2")?;
     let rows = statement.query_map(params![Utc::now().timestamp_millis(), limit], |row| {
-        let created: i64 = row.get(7)?;
-        let expires: i64 = row.get(8)?;
         let tool_input: String = row.get(6)?;
         let options: Option<String> = row.get(9)?;
         let agent: Option<String> = row.get(10)?;
@@ -609,12 +638,8 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
                 .transpose()
                 .map_err(|_| rusqlite::Error::InvalidQuery)?
                 .unwrap_or_default(),
-            created_at: chrono::DateTime::from_timestamp_millis(created)
-                .ok_or(rusqlite::Error::InvalidQuery)?
-                .to_rfc3339_opts(SecondsFormat::Millis, true),
-            expires_at: chrono::DateTime::from_timestamp_millis(expires)
-                .ok_or(rusqlite::Error::InvalidQuery)?
-                .to_rfc3339_opts(SecondsFormat::Millis, true),
+            created_at: timestamp(row, 7)?,
+            expires_at: timestamp(row, 8)?,
         };
         if request.pane_server.is_some() != request.pane_server_instance.is_some()
             || request.pane_server.as_deref().is_some_and(|server| {
@@ -644,6 +669,29 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
         request["options"] = request.get("options").cloned().unwrap_or_else(|| json!([]));
     }
     Ok(json!({"schemaVersion":1,"requests":requests}))
+}
+
+/// How the latest requests of this host ended, newest first: `allow` or `deny` (an accepted answer, which does not prove
+/// the tool ran), `expired`, or `withdrawn` (the hook ended unanswered).
+pub fn history(directory: &Path, limit: u16) -> Result<Value> {
+    let store = readable(directory, limit, MAX_RESULTS)?;
+    let mut statement = store.store.connection.prepare("SELECT id,hash,agent,session_id,project,pane_id,tool_name,result,ended FROM approval_results ORDER BY rowid DESC LIMIT ?1")?;
+    let results = statement
+        .query_map([limit], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "expectedHash": row.get::<_, String>(1)?,
+                "agent": row.get::<_, String>(2)?,
+                "sessionId": row.get::<_, String>(3)?,
+                "project": row.get::<_, String>(4)?,
+                "paneId": row.get::<_, Option<String>>(5)?,
+                "toolName": row.get::<_, String>(6)?,
+                "result": row.get::<_, String>(7)?,
+                "endedAt": timestamp(row, 8)?,
+            }))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(json!({"schemaVersion":1,"results":results}))
 }
 
 pub fn resolve(

@@ -271,6 +271,11 @@ enum Command {
         #[arg(long)]
         message: Option<String>,
     },
+    /// Print how the latest permission requests ended, without their tool inputs.
+    ApprovalHistory {
+        #[arg(long, default_value_t=20, value_parser=clap::value_parser!(u16).range(1..=500))]
+        limit: u16,
+    },
     /// Print an opt-in configuration fragment; never changes the agent's settings.
     ApprovalConfig {
         #[arg(long, value_enum, default_value = "claude")]
@@ -931,6 +936,10 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             &lazysh_agent::notification_policy::System,
         )?,
         Command::ApprovalList { limit } => Some(lazysh_agent::approvals::list(
+            &lazysh_agent::state_directory()?,
+            limit,
+        )?),
+        Command::ApprovalHistory { limit } => Some(lazysh_agent::approvals::history(
             &lazysh_agent::state_directory()?,
             limit,
         )?),
