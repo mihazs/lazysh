@@ -7177,6 +7177,42 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn a_windows_ssh_host_discovers_and_manages_hooks_with_its_own_profile_paths() {
+        let lease = access_lease();
+        let fixture = guard_admission_fixture(lease.clone()).await;
+        fixture
+            .server
+            .windows_probe_exit
+            .store(42, Ordering::SeqCst);
+        // Identifies the host, which the connection then remembers.
+        crate::companion::exec(
+            &fixture.session,
+            "lazysh-agent snapshot --limit 50".into(),
+            &lease,
+        )
+        .await
+        .unwrap();
+        *fixture.server.scripted_exec.lock().unwrap() =
+            Some((vec![br#"{"supported":true}"#.to_vec()], vec![], 0));
+        let host = crate::host::Host::Remote(fixture.session.clone());
+        let request = serde_json::from_value(serde_json::json!({
+            "agent": "opencode", "action": "status", "profileRoot": r"C:\Users\owned\opencode"
+        }))
+        .unwrap();
+        let sent = || {
+            let command = fixture.server.commands.lock().unwrap().last().cloned();
+            decoded_powershell(&command.unwrap()).unwrap()
+        };
+        let discovered = crate::companion::hooks::discover(&host, &lease).await;
+        assert_eq!(discovered.unwrap()["supported"], true);
+        assert!(sent().contains("'hooks' 'discover'"), "{}", sent());
+        let status = crate::companion::hooks::execute(&host, request, &lease).await;
+        assert_eq!(status.unwrap()["supported"], true);
+        let arguments =
+            r"'hooks' 'status' '--agent' 'opencode' '--profile-root' 'C:\Users\owned\opencode'";
+        assert!(sent().contains(arguments), "{}", sent());
+    }
+    #[tokio::test]
     async fn interrupted_command_reports_an_indeterminate_result_without_replaying() {
         let lease = access_lease();
         let fixture = guard_admission_fixture(lease.clone()).await;
