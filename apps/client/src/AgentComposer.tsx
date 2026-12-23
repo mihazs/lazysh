@@ -42,16 +42,18 @@ import {stopWanted,useStopVisible} from './useStopVisible';
 import {usePromptSuggestion} from './usePromptSuggestion';
 import AgentComposerSuggestion from './AgentComposerSuggestion';
 import type {ScreenSource} from './AgentPickerDock';
+import PtyTerminalInput from './PtyTerminalInput';
+import type {PaneTty} from './agentReports';
 import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
-export type ComposerProof={kind:'tmux'|'rmux';paneId:string;serverInstance?:string;destination?:Extract<TerminalDestination,{paneId:string}>}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
+export type ComposerProof={kind:'tmux'|'rmux';paneId:string;serverInstance?:string;destination?:Extract<TerminalDestination,{paneId:string}>}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number}|{kind:'pty';agent:PaneTty};
 /** Legacy staging targets the separately bounded terminal draft, not this composer. */
 const LIMIT=65536;
 /** The height of the field, in px, past which the draft is more than one line. */
 const TALL=56;
-// A Zellij pane is named by the report itself: there is no destination of the terminal to compare it with.
-const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' ? true : 'paneId' in proof
+// A Zellij pane is named by the report itself and a plain terminal by its process: there is no destination to compare them with.
+const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' || proof.kind==='pty' ? true : 'paneId' in proof
   ? 'paneId' in destination && destination.paneId===proof.paneId && (!proof.destination||JSON.stringify(destination)===JSON.stringify(proof.destination))
   : 'pane' in destination && destination.pane===proof.pane && destination.terminal===proof.terminal;
 
@@ -151,7 +153,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const [reconnectDraft,setReconnectDraft]=useState<{key:string;draft:string}>();
   const [mirrorBlocked,setMirrorBlocked]=useState(false);
   // The view answers dialogs through the same bound input.
-  useEffect(()=>{publishComposerControl(sessionId,control);return()=>publishComposerControl(sessionId,undefined);},[sessionId,control]);
+  // A plain terminal takes prompts only, so no dialog is offered its input.
+  const answering=labels?.backend==='pty'?undefined:control;
+  useEffect(()=>{publishComposerControl(sessionId,answering);return()=>publishComposerControl(sessionId,undefined);},[sessionId,answering]);
   const [dismissed,setDismissed]=useState<TerminalProblem>();
   const field=useRef<HTMLTextAreaElement>(null);
   const box=useRef<HTMLElement>(null),tall=useRef(false);
@@ -275,7 +279,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const holds=draft?promptsLike(prompts,draft)+promptsLike(queuedPrompts,draft):0;
   if(held.current.key!==key||held.current.draft!==draft)held.current={key,draft,before:holds};
   const sentElsewhere=holds>held.current.before&&[prompts,queuedPrompts].some(list=>promptsLike(list.slice(-1),draft)>0);
-  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
+  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh&&labels?.backend!=='pty',mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -302,7 +306,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
-  const stoppable=ready && backend!=='rmux' && !first && agent!=='grok-acp';
+  const stoppable=ready && backend!=='rmux' && backend!=='pty' && !first && agent!=='grok-acp';
   // Stop shows on positive evidence of a running turn only; it hands focus to the message box when it goes while it has focus.
   // The grace never outlives the terminal binding or a dialog: those hide it at once.
   const showStop=useStopVisible(stopWanted({stoppable,running,dialog:holdSend})) && stoppable && !holdSend;
@@ -645,7 +649,15 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
       </div>
       {(automatic || stage) && <button type="submit" className="primary-button agent-composer-send" disabled={!sendable || !access.current()} aria-label={t('agentComposerSend')} title={t('agentComposerSend')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>
-    {live && labels && source && <ChatTerminalInput key={startup?'startup':fresh?'fresh':'conversation'} sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
+    {/* Kept while the view is hidden, so a send still on its way cannot be started twice. */}
+    {!rechecking && access.current() && proof?.kind==='pty' && labels?.backend==='pty' && <PtyTerminalInput key={proofKey} sessionId={sessionId} agent={proof.agent} access={access} invoke={invoke}
+      draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition} onControl={setControl}
+      onSent={(text,sentRevision)=>{
+        rememberPrompt(key,text);setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
+        walk.current={index:null,text:''};if(revision.current===sentRevision)edit('');editor.dismiss();onSubmitted?.();
+      }}
+      onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
+    {live && labels && labels.backend!=='pty' && source && <ChatTerminalInput key={startup?'startup':fresh?'fresh':'conversation'} sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition} screen={screen}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onCommitStarted={beginCommit}

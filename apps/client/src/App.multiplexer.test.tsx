@@ -2,7 +2,7 @@
 // The harness registers the module mocks, so it has to be the first import.
 import {autoOptions, chooseWorkspaceTool, enableTransports, generationBase, host, mocks, openConnection, reportedAgent, reportedAppMetadata, reportedHistoryApp, selectConnectionTransport, unlockedStatus} from './test/appHarness';
 import {t} from './i18n/core';
-import {expect, it, vi} from "vitest";
+import {expect, it, vi,onTestFinished} from "vitest";
 import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {Host} from "./bridge";
@@ -188,13 +188,20 @@ it('switches between the terminal and the Agent view on the terminal\'s two-fing
 });
 
 it('opens New agent of a session with no multiplexer as a new terminal session tab that shows its Agent view',async()=>{
+  // The composer reads the agent's input box off the screen before a send: an empty one here.
+  const bare={...mocks.terminal},none=()=>({dispose(){}});
+  onTestFinished(()=>{mocks.terminal=bare;});
+  mocks.terminal={...bare,cols:80,rows:24,onWriteParsed:none,onResize:none,onScroll:none,onRender:none,buffer:{active:{type:'normal',length:0,baseY:0,viewportY:0,cursorX:0,cursorY:0,getLine:()=>undefined,getNullCell:()=>({})}}} as typeof bare;
   mocks.api.connect.mockResolvedValue({sessionId:'plain-parent'});
   mocks.api.agentTerminal.mockResolvedValue({sessionId:'agent-child'});
   // Once the launch is made, the agent it started reports the identifier it exported, from the new terminal's host session only.
   let identifier:string|undefined;
   mocks.invoke.mockImplementation(async (command,args)=>{
     switch(command) {
-      case 'agent_snapshot':return {schemaVersion:1,sessions:identifier&&(args as {sessionId:string}).sessionId==='agent-child'?[{sessionId:'codex-new',agent:'Codex',project:'/work/app',state:'working',updatedAt:new Date().toISOString(),summary:'Working',paneId:`lazysh:${identifier}`,eventCount:1}]:[]};
+      case 'agent_snapshot':return {schemaVersion:1,sessions:identifier&&(args as {sessionId:string}).sessionId==='agent-child'?[{sessionId:'codex-new',agent:'Codex',project:'/work/app',state:'working',updatedAt:new Date().toISOString(),summary:'Working',paneId:`lazysh:${identifier}`,eventCount:1,paneTty:{device:'pts/3',pgrp:4211,start:9}}]:[]};
+      case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'codex-new',status:'available',reference:'4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedAt:new Date().toISOString(),paneId:`lazysh:${identifier}`};
+      case 'agent_reported_conversation':return {schemaVersion:1,agent:'codex',view:'active_branch',messages:[],nextOffset:0,hasMore:false};
+      case 'pty_agent_input':return {delivered:true,partial:false,reason:null};
       case 'herdr_agent_kinds':return [{kind:'codex',label:'Codex',executable:'codex',prompt:true,installed:true}];
       case 'terminal_launch_plan':identifier=(args as {request:{terminalId:string}}).request.terminalId;return {steps:[{stage:'terminal',argv:['sh'],command:"'sh' '-c'"}]};
       case 'terminal_launch_prepare':return {};
@@ -215,6 +222,12 @@ it('opens New agent of a session with no multiplexer as a new terminal session t
   expect(views().getByRole('button',{name:'Agent'}).getAttribute('aria-pressed')).toBe('true');
   // The new terminal's Agent view binds the report that names the launch's identifier: it reads that agent's history, with no pick.
   await waitFor(()=>expect(mocks.invoke.mock.calls.filter(([command])=>command==='agent_reported_history_reference').map(([,args])=>args)).toEqual([{sessionId:'agent-child',agentSessionId:'codex-new'}]));
+  // Its composer writes to the agent's own terminal, proved by the host, and to nothing else (#1422).
+  const agent=within(screen.getByRole('region',{name:'Agent view'}));
+  await user.type(await agent.findByRole('textbox',{name:'Draft for this terminal'}),'run the tests');
+  await waitFor(()=>expect(agent.getByRole('button',{name:'Send to the agent'})).toHaveProperty('disabled',false));
+  await user.click(agent.getByRole('button',{name:'Send to the agent'}));
+  await waitFor(()=>expect(mocks.invoke.mock.calls.filter(([command])=>command==='pty_agent_input').map(([,args])=>args)).toEqual([{sessionId:'agent-child',agent:{device:'pts/3',pgrp:4211,start:9},text:'run the tests',submit:true}]));
   expect(mocks.api.attachMultiplexer).not.toHaveBeenCalled();expect(mocks.api.attachTmux).not.toHaveBeenCalled();expect(mocks.api.write).not.toHaveBeenCalled();
 });
 
