@@ -71,6 +71,8 @@ it('names UnifiedPush without Google and discloses registration-only cleanup', a
   expect(document.body.textContent).toContain('UnifiedPush');
   expect(document.body.textContent).not.toContain('Google Firebase');
   expect(document.body.textContent).toContain('Registration alone does not connect remote delivery');
+  expect(document.body.textContent).toContain('Delivery is not guaranteed');
+  expect(document.body.textContent).toContain('force-stopped app');
   expect(vi.mocked(invoke).mock.calls).toHaveLength(1);
 });
 

@@ -2641,6 +2641,7 @@ export const english = {
   pushUnifiedPause: "Pause and remove registration",
   pushUnifiedRetry: "Retry registration cleanup",
   pushUnifiedHint: "Choose an installed free-software distributor. Registration alone does not connect remote delivery. After private relay verification, review separate local display consent; your operator must enable bound-v2 events. Pausing stops local acceptance and requests distributor removal; it cannot recall messages already sent.",
+  pushUnifiedLimits: "Delivery is not guaranteed. No network, battery restrictions or Android power saving can delay or drop notifications, and Android delivers nothing to a force-stopped app until you open it again. If they arrive late, allow your distributor to run without battery restrictions.",
   pushRefresh: "Refresh registration status",
   pushRefreshDevice: "Refresh device registration",
   pushRegister: "Register this device",

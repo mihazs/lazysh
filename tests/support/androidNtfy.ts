@@ -16,6 +16,9 @@ const toolStages={
   'ordinary release resource assembly':'release-resources',
   'source checkout identity':'source-identity',
   'owned package operation':'package-operation',
+  'dead-process delivery':'dead-process-delivery',
+  'dead-process event publication':'dead-process-publication',
+  'dead-process follow-up instrumentation':'dead-process-follow-up',
   'fixture package absence':'package-absence',
   'owned reverse cleanup':'reverse-cleanup',
   'owned TLS reverse':'tls-reverse',
@@ -83,6 +86,32 @@ const fixtureCase='ownedNtfyEncryptedChallengeUsesNativeDialogAndBackgroundCallb
 const fixtureCases=['ownedNtfyFirstLaunchBudgetAndOneTimePermissionPolicy',
   'ownedUnifiedPushEventParserAndKeystoreReplayStateFailClosed',fixtureCase];
 const invalid=()=>new Error('Owned ntfy acceptance admission failed');
+const deadCase='ownedNtfyEventWithoutAProcessIsAdmittedOnceAndPauseRetiresIt';
+/** Delivery while the app has no process and the device is in Doze; `publish` asks the relay for one more event. */
+export async function deadProcessDelivery(shell:(command:string)=>Promise<string>,publish:()=>Promise<unknown>,
+  pause=(milliseconds:number)=>Bun.sleep(milliseconds)) {
+  const active=async()=>(await shell('cmd notification list')).includes('|app.lazysh.client|4201|lazysh-unifiedpush-event|');
+  const gone=async()=>(await shell('pidof app.lazysh.client || true')).trim()==='';
+  if(!await gone())throw new Error('Owned app process outlived its instrumentation');
+  if(await active())throw new Error('Owned notification predates the dead-process event');
+  // AOSP emulator images ship with deep Doze off; forcing it without enabling it leaves the device active.
+  const enabled=(await shell('dumpsys deviceidle enabled deep')).trim()==='1';
+  try {
+    await shell('dumpsys deviceidle enable deep');
+    await shell('dumpsys battery unplug');
+    await shell('dumpsys deviceidle force-idle deep');
+    if((await shell('dumpsys deviceidle get deep')).trim()!=='IDLE')throw new Error('Owned emulator did not enter Doze');
+    await publish();
+    for(let attempt=0;!await active();attempt++){
+      if(attempt===60)throw new Error('No notification reached the dead app in Doze');
+      await pause(250);
+    }
+  }finally{
+    await shell('dumpsys deviceidle unforce');
+    await shell('dumpsys battery reset');
+    if(!enabled)await shell('dumpsys deviceidle disable deep');
+  }
+}
 type NtfyClockPoint={wall:number;before:bigint;after:bigint};
 type NtfyClockComparison={
   status:'observed'|'commandFailed'|'malformed'|'outOfBounds'|'hostDiscontinuity';
@@ -644,6 +673,20 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
       '-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyAcceptance=true',
       `-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyNonce=${nonce}`],240_000);
     const native=await receipt(directory);
+    await deadProcessDelivery(command=>shell('dead-process delivery',['shell',command]),()=>run('dead-process event publication',
+      'curl',['--fail','--silent','--show-error','--cacert',join(directory,'ca.pem'),'--max-time','10','--request','POST',
+        '--header',`X-Lazysh-Fixture: ${nonce}`,data.relayOrigin+'/__fixture/dead-event'],12_000));
+    const again=new OwnedProcess(adb,['-s',serial,'shell','run-as','app.lazysh.client','sh','-c',`'${privateInputCommand(nonce)}'`],root);
+    children.push(again);
+    phase='private native fixture transfer';
+    await writePrivateInput(await boundedFile(join(directory,'input.json'),4096),again.child.stdin!,
+      ()=>again.finish('private native fixture transfer',5000));
+    const followUp=await run('dead-process follow-up instrumentation',adb,['-s',serial,'shell','am','instrument','-w',
+      '-e','class',`app.lazysh.client.NativeWorkspaceTest#${deadCase}`,'-e','lazyshNtfyDeadProcess','true','-e','lazyshNtfyNonce',nonce,
+      // tao exits the process as the last activity is destroyed, racing the runner's verdict (#2568).
+      '-e','waitForActivitiesToComplete','false','app.lazysh.client.test/androidx.test.runner.AndroidJUnitRunner'],150_000);
+    // `am instrument` exits 0 for failed and for skipped cases; only this summary proves the one case ran.
+    if(!/^OK \(1 test\)\r?$/m.test(followUp))throw new Error('Owned ntfy dead-process follow-up failed');
     nativeReceiptValidated=true;
     await relay.finish('actual relay confirmation and cleanup',10_000);
     if(!relay.stdout.includes('actualServerConfirmed=true oneConfirmation=true'))throw new Error('Owned relay proof missing');
@@ -669,7 +712,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
       'apps/client/src-tauri/src/push/consent.rs']){
       source[path]=createHash('sha256').update(await boundedFile(join(root,path),1024*1024)).digest('hex');
     }
-    receiptValue={schemaVersion:1,variant,head,source,...native,nativeReceiptValidated,clockComparison,serverVersion:pins.server.version,
+    receiptValue={schemaVersion:1,variant,head,source,...native,deadProcessDozeDelivery:true,nativeReceiptValidated,clockComparison,serverVersion:pins.server.version,
       distributorVersion:pins.android.version,serverArchiveSha256:pins.server.sha256,distributorSha256:pins.android.sha256,
       distributorSignerSha256:pins.android.signerSha256,googleComponentsAbsent:variant==='fdroid',distributorGoogleComponentsAbsent:true,actualEncryptedChallenge:true,
       activityBackground:true,authenticatedPause:true,normalDebugAndReleaseTrustAbsent:true,nativeLibraryUnchanged:true,

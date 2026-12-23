@@ -3,7 +3,7 @@ import {mkdtemp,readFile,writeFile,rm,stat,symlink,mkdir} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {PassThrough,Writable} from 'node:stream';
-import {OwnedNtfyPackages,ntfyAndroidVariant,ntfyToolFailure,ntfyEnvironment,distributorHasGooglePush,inspectAcceptanceTrust,realNtfyChallenge,realNtfyStartup,relayInput,ntfyHealth,privateInputCommand,writePrivateInput,firstLaunchObservation,permissionActionObservation,validateNtfyReport,nativeFailureStage,settingsObservation,returnStateObservation,challengeStateObservation,challengeDeliveryObservation,distributorHandoffObservation,challengeTrafficObservation,eventObservation,ntfyClockComparison,observeNtfyClock,OwnedNtfyClock,controlledNtfyClockReadback,sameNtfyClockOwner,absentNtfyPackages} from './support/androidNtfy';
+import {OwnedNtfyPackages,ntfyAndroidVariant,ntfyToolFailure,ntfyEnvironment,distributorHasGooglePush,inspectAcceptanceTrust,realNtfyChallenge,realNtfyStartup,relayInput,ntfyHealth,privateInputCommand,writePrivateInput,firstLaunchObservation,permissionActionObservation,validateNtfyReport,deadProcessDelivery,nativeFailureStage,settingsObservation,returnStateObservation,challengeStateObservation,challengeDeliveryObservation,distributorHandoffObservation,challengeTrafficObservation,eventObservation,ntfyClockComparison,observeNtfyClock,OwnedNtfyClock,controlledNtfyClockReadback,sameNtfyClockOwner,absentNtfyPackages} from './support/androidNtfy';
 import {OwnedProcess} from './support/androidSsh';
 
 test('ntfy distribution admission is closed and defaults only to the original FOSS owner',()=>{
@@ -430,6 +430,31 @@ test('every fixed native selector label retains a finite failure stage without p
   expect(nativeFailureStage('unrecognized-private-data')).toBe('other_native_failure');
   expect(nativeFailureStage('Owned default server')).toBe('default_server_preference');
   expect(nativeFailureStage('Save owned default server')).toBe('default_server_save');
+});
+
+test('dead-process delivery admits only a gone app in Doze with a new notification, and always leaves Doze',async()=>{
+  const key='0|app.lazysh.client|4201|lazysh-unifiedpush-event|10123';
+  const device=(state:{pid?:string;doze?:string;posts?:boolean})=>{
+    const commands:string[]=[];let posted=false;
+    return {commands,publish:async()=>{commands.push('publish');posted=state.posts!==false;},shell:async(command:string)=>{
+      commands.push(command);
+      if(command==='cmd notification list')return posted?key+'\n':'';
+      if(command.startsWith('pidof'))return state.pid??'';
+      if(command==='dumpsys deviceidle get deep')return (state.doze??'IDLE')+'\n';
+      return '';
+    }};
+  };
+  const run=(fake:ReturnType<typeof device>)=>deadProcessDelivery(fake.shell,fake.publish,async()=>{});
+  const delivered=device({});await run(delivered);
+  expect(delivered.commands.indexOf('dumpsys deviceidle force-idle deep')).toBeLessThan(delivered.commands.indexOf('publish'));
+  const restored=['dumpsys deviceidle unforce','dumpsys battery reset','dumpsys deviceidle disable deep'];
+  expect(delivered.commands.slice(-3)).toEqual(restored);
+  const alive=device({pid:'4242\n'});
+  await expect(run(alive)).rejects.toThrow('outlived');expect(alive.commands).not.toContain('publish');
+  for(const [fake,message] of [[device({doze:'ACTIVE'}),'did not enter Doze'],[device({posts:false}),'No notification reached']] as const){
+    await expect(run(fake)).rejects.toThrow(message);
+    expect(fake.commands.slice(-3)).toEqual(restored);
+  }
 });
 
 test('native receipt requires every exact owned case without substitution or skips',()=>{
