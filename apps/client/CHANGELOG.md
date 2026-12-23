@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 2.58.0
+
+### Minor Changes
+
+- feat(agents): say on the Agents page when a host cannot detect running agent processes ([#5209](https://github.com/mihazs/lazysh/pull/5209))
+
+  <details><summary>Details</summary>
+
+  A host on an unsupported operating system, or one that could not read its process table, now shows a note.
+  Reports from agent hooks are listed as before.
+
+  </details>
+
 ## 2.57.0
 
 ### Minor Changes
