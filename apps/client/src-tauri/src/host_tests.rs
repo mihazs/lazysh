@@ -1878,6 +1878,31 @@ exec "$@"
         }
 
         #[tokio::test]
+        async fn a_host_whose_companion_cannot_resolve_relay_events_owns_none() {
+            let (temp, app, id) = session("/").await;
+            let event = "f4583e32-ccf0-46cb-9015-1bf5f5eb900d";
+            let resolve = || {
+                crate::ssh::agent_relay_resolve(
+                    lease(),
+                    app.state(),
+                    app.state(),
+                    id.clone(),
+                    event.into(),
+                    event.into(),
+                    event.into(),
+                )
+            };
+            for status in [2, 126, 127] {
+                managed_agent(&app, temp.path(), &format!("#!/bin/sh\nexit {status}\n"));
+                let owner = ok(Box::pin(resolve())).await;
+                assert!(serde_json::to_value(owner).unwrap().is_null());
+            }
+            // A companion that fails for another reason is still a host that could not be asked.
+            managed_agent(&app, temp.path(), "#!/bin/sh\nexit 1\n");
+            assert!(Box::pin(resolve()).await.is_err());
+        }
+
+        #[tokio::test]
         async fn transcript_watch_page_preserves_legacy_local_companion_fallback() {
             use crate::transcript_watch::{agent_watch_start, TranscriptWatches, WatchTarget};
 
