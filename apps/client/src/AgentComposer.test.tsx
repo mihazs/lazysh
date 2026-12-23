@@ -2230,3 +2230,22 @@ describe('a fresh managed Herdr runtime that has reported nothing',()=>{
     });
   });
 });
+
+it.each(['exact','edited in the terminal'] as const)('sends a mirrored Codex draft once only after taking it back out of its box (%s)',async(box_)=>{
+  const rule='─'.repeat(100),codex=(text:string)=>['',rule,`› ${text}`,rule,'  gpt-5.4 default · /owned'];
+  const pane=paneScreen(codex('Ask Codex to do anything'),[2]),draft='Review the parser';
+  await bound({screen:pane.source,conversation:{...mirrorOf(`/mirror/codex-${box_}.jsonl`),agent:'codex' as const}});
+  type(draft);
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:draft}]),{timeout:2000});
+  pane.show(codex(draft));await settled();await settled();
+  if(box_!=='exact')pane.show(codex(`${draft} now`));
+  fireEvent.click(sendButton());
+  if(box_!=='exact'){
+    expect(await screen.findByText(t('agentMirrorSubmitUnverified'))).toBeTruthy();
+    expect(inputs()).toHaveLength(1);expect(box().value).toBe(draft);return;
+  }
+  await waitFor(()=>expect(inputs()).toHaveLength(2));
+  expect(inputs()[1].input).toMatchObject({kind:'clear_input'});
+  pane.show(codex('Ask Codex to do anything'),[2]);
+  await waitFor(()=>expect(inputs().map(action=>action.input).slice(2)).toEqual([{kind:'send',text:draft}]),{timeout:2000});
+});
