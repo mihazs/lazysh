@@ -34,6 +34,8 @@ export type HeadlessCore = NativeCoreBridge & {
   readonly keys: CoreKeyInput[];
   /** The wheel reports the adapter sent. */
   readonly mice: CoreMouseInput[];
+  /** The focus changes the adapter sent. */
+  readonly focuses: boolean[];
 };
 
 export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: opened = 200, window = 256, feed = true, lines = false}: HeadlessCoreOptions = {}): HeadlessCore {
@@ -45,7 +47,7 @@ export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: ope
   terminal.onBell(() => send({type: 'bell'}));
   terminal.parser.registerOscHandler(7, data => { const path = cwdFromOsc7(data); if (path !== undefined) send({type: 'cwd', path}); return true; });
   terminal.parser.registerOscHandler(52, data => { const text = decodeClipboardRequest(data); if (text !== undefined) send({type: 'clipboard', text}); return true; });
-  const calls: string[] = [], inputs: HeadlessCore['inputs'] = [], keys: CoreKeyInput[] = [], mice: CoreMouseInput[] = [];
+  const calls: string[] = [], inputs: HeadlessCore['inputs'] = [], keys: CoreKeyInput[] = [], mice: CoreMouseInput[] = [], focuses: boolean[] = [];
   let closed = false;
 
   /** What the core's `screen_row_ink` says of a row: `f` faint text, `t` other text, a space a blank cell. */
@@ -76,7 +78,7 @@ export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: ope
     resolve();
   }));
   const core: HeadlessCore = {
-    calls, inputs, keys, mice,
+    calls, inputs, keys, mice, focuses,
     get closed() { return closed; },
     async snapshot() { calls.push('snapshot'); return snapshot(); },
     async scroll(action) {
@@ -91,6 +93,7 @@ export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: ope
     async input(data, origin) { inputs.push({data, origin}); },
     async key(input) { keys.push(input); },
     async mouse(input) { mice.push(input); },
+    async focus(focused) { focuses.push(focused); },
     async setScrollback(lines) { calls.push('scrollback'); terminal.options.scrollback = scrollbackLines = lines; return snapshot(); },
     subscribe(listener) { listeners.add(listener); return {dispose: () => { listeners.delete(listener); }}; },
     async close() { closed = true; terminal.dispose(); },

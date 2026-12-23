@@ -81,6 +81,18 @@ async function open(options: HeadlessCoreOptions = {}) {
   return {adapter, core, answers};
 }
 
+it('tells the core when the editor gains and loses focus, keeping a selection', async () => {
+  const {adapter, core} = await open();
+  try {
+    adapter.select({start: {x: 0, y: 0}, end: {x: 1, y: 0}});
+    adapter.focus();
+    adapter.blur();
+    await sleep(10);
+    expect(core.focuses).toEqual([true, false]);
+    expect(adapter.selectionRange()).toBeDefined();
+  } finally { await adapter.dispose(); }
+});
+
 it.each([false, true])('drops a retired composition after refocusing, including final input=%s', async finalInput => {
   const {adapter,core}=await open();
   const area=adapter.inputElement()!;

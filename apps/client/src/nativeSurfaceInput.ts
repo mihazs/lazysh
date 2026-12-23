@@ -41,6 +41,7 @@ export class SurfaceInput implements Disposable {
   private readonly mounted: ReturnType<typeof mountPreedit>;
   private readonly preedit: HTMLElement;
   private stopped = false;
+  /** Whether the terminal holds the keyboard; a change is what a program with focus events on is told. */
   private wantsFocus = false;
   private focusRequest = 0;
   private marking = Promise.resolve();
@@ -72,7 +73,7 @@ export class SurfaceInput implements Disposable {
   private takePage(target: EventTarget | null) {
     if (!(target instanceof HTMLElement) || this.anchor.contains(target) || !target.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
     if (this.pageTarget === target) return;
-    this.wantsFocus = false;
+    this.want(false);
     this.pageTarget = target;
     // The WebView takes Android's focus and the page then restores the element it last focused (a toolbar button), over the field the script focused while the page was not: put the field back.
     this.settling = target;
@@ -83,13 +84,19 @@ export class SurfaceInput implements Disposable {
   }
   private readonly pageField = (event: FocusEvent) => this.takePage(event.target);
 
-  focus() { this.focusRequest++; this.wantsFocus = true; this.api.focus(this.session, true).catch(noop); }
-  blur() { this.wantsFocus = false; this.api.focus(this.session, false).catch(noop); }
+  private want(focused: boolean) {
+    if (focused === this.wantsFocus) return;
+    this.wantsFocus = focused;
+    this.adapter.sendFocus(focused);
+  }
+
+  focus() { this.focusRequest++; this.want(true); this.api.focus(this.session, true).catch(noop); }
+  blur() { this.want(false); this.api.focus(this.session, false).catch(noop); }
 
   dismissKeyboardIfIdle() {
     const request = this.focusRequest;
     void this.api.focus(this.session, false, true, true).then(() => {
-      if (request === this.focusRequest) this.wantsFocus = false;
+      if (request === this.focusRequest) this.want(false);
     }, noop);
   }
 

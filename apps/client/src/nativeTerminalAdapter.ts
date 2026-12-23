@@ -253,6 +253,9 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     this.send(() => this.bridge.key(input));
   }
 
+  /** Focus in or out, as xterm.js reports it; it is not typing, so a selection stays. */
+  sendFocus(focused: boolean) { this.send(async () => this.bridge.focus?.(focused)); }
+
   private send(run: () => Promise<void>) {
     // A refused write (input gated, app locked) is dropped by the transport on purpose: a stale key must not arrive later.
     if (this.disposed) return;

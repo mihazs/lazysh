@@ -140,7 +140,10 @@ export class NativeInputCapture implements Disposable {
     this.composing = false; this.preedit.hidden = true; this.preedit.textContent = ''; this.element.value = '';
     for (const input of this.pressed.values()) this.adapter.sendKey({...input, release: true, repeat: false});
     this.pressed.clear();
+    this.adapter.sendFocus(false);
   };
+
+  private readonly gainedFocus = () => { this.adapter.sendFocus(true); this.place(); };
 
   /** A mouse click gives the terminal focus; a finger's tap is the pane's gesture (it may open the soft keyboard). */
   // The compatibility mouse event after a touch would blur the editor that the tap just focused.
@@ -152,7 +155,7 @@ export class NativeInputCapture implements Disposable {
 
   private readonly listeners = [
     ['keydown', this.keydown], ['keyup', this.keyup], ['compositionstart', this.compositionstart], ['compositionupdate', this.compositionupdate],
-    ['compositionend', this.compositionend], ['input', this.input], ['paste', this.paste], ['blur', this.lostFocus], ['focus', () => this.place()],
+    ['compositionend', this.compositionend], ['input', this.input], ['paste', this.paste], ['blur', this.lostFocus], ['focus', this.gainedFocus],
   ] as const;
 
   /** The editor and the preedit sit on the cursor's cell, in the container's coordinates. */
