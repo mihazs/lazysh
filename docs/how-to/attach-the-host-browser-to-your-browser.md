@@ -18,7 +18,7 @@ This guide is for a task. The design, the threat model and the wire contract are
 | Any Chromium (the relay accepts 111 or newer) | Chrome 136 or newer needs its own profile folder | Start it with `--remote-debugging-port` and its own `--user-data-dir`. Chrome 136 or newer ignores the flag on its default profile. There is no approval step. |
 | Firefox | 159 or newer (the managed Firefox adapter's floor) | Start it with `--remote-debugging-port`. There is no approval step. |
 
-The version is read from the browser when you attach; an older one ends the attach with a message naming it. The 144 figure for the box is from the spec and the app's own text; it was measured on a Chromium 157, and a Google Chrome 144 build has not been tried ([#1697](https://github.com/mihazs/lazysh/issues/1697)).
+The version is read from the browser when you attach; an older one ends the attach with a message naming it. The 144 figure for the box is from the spec and the app's own text; it was measured on a Chromium 157 and on [Google Chrome stable 159](../reference/host-browser-feasibility.md#google-chrome-stable-159). A Chrome 144 build itself has not been tried.
 
 ## Give your browser a debug endpoint
 
@@ -90,6 +90,8 @@ Where it looks:
 **"This host's browser version is not supported."** The message says Chrome or Chromium 111 or newer for every browser. A Firefox older than 159 is refused with the same message and names its version.
 
 **Windows hosts.** Not supported. Discovery lists nothing on Windows (the check that a port file is yours exists on Unix only), and the managed browser answers that the host cannot run the host browser.
+
+**The box at `chrome://inspect/#remote-debugging` is greyed out.** The host's `RemoteDebuggingAllowed` policy is off, so the browser opens no endpoint and the app lists nothing. Ask whoever manages the host, or use a managed browser.
 
 **The browser never prompts but I expected it to.** A Chromium started with `--remote-debugging-port` and a Firefox have no approval step; only the Chrome 144 box does.
 
