@@ -6,11 +6,11 @@ import {appVersion} from './version';
 import {companionUpdatedEvent,compareVersions,updateConsent,type Consent} from './companionUpdate';
 import {updateConsentHeld,useUpdateConsentHeld} from './hostSetupHold';
 
-type Probe={sessionId:string;version:string|null;unix:boolean};
+type Probe={sessionId:string;version:string|null;installable:boolean};
 const parseProbe=(value:unknown,sessionId:string):Probe|undefined=>{
-  const probe=value as {schemaVersion?:unknown;version?:unknown;unix?:unknown}|null;
-  if(!probe || typeof probe!=='object' || probe.schemaVersion!==1 || typeof probe.unix!=='boolean' || (probe.version!==null && typeof probe.version!=='string'))return;
-  return {sessionId,version:probe.version as string|null,unix:probe.unix};
+  const probe=value as {schemaVersion?:unknown;version?:unknown;installable?:unknown}|null;
+  if(!probe || typeof probe!=='object' || probe.schemaVersion!==1 || typeof probe.installable!=='boolean' || (probe.version!==null && typeof probe.version!=='string'))return;
+  return {sessionId,version:probe.version as string|null,installable:probe.installable};
 };
 /** The remembered choice for a host, kept current when another view changes it. */
 export function useConsent(host:string,store:typeof updateConsent=updateConsent):Consent|undefined {
@@ -36,14 +36,14 @@ export default function CompanionUpdateConsent({sessionId,host,ready,companionRe
     asked.current=sessionId;
     invoke('companion_version',{sessionId}).then(value=>{if(mounted.current)setProbe(parseProbe(value,sessionId));},()=>{});
   },[ready,held,companionReplied,sessionId]);
-  const current=probe?.sessionId===sessionId && probe.unix && probe.version && (compareVersions(probe.version,appVersion)??0)<0?probe.version:undefined;
+  const current=probe?.sessionId===sessionId && probe.installable && probe.version && (compareVersions(probe.version,appVersion)??0)<0?probe.version:undefined;
   async function install() {
     if(!current || started.current===sessionId || !access.current())return;
     started.current=sessionId;setPhase({sessionId,state:'running'});
     try {
       await api.installCompanion(sessionId,()=>{});
       if(!mounted.current)return;
-      setPhase({sessionId,state:'done'});setProbe({sessionId,version:appVersion,unix:true});
+      setPhase({sessionId,state:'done'});setProbe({sessionId,version:appVersion,installable:true});
       window.dispatchEvent(new CustomEvent(companionUpdatedEvent,{detail:{sessionId}}));onInstalled();
     } catch {if(mounted.current)setPhase({sessionId,state:'failed'});}
   }

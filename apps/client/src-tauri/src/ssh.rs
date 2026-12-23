@@ -5650,6 +5650,8 @@ mod tests {
         windows_namespace: Arc<StdMutex<String>>,
         /// Stdout chunks and exit status the next exec requests answer with.
         scripted_exec: Arc<StdMutex<Option<ScriptedExec>>>,
+        /// Answers for the next exec requests, one each, before `scripted_exec` applies.
+        exec_sequence: Arc<StdMutex<std::collections::VecDeque<ScriptedExec>>>,
         clipboard_eof: Arc<tokio::sync::Notify>,
         auth_attempts: Arc<AtomicUsize>,
         sizes: Arc<StdMutex<Vec<(u32, u32)>>>,
@@ -5875,7 +5877,8 @@ mod tests {
             if self.guard_response.lock().unwrap().is_some() {
                 return Ok(());
             }
-            let scripted = self.scripted_exec.lock().unwrap().clone();
+            let scripted = self.exec_sequence.lock().unwrap().pop_front();
+            let scripted = scripted.or_else(|| self.scripted_exec.lock().unwrap().clone());
             if let Some((chunks, errors, status)) = scripted {
                 for chunk in chunks {
                     session.data(channel, chunk)?;
@@ -6074,6 +6077,21 @@ mod tests {
         pub(crate) fn script_exec(&self, stdout: &str, status: u32) {
             *self.server.scripted_exec.lock().unwrap() =
                 Some((vec![stdout.as_bytes().to_vec()], Vec::new(), status));
+        }
+        /// The next exec requests answer with these, one each.
+        pub(crate) fn script_sequence(&self, answers: &[(&str, u32)]) {
+            self.server.exec_sequence.lock().unwrap().extend(
+                answers
+                    .iter()
+                    .map(|(out, status)| (vec![out.as_bytes().to_vec()], Vec::new(), *status)),
+            );
+        }
+        /// The server is a Windows OpenSSH host under `cmd.exe` from now on.
+        pub(crate) fn windows(&self) {
+            self.server.windows_probe_exit.store(42, Ordering::SeqCst);
+        }
+        pub(crate) fn sent(&self) -> Vec<String> {
+            self.server.commands.lock().unwrap().clone()
         }
         pub(crate) fn quiet(&self) {
             self.server.tmux_metadata.store(true, Ordering::SeqCst);
@@ -6278,6 +6296,7 @@ mod tests {
             windows_probe_exit: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             windows_namespace: Arc::new(StdMutex::new(String::new())),
             scripted_exec: Arc::new(StdMutex::new(None)),
+            exec_sequence: Default::default(),
             clipboard_mode: Arc::new(AtomicUsize::new(0)),
             clipboard_eof: Arc::new(tokio::sync::Notify::new()),
             auth_attempts: Arc::new(AtomicUsize::new(0)),
