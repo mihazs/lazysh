@@ -2143,6 +2143,9 @@ class NativeWorkspaceTest {
 
     /** One real finger swipe across the Workspace tools carousel, towards the next or previous page. */
     private fun swipeWorkspaceToolPages(scenario: ActivityScenario<MainActivity>, menu: String, forward: Boolean, deadline: Long) {
+        // After a copy SystemUI's preview covers the lower left, where a backward swipe starts, and takes the finger (#5199).
+        assertTrue("The system clipboard preview has left the screen", UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            .wait(Until.gone(By.res("com.android.systemui", "clipboard_ui")), 30_000))
         val geometry = JSONArray(evaluate(scenario, """
             (()=>{const track=document.querySelector(${JSONObject.quote("$menu .workspace-tools-track")}),r=track.getBoundingClientRect();
               const y=r.top+Math.min(r.height/2,60),points=[r.left+r.width*.15,r.left+r.width*.85];
