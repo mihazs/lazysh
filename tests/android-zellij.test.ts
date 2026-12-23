@@ -179,6 +179,14 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
     // Jump To applies the tab id of the second tab.
     await goTo(2);await active(1);
     expect(await owned.paneHolds(beta.marker)).toBe(true);
+    // The phone's pinch: a split, then the focused pane zoomed and restored, as `zellij_action` sends them.
+    expect(()=>owned.verifyPinchZoom()).toThrow('Owned Zellij pinch zoom and unzoom were not observed');
+    const action=(...args:string[])=>owned.ssh.zellij(['--session',owned.name,'action',...args]);
+    await action('new-pane','--direction','down');
+    for(let pinch=0;pinch<2;pinch++){await action('toggle-fullscreen');await Bun.sleep(300);await owned.observe();}
+    owned.verifyPinchZoom();
+    // Back to the tab's one pane, which the steps below type into and read.
+    await action('close-pane');
     // The restore cases type into the focused pane of this tab and read its echo back from the host.
     await owned.ssh.zellij(['--session',owned.name,'action','write-chars','RESTORE_echo']);
     await wait(()=>owned.paneHolds('RESTORE_echo'));

@@ -768,7 +768,14 @@ test.skipIf(!process.env.LAZYSH_TEST_HERDR || !process.env.LAZYSH_TEST_AGENT_BIN
     const pane=(await snapshot()).panes.find((value:Record<string,string>)=>value.workspace_id===id).pane_id as string;
     await owned.run(['pane','split','--pane',pane,'--direction','down','--cwd',owned.ssh.directory,'--no-focus']);
     await expect(owned.verifyPanelActions(created,renamed,tab)).rejects.toThrow('Owned Herdr panel zoom was not observed');
-    await owned.run(['pane','zoom','--pane',pane,'--toggle']);
+    // The phone's two pinches after the panel zoom: restored, then zoomed again, each read back while it holds.
+    for(let toggle=0;toggle<3;toggle++) {
+      await owned.observeZoom(renamed);
+      expect(()=>owned.verifyPinchZoom()).toThrow('Owned Herdr pinch unzoom and zoom were not observed');
+      await owned.run(['pane','zoom','--pane',pane,'--toggle']);
+    }
+    await owned.observeZoom(renamed);
+    owned.verifyPinchZoom();
     // Without the tab the readback refuses; the zoomed pane is not enough.
     await expect(owned.verifyPanelActions(created,renamed,tab)).rejects.toThrow('Owned Herdr panel tab not observed');
     await owned.run(['tab','create','--no-focus','--workspace',id,'--label',tab,'--cwd',owned.ssh.directory]);

@@ -3787,6 +3787,21 @@ class NativeWorkspaceTest {
             replaceNativeText(scenario, directoryInput, directory); closeSoftKeyboard()
             clickPath("$sectionPath//form//button[normalize-space(.)='Save Herdr workspace']")
             awaitDocument(scenario, "Herdr panel lists the created tab in the renamed workspace", "$idle && ${tabSummaries(renamed)}.length===2 && ${tabSummaries(renamed)}.some(x=>x.includes(${JSONObject.quote(tab)})) && ${paneIds(renamed)}.length===3")
+            // The native surface has its own touch handling, so the pinch is the WebView case's.
+            if (native) return
+            // The panel leaves the split zoomed without moving the shared focus. Jump to it, then two real pinches on the attached
+            // display send Herdr its prefix and z: restore, then zoom again. The host reads each zoom flag from Herdr itself.
+            keepTopBar(scenario)
+            onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button[aria-label='Open hosts']")).perform(webClick())
+            clickPath("//nav[contains(@class,'workspace-navigation-modes')]/button[normalize-space(.)='Workspaces']")
+            clickPath("//section[contains(@class,'herdr-navigation') and not(@hidden)]//button[contains(@class,'herdr-navigation-row')][span[strong[normalize-space(.)='$pane']]]")
+            awaitDocument(scenario, "shared focus moved to the zoomed split", "document.querySelector('.herdr-navigation')?.getAttribute('aria-busy')!=='true'")
+            sessionView(scenario, "Terminal")
+            for (out in listOf(false, true)) {
+                Thread.sleep(2_000)
+                pinchOwnedPane(scenario, out)
+            }
+            Thread.sleep(2_000)
         }
         var primaryFailure: Throwable? = null
         try {
@@ -3821,7 +3836,7 @@ class NativeWorkspaceTest {
             reopenSource()
             assertEquals("Returning to the old destination cannot invent Send", "false", evaluate(scenario, "Array.from(document.querySelectorAll('button')).some(x=>x.textContent==='Send to terminal'||x.textContent==='Confirm this destination')"))
             panelActions()
-            println("lazysh shared Herdr navigation: two live display owners, visible target markers, shared focus, unavailable private Chat input, and the panel's workspace create, rename, split, zoom and new tab; no input action dispatched")
+            println("lazysh shared Herdr navigation: two live display owners, visible target markers, shared focus, unavailable private Chat input, and the panel's workspace create, rename, split, zoom and new tab${if (native) "" else ", then a pinch unzoom and zoom"}; no input action dispatched")
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
@@ -4530,21 +4545,7 @@ class NativeWorkspaceTest {
             click("//section[contains(@class,'multiplexer-panel')]//button[normalize-space(.)='$label']")
         }
         // The display is the real tmux client: a zoomed pane fills it, so beta's marker (printed by the original pane) leaves the screen.
-        fun markerOnScreen(shown: Boolean, stage: String) {
-            sessionView(scenario, "Terminal")
-            awaitDocument(scenario, stage, """
-                (()=>{const visible=n=>n.getClientRects().length>0&&n.getBoundingClientRect().width>0;
-                  const panes=Array.from(document.querySelectorAll('.terminal-pane')).filter(visible);
-                  const screens=panes.length===1?Array.from(panes[0].querySelectorAll('.xterm-screen')).filter(visible):[];
-                  // A screen that is not painted yet has no text at all, so a missing marker on it proves nothing.
-                  return screens.length===1 && screens[0].textContent.trim().length>0 &&
-                    screens[0].textContent.includes(${JSONObject.quote(beta.getString("marker"))})===$shown;})()
-            """) { ms -> evaluate(scenario, """(()=>{const visible=n=>n.getClientRects().length>0&&n.getBoundingClientRect().width>0;
-                const panes=Array.from(document.querySelectorAll('.terminal-pane')).filter(visible);
-                const screens=panes.length===1?Array.from(panes[0].querySelectorAll('.xterm-screen')).filter(visible):[];
-                return [panes.length,screens.length,screens[0]?.textContent.trim().length>0,
-                  screens[0]?.textContent.includes(${JSONObject.quote(beta.getString("marker"))})].join('|');})()""", ms) }
-        }
+        fun markerOnScreen(shown: Boolean, stage: String) = awaitOwnedMarker(scenario, beta.getString("marker"), shown, stage)
         // Split writes a second pane under beta's original one; the panel's refreshed tree is the witness that the action ran.
         fun splitBeta(): String {
             val original = beta.getString("paneId")
@@ -4659,19 +4660,9 @@ class NativeWorkspaceTest {
         // Sessions panel's zoom made it so), so a pinch zooms it and hides beta's original marker, a second pinch returns it, then a two-finger swipe left selects
         // the next window and a swipe right the previous one. Each state is held long enough for the host's tmux sampler (about every 100 ms) to read the active window and zoom flag.
         fun gestures() {
-            val canvas = "Array.from(document.querySelectorAll('.terminal-pane')).filter(p=>p.style.display!=='none').map(p=>p.querySelector('.terminal-canvas')).find(Boolean)"
-            fun at(vararg points: Double) = listOf(doubleArrayOf(points[0], points[1]), doubleArrayOf(points[2], points[3]))
-            val together = at(-40.0, 0.0, 40.0, 0.0)
-            val apart = at(-110.0, 0.0, 110.0, 0.0)
-            fun swipe(dx: Double) = twoFingerGesture(scenario, canvas, together, at(-40.0 + dx, 0.0, 40.0 + dx, 0.0))
+            fun swipe(dx: Double) = twoFingerGesture(scenario, ownedCanvas, ownedFingers(40.0), ownedFingers(40.0, dx))
             val seen = 1_000L
-            markerOnScreen(true, "beta's original pane shown before the pinch")
-            twoFingerGesture(scenario, canvas, together, apart)
-            markerOnScreen(false, "a pinch out zooms the split pane")
-            Thread.sleep(seen)
-            twoFingerGesture(scenario, canvas, apart, together)
-            markerOnScreen(true, "a second pinch returns the split layout")
-            Thread.sleep(seen)
+            pinchOwnedSplit(scenario, beta.getString("marker"))
             swipe(-120.0)
             visible(alpha, beta, "a two-finger swipe left shows the next window")
             Thread.sleep(seen)
@@ -4759,6 +4750,44 @@ class NativeWorkspaceTest {
         require(alpha.getInt("position") == 0 && alpha.getString("name") == "alpha" && beta.getInt("position") == 1 && beta.getString("name") == "beta")
         for (tab in listOf(alpha, beta)) require(Regex("ZELLIJ_(ALPHA|BETA)_[a-f0-9]{32}").matches(tab.getString("marker")))
         return alpha to beta
+    }
+
+    private fun awaitOwnedMarker(scenario: ActivityScenario<MainActivity>, marker: String, shown: Boolean, stage: String) {
+        sessionView(scenario, "Terminal")
+        val screens = """const visible=n=>n.getClientRects().length>0&&n.getBoundingClientRect().width>0;
+            const panes=Array.from(document.querySelectorAll('.terminal-pane')).filter(visible);
+            const screens=panes.length===1?Array.from(panes[0].querySelectorAll('.xterm-screen')).filter(visible):[];"""
+        // A screen that is not painted yet has no text at all, so a missing marker on it proves nothing.
+        awaitDocument(scenario, stage, """
+            (()=>{$screens
+              return screens.length===1 && screens[0].textContent.trim().length>0 &&
+                screens[0].textContent.includes(${JSONObject.quote(marker)})===$shown;})()
+        """) { ms -> evaluate(scenario, """(()=>{$screens
+            return [panes.length,screens.length,screens[0]?.textContent.trim().length>0,
+              screens[0]?.textContent.includes(${JSONObject.quote(marker)})].join('|');})()""", ms) }
+    }
+
+    private val ownedCanvas = "Array.from(document.querySelectorAll('.terminal-pane')).filter(p=>p.style.display!=='none').map(p=>p.querySelector('.terminal-canvas')).find(Boolean)"
+
+    /** Two finger positions `half` CSS pixels either side of the element's centre, moved `dx` to the side. */
+    private fun ownedFingers(half: Double, dx: Double = 0.0) = listOf(doubleArrayOf(dx - half, 0.0), doubleArrayOf(dx + half, 0.0))
+
+    /** A real two-finger pinch on the attached display: the fingers move apart when `out`, together otherwise. */
+    private fun pinchOwnedPane(scenario: ActivityScenario<MainActivity>, out: Boolean) =
+        twoFingerGesture(scenario, ownedCanvas, ownedFingers(if (out) 40.0 else 110.0), ownedFingers(if (out) 110.0 else 40.0))
+
+    /**
+     * Real two-finger pinches over a split whose focused pane is not the one printing `marker`: out zooms that pane and hides the
+     * marker, in restores the split. Each state is held long enough for the host's sampler (about every 100 ms) to read the zoom flag.
+     */
+    private fun pinchOwnedSplit(scenario: ActivityScenario<MainActivity>, marker: String) {
+        awaitOwnedMarker(scenario, marker, true, "the original pane shown before the pinch")
+        pinchOwnedPane(scenario, true)
+        awaitOwnedMarker(scenario, marker, false, "a pinch out zooms the split pane")
+        Thread.sleep(1_000)
+        pinchOwnedPane(scenario, false)
+        awaitOwnedMarker(scenario, marker, true, "a second pinch returns the split layout")
+        Thread.sleep(1_000)
     }
 
     /** Opens the Workspaces view of the selected display, where its Jump To panel lists the destinations of the attached multiplexer. */
@@ -4895,9 +4924,8 @@ class NativeWorkspaceTest {
                 awaitDocument(scenario, stage, "(()=>{$observer;return ownedVisibleHerdr(document,${JSONArray(listOf(parent, child))},1,${quote(target.getString("marker"))},${JSONArray(listOf(other.getString("marker")))});})()")
             }
         }
-        // Control opens the quick-tab buttons of this session; the status line confirms the action reached Zellij.
-        fun numbered(target: JSONObject) {
-            val label = "Tab ${target.getInt("position") + 1}"
+        // Control opens the action buttons of this session; the status line confirms the action reached Zellij.
+        fun control(label: String) {
             listSessions("before $label")
             clickButton(panelPath, "Control Zellij $session")
             awaitDocument(scenario, "Zellij $label control ready", button(controls, label))
@@ -4907,6 +4935,7 @@ class NativeWorkspaceTest {
                   document.querySelector(${quote("$controls [role=status]")})?.textContent.trim()===${quote("Action sent to Zellij.")}
             """)
         }
+        fun numbered(target: JSONObject) = control("Tab ${target.getInt("position") + 1}")
         fun detach(stage: String) {
             endOwnedConnection(scenario, child)
             awaitDocument(scenario, "Zellij display detached $stage", """
@@ -4927,8 +4956,14 @@ class NativeWorkspaceTest {
             shows(alpha, beta, "Zellij numbered Tab 1 shows its tab")
             jumpOwnedZellij(scenario, session, alpha, beta)
             shows(beta, alpha, "Zellij Jump To shows its tab")
+            // Zellij refuses to zoom a tab's only pane, so beta is split first; the new pane takes the focus.
+            // The native surface has its own touch handling and no DOM text, so the pinch is the WebView case's.
+            if (!native) {
+                control("Split Zellij down")
+                pinchOwnedSplit(scenario, beta.getString("marker"))
+            }
             detach("after the second attach")
-            println("lazysh Zellij: live discovery, session list, attach, numbered tabs, Jump To current marker, tab-close detach and reattach completed")
+            println("lazysh Zellij: live discovery, session list, attach, numbered tabs, Jump To current marker${if (native) "" else ", a split, a pinch zoom and unzoom"}, tab-close detach and reattach completed")
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
