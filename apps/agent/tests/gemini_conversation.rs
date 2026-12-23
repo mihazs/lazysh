@@ -407,3 +407,37 @@ fn only_main_session_files_are_listed_and_a_sub_agent_file_is_not() {
         ]
     );
 }
+
+// The two shapes below were recorded from Gemini CLI 0.74.1 run against a local model endpoint.
+#[test]
+fn the_context_the_cli_injects_is_not_a_prompt_and_its_output_wrapper_is_not_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut shell = call(
+        "c1",
+        "run_shell_command",
+        json!({"command":"ls"}),
+        "success",
+    );
+    shell["result"][0]["functionResponse"]["response"]["output"] = json!(
+        "<untrusted_context>\nOutput: fixture.txt\nProcess Group PGID: 81\n</untrusted_context>"
+    );
+    let path = session(
+        directory.path(),
+        &[
+            metadata(),
+            user(
+                "s",
+                "<session_context>\nThis is the Gemini CLI.\n</session_context>",
+            ),
+            user("h", "<hook_context>added by a hook</hook_context>"),
+            user("u", "list the folder"),
+            model("g", "", json!({"toolCalls":[shell]})),
+        ],
+    );
+    let page = read(&path);
+    assert_eq!(texts(&page), ["list the folder"]);
+    assert_eq!(
+        page.messages.last().unwrap()["blocks"][0]["text"],
+        "Output: fixture.txt\nProcess Group PGID: 81"
+    );
+}

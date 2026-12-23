@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {ReportingAgent,TmuxReportingAgent} from './reportingAgent';
+import {ReportingAgent,TmuxReportingAgent,type Flavour} from './reportingAgent';
 import type {ownedSshGui} from './sshUi';
 
 // A real agent turn is a section of the conversation; the report of its pane is what binds the view to it.
@@ -22,7 +22,7 @@ export async function showAgent(agent:ReportingAgent,expected:string) {
       const rows=await agent.log().then(rows=>rows.length?rows:undefined).catch(()=>undefined);
       const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
         expectedSubmitted:rows?.includes(`SUBMIT ${expected.replace(/^Answered: /,'')}`)??null,
-        steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|CLAUDE_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
+        steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|(?:CLAUDE|GEMINI|GROK)_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
       const binding=watching?await tmux?.finishBinding():undefined;
       watching=false;
       const report=await tmux?.reportBindingEvidence().catch(()=>({store:'unavailable'}));
@@ -113,8 +113,9 @@ export async function openWithFirstPrompt(agent:ReportingAgent) {
   return showAgent(agent,'Answered: first question');
 }
 
-/** The co-existence cases 1 to 3 of `docs/agent-view.md` over the real GUI, for a reporting agent that `start` runs in a pane of one multiplexer. `opencode` selects its paste and two-Escape key profile. */
-export function reportingAgentCases(multiplexer:string,start:()=>Promise<ReportingAgent>,opencode=false) {
+/** The co-existence cases 1 to 3 of `docs/agent-view.md` over the real GUI, for a reporting agent that `start` runs in a pane of one multiplexer. `flavour` selects the agent's key profile and what its records show. */
+export function reportingAgentCases(multiplexer:string,start:()=>Promise<ReportingAgent>,flavour:Flavour='claude') {
+  const opencode=flavour==='opencode',recordsToolCalls=flavour==='gemini'||flavour==='grok';
   describe(multiplexer,()=>{
     it('keeps one connection, one PTY and its scrollback, and writes nothing to the pane, when Terminal, Agent and Terminal are switched mid-turn',async()=>{
       const agent=await start(),{browser,terminal}=agent;
@@ -173,6 +174,12 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
         throw new Error(`The sent prompt did not become a turn; pane submitted ${JSON.stringify(await agent.submitted())}, draft ${JSON.stringify(await draft.getValue())}, send enabled ${await send.isEnabled()}; agent log ${JSON.stringify(await agent.log())}, last key codes ${(await agent.keys()).slice(-40).join(' ')}`);
       }
       expect(await browser.$$(turns)).toHaveLength(2);
+      // Each answer of these stand-ins records one tool call, shown as a card of its turn.
+      // A turn's activity is collapsed: open each one before counting.
+      if(recordsToolCalls) {
+        for(const activity of await view.$$('.agent-turn-activity > summary'))await activity.click();
+        await browser.waitUntil(async()=>await view.$$('.agent-tool').length===2,{timeout:10_000,timeoutMsg:`The turns do not show their tool cards: ${await view.getText()}`});
+      }
       // The pane's process got the prompt and one Enter; a second delivery would log a second submission.
       await agent.expectSubmitted(['first question','Add a test']);
       // The guarded send ends the line with Enter, which the pane's tty delivers as CR or LF.
@@ -186,8 +193,8 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       expect((await agent.pane()).count).toBe(1);
     },180_000);
 
-    // OpenCode keeps no `queue-operation` records: only Claude Code's transcript format carries the queue.
-    it.skipIf(opencode)('shows a prompt sent while the turn runs as one queued card and in the pane, and clears the card when the agent takes it',async()=>{
+    // Only Claude Code's transcript format records its queue (`queue-operation`).
+    it.skipIf(flavour!=='claude')('shows a prompt sent while the turn runs as one queued card and in the pane, and clears the card when the agent takes it',async()=>{
       const agent=await start(),{browser,terminal}=agent;
       await agent.typePrompt('hold the build and queue');
       await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
@@ -222,7 +229,8 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       expect((await terminal.getText()).split('> then run the tests')).toHaveLength(2);
     },180_000);
 
-    it('stops the running turn with one confirmed Stop from the Agent view, shows the stopped agent in the pane, and does not resend it when the views switch',async()=>{
+    // The view offers Grok Build no Stop: nothing shows that Escape interrupts it.
+    it.skipIf(flavour==='grok')('stops the running turn with one confirmed Stop from the Agent view, shows the stopped agent in the pane, and does not resend it when the views switch',async()=>{
       const agent=await start(),{browser}=agent;
       await agent.typePrompt('hold the build');
       await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
