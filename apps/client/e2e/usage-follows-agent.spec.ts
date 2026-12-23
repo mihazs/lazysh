@@ -11,10 +11,10 @@ const accounts=[
 ];
 
 /** A connected host whose Herdr (or tmux) panes run Claude Code, Codex, Gemini and a plain shell; `primary` is the host's default account. */
-async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,primary='copilot') {
+async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,primary='copilot',local=false) {
   await installNativeBridge(page);
-  await page.addInitScript(({attached,accounts,primary,tmuxSnapshot})=>{
-    if(attached)localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached}]));
+  await page.addInitScript(({attached,accounts,primary,tmuxSnapshot,local})=>{
+    if(attached)localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{...(local?{local:true}:{hostId:'fixture'}),attached}]));
     // These tests count `herdr_tree` reads to prove when the usage item reads the pane; the tab strip reads the same tree, so it is off here.
     if(!sessionStorage.getItem('strip-off')){sessionStorage.setItem('strip-off','1');localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,tabStrip:'off'}));}
     const fixture:Fixture=window.usageFixture={focus:'p1',accountReads:0,treeReads:0,paneReads:0,pane:'%3',state:'ready',old:false,reports:[]};
@@ -24,7 +24,9 @@ async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,pr
     window.nativeFixtureInvoke=async(command,args)=>{
       switch(command) {
         case 'list_hosts':return [{id:'fixture',name:'Fixture',hostname:'fixture.invalid',username:'owner',port:22}];
-        case 'local_capability':return {available:false,reason:'Synthetic usage fixture.'};
+        case 'local_capability':return local?{available:true,reason:'Synthetic local tmux',targets:[{id:'default',label:'sh',tools:{tmux:true,companion:true}}]}:{available:false,reason:'Synthetic usage fixture.'};
+        case 'local_connect':return {sessionId:'local:12345678-1234-4234-8234-123456789abc'};
+        case 'usage_collector_status':return {state:'companion_required'};
         case 'transport_capabilities':return {mosh:false,et:false};
         case 'has_credentials':return false;
         case 'connect':return {sessionId:`ssh-${++connections}`};
@@ -42,10 +44,10 @@ async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,pr
           if(fixture.state==='timeout')return {schemaVersion:1,state:'timeout',report:null};
           return {schemaVersion:1,source:'builtin',state:'ready',report:{primary,entries:accounts.map(account=>({id:account.id,name:account.name,shortName:account.shortName,plan:'Pro',status:'ready',stale:false,
             fetchedAt:new Date(Date.now()-(fixture.old?3_600_000:0)).toISOString(),resetCredits:null,rows:[{type:'metric',label:'Weekly',percent:account.used,value:`${account.used}%`,detail:'',headline:'percent',reading:'used',resetAt:null,windowSeconds:null,regen:null,modelPool:false}]}))}};
-        default:if(command.startsWith('plugin:event|')||['resize','ack_output','disconnect','cancel_credential_auth','write_stdin'].includes(command))return;throw new Error(`Unexpected usage fixture command: ${command}`);
+        default:if(command.startsWith('plugin:event|')||['resize','ack_output','disconnect','local_resize','local_ack','local_disconnect','cancel_credential_auth','write_stdin'].includes(command))return;throw new Error(`Unexpected usage fixture command: ${command}`);
       }
     };
-  },{attached,accounts,primary,tmuxSnapshot:tmuxChatSnapshot});
+  },{attached,accounts,primary,tmuxSnapshot:tmuxChatSnapshot,local});
   await page.goto('/');
   if(attached)await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   else {
@@ -148,6 +150,15 @@ test('tmux: the item follows the pane the terminal is attached to through the co
   await expect(chip(page)).toHaveText('Claude 100% used',{timeout:15_000});
   await setFixture(page,{pane:'%9'});
   await expect(chip(page)).toHaveText('GitHub Copilot 7% used',{timeout:15_000});
+});
+
+test('a local tmux terminal follows its pane, and the usage page shows the background collector',async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  await open(page,{kind:'tmux',name:'work'},'copilot',true);
+  await setFixture(page,{reports:[{sessionId:'local-codex',agent:'Codex',project:'/work',state:'done',updatedAt:new Date().toISOString(),summary:'Turn finished',paneId:'%3',eventCount:2}]});
+  await expect(chip(page)).toHaveText('Codex 35% used',{timeout:15_000});
+  await chip(page).click();
+  await expect(page.getByRole('region',{name:'Background collection',exact:true})).toBeVisible();
 });
 
 test('a plain connection has no pane to read, so the host default shows and nothing polls',async({page})=>{

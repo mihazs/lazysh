@@ -2,7 +2,8 @@
 //! reaches the renderer. The host's answer is untrusted text, so only the fields the page shows are kept and
 //! every enumeration, bound and string is checked.
 use crate::app_lock::{AccessLease, Guarded, GuardedError};
-use crate::ssh::{self, AppState, Result, SshError};
+use crate::ssh::{AppState, Result, SshError};
+use crate::{host::Host, local::LocalState};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -160,20 +161,19 @@ fn parse(text: &str) -> Result<Reply> {
 #[tauri::command]
 pub async fn usage_collector_status(
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     session_id: String,
     access: AccessLease,
 ) -> std::result::Result<Guarded<Reply>, GuardedError<SshError>> {
     access
         .run(async {
-            let session = state.session(&session_id).await?;
-            let command = crate::companion::required_command(
-                &session,
-                format!("lazysh-agent usage-collector status --limit {SAMPLES}"),
-                COMPANION_REQUIRED,
-                &access,
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            let command = format!("lazysh-agent usage-collector status --limit {SAMPLES}");
+            parse(
+                &host
+                    .companion_required(&access, command, COMPANION_REQUIRED)
+                    .await?,
             )
-            .await?;
-            parse(&ssh::exec_for_access(&session, command, &access).await?)
         })
         .await
 }
