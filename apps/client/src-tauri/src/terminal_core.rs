@@ -1495,8 +1495,12 @@ mod native {
             self.0
                 .with(|runtime| runtime.request_size(size))
                 .map_err(|error| error.to_string())?
-                .map(drop)
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            // The program may print nothing for a new size: the renderer and the page must still take the new grid, or a
+            // shorter pane keeps drawing the old rows below its edge.
+            self.2.changed();
+            ring(&self.3);
+            Ok(())
         }
 
         fn control_snapshot(
@@ -2191,6 +2195,27 @@ mod native {
                 inbox.rang(Duration::from_secs(5)),
                 "the resize did not ring"
             );
+            core.close();
+        }
+
+        #[test]
+        fn a_transport_resize_rings_the_renderer_and_the_reader_without_new_output() {
+            let _kept = tests_keeping_cores().read();
+            let lease = crate::app_lock::AccessState::disabled()
+                .lease(None)
+                .unwrap();
+            let (core, sent) = watched_core(&lease);
+            let (session, inbox) = core.drawing().unwrap();
+            print_rows(&core);
+            assert!(inbox.rang(Duration::from_secs(5)), "the output rang");
+            core.control_snapshot(&lease, None).unwrap();
+            session.take_frame().unwrap();
+            sent.lock().unwrap().clear();
+            // The keyboard opened: the pane holds fewer rows and the program prints nothing.
+            Core::resize(&core, 40, 7).unwrap();
+            assert!(inbox.rang(Duration::from_secs(5)), "the renderer");
+            assert_eq!(*sent.lock().unwrap(), [ControlEvent::Changed], "the page");
+            assert!(session.take_frame().unwrap().is_some(), "a frame to draw");
             core.close();
         }
 
