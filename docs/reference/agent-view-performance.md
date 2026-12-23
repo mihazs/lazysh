@@ -233,15 +233,52 @@ first would split it; not done. The Agent view's own search (`AgentSearch`) matc
 
 ### All-hosts polling on loopback
 
-**Supported budget.** The All hosts board reads at most 32 hosts, four reads at once, every five seconds. That budget is measured only on loopback with one report per host (below); it is not a promise for remote links, larger report sets or phones. What is left unmeasured is tracked in [#4002](https://github.com/mihazs/lazysh/issues/4002).
+**Supported budget.** The All hosts board reads at most 32 hosts, four reads at once, every five seconds. The budget is kept: with 32 hosts it showed every changed row within about one interval on loopback and, at a 300 ms round trip, in 5.8–7.8 seconds (single rounds reached about 10 s, one of them on loopback). It is measured on one Linux desktop with emulated hosts (below), not on independent machines or phones.
 
 On source `32e86596`, an opt-in [native GUI case](../../apps/client/native-e2e/agentBoardPollBudget.spec.ts) opened 32 independently owned loopback SSH servers, each with its own companion and one reported session. After all 32 rows appeared in **All hosts**, each of three rounds submitted a new hook event to every host concurrently and waited until all 32 updated rows were visible. The board uses a five-second interval and at most four simultaneous snapshot reads. The check observes the real bundled app and SSH/companion path; it does not intercept the native bridge.
 
 One Linux run on an AMD Ryzen 9 5900X (24 threads, 31 GiB RAM, Linux 7.3.4, WebKitGTK 2.54.2, Xvfb) used a release-mode app built with Rust 1.99.0 and `tauri/custom-protocol`, without local voice. App SHA-256: `0810ea5af8f22ffcf073bf998e935736db570dd0d1a55497b8a0841b7f2d6db6`. Event submission took 218–223 ms; all rows were updated 4,972–4,977 ms after submission began, or 4,753–4,754 ms after the last event was submitted. An earlier single 32-host run measured 210 ms submission and 5,212 ms total. The three repeated samples used about 4.0% of one CPU core in the native app process over each total interval.
 
-These are observations for one report per host on one machine, not a supported remote-network budget. The UI is checked at 250 ms intervals; event submission and display-check overhead are included. The app-process CPU excludes WebKit, the test runner, SSH servers and companion processes, and was not compared with an idle baseline. Remote latency, a larger report set, memory, network traffic and other platforms remain unmeasured. The 32 connections share one CPU and loopback network, so they do not model 32 independent machines. These are tracked in [#4002](https://github.com/mihazs/lazysh/issues/4002); the board itself is [#1743](https://github.com/mihazs/lazysh/issues/1743).
+The app-process CPU in that run excludes WebKit, SSH servers and companion processes; the runs below cover them.
 
-To repeat, build the app and companion from the chosen source, prepare the owned native GUI tools described in [native GUI testing](../native-gui-testing.md), set `LAZYSH_TEST_AGENT_BIN` to the companion and `LAZYSH_MEASURE_ALL_HOSTS=1`, and run `native-e2e/agentBoardPollBudget.spec.ts` with the native GUI Vitest configuration inside its private network namespace. The case is opt-in because it creates 32 fixture servers and takes several minutes; it stops them after the run.
+#### Delayed links, more reports, memory, traffic and CPU
+
+On source `fa49c0f99` (release build, same machine, Linux 7.3.9, Xvfb with software rendering) the same case ran with [`shapeLink.sh`](../../apps/client/native-e2e/shapeLink.sh) delaying only the SSH ports with `tc netem` in a private network namespace. Each round changed one report on each of the 32 hosts. The times are from the last event submitted to all 32 changed rows shown, for three rounds:
+
+| Round trip | Reports per host | Rows shown after submission |
+| --- | ---: | --- |
+| loopback | 1 | 4.8, 4.8, 4.5 s |
+| 50 ms | 1 | 5.0, 4.0, 4.3 s |
+| 300 ms | 1 | 5.8, 6.0, 6.3 s |
+| 300 ms | 10 | 6.2, 5.8, 5.8 s |
+| loopback | 50 | 5.4, 4.6, 10.5 s |
+| 300 ms | 50 | 7.8, 6.3, 6.2 s |
+
+A snapshot returns at most 50 reports (the app asks for `snapshot --limit 50`; the companion keeps 100 sessions), so hundreds of reports in one snapshot cannot happen. A second series of the same workloads on a machine with load average 20–40 reached 9.7 s (300 ms, 10 and 50 reports). A host whose read is still running is not read again, so a slow link makes rows older but does not queue reads.
+
+Cost with the board shown, against the same connections with the sidebar on Connections (board hidden). CPU is percent of one core; traffic is the IP bytes of the SSH ports, both directions, per five seconds of wall time:
+
+| Workload | SSH traffic | App CPU | WebKit CPU | SSH servers and companion CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 1 report, loopback, 60 s, shown | 106 KB | 4.2 % | 199 % | 18 % |
+| 1 report, loopback, 60 s, idle | 2.8 KB | 0.1 % | 0.3 % | 0 % |
+| 50 reports, 300 ms, 20 min, shown | 362 KB | 4.9 % | 327 % | 18 % |
+| 50 reports, 300 ms, 20 min, idle | 2.8 KB | 0.1 % | 0.6 % | 0 % |
+
+Most of the WebKit cost is the spinning status ring of working rows, not the polling ([#5277](https://github.com/mihazs/lazysh/issues/5277)): in a one-off 60 s run that paused the page's 32 `status-ring-spin` animations, WebKit used 3.5 % (app 0.4 %). Xvfb renders in software, so a desktop with a GPU can differ.
+
+Memory over the 20 minutes with 50 reports per host showed no upward trend: WebKit processes 727–956 MiB resident with the board shown (617–696 MiB idle), the app process 50–71 MiB. In the 60 s run with one report they were 880 MiB and 238 MiB. Resident size leaves out swapped pages, and the machine had swap in use, so read these as what stayed resident.
+
+Left out: **Android** (no device was attached, and the case drives WebKitWebDriver on Linux only) and **Windows and macOS** (the case needs a Linux network namespace). The 32 SSH servers share one CPU, so 32 independent machines were not modelled; the delay is fixed, with no jitter, loss or bandwidth limit.
+
+To repeat, build the app and companion from the chosen source, prepare the owned native GUI tools described in [native GUI testing](../native-gui-testing.md), set `LAZYSH_TEST_AGENT_BIN` to the companion and `LAZYSH_MEASURE_ALL_HOSTS=1`, and run the case from `apps/client` through the link helper (the argument is the round trip in milliseconds):
+
+```sh
+bwrap --unshare-user --unshare-net --cap-add CAP_NET_ADMIN --dev-bind / / -- native-e2e/shapeLink.sh 300 \
+  vitest run --config vitest.native-gui.config.ts native-e2e/agentBoardPollBudget.spec.ts
+```
+
+`LAZYSH_MEASURE_REPORTS` sets the reports per host (1 to 50) and `LAZYSH_MEASURE_LONG_SECONDS` adds the shown and idle cost windows of that length. The system tools must belong to your account or root as seen from inside the namespace; point the `LAZYSH_NATIVE_GUI_*` variables at owned copies. The case is opt-in because it creates 32 fixture servers and takes several minutes; it stops them after the run.
 
 ### Last known messages shown at once (coming back to a conversation)
 
