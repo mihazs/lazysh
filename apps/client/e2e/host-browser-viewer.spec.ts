@@ -95,7 +95,8 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
     startup,
     get running() { return relay !== undefined && tally.exitCode === undefined; },
     get pid() { return relay?.pid; },
-    async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object; url?: string}) {
+    async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object; url?: string; attach?: {id: string; kind: string}}) {
+      if (command === 'host_browser_discover') return JSON.parse(execFileSync(agent, ['host-browser', 'discover'], {env: {...process.env, LAZYSH_STATE_DIR: state}}).toString());
       if (command === 'host_browser_start') {
         // A start after a stop is a new relay: what the old one left is not the new one's.
         tally.exitCode = undefined; pending = Buffer.alloc(0); queue.length = 0;
@@ -131,7 +132,9 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
         const started = relay;
         relay.on('exit', code => { if (relay === started) tally.exitCode = code; wake.splice(0).forEach(resume => resume()); });
         // The address the tool asked for, as the native command passes it on; a spec that asks for none gets the fixture page.
-        await send({type: 'open', browser, viewport: args.viewport, url: args.url ?? url});
+        await send(args.attach
+          ? {type: 'open', browser: args.attach.kind, viewport: args.viewport, attach: {id: args.attach.id, acknowledged: true}}
+          : {type: 'open', browser, viewport: args.viewport, url: args.url ?? url});
         return 'browser-1';
       }
       if (command === 'host_browser_next') {
@@ -417,39 +420,98 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
   },false,workload==='busy'?{mbps:50,roundTripMs:10}:undefined);
 });
 
+/** A Chromium the spec runs itself with a debug port, as a user would: the relay neither started it nor may stop it. */
+async function ownedBrowser(url = 'about:blank') {
+  const profile = mkdtempSync(join(tmpdir(), 'lazysh-browser-owned-'));
+  const child = spawn(chrome!, [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-background-networking', '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0', url], {stdio: 'ignore'});
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  const until = async (done: () => boolean, tries: number) => { for (let i = 0; !done() && i < tries; i++) await new Promise(resolve => setTimeout(resolve, 100)); };
+  const close = async () => {
+    if (!exited()) child.kill('SIGTERM');
+    await until(exited, 80);
+    if (!exited()) { child.kill('SIGKILL'); await until(exited, 30); }
+    if (!exited()) throw new Error('Owned browser did not exit');
+    await until(() => !browserRunning(profile), 80);
+    if (browserRunning(profile)) throw new Error('Owned browser children did not exit');
+    rmSync(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
+  };
+  try {
+    const portFile = join(profile, 'DevToolsActivePort');
+    await expect.poll(() => existsSync(portFile) && readFileSync(portFile, 'utf8').includes('\n'), {timeout: 15_000}).toBe(true);
+    const port = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
+    expect(port).toBeGreaterThan(0);
+    return {child, port, close, exited};
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
 // Compare the same page without a screencast in a separately owned Chromium profile.
 test('measures the busy page without a screencast',async()=>{
   test.skip(process.platform!=='linux'||process.env.LAZYSH_MEASURE_BROWSER_CPU!=='baseline','manual Linux CPU baseline');
   test.setTimeout(120_000);
-  const profile=mkdtempSync(join(tmpdir(),'lazysh-browser-baseline-'));
   const server=createServer((_,response)=>response.writeHead(200,{'content-type':'text/html'}).end(noise));
+  let owned:Awaited<ReturnType<typeof ownedBrowser>>|undefined;
   let browser:Awaited<ReturnType<typeof chromium.connectOverCDP>>|undefined;
-  let child:ReturnType<typeof spawn>|undefined;
   try {
     await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));
     const url=`http://127.0.0.1:${(server.address() as {port:number}).port}/`;
-    child=spawn(chrome!,[`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking','--headless=new','--disable-gpu','--no-sandbox','--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
-    const portFile=join(profile,'DevToolsActivePort');
-    await expect.poll(()=>existsSync(portFile),{timeout:15_000}).toBe(true);
-    const port=Number(readFileSync(portFile,'utf8').split('\n')[0]);
-    expect(port).toBeGreaterThan(0);
-    browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    owned=await ownedBrowser();
+    browser=await chromium.connectOverCDP(`http://127.0.0.1:${owned.port}`);
     const page=await browser.contexts()[0].newPage();
     await page.setViewportSize({width:412,height:915});await page.goto(url);
     await page.waitForTimeout(1000);
-    const cpu=await cpuSampler()(child.pid!,3000);
+    const cpu=await cpuSampler()(owned.child.pid!,3000);
     console.info('Owned Chromium without screencast, percent of one core',cpu);
   } finally {
     try {await browser?.close();} finally {
-    if(child && child.exitCode===null && child.signalCode===null)child.kill('SIGTERM');
-    for(let i=0;child && child.exitCode===null && child.signalCode===null && i<80;i++)await new Promise(resolve=>setTimeout(resolve,100));
-    if(child && child.exitCode===null && child.signalCode===null){child.kill('SIGKILL');for(let i=0;child.exitCode===null && child.signalCode===null && i<30;i++)await new Promise(resolve=>setTimeout(resolve,100));}
-    if(child && child.exitCode===null && child.signalCode===null)throw new Error('Owned baseline browser did not exit');
-    for(let i=0;browserRunning(profile) && i<80;i++)await new Promise(resolve=>setTimeout(resolve,100));
-    if(browserRunning(profile))throw new Error('Owned baseline browser children did not exit');
-    await new Promise<void>(done=>server.close(()=>done()));
-    rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+      try {await owned?.close();} finally {await new Promise<void>(done=>server.close(()=>done()));}
     }
+  }
+});
+
+// The process scan that finds a browser with its own profile folder is Linux only.
+test('attaches to a browser the user runs only after the warning is acknowledged, and leaves it and its tabs running', async ({page}) => {
+  test.skip(process.platform !== 'linux', 'discovery of a custom profile folder needs /proc');
+  test.setTimeout(120_000);
+  const theirs = createServer((_, response) => response.writeHead(200, {'content-type': 'text/html'}).end('<title>Their page</title><body style="background:#0a0">'));
+  let owned: Awaited<ReturnType<typeof ownedBrowser>> | undefined;
+  try {
+    await new Promise<void>(done => theirs.listen(0, '127.0.0.1', done));
+    const url = `http://127.0.0.1:${(theirs.address() as {port: number}).port}/`;
+    owned = await ownedBrowser(url);
+    const {port, exited} = owned;
+    const tabs = async () => ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as {type: string; url: string}[]).filter(target => target.type === 'page').map(target => target.url);
+    await expect.poll(tabs).toEqual([url]);
+    await withHostBrowser(page, async ({page, state, bridge}) => {
+      await expect(viewState(page)).toHaveText('Live', {timeout: 30_000});
+      // Only this spec's browser is offered: the machine may run other debuggable browsers of the same user.
+      const handle = bridge.handle.bind(bridge);
+      bridge.handle = async (command, args) => {
+        const answer = await handle(command, args);
+        return command === 'host_browser_discover' ? {...answer as object, browsers: (answer as {browsers: {id: string}[]}).browsers.filter(browser => browser.id === `chrome-${port}`)} : answer;
+      };
+      await page.getByRole('button', {name: 'Attach to your browser'}).click();
+      await expect(page.getByRole('note')).toContainText('Cookies and signed-in sessions');
+      await expect(page.getByRole('radio')).toBeChecked();
+      const attach = page.getByRole('button', {name: 'Attach', exact: true});
+      await expect(attach).toBeDisabled();
+      await page.getByRole('checkbox', {name: 'I understand what attaching exposes'}).check();
+      await attach.click();
+      await expect(viewState(page)).toHaveText('Live', {timeout: 30_000});
+      await expect(page.locator('.host-browser-page').getByText('Their page')).toBeVisible();
+      await expect.poll(async () => isGreen(await colorAt(page, 0.5, 0.5)), {timeout: 15_000, message: 'their page is drawn'}).toBe(true);
+      // Attaching started no browser of the relay's own.
+      expect(profiles(state)).toEqual([]);
+      await page.getByRole('button', {name: 'Detach'}).click();
+      await expect(page.getByText('Detached. Your browser and its tabs were left as they were.')).toBeVisible();
+      await expect.poll(() => bridge.tally.exitCode, {timeout: 15_000}).toBe(0);
+      expect(exited()).toBe(false);
+      expect(await tabs()).toEqual([url]);
+    });
+  } finally {
+    try {await owned?.close();} finally {await new Promise(done => theirs.close(done));}
   }
 });
 
