@@ -439,9 +439,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     ? {kind:'tmux',paneId:startupDestination.paneId,destination:startupDestination}
     : followsTmuxPane && !selected && row?.paneId ? {kind:rmux?'rmux':'tmux',paneId:row.paneId,...row.paneServerInstance&&{serverInstance:row.paneServerInstance}}
     : zellij && zellij.session === zellijSession && sessions.filter(session => session.paneId === row?.paneId).length === 1 ? {kind:'zellij',session:zellij.session,pane:zellij.pane}
-    : isLinked && selected?.conversation.herdr ? {kind:'herdr',pane:selected.conversation.herdr.paneId,terminal:selected.conversation.herdr.terminalId} : undefined;
+    : isLinked && selected?.conversation.herdr ? {kind:'herdr',pane:selected.conversation.herdr.paneId,terminal:selected.conversation.herdr.terminalId}
+    : launchedTerminal && !selected && row?.paneId===`lazysh:${launchedTerminal}` && row.paneTty && (kept?.agent==='claude'||kept?.agent==='codex') ? {kind:'pty',agent:row.paneTty} : undefined;
   // A picked conversation has no destination to confirm under Herdr; under Zellij it takes input only through its own report's pane.
   const composerLabels = !guarded || startup&&proof?.kind!=='tmux' ? undefined : rmux ? (proof?.kind==='rmux' ? terminalInput : undefined) : terminalInput?.backend==='zellij' ? (proof?.kind==='zellij' ? terminalInput : undefined)
+    : terminalInput?.backend==='pty' ? (proof?.kind==='pty' ? terminalInput : undefined)
     : selected && !isLinked && terminalInput?.backend!=='tmux' ? undefined : terminalInput;
   // The followed agent of a Zellij pane: the agent's own report names the pane, the host proves the pane still runs the agent before every key,
   // and the pane's own viewport (not Zellij's composite screen) is what the dialog card reads.
@@ -752,7 +754,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
-      onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
+      onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || proof?.kind==='pty' || waiting!=='unknown')} running={turnWorking}
       cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={rmuxFamily ? undefined : onShowTerminal}
       quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking || startup ? undefined : paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}

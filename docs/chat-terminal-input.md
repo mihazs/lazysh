@@ -368,9 +368,11 @@ original-process identity that stock Herdr cannot offer.
 
 ## Plain session PTY proof
 
-Status: the proof exists and a local session has a guarded writer (`pty_agent_input`, slice c, local only); no SSH, Mosh or ET
-writer exists and the Agent view does not call either command yet, so the composer on a plain session stays on **Stage in
-terminal** ([#1422](https://github.com/mihazs/lazysh/issues/1422), slices b and c).
+In a terminal **New agent** launched without a multiplexer, over SSH or as a local session on a Linux host, the Agent view's
+composer sends Claude Code and Codex prompts to the agent's own terminal ([#1422](https://github.com/mihazs/lazysh/issues/1422)).
+An agent typed by hand into a plain shell has no identity that ties its report to the terminal, so the composer offers no
+Send there. A dialog on the screen or a report that waits for an answer holds Send; these terminals take prompts only, with no
+dialog answers or Stop.
 
 A plain SSH shell and a local session have no multiplexer pane, so the session's own PTY is the only place input can go, and
 it reaches the agent only while the agent's process group is that PTY's foreground group. The `pty_foreground_proof` command
@@ -378,8 +380,10 @@ takes the session id and the `paneTty` the companion recorded for the agent (`de
 [Companion](companion.md)) and answers `{bound, reason}`. It binds only when all of these hold on the host, read from
 `/proc/<pgrp>/stat` of the group leader:
 
-1. The session names its own terminal, and it is the agent's `device`. A local session reads it from its PTY master. An SSH
-   session takes the one terminal held by the processes of its own connection (the `sshd` process above the command and
+1. The session names its own terminal, and it is the agent's `device`. A local session reads it from its PTY master. A
+   terminal **New agent** launched over SSH shares its connection with the terminal it was launched from, so it takes the one
+   terminal of that connection whose processes carry its `LAZYSH_TERMINAL` identifier (only the terminals `sshd` itself holds,
+   not the ones an agent opens below itself). Any other SSH session takes the one terminal held by the processes of its own connection (the `sshd` process above the command and
    everything below it), so zero or several terminals refuse (`no_session_tty`), as does any other terminal
    (`other_terminal`). A Mosh session takes the one terminal held below the `mosh-server` its own bootstrap reported
    (`[mosh-server detached, pid = N]`), with the same refusals. An ET session, and a Mosh session opened straight into a
@@ -393,17 +397,24 @@ grants nothing. A writer proves again right before each write, and the check and
 between them (the agent exits and the shell takes the terminal back) is a window no check can close; a write that lands there is
 typed at the shell. The Linux experiment behind this is recorded on #1422 (2026-12-03).
 
-### Local session writer
+### Writers
 
-`pty_agent_input(sessionId, agent, text, submit)` takes the same `paneTty` record. The session's own PTY writer thread (the one
-that writes to the PTY master) carries the record with the bytes and re-proves it from `/proc` immediately before every
-write, so the proof is not separated from the write by the input queue, and the answer `{delivered, partial, reason}` is sent
-when the bytes are in the PTY master rather than when they were queued. `text` (non-empty, at most 4096 bytes, no control character
-but newline and tab) goes in as one bracketed paste, then Enter when `submit`; a refusal stops the rest (`partial` is true when
-the paste went in and the Enter did not). A session that ends first answers `pty_input_uncertain` and nothing is resent. Remote
-sessions answer `pty_input_unsupported`: SSH, Mosh and ET need a writer on the connection that does the same, which is the next
-slice. What stays open is the instant between the last check and the kernel handing the bytes to whatever group is then in
-the foreground; the writer narrows it to one `/proc` read and a `write`, it does not close it.
+`pty_agent_input(sessionId, agent, text, submit)` takes the same `paneTty` record. `text` (non-empty, at most 4096 bytes, no
+control character but newline and tab) goes in as one bracketed paste, then Enter when `submit`. The answer is
+`{delivered, partial, reason}`; a refusal stops the rest (`partial` is true when the paste went in and the Enter did not), a
+session that ends first answers `pty_input_uncertain`, and nothing is resent.
+
+A local session's own PTY writer thread (the one that writes to the PTY master) carries the record with the bytes and
+re-proves it from `/proc` immediately before every write, so `delivered` means the bytes are in the PTY master. What stays
+open is the instant between the last check and the kernel handing the bytes to whatever group is then in the foreground; the
+writer narrows it to one `/proc` read and a `write`, it does not close it.
+
+An SSH session has no writer on the host. Each step is proved on the host and then queued for the session's writer with a
+500 ms receipt: a writer that cannot take it in that time drops it, and `delivered` means every byte was handed to the SSH
+channel. The proof and the bytes cross the network one after the other, so the window is a network round trip: an agent that
+exits inside it leaves the paste, or the Enter, to the shell. Mosh and ET sessions answer `pty_input_unsupported`, because
+they keep keystrokes and send them after an outage, long after any proof. A terminal **New agent** opens from a Mosh or ET
+session is a plain SSH channel and takes input.
 
 ## Packaged Android guarded Herdr acceptance
 

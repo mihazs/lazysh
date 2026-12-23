@@ -3001,6 +3001,56 @@ describe('a terminal that New agent started without a multiplexer',()=>{
     expectOnlyClaudeRead();
   });
 
+  const paneTty={device:'pts/7',pgrp:4211,start:99};
+  // The host answers each send in turn: the writer proves the agent owns the terminal, so the view only shows what it says.
+  async function ptyHost(state:string,...answers:Array<()=>unknown>) {
+    reportsHost([{...row('Claude Code',`lazysh:${identifier}`,state),paneTty} as ReturnType<typeof row>]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='pty_agent_input'?answers.shift()!():base(command,args,options));
+    render(<AgentView sessionId="ssh" shown tmux={false} launchedTerminal={identifier} terminalInput={{backend:'pty',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await advance(0);
+    const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    fireEvent.change(draft,{target:{value:'first line\nsecond'}});await advance(0);
+    return {draft,send:screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'})};
+  }
+
+  it('sends the draft to the agent\'s own terminal with the record the host proves, and clears it once delivered',async()=>{
+    const {draft,send}=await ptyHost('done',()=>({delivered:true,partial:false,reason:null}));
+    fireEvent.click(send);await advance(0);
+    expect(calls('pty_agent_input')).toEqual([{sessionId:'ssh',agent:paneTty,text:'first line\nsecond',submit:true}]);
+    expect(draft.value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Stop'})).toBeNull();
+  });
+
+  it.each([
+    [{delivered:false,partial:false,reason:'not_foreground'},'The agent is not in the foreground of this terminal'],
+    [{delivered:false,partial:false,reason:'other_terminal'},'could not be proven to belong to the agent'],
+    [{delivered:false,partial:true,reason:'gone'},'may have reached the agent'],
+  ])('keeps the draft and says why when the host answers %o',async(answer,message)=>{
+    const {draft,send}=await ptyHost('done',()=>answer);
+    fireEvent.click(send);await advance(0);
+    expect(screen.getByRole('alert').textContent).toContain(message);
+    expect(draft.value).toBe('first line\nsecond');
+    expect(calls('write_stdin')).toEqual([]);
+  });
+
+  it('never resends an unconfirmed send, and reports a connection that cannot take one as not sent',async()=>{
+    const {draft,send}=await ptyHost('done',()=>{throw {kind:'pty_input_uncertain'};},()=>{throw {kind:'pty_input_unsupported'};});
+    fireEvent.click(send);await advance(0);
+    expect(screen.getByRole('alert').textContent).toContain('may have reached the agent');
+    expect(calls('pty_agent_input')).toHaveLength(1);
+    fireEvent.change(draft,{target:{value:'another'}});await advance(0);
+    fireEvent.click(send);await advance(0);
+    expect(screen.getByRole('alert').textContent).toContain('could not be proven');
+    expect(draft.value).toBe('another');
+  });
+
+  it('holds Send while the report says the agent waits for an answer',async()=>{
+    const {send}=await ptyHost('needs_attention');
+    expect(send.disabled).toBe(true);
+  });
+
   it('binds nothing when two reports share the identifier, or when none names it',async()=>{
     reportsHost([row('Claude Code',`lazysh:${identifier}`),{...row('Claude Code',`lazysh:${identifier}`),sessionId:'restarted'}]);
     const shared=render(view());await advance(0);
