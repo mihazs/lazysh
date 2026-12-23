@@ -1,8 +1,8 @@
 # macOS native surface composition proof of concept
 
-Status: **proof of concept on the hosted macOS runner at 1x, not shipped**. Answers the composition gate in [native rendering](native-rendering.md#composition-gate) for macOS ([#1333](https://github.com/mihazs/lazysh/issues/1333), epic [#1302](https://github.com/mihazs/lazysh/issues/1302)): can an `NSView` that hosts a `CAMetalLayer` sit **below** the transparent `WKWebView` Tauri uses, inside wry's `WryWebViewParent`, without hiding the DOM overlays or taking the web view's pointer and keyboard? The probe paints one solid colour: no terminal, no renderer, nothing in the app. Related: [iOS PoC](ios-surface-composition-poc.md) · [Linux PoC](linux-surface-composition-poc.md) · [Android PoC](android-surface-composition-poc.md) · [Windows, macOS and iOS strategies](windows-macos-ios-surface-strategies.md) · [ADR 0001](adr-0001-terminal-runtime.md).
+Status: **proof of concept on the hosted macOS runner at 1x; the app host built on it passes [its window checks](#checking-the-real-app-window) at 2x, not the default**. Answers the composition gate in [native rendering](native-rendering.md#composition-gate) for macOS ([#1333](https://github.com/mihazs/lazysh/issues/1333), epic [#1302](https://github.com/mihazs/lazysh/issues/1302)): can an `NSView` that hosts a `CAMetalLayer` sit **below** the transparent `WKWebView` Tauri uses, inside wry's `WryWebViewParent`, without hiding the DOM overlays or taking the web view's pointer and keyboard? The probe paints one solid colour: no terminal, no renderer, nothing in the app. Related: [iOS PoC](ios-surface-composition-poc.md) · [Linux PoC](linux-surface-composition-poc.md) · [Android PoC](android-surface-composition-poc.md) · [Windows, macOS and iOS strategies](windows-macos-ios-surface-strategies.md) · [ADR 0001](adr-0001-terminal-runtime.md).
 
-**Decision for the plan: go at 1x** ([#1333](https://github.com/mihazs/lazysh/issues/1333) may start from this arrangement). The gate is **not accepted**: the display scale 2 could not be measured on the hosted runner (it has no 2x display and a virtual one did not come up), so Retina placement is **accepted risk, not measured** and, as the plan requires for an item a host cannot exercise, macOS does not flip. Until a native surface exists on macOS and passes its own gates, Auto resolves to xterm.js there and the Native option stays disabled with the reason ([what this does not establish](#what-this-does-not-establish)). The `drawsBackground` question is answered in [its own section](#the-drawsbackground-private-key).
+**Decision for the plan: go** ([#1333](https://github.com/mihazs/lazysh/issues/1333) started from this arrangement). The probe itself could not measure display scale 2; the app checks [below](#checking-the-real-app-window) now do. macOS does not flip until its remaining gates pass ([#2413](https://github.com/mihazs/lazysh/issues/2413)): until then Auto resolves to xterm.js there and Native is a choice. The `drawsBackground` question is answered in [its own section](#the-drawsbackground-private-key).
 
 ## What was built
 
@@ -57,11 +57,11 @@ What this implies for the host, none of it verified against the real app:
 
 The feature-enabled Tauri app uses the existing terminal surface commands to place an AppKit view beneath WKWebView. It converts the page anchor through the display backing scale and web view coordinates, and gives the shared renderer worker the retained Metal layer. Teardown joins that worker before removing the view.
 
-The hosted app job builds the native-enabled app and runs the anchor conversion test for Retina scale, page zoom, and flipped coordinates. The standalone probe supplies the window-server pixel evidence. The actual app still needs window readback, Retina and input checks, VoiceOver or a tested refusal, performance, and rollback acceptance for [#1333](https://github.com/mihazs/lazysh/issues/1333).
+The hosted app job builds the native-enabled app, runs the anchor conversion test for Retina scale, page zoom, and flipped coordinates, and runs the [app checks](#checking-the-real-app-window). Performance is not measured here.
 
 ## What this does not establish
 
-- **Scale 2.** The one measurement the plan asks for that the runner could not give (above). A 2x host, or a runner image with a Retina display, is needed before macOS can flip; fractional scales, a window moved between displays of different scales and a scale change while a surface exists were not exercised.
+- **Scale.** The probe's runs are 1x; the app checks run at 2x on a virtual display. No physical Retina panel, fractional scale, or window moved between displays of different scales was exercised on macOS.
 - **One host.** macOS 26.7.2 on a virtual machine, one 1x display, one GPU (the runner's virtual one; its name was not recorded), one run image. No other macOS (the app targets macOS 13.0), no real GPU, no HDR, no wide-gamut colour management (the colours came back exact on the runner's display), no dark-mode or Stage Manager or full-screen or Spaces case.
 - **The fixture, not the app.** The hierarchy is wry's as built here, but the real Tauri window (its title bar, overlay or traffic-light options), the app's custom protocol and its opaque page were not in the loop.
 - **No real input.** A hit test, a first-responder check and one click synthesized through `NSWindow.sendEvent`; no real pointer, trackpad, key, IME, or VoiceOver ([#1334](https://github.com/mihazs/lazysh/issues/1334), [#1335](https://github.com/mihazs/lazysh/issues/1335)).
@@ -86,13 +86,25 @@ Each run prints one `PASS`, `FAIL` or `INFO` line per check and appends one JSON
 
 ## Checking the real app window
 
-With the feature-enabled macOS host from #2647, build a debug app and run the app-window driver in a logged-in macOS session with Xcode command-line tools and Python Pillow installed.
+The `terminal-macos-app-host` job of `terminal-macos-surface.yml` runs these on a hosted runner. They need a disposable desktop: `check-device.py` changes the input source and starts VoiceOver, and refuses to run outside CI.
+
+The runner's display is 1x only. `scripts/retina-display.m` creates a virtual display through CoreGraphics' private `CGVirtualDisplay` and makes it the main one at 2x. The display lists no modes until the desktop has been reconfigured once, which is why the probe's earlier attempt saw none.
+
+| Check | Script | What passes |
+| --- | --- | --- |
+| Window pixels at 2x | `check-app.py --scale 2` | Four coloured cells land at the anchor times 2, follow a move, and disappear on removal while the DOM overlay stays. It drives the Tauri commands from a fixture page and reads its own window with `screencapture`. |
+| Input methods | `check-device.py` | In the real app with the Native engine, text composed with the Japanese (romaji) and Pinyin input methods is shown at the cursor and reaches the program once, byte for byte. |
+| VoiceOver, open session | `check-device.py` | With VoiceOver started while a native session is open, VoiceOver's last phrase carries a word the program then prints. |
+| VoiceOver, new session | `check-device.py` | A new session refuses Native (`lacks accessibility`), takes xterm.js, and is spoken too. |
+| Kill switch | `check-device.py` | With the page built off (`LAZYSH_NATIVE_TERMINAL=off`), a preference for Native opens xterm.js and typing reaches the program. |
+
+[Run 51464251012](https://github.com/mihazs/lazysh/actions/runs/51464251012) passed all of them (it reused the app binary built from the same sources in run 51452444283). The same work found and fixed two defects: CJK text was drawn as missing-glyph boxes ([#5349](https://github.com/mihazs/lazysh/issues/5349)), and VoiceOver turned on with the app in front was not noticed ([#5357](https://github.com/mihazs/lazysh/issues/5357)).
+
+Not covered: a physical Retina panel, emoji ([#5350](https://github.com/mihazs/lazysh/issues/5350)), other input methods, a person navigating with VoiceOver, and performance.
+
+To run the pixel check by hand, build a debug app in a logged-in macOS session with Xcode command-line tools and Python Pillow:
 
 ```sh
 cargo build --locked --manifest-path apps/client/src-tauri/Cargo.toml --features native-terminal
 python3 packages/terminal-runtime/prototypes/macos-surface/scripts/check-app.py target/debug/lazysh /tmp/lazysh-app-window
 ```
-
-The driver uses the same development URL and Tauri command fixture as the Wayland app test. It starts an owned local terminal, looks up the window belonging to the process it launched, and measures the four coloured cells during placement and movement. The DOM overlay is the visible capture control. Removal requires the native pixels to disappear while the overlay remains visible. The output directory retains frame images, the app log and a success report. The check requires macOS permission to capture the owned window.
-
-[The hosted macOS app run](https://github.com/mihazs/lazysh/actions/runs/45669417189) measured placement at (60, 72) and movement to (110, 102) on a 1x display. The renderer uses the WebView's safe area as its origin, so the 32-point title bar does not shift the terminal relative to the DOM. The window capture verified that removing the terminal cleared its pixels and left the overlay visible. Retina placement still needs a 2x capture.

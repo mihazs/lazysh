@@ -1,6 +1,8 @@
 import {listen} from '@tauri-apps/api/event';
 import {systemScreenReader} from './androidScreenReader';
+import {isAndroidApp} from './isAndroidApp';
 import {isIosApp} from './isIosApp';
+import {isTauri} from '@tauri-apps/api/core';
 import {t,useUi,formatNumber} from './i18n/core';
 import {captureUiError,LocalUiError,type UiErrorCause} from './i18n/localError';
 import { checkPasteSize, readClipboardText, useClipboardPlatform } from './deviceClipboard';
@@ -1025,11 +1027,14 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     void listening.then(ask);
     // TalkBack is turned on outside the app: an open session asks again when the user returns.
     window.addEventListener('focus', ask); document.addEventListener('visibilitychange', ask);
+    // A desktop reader is turned on by a shortcut with the app in front (Cmd+F5), which fires neither event (#5357).
+    const poll = active && isTauri() && !isAndroidApp() && !isIosApp() ? setInterval(ask, 2000) : undefined;
     return () => {
+      clearInterval(poll);
       disposed = true; void listening.then(unlisten => unlisten?.());
       window.removeEventListener('focus', ask); document.removeEventListener('visibilitychange', ask);
     };
-  }, [native, session.adapter]);
+  }, [native, session.adapter, active]);
   const screenReader = preferences.screenReader || systemReader;
 
   useEffect(() => {

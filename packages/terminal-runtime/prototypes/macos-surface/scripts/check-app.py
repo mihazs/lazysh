@@ -43,7 +43,7 @@ def wait_for(sample, message, timeout=20):
         time.sleep(0.25)
 
 
-def run(app_path, out):
+def run(app_path, out, expected_scale=None):
     out.mkdir(parents=True, exist_ok=True)
     home = out / "home"
     home.mkdir(exist_ok=True)
@@ -91,6 +91,8 @@ def run(app_path, out):
                 return state["width"] / anchor[2]
 
             scale = place(FIRST_ANCHOR)
+            if expected_scale and scale != expected_scale:
+                raise RuntimeError(f"The app drew at scale {scale}, not {expected_scale}")
             cell = json.loads(command("cell"))
             expected_width, expected_height = 4 * cell["width"], cell["height"]
             overlay_x, overlay_y, overlay_w, overlay_h = DOM_OVERLAY
@@ -151,5 +153,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--scale", type=float, help="fail unless the app draws at this display scale")
     options = parser.parse_args()
-    run(options.app.resolve(), options.output.resolve())
+    run(options.app.resolve(), options.output.resolve(), options.scale)

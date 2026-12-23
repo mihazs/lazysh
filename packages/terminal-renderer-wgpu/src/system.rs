@@ -35,6 +35,8 @@ const CJK: &[&str] = &[
     "Noto Sans Mono CJK JP",
     "Noto Sans CJK JP",
     "WenQuanYi Zen Hei Mono",
+    // Every macOS install has it, and it is one face with Japanese, Chinese and Korean (#5349).
+    "Arial Unicode MS",
 ];
 const EMOJI: &[&str] = &["Noto Color Emoji"];
 
@@ -43,21 +45,28 @@ const EMOJI: &[&str] = &["Noto Color Emoji"];
 const DEPTH: u32 = 5;
 const TABLE_LIMIT: u32 = 8 << 20;
 
-/// Where this platform keeps fonts. Empty on a platform this crate does not search yet (Apple,
+/// Where this platform keeps fonts. Empty on a platform this crate does not search yet (iOS,
 /// Windows): there the library holds what the host adds and the bundled font.
 pub fn system_font_dirs() -> Vec<PathBuf> {
     if cfg!(target_os = "android") {
         return vec!["/system/fonts".into(), "/product/fonts".into()];
     }
-    if !cfg!(target_os = "linux") {
+    let (machine, user): (&[&str], &[&str]) = if cfg!(target_os = "macos") {
+        (
+            &["/System/Library/Fonts", "/Library/Fonts"],
+            &["Library/Fonts"],
+        )
+    } else if cfg!(target_os = "linux") {
+        (
+            &["/usr/share/fonts", "/usr/local/share/fonts"],
+            &[".local/share/fonts", ".fonts"],
+        )
+    } else {
         return Vec::new();
-    }
-    let mut dirs = vec![
-        PathBuf::from("/usr/share/fonts"),
-        "/usr/local/share/fonts".into(),
-    ];
+    };
+    let mut dirs: Vec<PathBuf> = machine.iter().map(PathBuf::from).collect();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);
+        dirs.extend(user.iter().map(|dir| home.join(dir)));
     }
     dirs
 }

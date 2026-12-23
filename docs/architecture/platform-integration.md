@@ -10,7 +10,7 @@ Status: **proposed reference**. The "Verified today" column was read from the re
 | iOS (P1) | Minimum 16.0; template `apple/project.yml.hbs`; Swift sources are Live Activity, Watch and test targets only; Mosh transport crate targets iOS; simulator CI job `native-ios-simulator` | Swift Tauri plugin with `MTKView` relative to the WKWebView (desk study: [strategies](windows-macos-ios-surface-strategies.md)) | Composition PoC, safe areas and Dynamic Island, IME, VoiceOver | [#1311](https://github.com/mihazs/lazysh/issues/1311), [#1330](https://github.com/mihazs/lazysh/issues/1330) |
 | Linux (P1) | WebKitGTK via Tauri; GUI test pattern in [native GUI testing](../native-gui-testing.md); local PTY via portable-pty; Mosh | Wayland: `wl_subsurface` below a transparent toplevel (passes the [PoC](linux-surface-composition-poc.md) on KWin with a Vulkan swapchain); X11 and Xwayland: a child window covers DOM overlays, so xterm.js stays | A second compositor and GPU, fractional scale, real input, IME, Orca | [#1331](https://github.com/mihazs/lazysh/issues/1331) |
 | Windows (P1) | WebView2 via Tauri; local PTY via ConPTY (portable-pty); no Mosh transport target | Child HWND with Direct3D 12, created without `WS_CLIPSIBLINGS` and put below wry's web view window; passes the [probe](windows-surface-composition-poc.md) on a hosted runner (WARP) with an opaque or a transparent tao window, and a `SetWindowRgn` cut-out above is the fallback; xterm.js stays until the rest passes | A real GPU, the app's own window, per-monitor DPI, TSF/IME, device-reset recovery, Narrator/NVDA | [#1332](https://github.com/mihazs/lazysh/issues/1332) |
-| macOS (P1) | Minimum 13.0; WKWebView via Tauri; local PTY; Mosh | `CAMetalLayer` view below the web view in wry's content view ([strategies](windows-macos-ios-surface-strategies.md)) | PoC, Retina scale, IME, VoiceOver | [#1333](https://github.com/mihazs/lazysh/issues/1333) |
+| macOS (P1) | Minimum 13.0; WKWebView via Tauri; local PTY; Mosh | `CAMetalLayer` view below the web view in wry's content view ([strategies](windows-macos-ios-surface-strategies.md)) | Placement at 2x, Japanese and Pinyin input and the VoiceOver fallback [pass on the hosted runner](macos-surface-composition-poc.md#checking-the-real-app-window); benchmarks before the default flips | [#1333](https://github.com/mihazs/lazysh/issues/1333) |
 
 Versions in `Cargo.lock`: tauri 2.12.5, wry 0.57.1, tao 0.37.2. Native CI jobs in `checks.yml`: `native-linux`, `native-desktop` (macOS and Windows), `native-android`, `native-android-runtime` (emulator), `native-ios-simulator`.
 
@@ -56,7 +56,8 @@ Keyboard, as modelled. The events a platform's keyboard fires are not what the c
 | Platform | Service | Status |
 | --- | --- | --- |
 | Android | TalkBack | xterm path uses `screenReaderMode`; native path: row mirror and selection rule built and unit-tested, TalkBack reading unproven ([#1329](https://github.com/mihazs/lazysh/issues/1329), [native rendering](native-rendering.md#accessibility)) |
-| iOS, macOS | VoiceOver | unproven ([#1335](https://github.com/mihazs/lazysh/issues/1335)) |
+| iOS | VoiceOver | unproven ([#1335](https://github.com/mihazs/lazysh/issues/1335)) |
+| macOS | VoiceOver | on the hosted runner, VoiceOver speaks output from an open native session through the row mirror, and a new session takes xterm.js and is spoken too ([macOS PoC](macos-surface-composition-poc.md#checking-the-real-app-window)); navigation by a person is not covered |
 | Windows | Narrator, NVDA | unproven (#1335) |
 | Linux | Orca | unproven (#1335) |
 
