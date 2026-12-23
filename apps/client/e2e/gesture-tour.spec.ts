@@ -45,7 +45,7 @@ test('opens once over the first connected phone session and Done keeps it away a
   await expect(dialog.getByRole('button',{name:'Next',exact:true})).toBeFocused();
   const steps=[
     [titles[0],'open the side menu','Step 1 of 4'],
-    [titles[1],'where the small bar sits','Step 2 of 4'],
+    [titles[1],'Drag up from the bottom edge','Step 2 of 4'],
     [titles[2],'Agent view','Step 3 of 4'],
     [titles[3],'stay off while you type','Step 4 of 4'],
   ];
