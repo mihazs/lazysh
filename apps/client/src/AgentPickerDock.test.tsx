@@ -960,3 +960,12 @@ it('offers Cancel on a first-run page where Esc goes back', async () => {
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('button', {name: t('agentPickerCancel')})).toBeTruthy();
 });
+
+it('shows the Gemini CLI trust dialog read-only: its rows are listed, none is a button and nothing is sent', async () => {
+  mount(fixture('gemini-0.72.0-trust'), {agent: 'Gemini CLI'});
+  const card = await screen.findByRole('region', {name: 'Do you trust the files in this folder?'});
+  expect(within(card).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Trust folder (proj)', 'Trust parent folder (g4119)', "Don't trust"]);
+  expect(within(card).queryAllByRole('button')).toEqual([]);
+  expect(within(card).getByRole('status').textContent).toBe(t('openCodeNativeReadOnly'));
+  expect(answers).toEqual([]);
+});

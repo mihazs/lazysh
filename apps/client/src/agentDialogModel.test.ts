@@ -3,9 +3,9 @@ import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './a
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
 import {dialogScreen, memoryFocusScreen, memoryToggleScreen} from './test/agentDialogScreens';
 
-const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
+const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : file.startsWith('gemini') ? 'Gemini CLI' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
-const plain = fixtures.filter(entry => entry.agent !== 'Gemini CLI' && !isStyled(entry));
+const plain = fixtures.filter(entry => !isStyled(entry));
 const dialog = (file: string): AgentDialog => {const found = read(file); if (!found) throw new Error(`${file}: no dialog`); return found;};
 
 describe('the registry of recorded screens', () => {
@@ -29,8 +29,15 @@ describe('the registry of recorded screens', () => {
     // A dialog nothing reads still carries the terminal's own text, so it can be shown with a way to the terminal.
     if (entry.kind === 'unknown') expect(found?.text.length).toBeGreaterThan(0);
   });
-  it('has no reader for Gemini CLI yet, and says so for each recorded screen', () => {
-    for (const entry of fixtures.filter(candidate => candidate.agent === 'Gemini CLI')) expect(entry.kind).toBe('none');
+  it('shows the Gemini CLI trust, sign-in and model dialogs with their rows, and fails closed on a list that is not whole', () => {
+    expect(dialog('gemini-0.72.0-trust-narrow').options.map(option => [option.label, option.danger])).toEqual([
+      ['Trust folder (proj)', 'caution'], ['Trust parent folder (g4119)', 'caution'], ["Don't trust", 'none']]);
+    expect(dialog('gemini-0.72.0-auth').options.map(option => option.label)).toEqual(['Sign in with Google', 'Use Gemini API Key', 'Vertex AI']);
+    expect(dialog('gemini-0.72.0-model').options[0].detail).toContain('gemini-3.1-pro-preview, gemini-3.8-flash');
+    const rows = dialogScreen('gemini-0.72.0-auth');
+    expect(readDialog('Gemini CLI', rows.filter(row => !row.includes('2. Use Gemini')))?.kind).toBe('unknown');
+    // A dialog with output under it is history.
+    expect(readDialog('Gemini CLI', [...rows, 'one', 'two', 'three'])).toBeUndefined();
   });
   // A dangerous row the vendor highlights by default would mean one Enter removes a safeguard: the guard flags it. A caution may be the vendor's default (Codex highlights
   // "Trust and continue"), which is why a container never draws the TUI's highlight as the app's own default.

@@ -15,3 +15,7 @@ packages/herdr-upstream/vendor/patches/portable-pty/0004-skip-directories-when-r
 
 # The captured OpenCode editor screen keeps its final blank terminal row.
 apps/client/src/test/agentDialogs/opencode-2.3.2-stream-editor.txt whitespace=-blank-at-eof
+
+# The captured Gemini CLI dialog screens keep their final blank terminal rows.
+apps/client/src/test/agentDialogs/gemini-0.72.0-auth.txt whitespace=-blank-at-eof
+apps/client/src/test/agentDialogs/gemini-0.72.0-trust*.txt whitespace=-blank-at-eof
