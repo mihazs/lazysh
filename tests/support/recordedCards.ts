@@ -41,7 +41,7 @@ const layout=(first:string):RecordedCheck[]=>[
   {selector:'.chat-question-card input, .chat-question-card select, .chat-question-card textarea',texts:[]},
 ];
 const answer=(answered:boolean):RecordedCheck[]=>[
-  {selector:'.chat-question-card [role="note"]',texts:[`${answered?'An answer is recorded.':'No answer is recorded yet.'} ${terminal}`]},
+  {selector:'.chat-question-card [role="note"]',texts:[answered?'An answer is recorded.':`No answer is recorded yet. ${terminal}`]},
   {selector:'.chat-question-card button',texts:answered?[]:['Open terminal']},
 ];
 const proposed:RecordedCheck[]=[{selector:'.chat-proposed-plan-card h2',texts:['Fixture plan']},{selector:'.chat-proposed-plan-card ol li',texts:['Add nested fixtures.','Cover each reader.']}];
