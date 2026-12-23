@@ -144,6 +144,7 @@ async function captureStream(socket: Socket, probe: ReturnType<typeof androidPro
   }
 }
 
+/** Releases a sustained run's gate; each `next` then releases one step of the packaged xterm loop (`<gate>-0`, `-1`, ...). */
 export async function captureThermal(socket: Socket, gate: string) {
   const input = createInterface({input: socket});
   let released = false;
@@ -153,7 +154,12 @@ export async function captureThermal(socket: Socket, gate: string) {
     if ((await lines.next()).value !== 'start') throw new Error('Native thermal stream did not request release');
     await writeFile(gate, '', {mode: 0o600, flag: 'wx'});
     released = true;
-    if ((await lines.next()).value !== 'done') throw new Error('Native thermal stream did not finish');
+    for (let step = 0; ; step++) {
+      const line = (await lines.next()).value;
+      if (line === 'done') break;
+      if (line !== 'next') throw new Error('Native thermal stream did not finish');
+      await writeFile(`${gate}-${step}`, '', {mode: 0o600, flag: 'wx'});
+    }
     await unlink(gate);
     released = false;
     socket.end('verified\n');
@@ -360,7 +366,19 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
       ].join('\n') + '\n', { mode: 0o600 });
     }
     if (xterm && checkStreams) {
-      const commands = streamOrder.flatMap((kind, index) => {
+      // The sustained run is one loop: the screen is cleared and then drawn again, each on the host's step file.
+      const commands = mode === 'thermal' ? [
+        'while [ ! -f bench-0.go ]; do sleep .01; done',
+        'step=0',
+        'while :; do',
+        '  while [ ! -f bench-0.go-$step ]; do sleep .01; done',
+        "  printf '\\033[2 q\\033[2J\\033[H'",
+        '  step=$((step+1))',
+        '  while [ ! -f bench-0.go-$step ]; do sleep .01; done',
+        '  dd if=bench-plain.bin bs=16384 status=none',
+        '  step=$((step+1))',
+        'done',
+      ] : streamOrder.flatMap((kind, index) => {
         const gate = `bench-${index}.go`;
         return [
           ...(kind === 'flood' ? ['stty -icanon -echo'] : []),
@@ -489,25 +507,25 @@ if (import.meta.main) {
   const softwareGpu = flags.includes('--software-gpu');
   const display = flags.includes('--stream-display');
   const xtermBackground = flags.find(flag => /^--xterm-background-(5|10)$/.test(flag));
-  const xtermFlags = flags.filter(flag => flag === xtermBackground || ['--xterm-idle', '--xterm-streams', '--xterm-shell', '--xterm-memory', '--xterm-flood'].includes(flag));
+  const xtermFlags = flags.filter(flag => flag === xtermBackground || ['--xterm-idle', '--xterm-streams', '--xterm-shell', '--xterm-memory', '--xterm-flood', '--xterm-thermal'].includes(flag));
   const xterm = xtermFlags.length > 0;
   const backgroundFlag = flags.find(flag => /^--check-background-(5|10)$/.test(flag));
   const backgroundMode = xtermBackground ?? backgroundFlag;
   const backgroundSessions = backgroundMode ? Number(backgroundMode.split('-').at(-1)) - 1 : 0;
   const checks = flags.filter(flag => flag === backgroundFlag || ['--check-streams', '--check-shell', '--check-input', '--check-commit', '--check-flood', '--check-memory', '--check-thermal'].includes(flag));
-  const mode = (backgroundSessions && display) || flags.includes('--xterm-flood') ? 'flood' : flags.includes('--xterm-memory') ? 'memory' : flags.includes('--xterm-shell') ? 'shell' : flags.includes('--xterm-streams') ? 'streams' : backgroundSessions ? 'input' : checks.length === 1 ? checks[0].slice(8) as 'streams' | 'shell' | 'input' | 'commit' | 'flood' | 'memory' | 'thermal' : 'idle';
+  const mode = (backgroundSessions && display) || flags.includes('--xterm-flood') ? 'flood' : flags.includes('--xterm-memory') ? 'memory' : flags.includes('--xterm-thermal') ? 'thermal' : flags.includes('--xterm-shell') ? 'shell' : flags.includes('--xterm-streams') ? 'streams' : backgroundSessions ? 'input' : checks.length === 1 ? checks[0].slice(8) as 'streams' | 'shell' | 'input' | 'commit' | 'flood' | 'memory' | 'thermal' : 'idle';
   const thermalMs = Number(process.env.LAZYSH_BENCH_THERMAL_MS ?? 1_800_000);
   if (mode === 'thermal' && (!Number.isSafeInteger(thermalMs) || thermalMs < 1000 || thermalMs > 1_800_000)) throw new Error('LAZYSH_BENCH_THERMAL_MS must be 1000–1800000');
   if (!serial || !out || !runId || checks.length > 1 || (display && mode !== 'streams' && mode !== 'shell' && mode !== 'flood') || ((xtermBackground || (xterm && mode === 'flood')) && !display) || (xterm && (checks.length > 0 || softwareGpu || xtermFlags.length > 1)) || flags.some(flag => !['--software-gpu', '--stream-display'].includes(flag) && !xtermFlags.includes(flag) && !checks.includes(flag))) {
-    throw new Error('Usage: LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <out> [--software-gpu | --xterm-idle | --xterm-streams | --xterm-shell | --xterm-memory | --xterm-flood | --xterm-background-5 | --xterm-background-10] [--stream-display] [--check-streams | --check-shell | --check-input | --check-commit | --check-flood | --check-memory | --check-thermal | --check-background-5 | --check-background-10]');
+    throw new Error('Usage: LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <out> [--software-gpu | --xterm-idle | --xterm-streams | --xterm-shell | --xterm-memory | --xterm-flood | --xterm-thermal | --xterm-background-5 | --xterm-background-10] [--stream-display] [--check-streams | --check-shell | --check-input | --check-commit | --check-flood | --check-memory | --check-thermal | --check-background-5 | --check-background-10]');
   }
   if (process.env.LAZYSH_BENCH_ROWS !== undefined
-    && ((mode !== 'commit' && !(mode === 'flood' && display) && !(xterm && (mode === 'streams' || mode === 'shell'))) || !/^[1-9][0-9]{0,2}$/.test(process.env.LAZYSH_BENCH_ROWS))) {
-    throw new Error('LAZYSH_BENCH_ROWS requires --check-commit, --xterm-streams, --xterm-shell or a flood display run and a positive row count');
+    && ((mode !== 'commit' && mode !== 'thermal' && !(mode === 'flood' && display) && !(xterm && (mode === 'streams' || mode === 'shell'))) || !/^[1-9][0-9]{0,2}$/.test(process.env.LAZYSH_BENCH_ROWS))) {
+    throw new Error('LAZYSH_BENCH_ROWS requires --check-commit, --check-thermal, --xterm-thermal, --xterm-streams, --xterm-shell or a flood display run and a positive row count');
   }
   const columns = process.env.LAZYSH_BENCH_COLUMNS;
-  if (columns !== undefined && (!xterm || !['streams', 'shell', 'flood'].includes(mode) || !/^(?:[2-9][0-9]|1[0-9]{2}|200)$/.test(columns))) {
-    throw new Error('LAZYSH_BENCH_COLUMNS must be 20–200 and requires a packaged xterm stream, shell or flood run');
+  if (columns !== undefined && (!xterm || !['streams', 'shell', 'flood', 'thermal'].includes(mode) || !/^(?:[2-9][0-9]|1[0-9]{2}|200)$/.test(columns))) {
+    throw new Error('LAZYSH_BENCH_COLUMNS must be 20–200 and requires a packaged xterm stream, shell, flood or thermal run');
   }
   if (mode === 'thermal') {
     try { await access(out); throw new Error('Native thermal output already exists'); }
@@ -522,9 +540,9 @@ if (import.meta.main) {
   }
   if (mode === 'thermal') {
     const git = (...args: string[]) => execFileSync('git', args, {cwd: import.meta.dirname, encoding: 'utf8'}).trim();
-    await writeFile(out, JSON.stringify({schema: 1, kind: 'android-native-w13', runId, source: {commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== ''}, environment, apks, gpu, prepared, durationMs: thermalMs,
+    await writeFile(out, JSON.stringify({schema: 1, kind: xterm ? 'android-packaged-xterm-w13' : 'android-native-w13', runId, source: {commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== ''}, environment, apks, gpu, prepared, durationMs: thermalMs,
       windows: thermal.map(window => ({...window, throughputMiBs: window.bytes / 1048576 / (window.windowMs / 1000)})),
-      limits: 'Packaged native app over owned SSH, with per-stream device-side screen verification. No thermal, battery or energy counters are measured; emulator results are mechanics evidence only.'}, null, 2) + '\n', {flag: 'wx'});
+      limits: `${xterm ? 'Packaged xterm.js over owned SSH; each screen is cleared, then verified from the DOM every 16 ms (native checks its own core).' : 'Packaged native app over owned SSH, with per-stream device-side screen verification.'} No thermal, battery or energy counters are measured; emulator results are mechanics evidence only.`}, null, 2) + '\n', {flag: 'wx'});
     process.exit(0);
   }
   if (xterm && mode !== 'idle' && mode !== 'memory') {
