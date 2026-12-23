@@ -106,6 +106,8 @@ export const fixtures: readonly Fixture[] = [
   choice('codex-0.175.0-theme-next', 'Codex', '0.175.0', 'theme', 'none', 8, 7),
   choice('codex-0.175.0-theme-previous', 'Codex', '0.175.0', 'theme', 'none', 8, 0),
   choice('codex-0.175.0-theme-narrow', 'Codex', '0.175.0', 'theme', 'none', 8, 0),
+  choice('codex-0.179.0-hooks-review', 'Codex', '0.179.0', 'hooks-review', 'dangerous', 3, 0),
+  choice('codex-0.179.0-hooks-review-narrow', 'Codex', '0.179.0', 'hooks-review', 'dangerous', 3, 0),
   choice('codex-0.174.0-trust', 'Codex', '0.174.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-0.174.0-update-narrow', 'Codex', '0.174.0', 'update', 'caution', 3, 0),
   choice('codex-0.174.0-update', 'Codex', '0.174.0', 'update', 'caution', 3, 0),
