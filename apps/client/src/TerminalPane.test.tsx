@@ -2455,7 +2455,7 @@ it('covers the output while composing without fitting the terminal, then fits on
   }finally{width.mockRestore();}
 });
 
-it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired'] as const)(
+it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired', 'left alone', 'dropped while locked'] as const)(
   'fits a native local pane after its previous resize was %s', async outcome => {
     let pixels = 650;
     vi.stubGlobal('devicePixelRatio', 2.625);
@@ -2488,6 +2488,24 @@ it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired'] as const)(
       pixels = 1254;
       fit();
       expect(mocks.resize.mock.calls).toEqual([['local:resize',49,28]]);
+      if (outcome === 'left alone') {
+        // No layout change follows: the refused size is sent again by itself.
+        await act(async () => refuse({kind:'backpressure',message:'Local terminal input queue is full'}));
+        await waitFor(() => expect(mocks.resize.mock.calls).toEqual([['local:resize',49,28], ['local:resize',49,28]]));
+        return;
+      }
+      if (outcome === 'dropped while locked') {
+        await act(async () => admit());
+        act(() => access(true));
+        pixels = 1424;
+        fit();
+        expect(mocks.resize).toHaveBeenCalledTimes(1);
+        view.unmount();
+        act(() => access());
+        render(pane);
+        await waitFor(() => expect(mocks.resize).toHaveBeenLastCalledWith('local:resize',49,32));
+        return;
+      }
       if (outcome === 'superseded') {
         pixels = 1424;
         fit();

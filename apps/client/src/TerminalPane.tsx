@@ -48,6 +48,9 @@ import {rgbOf, trackSurfaceAnchor} from "./terminalSurfaceAnchor";
 import {mountScreenReaderMirror, needsScreenReaderMirror} from "./terminalScreenReader";
 import "./TerminalNativeSurface.css";
 
+/** How long a size the transport refused waits before it is sent again. */
+const RESIZE_RETRY_MS = 250;
+
 function herdrNavigationAt(adapter: TerminalAdapter, x: number, y: number) {
   const cell = adapter.cellAt(x, y);
   return !!cell && herdrNavigationCell(adapter, cell.x, cell.y - adapter.viewport().top);
@@ -924,10 +927,19 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     });
     setModifierInput((output?.available ?? false) || !!adapter.setInputModifier);
     const ownsResize = () => session.connected && !owner.disposed && inputOwner.current === owner && mounted.current && access.current();
-    const resizeRemote = ({cols, rows}: {cols: number; rows: number}, onRejected?: () => void) => {
-      if (ownsResize()) void api.resize(session.id, cols, rows).catch(error => {
-        if (onRejected && ownsResize() && session.id.startsWith('local:') && error && typeof error === 'object' &&
-            'kind' in error && error.kind === 'backpressure') onRejected();
+    let asked = 0, retry: number | undefined;
+    const resizeRemote = (size: {cols: number; rows: number}, onRejected?: () => void) => {
+      const intent = ++asked;
+      window.clearTimeout(retry);
+      // Nothing was sent, so the next fit (this pane's or the next one's) has to ask again.
+      if (!ownsResize()) {onRejected?.(); return;}
+      void api.resize(session.id, size.cols, size.rows).catch(error => {
+        if (ownsResize() && session.id.startsWith('local:') && error && typeof error === 'object' &&
+            'kind' in error && error.kind === 'backpressure') {
+          onRejected?.();
+          // No layout change may follow, so the refused size is sent again unless a newer one replaced it.
+          if (intent === asked) retry = window.setTimeout(() => resizeRemote(size, onRejected), RESIZE_RETRY_MS);
+        }
         reportError(captureUiError(error));
       });
     };
@@ -964,6 +976,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     focusActivatedTerminal();
     return () => {
       owner.disposed = true;
+      window.clearTimeout(retry);
       latestPath++;
       if (inputOwner.current === owner) inputOwner.current = null;
       lanes.forEach(name => element.removeEventListener(name, keyboardLane, true));
