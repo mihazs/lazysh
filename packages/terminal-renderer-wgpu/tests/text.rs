@@ -517,6 +517,22 @@ fn a_generic_family_is_the_machines_monospace_and_a_machine_without_fonts_draws_
     );
 }
 
+/// The one test that reads the machine's own fonts: every macOS install has the CJK font it looks for (#5349).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_draws_japanese_chinese_and_korean_with_its_own_font() {
+    let ap = appearance(&["monospace"]);
+    let machine = FontLibrary::system(&families(&["monospace"]));
+    let bare = FontLibrary::discover(&[], &families(&["monospace"]));
+    for character in ["日", "你", "한"] {
+        assert_ne!(
+            shoot(character, 2, 1, &ap, machine.clone()).rgb,
+            shoot(character, 2, 1, &ap, bare.clone()).rgb,
+            "{character} is drawn, not the missing-glyph box"
+        );
+    }
+}
+
 #[test]
 fn the_font_settings_choose_the_primary_and_the_fallback_order() {
     let draw = |families: &[&str]| shoot("Aa日", 5, 1, &appearance(families), library(ALL));

@@ -1,8 +1,16 @@
 """Serve the real app's Tauri terminal surface fixture on its development URL."""
 import http.server
 import queue
+import socketserver
 import threading
 from pathlib import Path
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer looks up its own host name here, which makes macOS ask for local network access over the window under test.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def start(port=1420):
@@ -33,6 +41,6 @@ def start(port=1420):
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Page)
+    server = Server(("127.0.0.1", port), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, commands, replies
