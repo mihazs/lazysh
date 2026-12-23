@@ -33,6 +33,16 @@ lazysh-agent approval-resolve --id REQUEST_UUID --expected-hash HASH --session-i
 
 Pass the listed `paneId` unchanged (`%7`, `zellij:work:3` or `herdr:default:w3V:p1`), and omit `--pane-id` only when the listed pane is null. `--option N` (an index into the listed `options`, allow only) allows with that suggestion; `--message TEXT` (deny only) denies with a message. An out-of-range index, an option with a deny, a message with an allow and a message that is blank, longer than 500 characters or has a control character are refused with no output and leave the request pending. A stale or mismatched resolution exits unsuccessfully with no success JSON. Integration tests use fixture hook subprocesses to verify exact identity (including the Zellij and Herdr panes, which they simulate with the environment those multiplexers export and a stand-in `herdr session list`), concurrent resolution, cancellation, timeout, replay refusal and payload removal. An owned-OpenSSH desktop case also starts the hook inside a pane of a private Zellij server and a private Herdr server, and checks that the client lists it with the pane the multiplexer reports, that every other pane refuses to answer it and that its own pane allows or denies it. It has no Android counterpart yet. No real Claude session was used to certify host-version behavior.
 
+## Results of ended requests
+
+The companion records how each listed request ended, in the same private database:
+
+```sh
+lazysh-agent approval-history --limit 20
+```
+
+The newest result is first. A result carries the request's `id`, `expectedHash`, `agent`, `sessionId`, `project`, `paneId`, `toolName`, `endedAt` and `result`: `allow` or `deny` (the accepted answer, which is not proof the tool ran), `expired` (nobody answered before the deadline) or `withdrawn` (the hook ended unanswered, for example when the prompt was interrupted; it is recorded the next time a request is listed, answered or raised). It never carries the tool input, a deny message or a chosen permission update. The host keeps the latest 500. A refused answer changes no request and is not recorded, and neither is an answer given through the Agent view's dialog card or the OpenCode service: those do not go through this hook.
+
 ## Codex
 
 Codex has the same `PermissionRequest` hook, and a Codex prompt is answered the same way: through the hook's own decision, never by typing into the pane.
