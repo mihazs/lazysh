@@ -78,3 +78,23 @@ test('leaves a first prompt kept for another pane out of this pane\'s editor',as
   await expect(view.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('');
   expect(await page.evaluate(inputKinds)).toEqual([]);
 });
+
+for(const agent of ['claude','codex'] as const)test(`keeps a ${agent} draft that tmux 3.4 cannot take, says what it takes and sends the shortened line once`,async({page})=>{
+  const view=await openAgentView(page,{agent,fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  await page.evaluate(()=>{window.agentViewDesign.onAction=action=>{
+    const input=action.input as {kind?:string;text?:string}|undefined;
+    if(input?.kind==='stage_prompt'&&input.text!.includes('\n'))throw {kind:'tmux_chat_stream_unavailable_one_line',message:'This pane takes only one short first line'};
+  };});
+  await field.fill('first prompt\nin two lines');
+  await send.click();
+  await expect(view.getByText(/one line of up to 128 plain ASCII characters/)).toBeVisible();
+  await expect(field).toHaveValue('first prompt\nin two lines');
+  await expect(send).toBeDisabled();
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  await field.fill('first prompt in one line');
+  await view.getByRole('button',{name:/reconnect/i}).click();
+  await expect(send).toBeEnabled({timeout:15000});
+  await send.click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual(['first prompt in one line']);
+});
