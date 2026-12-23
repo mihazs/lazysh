@@ -263,7 +263,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const committingStream=heldStream&&!!streamDispatch.current&&receipt?.phase==='pending'&&!!control?.busy;
   const retainedSend=(receipt?.mirrored||receipt?.streamed) && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
   const retainedMirror=retainedSend && receipt?.mirrored;
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -658,8 +658,6 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
     {clipboardError && <p role="alert" className="agent-composer-note">{uiErrorText(clipboardError)}</p>}
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
-    {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck',unverified:'agentMirrorUnverified',clipped:'agentMirrorClipped'} as const)[mirror.note])}
-      {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
     {mirrorBlocked && <p role="status" className="agent-composer-note">{t('agentMirrorSubmitUnverified')}</p>}
     {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
