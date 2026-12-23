@@ -98,6 +98,19 @@ export function herdrDisplayClients(processes:readonly {exe:string;argv:readonly
   return processes.filter(({exe,argv})=>exe===binary && argv.length===args.length+1 && args.every((arg,index)=>argv[index+1]===arg)).length;
 }
 
+/** The display clients of `session` among the live processes of this host that run `binary`. */
+export async function runningHerdrDisplayClients(binary:string,session:string,mode:HerdrDisplayMode='unguarded') {
+  const processes:{exe:string;argv:string[]}[]=[],gone=(error:unknown)=>['ENOENT','ESRCH','EACCES'].includes((error as NodeJS.ErrnoException).code??'');
+  for(const entry of await readdir('/proc')) {
+    if(!/^[0-9]+$/.test(entry))continue;
+    try {
+      const exe=await readlink(`/proc/${entry}/exe`);
+      if(exe===binary)processes.push({exe,argv:(await readFile(`/proc/${entry}/cmdline`,'utf8')).split('\0').slice(0,-1)});
+    } catch(error){if(!gone(error))throw error;}
+  }
+  return herdrDisplayClients(processes,binary,session,mode);
+}
+
 /** Fixed public static paint before the original Mosh receiver starts; no input/RPC. */
 export function ownedMoshResizePaint() {
   return "i=0; while [ \"$i\" -lt 511 ]; do printf 'OWNED_MOSH_ROW_%03d\\r\\n' \"$i\"; i=$((i+1)); done; printf 'OWNED_MOSH_ROW_511'; ";
@@ -377,15 +390,7 @@ export class HerdrFixture {
   }
 
   async displayClients(binary=join(this.ssh.directory,'bin/herdr'),mode:HerdrDisplayMode='unguarded') {
-    const processes:{exe:string;argv:string[]}[]=[],gone=(error:unknown)=>['ENOENT','ESRCH','EACCES'].includes((error as NodeJS.ErrnoException).code??'');
-    for(const entry of await readdir('/proc')) {
-      if(!/^[0-9]+$/.test(entry))continue;
-      try {
-        const exe=await readlink(`/proc/${entry}/exe`);
-        if(exe===binary)processes.push({exe,argv:(await readFile(`/proc/${entry}/cmdline`,'utf8')).split('\0').slice(0,-1)});
-      } catch(error){if(!gone(error))throw error;}
-    }
-    return herdrDisplayClients(processes,binary,this.name,mode);
+    return runningHerdrDisplayClients(binary,this.name,mode);
   }
   private async bytesNow(path:string) {return readFile(path).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return Buffer.alloc(0);throw error;});}
   /**

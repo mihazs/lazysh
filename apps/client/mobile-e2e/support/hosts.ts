@@ -4,14 +4,15 @@ import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {HerdrFixture, herdrTools} from '../../../../tests/support/androidHerdr';
 import {TmuxFixture} from '../../../../tests/support/androidTmux';
+import {ZellijFixture} from '../../../../tests/support/androidZellij';
 import {SshFixture} from '../../../../tests/support/sshFixture';
 import type {Adb} from './device';
 
-// Owned SSH, Mosh, Herdr and tmux hosts for the suite: the fixtures of the instrumented and desktop suites, started in onPrepare
+// Owned SSH, Mosh, Herdr, tmux, rmux and Zellij hosts for the suite: the fixtures of the instrumented and desktop suites, started in onPrepare
 // and reached from the guest through `adb reverse` (Mosh needs the emulator host address for UDP). Nothing here touches a personal server.
 
-export type HostKind = 'ssh' | 'mosh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'tmux' | 'tmux-launch' | 'sftp';
-export const HOST_KINDS: readonly HostKind[] = ['ssh', 'mosh', 'herdr', 'herdr-guarded', 'herdr-agents', 'tmux', 'tmux-launch', 'sftp'];
+export type HostKind = 'ssh' | 'mosh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'tmux' | 'tmux-launch' | 'rmux' | 'zellij' | 'sftp';
+export const HOST_KINDS: readonly HostKind[] = ['ssh', 'mosh', 'herdr', 'herdr-guarded', 'herdr-agents', 'tmux', 'tmux-launch', 'rmux', 'zellij', 'sftp'];
 /** What a spec needs to reach one owned host. `privateKey` is a secret: never log it or put it on a screen that is captured. */
 export interface Endpoint {kind: HostKind; host: string; port: number; username: string; fingerprint: string; privateKey: string; prompt: string; directory: string}
 export interface Fixture {ssh: Pick<SshFixture, 'port' | 'username' | 'fingerprint' | 'privateKey' | 'prompt' | 'directory'>; stop(): Promise<void>; history?(offset?: number): ReturnType<HerdrFixture['history']>; historyDiagnostic?(): ReturnType<HerdrFixture['historyDiagnostic']>}
@@ -46,6 +47,9 @@ export const defaultFixtures: FixtureFactories = {
   },
   tmux: async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
   'tmux-launch': async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined, 'tmux', false, true); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
+  rmux: async () => { const rmux = await TmuxFixture.start(undefined, undefined, 'rmux'); return {ssh: rmux.ssh, stop: () => rmux.stop()}; },
+  // A fixed session name: a spec has only the endpoint, not the fixture that would otherwise derive one.
+  zellij: async () => { const zellij = await ZellijFixture.start(undefined, 'owned-zellij'); return {ssh: zellij.ssh, stop: () => zellij.stop()}; },
   // The plain loopback sshd with the file-transfer subsystem the Files view needs; the other kinds do not offer it.
   sftp: async () => { const ssh = await SshFixture.start(undefined, {sftp: true, shellSeconds: 600}); return {ssh, stop: () => ssh.stop()}; },
 };
@@ -198,7 +202,7 @@ export const runNonce = (nonce = process.env.LAZYSH_E2E_NONCE) => {
 /** A per-run unique host name, so tests never collide with each other or with a leftover from an earlier run. */
 export const hostName = (label: string, nonce = runNonce()) => `e2e-${nonce}-${label}`;
 
-/** The hosts a run starts when LAZYSH_E2E_HOSTS is unset: SSH and SFTP, plus Herdr (stock, and the guarded build when given) when its owned binaries are given (the Agent view journey needs it) and the tmux launcher when its owned binaries are provided. */
+/** The hosts a run starts when LAZYSH_E2E_HOSTS is unset: SSH and SFTP, plus Herdr (stock, and the guarded build when given) when its owned binaries are given (the Agent view journey needs it) the tmux launcher when its owned binaries are provided, and one tmux, rmux and Zellij session host per pinned multiplexer. */
 export const defaultHostKinds = (env: NodeJS.ProcessEnv = process.env) => {
   const kinds: HostKind[] = ['ssh', 'sftp'];
   if (env.LAZYSH_NATIVE_MOSH_SERVER) kinds.push('mosh');
@@ -207,6 +211,9 @@ export const defaultHostKinds = (env: NodeJS.ProcessEnv = process.env) => {
     if (env.LAZYSH_TEST_HERDR_GUARDED) kinds.push('herdr-guarded');
   }
   if (env.LAZYSH_TEST_TMUX && env.LAZYSH_TEST_AGENT_BIN) kinds.push('tmux-launch');
+  if (env.LAZYSH_TEST_TMUX) kinds.push('tmux');
+  if (env.LAZYSH_TEST_RMUX) kinds.push('rmux');
+  if (env.LAZYSH_TEST_ZELLIJ) kinds.push('zellij');
   return kinds.join(',');
 };
 
