@@ -293,7 +293,7 @@ impl Entry {
             MultiplexerKind::Tmux => ("tmux", &["-V"]),
             MultiplexerKind::Herdr => ("herdr", &["--version"]),
             MultiplexerKind::Zellij => ("zellij", &["--version"]),
-            MultiplexerKind::Rmux if !cfg!(target_os = "linux") => return Err(unavailable()),
+            MultiplexerKind::Rmux if !LOCAL_RMUX => return Err(unavailable()),
             MultiplexerKind::Rmux => ("rmux", &["capabilities", "--json"]),
         };
         let argv = [&[tool], version].concat();
@@ -517,12 +517,16 @@ pub async fn multiplexer_sessions(
         .await
 }
 
+/// The platforms whose own rmux build a local session drives.
+#[cfg(desktop)]
+const LOCAL_RMUX: bool = cfg!(any(target_os = "linux", windows));
+
 /// Report an attachable local rmux only after its bounded capability record is admitted.
 #[cfg(desktop)]
 pub(crate) async fn local_rmux_available() -> bool {
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
-    if !cfg!(target_os = "linux") || !crate::host::local_program("rmux").await {
+    if !LOCAL_RMUX || !crate::host::local_program("rmux").await {
         return false;
     }
     let mut command = crate::host::local_command("rmux").await;
@@ -658,8 +662,7 @@ pub(crate) async fn local_discovery(
             version.lines().next().unwrap_or_default()
         ));
     }
-    let rmux =
-        !host.in_wsl() && cfg!(target_os = "linux") && crate::host::local_program("rmux").await;
+    let rmux = !host.in_wsl() && LOCAL_RMUX && crate::host::local_program("rmux").await;
     if rmux {
         let capabilities = ran(
             host,
@@ -749,7 +752,7 @@ pub(crate) async fn tmux_target(
         }
         #[cfg(desktop)]
         Host::Local(_) => {
-            if !cfg!(target_os = "linux") && binary == Some(crate::tmux_server::Binary::Rmux) {
+            if !LOCAL_RMUX && binary == Some(crate::tmux_server::Binary::Rmux) {
                 return Err(unavailable());
             }
             TmuxServer::attached_or(
@@ -799,21 +802,17 @@ pub async fn multiplexer_tree(
                 Host::Local(_) => local_discovery(&host, &access, &server).await?,
             };
             let mut tree = parse_tree(&output)?;
-            if server.binary() == crate::tmux_server::Binary::Rmux {
-                if let Host::Remote(session) = &host {
-                    let owns_control = session.bindings.tmux.lock().is_ok_and(|slot| {
-                        slot.as_ref()
-                            .is_some_and(crate::tmux_jump::Binding::is_live)
-                    });
-                    if owns_control {
-                        if let Some(tool) = tree.tools.iter_mut().find(|tool| {
-                            matches!(tool.kind, MultiplexerKind::Rmux)
-                                && tool.support == Support::Degraded
-                                && tool.version.as_deref() == Some("0.11.0")
-                        }) {
-                            tool.missing = &["history"];
-                        }
-                    }
+            if server.binary() == crate::tmux_server::Binary::Rmux
+                && crate::tmux_jump::resolve_binding(&access, &state, &local, &session_id)
+                    .await
+                    .is_ok_and(|(binding, _)| binding.is_live())
+            {
+                if let Some(tool) = tree.tools.iter_mut().find(|tool| {
+                    matches!(tool.kind, MultiplexerKind::Rmux)
+                        && tool.support == Support::Degraded
+                        && tool.version.as_deref() == Some("0.11.0")
+                }) {
+                    tool.missing = &["history"];
                 }
             }
             Ok(tree)

@@ -587,8 +587,11 @@ impl Control {
     async fn client_rows(&mut self, format: &str, budget: &mut usize) -> Result<Vec<String>> {
         let command = match self.binary {
             Binary::Tmux => format!("list-clients -F '{format}'"),
-            // RMUX list-clients omits window and pane. The client loop supplies both.
-            Binary::Rmux => format!("display-message -p '#{{L:{format};}}'"),
+            // RMUX list-clients omits window and pane, and its client loop reads them from the command's own session unless
+            // a session loop surrounds it: without one, a client that moved to another session is reported where it started.
+            Binary::Rmux => format!(
+                "display-message -p '#{{S:#{{L:#{{?#{{==:#{{client_session}},#{{session_name}}}},{format};,}}}}}}'"
+            ),
         };
         let mut rows = self.command(&command, budget).await?;
         if rows.iter().any(String::is_empty) {
