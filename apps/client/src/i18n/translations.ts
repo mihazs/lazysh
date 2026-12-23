@@ -2794,6 +2794,7 @@ const translations = {
   agentAcpReconnecting: ["Reconectando…", "Reconectando…"],
   agentAcpResumed: ["Conversa reconectada. As mensagens anteriores permanecem aqui.", "Conversación reconectada. Los mensajes anteriores permanecen aquí."],
   agentAcpResumeUnavailable: ["Reconexão indisponível. A conversa atual continua aberta.", "Reconexión no disponible. La conversación actual sigue abierta."],
+  agentAcpHistoryUnavailable: ["Não foi possível recarregar o histórico. A conversa atual continua aberta.", "No se pudo volver a cargar el historial. La conversación actual sigue abierta."],
   agentAcpResumeNote: ["Reconecte enquanto esta visualização estiver aberta. As mensagens anteriores não são reproduzidas.", "Reconecta mientras esta vista permanezca abierta. Los mensajes anteriores no se reproducen."],
   agentAcpTitle: ["Conversa do Antigravity", "Conversación de Antigravity"],
   agentAcpSeparate: ["Inicie uma conversa separada em {{path}}.", "Inicia una conversación separada en {{path}}."],
