@@ -1054,6 +1054,27 @@ async fn real_tmux_jump_product_actor_labels_and_leases() {
         .await
         .expect("bounded product actor fixture");
 }
+/// An owned terminal attached to the tmux session `alpha` after running `banner`, with its verified identity.
+async fn attach_alpha(
+    f: &Fixture,
+    banner: &str,
+) -> (OwnedChannel, Vec<u8>, crate::tmux_jump::Identity, String) {
+    let marker = format!("LAZYSH_ATTACH_{}", uuid::Uuid::new_v4().simple());
+    let command = crate::tmux_jump::attach_with_prefix("alpha", &marker, &f.prefix());
+    let (mut channel, mut initial) =
+        open_terminal(f.handle(), 80, 24, Some(format!("{banner}{command}")))
+            .await
+            .unwrap();
+    let identity = crate::tmux_jump::handshake(
+        &mut channel,
+        &mut initial,
+        &marker,
+        crate::tmux_jump::HandshakeOutput::Terminal,
+    )
+    .await
+    .unwrap();
+    (channel, initial, identity, marker)
+}
 async fn product_actor_probe() {
     let f = Fixture::new().await;
     let a = f.local(&[
@@ -1111,20 +1132,8 @@ async fn product_actor_probe() {
     let window_name = "next|\\tab; '#{pane_id}'";
     f.local(&["rename-window", "-t", bwid, &window_name.replace("#", "##")]);
     let expected_window = f.local(&["display-message", "-p", "-t", bwid, "#{window_name}"]);
-    let marker = format!("LAZYSH_ATTACH_{}", uuid::Uuid::new_v4().simple());
-    let command = crate::tmux_jump::attach_with_prefix("alpha", &marker, &f.prefix());
-    let command = format!("printf 'owned startup banner\\r\\n'; {command}");
-    let (mut channel, mut initial) = open_terminal(f.handle(), 80, 24, Some(command))
-        .await
-        .unwrap();
-    let identity = crate::tmux_jump::handshake(
-        &mut channel,
-        &mut initial,
-        &marker,
-        crate::tmux_jump::HandshakeOutput::Terminal,
-    )
-    .await
-    .unwrap();
+    let (channel, initial, identity, marker) =
+        attach_alpha(&f, "printf 'owned startup banner\\r\\n'; ").await;
     assert!(String::from_utf8_lossy(&initial).contains("owned startup banner"));
     assert!(!String::from_utf8_lossy(&initial).contains(&marker));
     let (access, lease) = unlocked_authority();
@@ -6009,5 +6018,91 @@ async fn real_ssh_discovery_reports_multiplexer_versions_and_support() {
             assert_eq!(tool["schemaVersion"], 1);
         }
         assert_eq!(discovery[format!("{kind}Available")], true);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires owned local OpenSSH sshd and tmux 3.4+; unexpected server exit report acceptance"]
+async fn real_tmux_jump_reports_only_a_killed_server_over_the_surviving_ssh_connection() {
+    timeout(Duration::from_secs(30), server_loss_probe())
+        .await
+        .expect("bounded server loss fixture");
+}
+async fn server_loss_probe() {
+    // A stand-in companion on the owned sshd's remote PATH records the arguments it is called with.
+    let bin = tempfile::tempdir().unwrap();
+    let calls = bin.path().join("calls");
+    let companion = bin.path().join("lazysh-agent");
+    fs::write(
+        &companion,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> {}\n",
+            quote(calls.to_str().unwrap())
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
+    let f = Fixture::with_environment(
+        None,
+        false,
+        false,
+        vec![("PATH", format!("{}:/usr/bin:/bin", bin.path().display()))],
+    )
+    .await;
+    let state = AppState::new(f.dir.path().join("loss-config")).unwrap();
+    let (_access, lease) = unlocked_authority();
+    let parent = state
+        .session(&f.neutral(&state, &lease).await.session_id)
+        .await
+        .unwrap();
+    for crash in [false, true] {
+        f.local(&["new-session", "-d", "-s", "alpha"]);
+        let (_channel, _initial, identity, _marker) = attach_alpha(&f, "").await;
+        let control = crate::tmux_jump::prepare_command(
+            f.handle(),
+            identity,
+            format!(
+                "{} -C attach-session -f no-output,ignore-size -t alpha",
+                f.prefix()
+            ),
+            &lease,
+            crate::tmux_server::Binary::Tmux,
+        )
+        .await
+        .unwrap();
+        let (_cancel, cancellation) = watch::channel(false);
+        let binding = crate::tmux_jump::start(
+            control.with_server_loss_report(report_multiplexer_failure(&parent, lease.clone())),
+            cancellation,
+        );
+        if crash {
+            let pid = f.local(&["display-message", "-p", "#{pid}"]);
+            let status = Command::new("kill").args(["-9", &pid]).status().unwrap();
+            assert!(status.success());
+        } else {
+            f.kill_server();
+        }
+        // The actor drops its request queue after the report is scheduled.
+        timeout(BOUND * 2, binding.retired())
+            .await
+            .expect("the control actor retires with its server");
+        let started = std::time::Instant::now();
+        while crash && !calls.exists() && started.elapsed() < BOUND {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let seen = fs::read_to_string(&calls).unwrap_or_default();
+        assert_eq!(
+            seen.lines().count(),
+            usize::from(crash),
+            "crash={crash}: {seen:?}"
+        );
+        if crash {
+            let id = seen
+                .trim()
+                .strip_prefix("relay report-multiplexer-failure --event-id ")
+                .unwrap_or_else(|| panic!("unexpected companion call {seen:?}"));
+            assert!(uuid::Uuid::parse_str(id).is_ok());
+        }
     }
 }
