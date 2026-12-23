@@ -560,3 +560,30 @@ fn a_rewind_still_cuts_where_a_prompt_began_when_its_chunk_shares_the_previous_m
     assert_eq!(result["messages"].as_array().unwrap().len(), 1);
     assert_eq!(result["messages"][0]["blocks"][0]["text"], "first");
 }
+
+/// Grok Build 1.0.116 records every hook it runs in the session file, and a lazysh hook is what binds the pane.
+#[test]
+fn recorded_hook_runs_leave_the_conversation_readable() {
+    let hook = |name: &str| {
+        let mut record = event(
+            "hook_execution",
+            json!({"event_name":name,"runs":[{"name":"global/lazysh","status":{"status":"success","elapsed_ms":12}}]}),
+        );
+        record["method"] = json!("_x.ai/session/update");
+        record
+    };
+    let page = run(&[
+        hook("session_start"),
+        hook("user_prompt_submit"),
+        prompt(0, "list the folder"),
+        chunk("Listed the folder."),
+        hook("stop"),
+    ]);
+    let texts: Vec<_> = page["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["blocks"][0]["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["list the folder", "Listed the folder."]);
+}

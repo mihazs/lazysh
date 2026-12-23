@@ -214,6 +214,8 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                 | "response_completed"
                 | "reasoning_completed"
                 | "turn_usage"
+                // Grok Build records every hook it runs, and the pane is bound by one of those hooks.
+                | "hook_execution"
                 | "plan_cleared"
                 | "plan_executing" => Action::Barrier,
                 // No catch-all: a future timeline-changing event cannot silently pass.

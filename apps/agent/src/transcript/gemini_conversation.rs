@@ -155,6 +155,14 @@ fn replay(records: Vec<Value>) -> Vec<Value> {
     messages
 }
 
+/// Gemini CLI wraps a tool's output for the model in `<untrusted_context>`; the wrapper is not part of the output.
+fn unwrapped(text: &str) -> &str {
+    text.strip_prefix("<untrusted_context")
+        .and_then(|rest| rest.split_once('>'))
+        .and_then(|(_, rest)| rest.strip_suffix("</untrusted_context>"))
+        .map_or(text, str::trim)
+}
+
 /// The text a finished tool call reports: the response's `output` or `error`, else the display text.
 fn result_text(call: &Value) -> String {
     let responses = call["result"]
@@ -166,6 +174,7 @@ fn result_text(call: &Value) -> String {
             response["output"]
                 .as_str()
                 .or_else(|| response["error"].as_str())
+                .map(unwrapped)
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -241,10 +250,13 @@ fn display(message: &Value) -> Vec<Value> {
                 .filter(|value| !value.is_null())
                 .unwrap_or(&message["content"]);
             let text = clip(text_of(shown_content).trim(), MAX_TEXT);
+            // The CLI records its injected session and hook context as user messages and does not show them.
+            let injected =
+                text.starts_with("<session_context>") || text.starts_with("<hook_context>");
             push(
                 "user",
                 id.to_owned(),
-                if text.is_empty() {
+                if text.is_empty() || injected {
                     Vec::new()
                 } else {
                     vec![block("text", text, None, None)]

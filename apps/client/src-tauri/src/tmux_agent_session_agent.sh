@@ -10,12 +10,16 @@
 # The value `opencode` makes it OpenCode 2.2 instead: `$transcript` is then the SQLite database that agent keeps every session in
 # (a `session_v2` row, one `session_message` row per message with an assistant's parts inline, and its `session_inbox`) and the hook is its plugin's
 # `session.status` report through `ingest --agent opencode`.
+# The values `gemini` and `grok` make it Gemini CLI or Grok Build: `$transcript` is then that agent's session file (`chats/session-*.jsonl`,
+# or `updates.jsonl`), the hook is its own prompt and turn-end event through `ingest --agent gemini|grok --reported-history`, and every
+# answer records one finished tool call first.
 transcript=$1 log=$2 companion=$3 state=$4 report=$5
 modes=('manual mode on' 'accept edits on' 'plan mode on')
 next_due=0 next_sub_due=0
 mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 queued=()
 session=${transcript%.jsonl}
 opencode_session=ses_5f0c1d2e00aa
+fixed_session=5f0c1d2e-0000-4000-8000-0000000000aa prompts=0
 now_ms() { printf '%s' "$((${EPOCHREALTIME/./} / 1000))"; }
 escape() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\t'/\\t}; printf '%s' "$s"; }
 note() { printf '%s\n' "$1" >> "$log"; }
@@ -32,12 +36,35 @@ opencode_message() {
   sqlite3 "$transcript" "INSERT INTO session_message VALUES('msg_$count','$opencode_session','$1',$count,'${2//\'/\'\'}',$(now_ms)); UPDATE session_v2 SET time_updated=$(now_ms);"
   note "OPENCODE_MESSAGE_EXIT $?"
 }
+# One line of Gemini CLI's session file: a message with its id, then the fields of its type.
+gemini_message() {
+  count=$((count + 1))
+  printf '{"id":"m%s","timestamp":"2026-11-04T10:%02d:%02d.000Z",%s}\n' "$count" "$((count / 60))" "$((count % 60))" "$1" >> "$transcript"
+}
+# One line of Grok Build's `updates.jsonl`: an ACP session update.
+grok_update() {
+  printf '{"timestamp":1,"method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$fixed_session" "$1" >> "$transcript"
+}
+# One finished tool call, as Gemini CLI and Grok Build record it; the other flavours' answers carry none.
+tool() {
+  case $report in
+    gemini) gemini_message "\"type\":\"gemini\",\"content\":\"\",\"model\":\"gemini-3-pro\",\"toolCalls\":[{\"id\":\"call_$count\",\"name\":\"run_shell_command\",\"args\":{\"command\":\"ls fixture\"},\"status\":\"success\",\"result\":[{\"functionResponse\":{\"id\":\"call_$count\",\"name\":\"run_shell_command\",\"response\":{\"output\":\"fixture.txt\"}}}]}]" ;;
+    grok) count=$((count + 1)); grok_update "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"call_$count\",\"title\":\"List files\",\"kind\":\"execute\",\"status\":\"completed\",\"rawInput\":{\"command\":\"ls fixture\"},\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"fixture.txt\"}}]}" ;;
+  esac
+}
 user() {
   if [[ $report == opencode ]]; then opencode_message user "{\"text\":\"$(escape "$1")\"}"; return; fi
+  if [[ $report == gemini ]]; then gemini_message "\"type\":\"user\",\"content\":[{\"text\":\"$(escape "$1")\"}]"; return; fi
+  if [[ $report == grok ]]; then
+    grok_update "{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$(escape "$1")\"},\"_meta\":{\"promptIndex\":$prompts}}"
+    prompts=$((prompts + 1)); return
+  fi
   record user "{\"role\":\"user\",\"content\":\"$(escape "$1")\"}"
 }
 text() {
   if [[ $report == opencode ]]; then opencode_message assistant "{\"content\":[{\"type\":\"text\",\"text\":\"$(escape "$1")\"}]}"; return; fi
+  if [[ $report == gemini ]]; then gemini_message "\"type\":\"gemini\",\"content\":\"$(escape "$1")\",\"model\":\"gemini-3-pro\""; return; fi
+  if [[ $report == grok ]]; then grok_update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$(escape "$1")\"}}"; return; fi
   record assistant "{\"id\":\"msg_$count\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"fixture-model\",\"content\":[{\"type\":\"text\",\"text\":\"$(escape "$1")\"}]}"
 }
 ask() {
@@ -87,6 +114,19 @@ hook() {
     printf '{"type":"session.status","directory":"/work/fixture","properties":{"sessionID":"%s","status":{"type":"%s"}}}' "$opencode_session" "$status" |
       LAZYSH_STATE_DIR=$state "$companion" ingest --agent opencode
     note "OPENCODE_REPORT_EXIT $1 $?"
+    return
+  fi
+  if [[ $report == gemini || $report == grok ]]; then
+    local event=$1
+    # Neither agent's hook set has a session start: the first prompt's report is what names the session file.
+    [[ $1 == UserPromptSubmit || $1 == Stop ]] || return 0
+    if [[ $report == gemini ]]; then [[ $1 == Stop ]] && event=AfterAgent || event=BeforeAgent; fi
+    local camel=''
+    # Grok Build sends both spellings; only it sends `hookEventName`.
+    [[ $report == grok ]] && camel=",\"hookEventName\":\"$event\",\"transcriptPath\":\"$transcript\""
+    printf '{"hook_event_name":"%s","session_id":"%s","transcript_path":"%s","cwd":"/work/fixture"%s%s}' "$event" "$fixed_session" "$transcript" "$camel" "$2" |
+      LAZYSH_STATE_DIR=$state "$companion" ingest --agent "$report" --reported-history
+    note "${report^^}_REPORT_EXIT $1 $?"
     return
   fi
   [[ $report == report ]] || return 0
@@ -150,7 +190,7 @@ submit() {
     subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)); [[ $buf == *"until next"* ]] && { sub_due=$((1 << 62)); next_sub_due=1; } ;;
     workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
     background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)); [[ $buf == *"until next"* ]] && { due=$((1 << 62)); next_due=1; } ;;
-    *) text "Answered: ${buf:0:40}"; hook Stop '' ;;
+    *) tool; text "Answered: ${buf:0:40}"; hook Stop '' ;;
   esac
 }
 
@@ -158,6 +198,10 @@ if [[ $report == opencode ]]; then
   mkdir -p "${transcript%/*}"
   sqlite3 "$transcript" "PRAGMA journal_mode=WAL; CREATE TABLE session_v2(id TEXT PRIMARY KEY,title TEXT,revert TEXT,directory TEXT,time_updated INTEGER); CREATE TABLE session_message(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,seq INTEGER,data TEXT,time_created INTEGER); CREATE TABLE session_inbox(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,delivery TEXT); INSERT INTO session_v2 VALUES('$opencode_session','Fixture work',NULL,'/work/fixture',$(now_ms));" > /dev/null
   note "OPENCODE_DATABASE_EXIT $?"
+elif [[ $report == gemini || $report == grok ]]; then
+  mkdir -p "${transcript%/*}"
+  : > "$transcript"
+  [[ $report == gemini ]] && printf '{"sessionId":"%s","projectHash":"p","startTime":"2026-11-04T10:00:00.000Z","lastUpdated":"2026-11-04T10:00:00.000Z"}\n' "$fixed_session" > "$transcript"
 fi
 stty raw -echo
 printf '\033[?2004h'
