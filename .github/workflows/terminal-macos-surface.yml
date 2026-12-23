@@ -2,7 +2,8 @@ name: terminal-macos-surface
 
 # Report-only probe for #1333: does an NSView hosting a CAMetalLayer, a sibling of the web view inside wry's WryWebViewParent, show
 # through the transparent WKWebView? The probe builds the real tao and wry window, reads its own window back from the window server
-# and judges placement, overlap, resize and recreate at 1x and 2x. It is not a required check and runs when the probe or app host changes.
+# and judges placement, overlap, resize and recreate at 1x and 2x. The app job then runs the real app on a 2x virtual display and
+# checks its window, its input methods and VoiceOver. It is not a required check and runs when the probe or app host changes.
 # What it found: docs/architecture/macos-surface-composition-poc.md.
 permissions:
   contents: read
@@ -15,6 +16,9 @@ on:
       - apps/client/src-tauri/src/native_terminal_surface/apple.rs
       - apps/client/src-tauri/src/native_terminal_surface/desktop.rs
       - packages/terminal-renderer-wgpu/src/adapter.rs
+      - packages/terminal-renderer-wgpu/src/system.rs
+      - apps/client/src/nativeInputCapture.ts
+      - apps/client/e2e/macos/**
       - .github/workflows/terminal-macos-surface.yml
   push:
     branches: [main]
@@ -86,7 +90,7 @@ jobs:
 
   terminal-macos-app-host:
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.1
@@ -107,22 +111,37 @@ jobs:
           sh .github/scripts/retry-zig-fetch.sh cargo test "${args[@]}" --no-run
           cargo test "${args[@]}" -- --list --exact "$case_name" | grep -Fx "$case_name: test"
           cargo test "${args[@]}" -- --exact "$case_name"
-      - name: Read the running Lazysh window
-        if: github.event_name == 'workflow_dispatch'
+      - uses: ./.github/actions/setup-bun
+      - run: bun install --frozen-lockfile
+      - name: Build the app for the window checks
+        run: sh .github/scripts/retry-zig-fetch.sh cargo build --manifest-path apps/client/src-tauri/Cargo.toml --locked --features native-terminal --bin lazysh
+      # The runner's own display is 1x, so the checks run on a 2x virtual main display. check-app.py reads the surface's
+      # pixels back; check-device.py types through the Japanese and Pinyin input methods and listens to VoiceOver.
+      - name: Check the running app on a 2x display, with input methods and VoiceOver
+        timeout-minutes: 15
         env:
-          CAPTURE_OUT: ${{ runner.temp }}/surface-app
+          OUT: ${{ runner.temp }}/surface-app
         run: |
-          sh .github/scripts/retry-zig-fetch.sh cargo build --manifest-path apps/client/src-tauri/Cargo.toml --locked --features native-terminal --bin lazysh
+          scripts=packages/terminal-runtime/prototypes/macos-surface/scripts
+          mkdir -p "$OUT"
+          clang -fobjc-arc -framework AppKit "$scripts/retina-display.m" -o "$RUNNER_TEMP/retina-display"
+          "$RUNNER_TEMP/retina-display" > "$OUT/display.log" 2>&1 &
+          for _ in $(seq 40); do grep -q ready "$OUT/display.log" && break; sleep 1; done
+          cat "$OUT/display.log"
+          grep -q ready "$OUT/display.log"
           python3 -m venv "$RUNNER_TEMP/lazysh-surface-python"
-          "$RUNNER_TEMP/lazysh-surface-python/bin/python" -m pip install 'Pillow==13.0.0'
-          "$RUNNER_TEMP/lazysh-surface-python/bin/python" packages/terminal-runtime/prototypes/macos-surface/scripts/check-app.py target/debug/lazysh "$CAPTURE_OUT"
+          "$RUNNER_TEMP/lazysh-surface-python/bin/python" -m pip install -q 'Pillow==13.0.0'
+          failed=0
+          "$RUNNER_TEMP/lazysh-surface-python/bin/python" "$scripts/check-app.py" target/debug/lazysh "$OUT/window" --scale 2 && cat "$OUT/window/report.json" || failed=1
+          "$RUNNER_TEMP/lazysh-surface-python/bin/python" "$scripts/check-device.py" target/debug/lazysh "$OUT/device" || failed=1
+          exit $failed
       - name: Retain app window captures
-        if: github.event_name == 'workflow_dispatch' && !cancelled()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: lazysh-macos-app-surface
           path: |
-            ${{ runner.temp }}/surface-app/*.png
-            ${{ runner.temp }}/surface-app/app.log
-            ${{ runner.temp }}/surface-app/report.json
+            ${{ runner.temp }}/surface-app/**/*.png
+            ${{ runner.temp }}/surface-app/**/*.log
+            ${{ runner.temp }}/surface-app/**/report.json
           if-no-files-found: warn
