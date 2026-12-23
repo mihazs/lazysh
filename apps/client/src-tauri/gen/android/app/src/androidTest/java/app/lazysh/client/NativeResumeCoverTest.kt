@@ -1,6 +1,10 @@
 package app.lazysh.client
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.view.View
 import android.os.SystemClock
 import android.view.ViewGroup
@@ -32,6 +36,55 @@ class NativeResumeCoverTest {
         assertEquals(View.VISIBLE, logo.visibility)
         assertEquals("A held reveal must not flash the unlock button", View.GONE, unlock.visibility)
         assertEquals(View.GONE, title.visibility)
+    }
+    private fun painted(width: Int, height: Int, paint: (Canvas) -> Unit): IntArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        paint(Canvas(bitmap))
+        return IntArray(width * height).also { bitmap.getPixels(it, 0, width, 0, 0, width, height) }
+    }
+    private fun painted(width: Int, height: Int, drawable: Drawable) =
+        painted(width, height) { drawable.setBounds(0, 0, width, height); drawable.draw(it) }
+    /** Bounds of everything that differs from the top left backdrop pixel. */
+    private fun mark(pixels: IntArray, width: Int) = Rect().apply {
+        for (index in pixels.indices) if (pixels[index] != pixels[0]) union(Rect(index % width, index / width, index % width + 1, index / width + 1))
+    }
+    /** Between the system splash and the cover only the window background shows; a plain one blinked the brand mark away (#582). */
+    @Test fun windowShowsTheStartupCoverBeforeTheCoverIsAttached() {
+        val type = Class.forName("app.lazysh.vault.ResumeCover")
+        NativeActivityFixture.scenario.onActivity { activity ->
+            val width = activity.window.decorView.width
+            val height = activity.window.decorView.height
+            val attributes = activity.theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+            val before = painted(width, height, requireNotNull(attributes.getDrawable(0)))
+            attributes.recycle()
+            val blank = WebView(activity)
+            activity.findViewById<ViewGroup>(android.R.id.content).addView(blank)
+            val cover = type.getConstructor(Activity::class.java).newInstance(activity)
+            type.getMethod("load", WebView::class.java, Activity::class.java).invoke(cover, blank, activity)
+            val overlay = type.getDeclaredField("overlay").apply { isAccessible = true }.get(cover) as View
+            try {
+                overlay.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                overlay.layout(0, 0, width, height)
+                val covered = painted(width, height) { overlay.draw(it) }
+                assertEquals("Same backdrop before and behind the cover", covered[0], before[0])
+                val expected = mark(covered, width)
+                val actual = mark(before, width)
+                assertFalse("The cover draws its mark", expected.isEmpty)
+                // ImageView scales the icon through a matrix, so its edges may land a pixel or two from the window drawable's.
+                for ((want, got) in listOf(expected.left to actual.left, expected.top to actual.top,
+                    expected.right to actual.right, expected.bottom to actual.bottom)) {
+                    assertTrue("The window before the cover shows $actual, the cover $expected", kotlin.math.abs(want - got) <= 3)
+                }
+                // Once the cover holds the mark, a resized WebView must expose a plain window, not a second logo.
+                val after = painted(width, height, activity.window.decorView.background)
+                assertEquals(1, after.distinct().size)
+                assertEquals(covered[0], after[0])
+            } finally {
+                (overlay.parent as? ViewGroup)?.removeView(overlay)
+                (blank.parent as? ViewGroup)?.removeView(blank)
+            }
+        }
     }
     @Test fun coverRebindsToRecreatedActivityWithoutReusingOldUnlock() {
         val type = Class.forName("app.lazysh.vault.ResumeCover")
