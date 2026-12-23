@@ -71,7 +71,7 @@ fn five_and_ten_full_sessions_stay_in_budget_and_churn_does_not_grow_the_process
     }
     let (warm, last) = (round_rss[4], round_rss[29]);
     report(format_args!(
-        "churn: round 5 {warm} KiB, round 30 {last} KiB"
+        "churn: round 5 {warm} KiB, round 30 {last} KiB, all rounds {round_rss:?}"
     ));
     assert!(
         last <= warm + 1024,

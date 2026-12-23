@@ -4,6 +4,7 @@
 mod support;
 
 use lazysh_terminal_runtime::{Hub, HubConfig};
+use std::time::Duration;
 use support::*;
 
 #[test]
@@ -11,8 +12,12 @@ fn ten_idle_detached_sessions_give_back_most_of_their_scrollback_memory() {
     let Some(start) = rss_kib() else {
         return; // this OS has no resident-memory reading
     };
-    // The shipped delay (2 s), so the fill below finishes before the first session is compacted.
-    let hub = Hub::new(HubConfig::default());
+    // Longer than the shipped 2 s, so a slow host (the iOS simulator) finishes the fill below
+    // before the first session is compacted.
+    let hub = Hub::new(HubConfig {
+        compress_after: Some(Duration::from_secs(5)),
+        ..HubConfig::default()
+    });
     let lines = fit_lines(8 << 20, 80);
     let fixtures: Vec<_> = (0..10)
         .map(|n| session(&hub, &format!("s{n}"), config(80, 24, 4 << 20)))
