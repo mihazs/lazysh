@@ -647,6 +647,8 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     nativeReceiptValidated=true;
     await relay.finish('actual relay confirmation and cleanup',10_000);
     if(!relay.stdout.includes('actualServerConfirmed=true oneConfirmation=true'))throw new Error('Owned relay proof missing');
+    const redelivery=/ confirmedAfterRedelivery=(true|false)\n/.exec(relay.stdout);
+    if(!redelivery)throw new Error('Owned relay redelivery observation missing');
     if(!relay.stdout.includes('boundEventAccepted=true eventReplayPublished=true'))throw new Error('Owned relay event proof missing');
     // Rebuild without the opt-in property: stale generated resources must never
     // survive into an ordinary debug or release artifact.
@@ -672,7 +674,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     receiptValue={schemaVersion:1,variant,head,source,...native,nativeReceiptValidated,clockComparison,serverVersion:pins.server.version,
       distributorVersion:pins.android.version,serverArchiveSha256:pins.server.sha256,distributorSha256:pins.android.sha256,
       distributorSignerSha256:pins.android.signerSha256,googleComponentsAbsent:variant==='fdroid',distributorGoogleComponentsAbsent:true,actualEncryptedChallenge:true,
-      activityBackground:true,authenticatedPause:true,normalDebugAndReleaseTrustAbsent:true,nativeLibraryUnchanged:true,
+      activityBackground:true,authenticatedPause:true,confirmedAfterRedelivery:redelivery[1]==='true',normalDebugAndReleaseTrustAbsent:true,nativeLibraryUnchanged:true,
       releaseRustCompilation:false,notificationDelivery:true,replayCallbackObserved:true,privateGenericNotification:true};
   }catch(error){
     primary=true;

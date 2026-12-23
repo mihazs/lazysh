@@ -857,6 +857,28 @@ async fn resetting_the_first_device_does_not_invalidate_the_second_devices_work(
 }
 
 #[tokio::test]
+async fn unconfirmed_challenge_is_redelivered_until_confirmed() {
+    let mut fixture = Fixture::new().await;
+    fixture.bootstrap().await;
+    let subscription = fixture.subscription("first", Uuid::new_v4());
+    let (status, _) = fixture
+        .post("/v1/push/subscription", DEVICE, subscription)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // The distributor was not listening yet and drops the first copy.
+    let (_, lost) = fixture.message().await;
+    let (_, challenge) = fixture.message().await;
+    assert_eq!(challenge, lost);
+    fixture.confirm(&challenge).await;
+    // Past the next scheduled copy: a confirmed challenge is not sent again.
+    assert!(
+        tokio::time::timeout(Duration::from_secs(6), fixture.received.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn encrypted_challenge_gates_delivery_and_opaque_endpoint_is_preserved() {
     let mut fixture = Fixture::new().await;
     let bootstrap = fixture.bootstrap().await;

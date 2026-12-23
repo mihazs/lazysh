@@ -104,6 +104,12 @@ The SDK must decrypt it and the native state must bind the original device and
 generation. The server independently observes an accepted confirmation with an
 active exact-generation subscription.
 
+The distributor hands out an endpoint before its stream for the new topic is open
+and subscribes with `since=none`, so a challenge published in between is never
+delivered. The relay resends an unconfirmed challenge, and the receipt's
+`confirmedAfterRedelivery` says whether the confirmation arrived 2 s or more after
+the first copy was sent.
+
 The test then recreates the Activity again and opens the separate secure native
 display-consent dialog on the live window. It accepts it; consent alone must not
 post a notification. The production relay worker, with
