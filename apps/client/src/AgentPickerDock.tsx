@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
+import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {codexNotesVisible,readCodexBlockingNotes} from './agentDialogLiftCodexBlocking';
@@ -26,11 +27,12 @@ export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 
 };
 /** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. OpenCode marks its
  * highlight by colour alone, so it is read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
-const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog};
+const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog};
 /** The agents whose every dialog a profile reads: the others show the banner for an approval or plan their profile does not know. */
 const statusTabLabels = ['agentCodexStatusOverview', 'agentCodexStatusConfiguration', 'sideMenuSession'] as const;
 const complete = ['Claude Code', 'Codex'];
-export const hasDialogProfile = (agent: string | undefined) => agent !== undefined && agent in lifters;
+/** Gemini CLI's dialogs are shown, never answered: the hosts send it no dialog keys. */
+export const hasDialogProfile = (agent: string | undefined) => agent !== undefined && agent !== 'Gemini CLI' && agent in lifters;
 const readLift = (terminal: ScreenSource, agent: string): Lift => {
   // A backend that cannot inspect rows shows no dialog here; the terminal still has it.
   if (!terminal.readRows) return none;
@@ -695,6 +697,10 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !available, onClick: () => void navigateClaudeSettings()}, ...reconnect],
     }}/>;
   }
+  if (dialog && agent === 'Gemini CLI') return <DialogDock sessionId={sessionId} dialog={{
+    id: dialog.id ?? 'list', title: dialog.title, fresh, body: dialog.body, status: t('openCodeNativeReadOnly'),
+    options: dialog.options.map(({label, detail}, index) => ({label, detail, current: index === dialog.highlighted})), hints: dialog.hint.length ? [dialog.hint.join(' ')] : [],
+  }}/>;
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.statusTabs ? t('agentCodexStatus') : dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : dialog.statusTabs ? 'agentCodexStatus' : 'agentPickerTitle'), body: dialog.statusTabs ? undefined : dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.

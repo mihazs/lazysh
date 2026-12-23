@@ -7,11 +7,9 @@ import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScr
  * changes what a reader returns, so the test that walks this list fails before a user sees a card that disappeared; a screen added without an entry fails it too (`unregistered`).
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
-/** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
-export type UnreadAgent = 'Gemini CLI';
 /** The styled screens of OpenCode (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
 export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => entry.agent === 'OpenCode' && entry.file.endsWith('.ansi');
-export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
+export type Fixture = Readonly<{file: string; agent: DialogAgent; version: string} & (
   | {kind: 'choice' | 'multi' | 'tabs'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
   | {kind: 'unknown'}
@@ -158,6 +156,7 @@ export const fixtures: readonly Fixture[] = [
   none('gemini-0.72.0-busy', 'Gemini CLI', '0.72.0', 'the busy screen, no dialog'),
   none('gemini-0.72.0-draft', 'Gemini CLI', '0.72.0', 'the composer input box, no dialog'),
   none('gemini-0.72.0-idle', 'Gemini CLI', '0.72.0', 'the idle prompt'),
+  choice('gemini-0.72.0-auth', 'Gemini CLI', '0.72.0', 'sign-in', 'none', 3, 0),
   none('gemini-0.72.0-input-at', 'Gemini CLI', '0.72.0', 'Gemini CLI: a recorded input box screen, no dialog, read by the input box mirror (#4108)'),
   none('gemini-0.72.0-input-caret', 'Gemini CLI', '0.72.0', 'Gemini CLI: a recorded input box screen, no dialog, read by the input box mirror (#4108)'),
   none('gemini-0.72.0-input-full-row', 'Gemini CLI', '0.72.0', 'Gemini CLI: a recorded input box screen, no dialog, read by the input box mirror (#4108)'),
@@ -171,8 +170,10 @@ export const fixtures: readonly Fixture[] = [
   none('gemini-0.72.0-input-typed', 'Gemini CLI', '0.72.0', 'Gemini CLI: a recorded input box screen, no dialog, read by the input box mirror (#4108)'),
   none('gemini-0.72.0-input-wrapped', 'Gemini CLI', '0.72.0', 'Gemini CLI: a recorded input box screen, no dialog, read by the input box mirror (#4108)'),
   none('gemini-0.72.0-input-yolo', 'Gemini CLI', '0.72.0', 'Gemini CLI: a recorded input box screen, no dialog, read by the input box mirror (#4108)'),
-  none('gemini-0.72.0-model-manual', 'Gemini CLI', '0.72.0', 'Gemini CLI: no reader yet, its model picker is not read by the dialog model (#4119)'),
-  none('gemini-0.72.0-model', 'Gemini CLI', '0.72.0', 'Gemini CLI: no reader yet, its model picker is not read by the dialog model (#4119)'),
+  choice('gemini-0.72.0-model-manual', 'Gemini CLI', '0.72.0', 'model', 'none', 7, 0),
+  choice('gemini-0.72.0-model', 'Gemini CLI', '0.72.0', 'model', 'none', 2, 0),
+  choice('gemini-0.72.0-trust-narrow', 'Gemini CLI', '0.72.0', 'folder-trust', 'caution', 3, 0),
+  choice('gemini-0.72.0-trust', 'Gemini CLI', '0.72.0', 'folder-trust', 'caution', 3, 0),
   choice('hooks', 'Claude Code', 'unrecorded', 'hooks', 'none', 1, 0),
   none('idle', 'Claude Code', 'unrecorded', 'the idle prompt'),
   unknown('login', 'Claude Code', 'unrecorded'),
