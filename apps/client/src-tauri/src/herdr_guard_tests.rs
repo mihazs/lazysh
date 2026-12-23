@@ -776,6 +776,34 @@ async fn a_view_change_waits_for_the_turn_in_flight_instead_of_being_refused() {
     );
 }
 
+#[tokio::test]
+async fn a_release_waits_for_the_turn_in_flight_so_the_binding_is_not_left_held() {
+    let (binding, mut queue, lease) = queued_binding();
+    let (_stop, mut cancel) = watch::channel(false);
+    let writer = binding.reserve(EXCLUSIVE).unwrap();
+    let release = binding.call(
+        &lease,
+        &mut cancel,
+        Action::Release {
+            receipt: "22345678-1234-4234-8234-123456789abc".into(),
+        },
+    );
+    tokio::pin!(release);
+    tokio::select! { biased;
+        _ = &mut release => panic!("expected to wait for the turn in flight"),
+        _ = std::future::ready(()) => {},
+    }
+    drop(writer);
+    let (result, ()) = tokio::join!(release, async {
+        let work = queue.recv().await.unwrap();
+        assert!(matches!(work.action, Action::Release { .. }));
+        work.reply
+            .send(Ok(Reply::Released))
+            .unwrap_or_else(|_| panic!("release waiter disappeared"));
+    });
+    assert!(result.is_ok());
+}
+
 fn first_prompt_chunk() -> Action {
     Action::Input {
         receipt: "22345678-1234-4234-8234-123456789abc".into(),
