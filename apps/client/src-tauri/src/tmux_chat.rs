@@ -545,7 +545,7 @@ pub enum Input {
     Type {
         text: String,
     },
-    /// One line into the boxed secret field (an API key or a login code) of a Claude Code dialog, then Enter, only while the pane still shows
+    /// One line into the secret field (a boxed API key, or the sign-in code prompt) of a Claude Code dialog, then Enter, only while the pane still shows
     /// that field once. The line is the secret itself: it is sent as keys and never kept, logged or echoed in an error.
     TypeSecret {
         text: String,
@@ -775,21 +775,28 @@ fn seen_valid_trimmed(seen: &[String]) -> bool {
             .all(|row| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control))
         && seen.iter().filter(|row| !row.trim().is_empty()).count() >= SEEN_TEXT_ROWS
 }
-/// A text box (`╭──╮`, `│ text │`, `╰──╯`) under a heading that names a key, token, secret, password or pasted code: the only field `TypeSecret` types into.
+/// A text box (`╭──╮`, `│ text │`, `╰──╯`) under a heading that names a key, token, secret, password or pasted code, or the sign-in code prompt: the only fields
+/// `TypeSecret` types into.
 fn secret_box_seen(seen: &[String]) -> bool {
     let top = seen
         .iter()
         .position(|row| row.trim_start().starts_with('╭'));
-    top.is_some_and(|top| {
+    let boxed = top.is_some_and(|top| {
         let field = |at: usize| seen.get(at).map(|row| row.trim());
         field(top + 1).is_some_and(|row| row.starts_with('│') && row.ends_with('│'))
             && field(top + 2).is_some_and(|row| row.starts_with('╰'))
-    }) && seen.iter().any(|row| {
-        let row = row.to_lowercase();
-        ["api key", "token", "secret", "password", "paste code"]
-            .iter()
-            .any(|word| row.contains(word))
-    })
+    });
+    // The sign-in code page has no box: its prompt over an empty `>`.
+    let code = seen
+        .windows(2)
+        .any(|rows| rows[0].trim() == "Paste code here if prompted" && rows[1].trim() == ">");
+    (boxed || code)
+        && seen.iter().any(|row| {
+            let row = row.to_lowercase();
+            ["api key", "token", "secret", "password", "paste code"]
+                .iter()
+                .any(|word| row.contains(word))
+        })
 }
 fn seen_valid(seen: &[String]) -> bool {
     seen_valid_trimmed(seen)
@@ -4147,8 +4154,15 @@ mod tests {
             text: text.into(),
             seen,
         };
+        let code = rows(&[
+            " Browser didn't open? Use the URL below to sign in (c to copy)",
+            " Paste code here if prompted",
+            " >",
+            " esc to go back",
+        ]);
         for source in [dialog_source(Agent::Claude), ordinary_source()] {
             assert!(secret("k", field.clone()).validate_for(&source).is_ok());
+            assert!(secret("k", code.clone()).validate_for(&source).is_ok());
         }
         for (name, input, source) in [
             (
