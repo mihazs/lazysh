@@ -368,7 +368,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing. The model picker shortcut (Alt+P) writes no record: its change shows with the next reply (observed 2.1.326), and the status line, which has the model at once, is not the companion's to read. A model-only change keeps the effort of the last reply until the next one |
   | Codex | `model` of the newest `turn_context` or `thread_settings_applied` event, whichever is later in the rollout | `effort` of the `turn_context` (0.174; older versions `collaboration_mode.settings.reasoning_effort`), `reasoning_effort` of the `thread_settings_applied` event | A change from `/model` is recorded as `thread_settings_applied` at once (observed 0.174.0), so it shows before the next turn; versions that do not write it show it from the next `turn_context` |
   | Gemini CLI | newest message's model | not reported | Next message |
-  | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message |
+  | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message. A `/models` pick in the TUI is not in the session before that (observed 2.6.7, below) |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
   | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of that record (`off` shown as recorded) | A later `profile.bind` record |
@@ -376,9 +376,16 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
-  back to the value the session had before the app switched) replaces it for good. Gemini CLI, OpenCode, Grok Build,
+  back to the value the session had before the app switched) replaces it for good. Gemini CLI, Grok Build,
   Cline and Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
   above stay as recorded.
+
+  OpenCode 2.6.7 (standalone TUI, free models, one reply, then `/models` and another pick, nothing sent): the pick
+  was written only to `state/opencode/model.json` (`recent`, newest first). The session row (`session_v2.model`) and
+  its messages kept the previous model. That file holds one list for the whole user and names no session, so the
+  companion cannot tell which session a pick belongs to and does not read it. The composer footer on screen does show
+  the new display name at once (`Build · Iceman Free OpenCode`, provider name dimmed); the companion does not read it
+  yet ([#4137](https://github.com/mihazs/lazysh/issues/4137)). The effort variant was not switched in this run.
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.
