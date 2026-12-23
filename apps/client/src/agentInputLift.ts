@@ -6,10 +6,10 @@ import type {ScreenSource} from './AgentPickerDock';
  *
  * Fail closed: anything but one whole box between two rules, or Codex's box with no rules (see `bareBox`) (a dialog is open, no rule, a row that is not part of a box, wide
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
- * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
+ * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 and Gemini CLI 0.72.0 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
  * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
 export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number; history?: true} | {kind: 'empty'} | {kind: 'unknown'}>;
-/** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex and OpenCode park it on the caret of their box. */
+/** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex, OpenCode and Gemini CLI park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
 const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true; bare?: true}>> = {
@@ -65,6 +65,25 @@ function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
   return withCaret(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - margin - 3));
 }
 
+/** Gemini CLI 0.72.0 draws its box between a `▄` row and a `▀` row: ` > ` (` * ` in YOLO mode), and continuation rows indented three columns. Its footer is the row
+ * directly under the box: a submitted prompt is echoed in the same box without it, and the slash and `@` lists sit between the two, so both are not read. Shell mode (`!`) is not text.
+ * A row holds the columns of the box less six; a row that wraps also counts the space after its last word. A full row is a split word or an exact fit, which look the same. */
+function liftGeminiBox(screen: readonly string[], cursor?: Cursor): InputBox {
+  const lines = screen.map(line => line.trimEnd());
+  const bottom = lines.flatMap((line, index) => /^▀{20,}$/.test(line) ? [index] : []).at(-1) ?? -1;
+  if (bottom < 0 || !/^ workspace \(\/directory\) .*\/model$/.test(lines[bottom + 1] ?? '') || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
+  let top = bottom - 1;
+  while (top >= 0 && !/^▄{20,}$/.test(lines[top])) top--;
+  const rows = lines.slice(top + 1, bottom), width = lines[bottom].length;
+  if (top < 0 || lines[top].length !== width || !/^ [>*](?: |$)/.test(rows[0] ?? '') || rows.slice(1).some(row => row !== '' && !row.startsWith('   '))) return unknown;
+  if (rows.some(row => hidden.test(row) || /\[Pasted Text: /.test(row))) return unknown;
+  const parts = rows.map(row => row.slice(3));
+  if (parts.length === 1 && (!parts[0] || parts[0] === '  Type your message or @path/to/file')) return {kind: 'empty'};
+  if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || parts.slice(0, -1).some(part => part.length >= width - 6))) return unknown;
+  const {text, starts} = joinRows(parts, rows.map((row, index) => row.length + (parts[index + 1]?.trim().includes(' ') ? 1 : 0)), width - 3);
+  return withCaret(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - 3));
+}
+
 /** What the box holds, and the next prompt the agent suggests when the box is empty and it draws one in faint text (a suggestion is not typed text: the box is `empty`). */
 export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true; clipped?: readonly string[]}>;
 export const liftInputBox = (agent: string, screen: readonly string[], cursor?: Cursor): InputBox => readInputBox(agent, screen, undefined, cursor).box;
@@ -72,6 +91,7 @@ export const liftInputBox = (agent: string, screen: readonly string[], cursor?: 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
 export function readInputBox(agent: string, screen: readonly string[], faint?: readonly boolean[], cursor?: Cursor, columns?: number): BoxReading {
   if (agent === 'OpenCode') return {box: liftOpenCodeBox(screen, cursor)};
+  if (agent === 'Gemini CLI') return {box: liftGeminiBox(screen, cursor)};
   const profile = profiles[agent];
   if (!profile) return {box: unknown};
   // Claude Code draws a no-break space after its prompt mark.

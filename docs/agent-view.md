@@ -84,7 +84,7 @@ Use **Load earlier messages** to expand the transcript.
 
 ## Input box mirroring
 
-Text typed in the agent's own input box (Claude Code, Codex, OpenCode) is taken into the Agent
+Text typed in the agent's own input box (Claude Code, Codex, OpenCode, Gemini CLI) is taken into the Agent
 view composer, so a message started in the terminal can be continued from the Agent
 view. This is the "input-box draft" the terminal screen is allowed to supply.
 
@@ -221,7 +221,15 @@ rows of the slash list above it also end in `┃` and are not text, the placehol
 read, and a screen whose last row is not the agent and model row (a permission prompt) is
 not read. OpenCode is also written over guarded tmux using the same clear and bracketed paste, after reading its box. Other multiplexer writes remain disabled. Captured from OpenCode 2.3.2 on
 the start screen and in a session; other versions, and a permission prompt drawn over the
-box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
+box, were not captured.
+
+Gemini CLI is read only (TUI to Agent view): nothing is written into its box, because its clear key
+is not checked yet, so a draft edited after it was taken from the box is sent from the terminal. It is
+read in the normal, auto-accept and YOLO modes, between its `▄` and `▀` rows with the
+`workspace (/directory)` footer directly below. The slash and `@` lists, shell mode, a
+`[Pasted Text: N lines]` token, a wrapped row filled to the last column and a hidden footer are not
+read. Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
+endpoint (#4108); other versions were not captured. Grok Build and Cline have no profile yet.
 
 **Checked against real agents.** The runs below were made on 2026-12-08 in a private tmux server
 (`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in

@@ -11,6 +11,7 @@ import {tmuxChatBound,tmuxChatMode,tmuxChatReceipt,tmuxChatReply,tmuxChatSnapsho
 import {herdrChatReply,herdrTarget,herdrPrepared,herdrBound} from './test/herdrChat';
 import {attachmentFile,attachmentPngHeader} from './test/attachmentData';
 import {dialogScreen} from './test/agentDialogScreens';
+import {writeDelayMs} from './useInputMirror';
 import {draftKey,flushDrafts,readDraft,saveDraft} from './agentDrafts';
 import * as drafts from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -1084,6 +1085,15 @@ function paneScreen(initial:readonly string[],initialFaint?:readonly number[],cu
 }
 const settled=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
 const mirrorOf=(path:string)=>({...conversation,path,report:{...conversation.report,sessionId:path}});
+
+it('takes the Gemini CLI box into the composer and never writes the composer text back into it',async()=>{
+  const pane=paneScreen(dialogScreen('gemini-0.72.0-input-typed'));
+  await bound({screen:pane.source,conversation:{...mirrorOf('/mirror/gemini.jsonl'),agent:'gemini' as const}});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hello world');await new Promise(resolve=>setTimeout(resolve,writeDelayMs+200));
+  expect(inputs()).toHaveLength(0);
+  expect(box().value).toBe('hello world');
+});
 
 it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed paste and keeps the Agent draft',async(action)=>{
   const target=mirrorOf(`/mirror/opaque-${action}.jsonl`);
