@@ -2794,6 +2794,7 @@ export const english = {
   agentAcpReconnecting: "Reconnecting…",
   agentAcpResumed: "Conversation reconnected. Earlier messages remain here.",
   agentAcpResumeUnavailable: "Reconnect unavailable. The current conversation is still open.",
+  agentAcpHistoryUnavailable: "Conversation history could not be reloaded. The current conversation is still open.",
   agentAcpResumeNote: "Reconnect while this view remains open. Earlier messages are not replayed.",
   agentAcpTitle: "Antigravity conversation",
   agentAcpSeparate: "Start a separate conversation in {{path}}.",

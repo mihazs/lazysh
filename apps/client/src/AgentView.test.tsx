@@ -3260,6 +3260,16 @@ it('keeps the current Antigravity conversation usable when reconnect is unsuppor
   expect(calls('acp_prompt')).toEqual([{hostSession:'ssh',id:'owned-handle',text:'still here'}]);
 });
 
+it('names the history reload, not reconnect, when Antigravity cannot replay it',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];
+  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,frames);
+  await mountTmux();await startAntigravity();
+  fireEvent.click(screen.getByRole('button',{name:'Reload conversation history'}));await advance(0);
+  await act(async()=>frames.shift()!({type:'resumeUnavailable',sessionId:'provider-session'}));
+  expect(screen.getByText('Conversation history could not be reloaded. The current conversation is still open.')).toBeTruthy();
+  expect(screen.queryByText(/Reconnect unavailable/)).toBeNull();
+});
+
 it('rejects an unsolicited Antigravity resume receipt',async()=>{
   const frames:Array<(frame:unknown)=>void>=[];
   antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,frames);
