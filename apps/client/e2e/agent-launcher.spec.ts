@@ -193,6 +193,25 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
   });
 }
 
+// No rmux display is bound here (as on rmux 0.10), so the request itself must name the labelled server.
+test('rmux: new agent opens a window on the attached labelled server, reviewed first, and the terminal shows it',async({page})=>{
+  await mount(page,'rmux');
+  const dialog=await fillCodexInFolder(page);
+  await dialog.getByRole('button',{name:'Review commands'}).click();
+  await expect(dialog.getByText('a new rmux window in this session')).toBeVisible();
+  expect((await commands(dialog)).at(-1)).toBe("'rmux' '-u' '-L' 'lab' 'new-window' '-P' '-F' '#{pane_id}' '-t' '=work:' '-n' 'api' '-c' '/srv/api' '--' 'codex'");
+  await fitsWidth(page);
+  const multiplexer={kind:'rmux',name:'work',tmuxServer:'lab'};
+  const [planned]=await calls(page,'multiplexer_launch_plan');
+  expect(planned.multiplexer).toEqual(multiplexer);
+  expect(await calls(page,'multiplexer_launch')).toEqual([]);
+  await dialog.getByRole('button',{name:'Create and start agent'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await calls(page,'multiplexer_launch')).toEqual([{sessionId:'launcher-host',multiplexer,request:planned.request}]);
+  // This view cannot follow an unbound rmux pane, so it must not wait for that agent to report.
+  await expect(page.getByRole('status').filter({hasText:'Starting Codex…'})).toHaveCount(0);
+});
+
 test('herdr: the agent starts in a new workspace by default or in a new tab of an existing one, reviewed first',async({page})=>{
   await mount(page,'herdr');
   await openMenuRow(page,'New agent');
