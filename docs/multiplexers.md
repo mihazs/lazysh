@@ -420,7 +420,7 @@ worktree with `git worktree remove` and its branch with `git branch -d`.
 PATH of an interactive shell may be missing from the list, and `herdr agent
 start` resolves the executable in the new pane's shell.
 
-Attached tmux and Herdr terminals also offer prefix shortcuts and numbered window/tab controls. Configure one prefix key, such as `Ctrl+b` or `F12`; it is validated with the existing terminal chord parser. The panel uses the host's default action bindings. It only appears on a terminal known to be attached to that multiplexer, so a plain shell never receives prefix input from these controls. Custom host action remappings remain available through the terminal or configurable keyboard chords.
+Attached tmux and Herdr terminals also offer prefix shortcuts and numbered window/tab controls. Configure one prefix key, such as `Ctrl+b` or `F12`, in that panel or, without a session, in Preferences → Keyboard and gestures → Multiplexer prefix key; it is validated with the existing terminal chord parser. rmux uses the tmux key. The panel uses the host's default action bindings. It only appears on a terminal known to be attached to that multiplexer, so a plain shell never receives prefix input from these controls. Custom host action remappings remain available through the terminal or configurable keyboard chords.
 
 ## rmux
 
