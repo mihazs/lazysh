@@ -19,6 +19,7 @@ import GestureBindingField from "./GestureBindingField";
 import {setShowActionBar, setShowTopBar, useShowActionBar, useShowTopBar} from "./sideMenuMode";
 import {setAgentAutoScroll, useAgentAutoScroll} from "./agentAutoScrollSetting";
 import GestureTestPage from "./GestureTestPage";
+import {MultiplexerPrefixSetting} from "./MultiplexerShortcuts";
 import TerminalEngineChoice from "./TerminalEngineChoice";
 import { bodyGestureSlots, defaults, discreteGestureActions, edgeGestureIds, edgeGestureSettings, edgeGestureZone, gestureActions, gestureDirections, gestureModes, levelAwareGestureActions, levelGestureSlots, savePreferences, themes, usePreferences, type GestureAction, type GestureSlot, type Preferences } from "./preferences";
 import { providerName, usageProviders, type UsageBarMode } from "./usageAgentProvider";
@@ -248,6 +249,12 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
       <ul>{preferences.chords.map((chord, index) => <li key={index}><span>{chord.label}: {chord.keys}</span><button aria-label={t("preferencesRemoveChordValue1", {value1: chord.label})} disabled={chordSave.saving} onClick={() => removeListEntry("chords", index)}>{t("appRemove")}</button></li>)}</ul>
       <label>{t("preferencesChordName")}<input maxLength={32} value={chordLabel} onChange={e => setChordLabel(e.target.value)} /></label>
       <ChordBuilder disabled={chordSave.saving || !chordLabel.trim()} clearAfterSave onSave={keys => chordSave.save(() => update(previous => ({chords: [...previous.chords, {label: chordLabel.trim(), keys}]}), () => setChordLabel(value => value === chordLabel ? "" : value)))} />
+
+</>},
+{id:"muxPrefix",title:t("muxShortcutPrefix"),parent:"input",content:<>
+
+      <MultiplexerPrefixSetting kind="tmux" />
+      <MultiplexerPrefixSetting kind="herdr" />
 
 </>},
 {id:"accountUsage",section:"agents",title:t("preferencesCategoryAccountUsage"),value:t(usageItemLabels[usageItem]),content:<>
