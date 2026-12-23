@@ -2131,6 +2131,21 @@ describe('a freshly started agent with a dialog open',()=>{
     expect((sent()[0].input as {seen:string[]}).seen.join('\n')).toContain('Choose the text style that looks best');
     expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
   });
+  it('takes the Claude Code sign-in code in a masked field, with the whole address to open above it',async()=>{
+    const idle=onTmux(dialogScreen('idle'));
+    const screenOf=await fresh(onTmux(dialogScreen('claude-2.1.354-firstrun-login-code-narrow')),'claude',input=>{if(input.kind==='type_secret')screenOf.set(idle);});
+    const form=screen.getByRole('region',{name:/^Browser didn't open\?/});
+    expect(within(form).getByText(/^https:\/\/claude\.ai\/oauth\/authorize\?z-x+$/)).toBeTruthy();
+    const field=within(form).getByLabelText('Paste code here if prompted') as HTMLInputElement;
+    expect(field.type).toBe('password');
+    expect(sent()).toEqual([]);
+    fireEvent.change(field,{target:{value:'fake-code#state'}});
+    await act(async()=>{fireEvent.submit(field.closest('form')!);await vi.advanceTimersByTimeAsync(2000);});
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({source:{view:'dialog'},input:{kind:'type_secret',text:'fake-code#state'}});
+    expect((sent()[0].input as {seen:string[]}).seen).toContain(' Paste code here if prompted');
+    expect(screen.queryByRole('region',{name:/^Browser didn't open\?/})).toBeNull();
+  });
   it.each([
     ['claude','claude-2.1.326-firstrun-trust-permissions','Accessing workspace:','Bash(echo owned)','Yes, I trust this folder'],
     ['codex','codex-0.175.0-trust-repository-narrow','Folder access','the repository root:','Trust and continue'],

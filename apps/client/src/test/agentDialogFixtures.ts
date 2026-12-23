@@ -29,6 +29,8 @@ export const fixtures: readonly Fixture[] = [
   unknown('ask-single', 'Claude Code', 'unrecorded'),
   input('claude-2.1.326-add-dir', 'Claude Code', '2.1.326', 'add-directory', false),
   choice('claude-2.1.326-export', 'Claude Code', '2.1.326', 'export', 'none', 2, 0),
+  input('claude-2.1.354-firstrun-login-code', 'Claude Code', '2.1.354', 'sign-in', true),
+  input('claude-2.1.354-firstrun-login-code-narrow', 'Claude Code', '2.1.354', 'sign-in', true),
   choice('claude-2.1.326-firstrun-apikey', 'Claude Code', '2.1.326', 'api-key', 'caution', 2, 1),
   choice('claude-2.1.326-firstrun-bypass', 'Claude Code', '2.1.326', 'bypass-permissions', 'dangerous', 2, 0),
   choice('claude-2.1.326-firstrun-mcp-single', 'Claude Code', '2.1.326', 'mcp-approval', 'dangerous', 3, 2),

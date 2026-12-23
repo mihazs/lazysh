@@ -199,3 +199,23 @@ describe('a dialog no reader takes exactly', () => {
     expect(changed?.signature).not.toBe(dialog('claude-2.1.326-memory').signature);
   });
 });
+
+// Recorded from Claude Code 2.1.354 in a 45 column and a 100 column pane. Held here: the in-session `/login` recording repeats these rows.
+describe('the first-run sign-in method page of Claude Code', () => {
+  const head = ['Welcome to Claude Code v2.1.354', ''];
+  it.each([
+    [[' Claude Code can be used with your Claude', ' subscription or billed based on API usage', ' through your Console account.', '', ' Select login method:', '',
+      ' ❯ 1. Claude account with subscription ·', '      Individual, Team, or Enterprise', '   2. Anthropic Console account · API usage', '      billing',
+      '   3. 3rd-party platform · Bedrock, Microsoft', '      Foundry, Google Vertex AI']],
+    [[' Claude Code can be used with your Claude subscription or billed based on API usage through your', ' Console account.', '', ' Select login method:', '',
+      ' ❯ 1. Claude account with subscription · Individual, Team, or Enterprise', '   2. Anthropic Console account · API usage billing',
+      '   3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI']],
+  ])('offers its three methods with wrapped labels whole', rows => {
+    const dialog = readDialog('Claude Code', [...head, ...rows, '', ''])!;
+    expect(dialog).toMatchObject({kind: 'choice', id: 'sign-in', selected: 0, cancel: false,
+      title: 'Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.'});
+    expect(dialog.options.map(option => option.label)).toEqual(['Claude account with subscription · Individual, Team, or Enterprise',
+      'Anthropic Console account · API usage billing', '3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI']);
+    expect(keysFor(dialog, 1)).toEqual(['Down', 'Enter']);
+  });
+});

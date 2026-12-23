@@ -62,7 +62,9 @@ const rowPrefix = /^(?:\d\.|▸)\s+/;
 const checkbox = /^(?:\[.?\]|[☐☑☒])/;
 /** First-run pages of Claude Code 2.1.326 that have no rule and no footer (`src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt`): the row its title starts on (a narrow terminal wraps it over
  * more rows, up to the row `body` starts on), then a list of unnumbered rows (`❯` before the highlighted one, `✔` before the saved one) that Enter chooses from. Esc has no page to go back to. */
-const firstRunPages = [{title: /^ {1,2}Choose the text style\b/, body: /^ {1,2}To change this later\b/}];
+// The sign-in method page numbers its rows and wraps a long one under its label.
+const firstRunPages = [{title: /^ {1,2}Choose the text style\b/, body: /^ {1,2}To change this later\b/, numbered: false},
+  {title: /^ {1,2}Claude Code can be used with your Claude\b/, body: /^ {1,2}Select login method:$/, numbered: true}];
 export const limits = {options: 12, body: 12, hint: 4, text: 300};
 const indent = (line: string) => line.length - line.trimStart().length;
 export const lastWhere = <T>(items: readonly T[], test: (item: T, index: number) => boolean) => { let index = items.length; while (--index >= 0 && !test(items[index], index)); return index; };
@@ -158,21 +160,28 @@ function liftList(screen: readonly string[]): Lift {
 
 /** The first-run page on screen, if any: its title, the rows under it up to the list, and the list as the run of rows that start ` ❯ ✔ ` with either mark or two blanks in its place. */
 const firstRunOption = /^ ([❯ ]) ([✔ ]) (\S.*)$/;
+const numberedOption = /^ ([❯ ]) (\d)\. (\S.*)$/, numberedWrap = /^ {6}\S/;
 function liftFirstRun(lines: readonly string[]): Lift | undefined {
   const at = lastWhere(lines, line => firstRunPages.some(page => page.title.test(line)));
   if (at < 0) return undefined;
   const page = firstRunPages.find(candidate => candidate.title.test(lines[at]))!;
-  const start = lines.findIndex((line, index) => index > at && firstRunOption.test(line));
+  const option = page.numbered ? numberedOption : firstRunOption;
+  const start = lines.findIndex((line, index) => index > at && option.test(line));
   let bodyRow = at + 1;
   while (bodyRow < start && lines[bodyRow].trim() && !page.body.test(lines[bodyRow])) bodyRow++;
   const titleText = lines.slice(at, bodyRow).map(line => line.trim()).join(' ');
   let end = start;
-  while (start >= 0 && firstRunOption.test(lines[end + 1] ?? '')) end++;
-  const items = start < 0 ? [] : lines.slice(start, end + 1).map(line => firstRunOption.exec(line)!);
+  while (start >= 0 && (option.test(lines[end + 1] ?? '') || page.numbered && numberedWrap.test(lines[end + 1] ?? ''))) end++;
+  const items: {marked: boolean; label: string}[] = [];
+  for (const line of start < 0 ? [] : lines.slice(start, end + 1)) {
+    const found = option.exec(line);
+    if (found) items.push({marked: found[1] === '❯', label: found[3]});
+    else items[items.length - 1].label += ` ${line.trim()}`;
+  }
   const body = lines.slice(bodyRow, start).map(line => line.trim()).filter(Boolean);
-  if (items.length < 2 || items.length > limits.options || items.filter(item => item[1] === '❯').length !== 1 || body.length > limits.body) return unliftable;
-  const title = clip(titleText), options = items.map(item => ({label: clip(item[3])}));
-  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item[1] === '❯'), hint: [], noCancel: true,
+  if (items.length < 2 || items.length > limits.options || items.filter(item => item.marked).length !== 1 || body.length > limits.body) return unliftable;
+  const title = clip(titleText), options = items.map(item => ({label: clip(item.label)}));
+  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint: [], noCancel: true,
     signature: JSON.stringify([title, body, options, []]), rows: Object.freeze(lines.slice(at, end + 1))})};
 }
 
