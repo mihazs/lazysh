@@ -2,7 +2,8 @@
 //! the client's registry refuses it for a new session while this says yes, whether or not the user also turned on the in-app
 //! Screen reader announcements. The Kotlin plugin (`ScreenReaderPlugin.kt`) asks Android's accessibility manager: touch
 //! exploration, which TalkBack and its kin turn on, or an enabled service that speaks or brailles the screen. Linux
-//! asks AT-SPI whether the desktop has enabled accessibility. UIKit and AppKit report VoiceOver directly.
+//! asks AT-SPI whether the desktop has enabled accessibility. UIKit and AppKit report VoiceOver directly. Windows checks the
+//! legacy screen-reader flag (NVDA and others set it) and Narrator's running state.
 use tauri::AppHandle;
 #[cfg(target_os = "android")]
 use tauri::Manager;
@@ -59,6 +60,56 @@ fn linux_accessibility_active() -> Result<bool, String> {
     }
 }
 
+#[cfg(all(target_os = "windows", native_terminal_core))]
+fn windows_accessibility_active() -> Result<bool, String> {
+    use windows_sys::{
+        w,
+        Win32::{
+            Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
+            System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
+            UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETSCREENREADER},
+        },
+    };
+
+    let mut screen_reader: windows_sys::core::BOOL = 0;
+    // SAFETY: the query writes one BOOL to the supplied stack slot.
+    let queried = unsafe {
+        SystemParametersInfoW(
+            SPI_GETSCREENREADER,
+            0,
+            (&mut screen_reader as *mut windows_sys::core::BOOL).cast(),
+            0,
+        )
+    };
+    if queried == 0 {
+        return Err("The Windows accessibility status is unavailable".into());
+    }
+    if screen_reader != 0 {
+        return Ok(true);
+    }
+
+    // Narrator does not set SPI_GETSCREENREADER, and a UI Automation listener can be any application.
+    let mut running = 0u32;
+    let mut bytes = size_of::<u32>() as u32;
+    // SAFETY: the read of the current user's DWORD is bounded by `bytes`.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Narrator\NoRoam"),
+            w!("RunningState"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut running as *mut u32).cast(),
+            &mut bytes,
+        )
+    };
+    match status {
+        ERROR_SUCCESS => Ok(running != 0),
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(false),
+        _ => Err("The Windows Narrator status is unavailable".into()),
+    }
+}
+
 #[cfg(all(any(target_os = "ios", target_os = "macos"), native_terminal_core))]
 pub(crate) fn apple_voice_over_active() -> bool {
     #[cfg(target_os = "ios")]
@@ -80,10 +131,14 @@ pub async fn screen_reader_active(app: AppHandle) -> Result<bool, String> {
             .map(|status| status.active)
             .map_err(|_| "The Android accessibility state is unavailable".to_string())
     }
-    #[cfg(all(target_os = "linux", native_terminal_core))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), native_terminal_core))]
     {
         let _ = app;
-        tauri::async_runtime::spawn_blocking(linux_accessibility_active)
+        #[cfg(target_os = "linux")]
+        let status = linux_accessibility_active;
+        #[cfg(target_os = "windows")]
+        let status = windows_accessibility_active;
+        tauri::async_runtime::spawn_blocking(status)
             .await
             .map_err(|error| error.to_string())?
     }
@@ -98,7 +153,7 @@ pub async fn screen_reader_active(app: AppHandle) -> Result<bool, String> {
     }
     #[cfg(not(any(
         target_os = "android",
-        all(target_os = "linux", native_terminal_core),
+        all(any(target_os = "linux", target_os = "windows"), native_terminal_core),
         all(any(target_os = "ios", target_os = "macos"), native_terminal_core)
     )))]
     {
