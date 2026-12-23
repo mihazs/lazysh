@@ -16,6 +16,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.graphics.Point
 import android.graphics.Rect
@@ -6028,9 +6030,6 @@ class NativeWorkspaceTest {
             row!!.click()
             awaitState(androidx.lifecycle.Lifecycle.State.RESUMED, 10, "Notification tap must resume the workspace Activity")
         }
-        fun send(command: String) = sendOwnedCommand(scenario, command, label)
-        fun proof(text: String) = "Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen')).some(x=>x.textContent.includes(${JSONObject.quote(text)}))"
-        fun record(part: String) = hostReceipt(directory, "background-$part")
         fun execution(active: Boolean) {
             val sample = connectionExecutionObservation()
             val valid = if (active) sample.getInt("serviceCount") == 1 && sample.getBoolean("foreground") &&
@@ -6039,6 +6038,31 @@ class NativeWorkspaceTest {
             else sample.getInt("serviceCount") == 0 && sample.getInt("notificationCount") == 0 && !sample.getBoolean("wakeLock")
             assertTrue("Owned connection execution active=$active observation=$sample", valid)
         }
+        fun send(command: String) = sendOwnedCommand(scenario, command, label)
+        fun shell(command: String) = UiDevice.getInstance(instrumentation).executeShellCommand(command)
+        fun awaitTransport(transport: Int) {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+            fun current() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            while (current()?.hasTransport(transport) != true) {
+                assertTrue("Owned default network never used transport $transport: ${current()}", System.nanoTime() < deadline)
+                Thread.sleep(250)
+            }
+        }
+        fun sleepAndWake() {
+            closeSoftKeyboard()
+            shell("input keyevent KEYCODE_SLEEP")
+            val asleepUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (scenario.state != androidx.lifecycle.Lifecycle.State.CREATED && System.nanoTime() < asleepUntil) Thread.sleep(50)
+            assertEquals("Owned screen off must stop the Activity", androidx.lifecycle.Lifecycle.State.CREATED, scenario.state)
+            Thread.sleep(15_000)
+            execution(true)
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            foreground()
+        }
+        fun proof(text: String) = "Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen')).some(x=>x.textContent.includes(${JSONObject.quote(text)}))"
+        fun record(part: String) = hostReceipt(directory, "background-$part")
         var primary: Throwable? = null
         try {
             awaitDocument(scenario, "owned Mosh terminal ready", "document.querySelectorAll('.terminal-canvas .xterm-screen').length===1")
@@ -6050,7 +6074,7 @@ class NativeWorkspaceTest {
             val ready = "BG_${nonce}_READY"
             // The finite writer stops only on the fresh post-foreground shell
             // command. Its private receipt rejects expiry and counts real output.
-            send(record("before") + "(i=0; while ! test -f $directory/background-stop && test ${'$'}i -lt 900; do " +
+            send(record("before") + "(i=0; while ! test -f $directory/background-stop && test ${'$'}i -lt 1800; do " +
                 "case ${'$'}((i%4)) in 0)c=A;;1)c=B;;2)c=C;;3)c=D;;esac; " +
                 "printf '\\033[2J\\033[H'; printf '%01000d\\n' 0 | tr '0' \"${'$'}c\"; " +
                 "printf 'BG_%s_READY\\n' '$nonce'; i=${'$'}((i+1)); sleep .1; done; " +
@@ -6079,6 +6103,14 @@ class NativeWorkspaceTest {
             assertEquals("Owned Mosh must retain the native app process", process, android.os.Process.myPid())
             assertEquals("Owned Mosh must retain its exact terminal DOM", "true", evaluate(scenario,
                 "window[$key]?.token===$token && window[$key].terminal===document.querySelector('.terminal-canvas') && window[$key].terminal.isConnected && document.querySelectorAll('.terminal-canvas').length===1 && Boolean(document.querySelector(${JSONObject.quote("button[aria-label='Disconnect $name']")}))"))
+            // Screen off and on, then a real default-network change: the fresh response below
+            // must cross the new network, and the host witness requires the same shell,
+            // UDP daemon and socket with no second bootstrap.
+            sleepAndWake()
+            awaitTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            shell("svc data enable")
+            shell("svc wifi disable")
+            awaitTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
             val fresh = UUID.randomUUID().toString().replace("-", "")
             val response = "BG_${fresh}_RESUMED"
             // Dash reports the waited writer as "[1] + Done (<its whole command>)"
@@ -6094,6 +6126,9 @@ class NativeWorkspaceTest {
                     MoshBackgroundObservation.expression(key, token, name), remaining)).toString() }.getOrDefault("unavailable")
             })
             execution(true)
+            // Back to Wi-Fi: the exit below only releases the worker if it reaches the host.
+            shell("svc wifi enable")
+            awaitTransport(NetworkCapabilities.TRANSPORT_WIFI)
             send("sleep 3; exit")
             home()
             val cleanupUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
@@ -6106,10 +6141,14 @@ class NativeWorkspaceTest {
                 Thread.sleep(100)
             }
             assertTrue("Owned last Mosh worker must release execution while Activity is stopped", released)
-            println("lazysh Mosh background: >35s busy Home interval with the ongoing session notification, notification tap back to the same app/terminal, fresh remote challenge and last-worker foreground service/notification/wake-lock cleanup before foreground")
+            println("lazysh Mosh background: >35s busy Home interval with the ongoing session notification, notification tap back to the same app/terminal, screen off/on, Wi-Fi to cellular and back, fresh remote challenge and last-worker foreground service/notification/wake-lock cleanup before foreground")
         } catch (failure: Throwable) { primary = failure; throw failure }
         finally {
             // The Activity has only just been brought back, so its WebView may not answer for a moment; retry briefly.
+            // Later cases need the screen and Wi-Fi even after a failure here.
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            shell("svc wifi enable")
             val cleanupDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
             var cleanupFailure: Throwable? = null
             while (true) {
