@@ -210,7 +210,7 @@ test('host names carry the run nonce, and the kinds of a run are validated', () 
   expect(hostKinds('ssh, tmux')).toEqual(['ssh', 'tmux']);
   expect(hostKinds('mosh')).toEqual(['mosh']);
   expect(hostKinds('tmux,sftp')).toEqual(['tmux', 'sftp']);
-  expect(() => hostKinds('ssh,zellij')).toThrow('Unknown LAZYSH_E2E_HOSTS entries: zellij');
+  expect(() => hostKinds('ssh,screen')).toThrow('Unknown LAZYSH_E2E_HOSTS entries: screen');
 });
 
 test('Herdr joins the default hosts only when all three of its binaries are given', () => {
@@ -219,11 +219,12 @@ test('Herdr joins the default hosts only when all three of its binaries are give
   expect(defaultHostKinds({LAZYSH_NATIVE_MOSH_SERVER: '/mosh-server'})).toBe('ssh,sftp,mosh');
   expect(defaultHostKinds({...tools, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh,sftp');
   expect(defaultHostKinds(tools)).toBe('ssh,sftp,herdr,herdr-agents');
-  expect(defaultHostKinds({...tools, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,tmux-launch');
-  expect(defaultHostKinds({LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp');
+  expect(defaultHostKinds({...tools, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,tmux-launch,tmux');
+  expect(defaultHostKinds({LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,tmux');
+  expect(defaultHostKinds({LAZYSH_TEST_RMUX: '/rmux', LAZYSH_TEST_ZELLIJ: '/zellij'})).toBe('ssh,sftp,rmux,zellij');
   const guarded = {...tools, LAZYSH_TEST_HERDR_GUARDED: '/guarded'};
   expect(defaultHostKinds(guarded)).toBe('ssh,sftp,herdr,herdr-agents,herdr-guarded');
   expect(defaultHostKinds({...guarded, LAZYSH_TEST_HERDR: ''})).toBe('ssh,sftp,herdr-guarded');
   expect(defaultHostKinds({...guarded, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh,sftp');
-  expect(defaultHostKinds({...guarded, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,herdr-guarded,tmux-launch');
+  expect(defaultHostKinds({...guarded, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,herdr-guarded,tmux-launch,tmux');
 });
