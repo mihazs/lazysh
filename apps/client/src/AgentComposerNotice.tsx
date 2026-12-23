@@ -4,7 +4,7 @@ import type {TerminalProblem} from './ChatTerminalInput';
 
 type Action='retry'|'reconnect';
 type Title='agentNoticeNotSentTitle'|'agentNoticeOfflineTitle'|'agentNoticeUnconfirmedTitle';
-type Reason='agentNoticeGuard'|'agentComposerWrongPane'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeBusy'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeInvalid'|'agentNoticeClaudeCollapsedPaste'|'agentNoticeUnconfirmed'|'agentNoticeOther'|'chatTerminalStreamUnavailable'|'chatHerdrPromptRefused';
+type Reason='agentNoticeGuard'|'agentComposerWrongPane'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeBusy'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeInvalid'|'agentNoticeClaudeCollapsedPaste'|'agentNoticeUnconfirmed'|'agentNoticeOther'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrPromptRefused';
 type Copy=Readonly<{title?:Title;reason:Reason;actions:readonly Action[]}>;
 const notSent:Copy={reason:'agentNoticeOther',actions:['retry']};
 /** One plain-language entry per way a send can fail; the first action is the one that gets the person unstuck. */
@@ -15,6 +15,7 @@ const copies:Partial<Record<TerminalProblem['key'],Copy>>={
   chatTerminalStale:{reason:'agentNoticeChanged',actions:['retry','reconnect']},
   chatTerminalBusy:{reason:'agentNoticeBusy',actions:['retry']},
   chatTerminalStreamUnavailable:{reason:'chatTerminalStreamUnavailable',actions:['reconnect']},
+  chatTerminalOneLineOnly:{reason:'chatTerminalOneLineOnly',actions:['reconnect']},
   chatHerdrOffline:{title:'agentNoticeOfflineTitle',reason:'agentNoticeOffline',actions:['retry']},
   chatHerdrPromptRefused:{reason:'chatHerdrPromptRefused',actions:['reconnect']},
   chatHerdrRejected:{reason:'agentNoticeRejected',actions:['retry']},
