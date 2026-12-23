@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {stripVTControlCharacters} from 'node:util';
 import {nativeBenchmarkInstrumentationCommand} from '../apps/client/bench/androidNativeBench';
-import {androidNativeMoshResize,androidNativeSessionAcceptance,classArgument,sessionCases,sessionSelection,validateNativeSessionReport,watchOwnedPtySize} from './support/androidTerminalCore';
+import {androidNativeMoshResize,androidNativeProcessRestart,androidNativeSessionAcceptance,classArgument,sessionCases,sessionSelection,validateNativeSessionReport,watchOwnedPtySize} from './support/androidTerminalCore';
 import {SshFixture} from './support/sshFixture';
 
 const report=(rows:string[])=>`<?xml version="1.0"?><testsuites><testsuite tests="${rows.length}">${rows.join('')}</testsuite></testsuites>`;
@@ -42,6 +42,7 @@ test('the shared Android runtime job and the terminal core job leave the native 
   expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeTerminalFailureTest');
   expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeAcceptanceTest');
   expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeScrollFrameTest');
+  expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeProcessRestartTest');
 });
 
 test('the packaged benchmark selects only its own AndroidJUnitRunner method and reports before teardown',()=>{
@@ -111,6 +112,10 @@ test.skipIf(process.env.LAZYSH_TEST_PTY_SIZE_OBSERVATION!=='1')('the owned SSH s
 test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_SESSION!=='1')('actual Android app opens a native session through its real UI, draws the shell on a surface and takes typing',async()=>{
   await androidNativeSessionAcceptance(undefined,process.env.LAZYSH_ANDROID_SOFTWARE_GPU!=='0');
 },1_000_000);
+
+test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_SESSION!=='1')('actual Android app opens a native session again from what it kept, after its process ended with one open',async()=>{
+  await androidNativeProcessRestart(undefined,process.env.LAZYSH_ANDROID_SOFTWARE_GPU!=='0');
+},1_800_000);
 
 test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_MOSH!=='1')('actual Android native Mosh changes the remote PTY grid and keeps its original shell on rotation',async()=>{
   await androidNativeMoshResize(process.env.LAZYSH_NATIVE_MOSH_SERVER??'/usr/bin/mosh-server');
