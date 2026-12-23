@@ -683,6 +683,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         {config.rows.map((row, index) => isConfigSwitch(row)
           ? <label key={index} className="agent-dialog-row"><input type="checkbox" role="switch" aria-label={row.label} checked={row.value === 'on'} disabled={busy || !available || config.focus !== 'tabs'} onChange={() => void toggleClaudeConfig(index)}/>{row.label}</label>
           : <p key={index} className="agent-dialog-row">{row.label}: {row.value}</p>)}
+        {!!config.hidden && <p>{t('agentClaudeConfigHidden', {count: config.hidden})}</p>}
         <p>{t('agentClaudeConfigSaved')}</p>
       </> : dialog.body.map((row, index) => <p key={index}>{row}</p>)}</div>,
       options: dialog.options.map((option, index) => ({
