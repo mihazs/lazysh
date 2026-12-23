@@ -16,7 +16,7 @@ import type {
 import {TerminalEvents} from './terminalEvents';
 import type {CoreKeyInput} from './terminalPlatformKeys';
 import {shareImportedFonts} from './nativeFonts';
-import {nativeSurface, type CellSize, type SurfaceLook} from './terminalSurfaceAnchor';
+import {watchPixelRatio, nativeSurface, type CellSize, type SurfaceLook} from './terminalSurfaceAnchor';
 import {searchRows} from './terminalText';
 
 /** Honest for a core without a renderer (`ime` is xterm.js' input observation and `mouseReporting` is its DOM wheel dispatch, which this backend does not have: its keyboards are the capture and the Android input view, and its wheel reports go to the core): it parses, scrolls and answers questions about the screen, and draws nothing. `canonicalMoshResize` holds for a core that follows Mosh's frames (`NativeCoreBridge.canonicalFrames`); `enableCanonicalResize` refuses one that cannot. */
@@ -83,6 +83,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   /** The renderer's cell for the font size and display density `key` names, as the shell last answered, and the key asked for last: its cell sizes the grid. */
   private cell: (CellSize & {dpr: number; key: string}) | undefined;
   private cellKey: string | undefined;
+  private unwatchDensity: (() => void) | undefined;
   private active = true;
   private disposed: Promise<void> | undefined;
   /** Set once a Mosh session asked for it: the transport's frames decide the grid and `requestSize` is an intent. */
@@ -121,6 +122,9 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     this.surface = target.kind === 'native' ? target.surface : undefined;
     this.sendLook();
     this.measure();
+    // The cell is in device pixels: another display asks for it again, though the pane kept its CSS size.
+    this.unwatchDensity?.();
+    this.unwatchDensity = watchPixelRatio(() => this.measure());
     this.capture?.dispose(); this.pointer?.dispose();
     this.pointer = attachPointerSelection(this, anchor, target.kind !== 'native' || target.touchSelection !== 'pane');
     this.tapLinks();
@@ -129,7 +133,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     this.capture = isAndroidApp() ? (target.kind === 'native' && target.surface ? new SurfaceInput(this, target.surface, anchor, preferences) : undefined) : new NativeInputCapture(this, anchor, {intercepts: event => this.interceptor?.(event) === false, preferences});
   }
 
-  async detach() { this.capture?.dispose(); this.pointer?.dispose(); this.taps?.dispose(); this.pointer = this.capture = this.taps = this.anchor = undefined; }
+  async detach() { this.unwatchDensity?.(); this.capture?.dispose(); this.pointer?.dispose(); this.taps?.dispose(); this.pointer = this.capture = this.taps = this.anchor = undefined; }
 
   screenReaderMirrored(): Disposable {
     this.mirrored = true;
@@ -145,7 +149,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
 
   dispose() {
     if (this.disposed) return this.disposed;
-    this.source.dispose(); this.capture?.dispose(); this.pointer?.dispose(); this.canonical?.dispose(); this.taps?.dispose(); this.events.clear(); this.anchor = this.capture = this.pointer = this.taps = this.links = undefined;
+    this.unwatchDensity?.(); this.source.dispose(); this.capture?.dispose(); this.pointer?.dispose(); this.canonical?.dispose(); this.taps?.dispose(); this.events.clear(); this.anchor = this.capture = this.pointer = this.taps = this.links = undefined;
     const error = new Error('This terminal was disposed before the bytes were applied.');
     this.pending.forEach(reject => reject(error)); this.pending.clear();
     // Queued commands finish first: closing the core under one would turn its answer into an error.
