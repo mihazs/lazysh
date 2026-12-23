@@ -233,6 +233,18 @@ export type TerminalControl=Readonly<{ready:boolean;busy:boolean;destination?:Te
   /** Why the last bind or send failed, for the caller to present; `uncertain` once writing may have begun. */problem?:TerminalProblem}>;
 export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';raw?:string;uncertain:''|'keys'|'paste'}>;
 
+/** Preparations and releases still on their way to the host, per session. The host refuses a second preparation as busy, and a first-run dialog takes a pane over from the composer in one render. */
+const settling=new Map<string,Promise<unknown>>();
+function settles(sessionId:string,work:Promise<unknown>) {
+  const all:Promise<unknown>=Promise.allSettled([settling.get(sessionId),work]).then(()=>{if(settling.get(sessionId)===all)settling.delete(sessionId);});
+  settling.set(sessionId,all);
+}
+/** Marks a preparation or confirmation as on its way until the returned call. */
+function settlingFlight(sessionId:string) {
+  let done=()=>{};
+  settles(sessionId,new Promise<void>(resolve=>{done=resolve;}));
+  return done;
+}
 /** `notes` false keeps the heading and disclaimer behind the composer's info button.
  * `proves` turns on automatic binding: the destination is chosen on mount and confirmed without a click only when it
  * returns true (evidence the caller already holds, such as the pane a hook report names). A destination it rejects is
@@ -293,8 +305,10 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     return invoke(command,{sessionId,action}).catch(error=>{throw nativeFailure(error,labels.backend);});
   }
   function release(receipt:string) {
-    if(!uuid(receipt))return;
-    void invoke(command,{sessionId,action:{kind:'release',receipt}}).catch(()=>{});
+    if(!uuid(receipt))return Promise.resolve();
+    const released=invoke(command,{sessionId,action:{kind:'release',receipt}}).catch(()=>{});
+    settles(sessionId,released);
+    return released;
   }
   function retire() {
     const previous=owned.current;owned.current=undefined;
@@ -325,7 +339,9 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   async function choose() {
     if(flight.current || !sourceValid || !current(context))return;
     const task=beginFlight();retire();setBinding(undefined);setSnapshot(undefined);setError(undefined);setUncertain('');setStatus('');
+    const before=settling.get(sessionId),done=settlingFlight(sessionId);
     try {
+      if(before){await before;if(!task.active())return;}
       if(labels.backend==='zellij') {
         // Nothing to prepare on the host: the pane is named by the agent's own report and the host checks it on every send.
         if(!zellij)throw new InputFailure('chatHerdrUnavailable');
@@ -351,49 +367,50 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         const candidate=reply && typeof reply==='object' && 'candidate' in reply && uuid(reply.candidate)?reply.candidate:undefined;
         try {
           const value=Object.freeze({...parseHerdrPrepared(reply),...promptFeatures});
-          if(!task.active()){release(value.candidate);return;}
+          if(!task.active()){await release(value.candidate);return;}
           owned.current={receipt:value.candidate,destination:value.destination,nextOperation:0};
           setSnapshot(value);
-        } catch(error) {if(candidate)release(candidate);throw error;}
+        } catch(error) {if(candidate)void release(candidate);throw error;}
       } else {
         const value=parseTerminalSnapshot(await call({kind:'snapshot'}));
         if(task.active())setSnapshot(value);
       }
     } catch(error) {if(task.active())failed(error,context);}
-    finally {task.finish();}
+    finally {done();task.finish();}
   }
   async function confirm() {
     if(flight.current || !snapshot || !sourceValid || !current(context))return;
     const task=beginFlight(),target=snapshot.destination;setError(undefined);
     let candidate:string|undefined;
+    const done=settlingFlight(sessionId);
     try {
       const reply=await call(snapshot.kind==='prepared'?{kind:'confirm',candidate:snapshot.candidate,source}:{kind:'bind',destination:target,source});
       if(reply && typeof reply==='object' && 'receipt' in reply && uuid(reply.receipt))candidate=reply.receipt;
       const value=parseTerminalBinding(reply,target);
-      if(!task.active()){release(value.receipt);return;}
+      if(!task.active()){await release(value.receipt);return;}
       let managedFeatures:ManagedFeatures|undefined;
       if(snapshot.kind==='prepared') {
         // The exact running guard, not the installed binary, advertises supported input.
         try {managedFeatures=parseHerdrCapabilities(await call({kind:'capabilities'}));}
         catch {managedFeatures=noManagedFeatures;}
-        if(!task.active()){release(value.receipt);return;}
+        if(!task.active()){await release(value.receipt);return;}
         if(source.agent==='claude'&&source.view==='conversation') {
           try {managedFeatures=Object.freeze({...managedFeatures,claudeSettingsTabs:parseHerdrBlockingQuestionCapability(await call({kind:'claude_settings_tabs_capability'}),'claude_settings_tabs_capability')});}
           catch {/* Older guards keep the Settings card read-only. */}
-          if(!task.active()){release(value.receipt);return;}
+          if(!task.active()){await release(value.receipt);return;}
         }
         if(source.agent==='claude'&&source.view==='dialog') {
           try {managedFeatures=Object.freeze({...managedFeatures,freshTheme:parseHerdrBlockingQuestionCapability(await call({kind:'fresh_theme_capability'}),'fresh_theme_capability')});}
           catch {/* Older guards continue to support fresh folder trust. */}
-          if(!task.active()){release(value.receipt);return;}
+          if(!task.active()){await release(value.receipt);return;}
         }
         if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
           // The new optional proof leaves the original three strict fields wire-compatible.
           let blockingNotes=false,blockingPages=false,asyncOther=false;
           try {blockingNotes=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_capability'}));}catch {/* An older guard retains its ordinary capabilities. */}
-          if(!task.active()){release(value.receipt);return;}
+          if(!task.active()){await release(value.receipt);return;}
           if(blockingNotes)try{blockingPages=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_pages_capability'}),'blocking_question_pages_capability');}catch{/* Single-question guards remain usable. */}
-          if(!task.active()){release(value.receipt);return;}
+          if(!task.active()){await release(value.receipt);return;}
           if(managedFeatures.advancedAsyncQuestions&&source.view==='conversation')try{asyncOther=parseHerdrBlockingQuestionCapability(await call({kind:'async_other_capability'}),'async_other_capability');}catch{/* Older guards retain ordinary async actions. */}
           managedFeatures=Object.freeze({...managedFeatures,blockingNotes,blockingPages,asyncOther});
         }
@@ -405,11 +422,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         const promptStream=snapshot.promptStream===true&&!!value.destination&&'pane' in value.destination&&!!value.destination.promptRuntime;
         managedFeatures=Object.freeze({...managedFeatures,promptStream,discardRejectedCodex:promptStream&&snapshot.discardRejectedCodex===true});
       }
-      if(!task.active()){release(value.receipt);return;}
+      if(!task.active()){await release(value.receipt);return;}
       const bound=managedFeatures?Object.freeze({...value,managedFeatures}):value;
       owned.current=bound;setBinding(bound);candidate=undefined;
-    } catch(error) {if(candidate)release(candidate);if(task.active())failed(error,context);}
-    finally {task.finish();}
+    } catch(error) {if(candidate)await release(candidate);if(task.active())failed(error,context);}
+    finally {done();task.finish();}
   }
   const auto=!!proves,proven=!!proves && !!snapshot && proves(snapshot.destination);
   // Automatic binding runs once per context; after a failure only the explicit Reconnect button tries again.
