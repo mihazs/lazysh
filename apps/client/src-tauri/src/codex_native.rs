@@ -186,6 +186,7 @@ type Answers = BTreeMap<String, String>;
 enum Action {
     Send(String, oneshot::Sender<Result<()>>),
     Answer(String, Answers, oneshot::Sender<Result<bool>>),
+    Stop(oneshot::Sender<Result<()>>),
 }
 
 fn valid_text(text: &str, multiline: bool) -> bool {
@@ -459,6 +460,23 @@ struct Conversation {
     early: Vec<Value>,
     pending: Option<Request>,
     seen_requests: HashSet<String>,
+    interrupting: Option<String>,
+}
+
+/// A failed write is reported to the caller and ends the session.
+async fn write_and_report<T>(
+    wire: &mut Wire,
+    value: Value,
+    done: oneshot::Sender<Result<T>>,
+    written: T,
+) -> Result<()> {
+    let result = wire.send(value).await;
+    let failed = result.is_err();
+    let _ = done.send(result.map(|()| written));
+    if failed {
+        return Err(unavailable());
+    }
+    Ok(())
 }
 
 fn emit(output: &mpsc::Sender<Event>, event: Event) -> Result<()> {
@@ -569,6 +587,15 @@ impl Conversation {
     }
 
     fn incoming(&mut self, frame: Value, output: &mpsc::Sender<Event>) -> Result<()> {
+        // Checked first: the reply can trail its turn and arrive while the next one starts.
+        // A refusal means the turn already ended, so either reply settles the request.
+        if frame.get("method").is_none()
+            && self.interrupting.is_some()
+            && frame["id"].as_str() == self.interrupting.as_deref()
+        {
+            self.interrupting = None;
+            return Ok(());
+        }
         if let Some(expected) = &self.starting {
             if frame.get("method").is_some() {
                 if self.early.len() >= 16 {
@@ -630,6 +657,21 @@ impl Conversation {
                     accepted: done,
                 });
             }
+            Action::Stop(done) => {
+                if done.is_closed() {
+                    return Ok(());
+                }
+                let Some(turn) = self.turn.as_ref().filter(|_| self.interrupting.is_none()) else {
+                    let _ = done.send(Ok(()));
+                    return Ok(());
+                };
+                let id = format!("lazysh-interrupt-{}", Uuid::new_v4().simple());
+                let interrupt = json!({"jsonrpc":"2.0","id":id,"method":"turn/interrupt","params":{
+                    "threadId":self.thread,"turnId":turn
+                }});
+                self.interrupting = Some(id);
+                write_and_report(wire, interrupt, done, ()).await?;
+            }
             Action::Answer(token, answers, done) => {
                 if done.is_closed() {
                     return Ok(());
@@ -649,12 +691,7 @@ impl Conversation {
                     return Ok(());
                 };
                 // Consume before the write. A stopped or partially written response is never retried.
-                let result = wire.send(reply).await.map(|()| true);
-                let failed = result.is_err();
-                let _ = done.send(result);
-                if failed {
-                    return Err(unavailable());
-                }
+                write_and_report(wire, reply, done, true).await?;
             }
         }
         Ok(())
@@ -686,6 +723,7 @@ async fn run(
         early: Vec::new(),
         pending: None,
         seen_requests: HashSet::new(),
+        interrupting: None,
     };
     loop {
         let deadline = session.starting.as_ref().map(|turn| turn.deadline);
@@ -811,13 +849,22 @@ pub async fn codex_native_start(
         .await
 }
 
-async fn perform<T>(
-    entry: Arc<Session>,
-    action: Action,
-    result: oneshot::Receiver<Result<T>>,
-) -> Result<T> {
-    entry.input.send(action).await.map_err(|_| stale())?;
-    result.await.map_err(|_| stale())?
+/// Hands one action to the actor that owns this session and waits for its outcome.
+async fn request<T>(
+    access: &AccessLease,
+    sessions: &CodexNativeSessions,
+    host_session: &str,
+    id: &str,
+    action: impl FnOnce(oneshot::Sender<Result<T>>) -> Action,
+) -> Protected<T> {
+    access
+        .run(async {
+            let entry = sessions.owned(access, host_session, id).await?;
+            let (done, result) = oneshot::channel();
+            entry.input.send(action(done)).await.map_err(|_| stale())?;
+            result.await.map_err(|_| stale())?
+        })
+        .await
 }
 
 #[tauri::command]
@@ -828,13 +875,10 @@ pub async fn codex_native_send(
     id: String,
     text: String,
 ) -> Protected<()> {
-    access
-        .run(async {
-            let entry = sessions.owned(&access, &host_session, &id).await?;
-            let (done, result) = oneshot::channel();
-            perform(entry, Action::Send(text, done), result).await
-        })
-        .await
+    request(&access, &sessions, &host_session, &id, |done| {
+        Action::Send(text, done)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -846,13 +890,20 @@ pub async fn codex_native_answer(
     token: String,
     answers: Answers,
 ) -> Protected<bool> {
-    access
-        .run(async {
-            let entry = sessions.owned(&access, &host_session, &id).await?;
-            let (done, result) = oneshot::channel();
-            perform(entry, Action::Answer(token, answers, done), result).await
-        })
-        .await
+    request(&access, &sessions, &host_session, &id, |done| {
+        Action::Answer(token, answers, done)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn codex_native_stop(
+    access: AccessLease,
+    sessions: State<'_, CodexNativeSessions>,
+    host_session: String,
+    id: String,
+) -> Protected<()> {
+    request(&access, &sessions, &host_session, &id, Action::Stop).await
 }
 
 #[tauri::command]
@@ -962,16 +1013,35 @@ mod tests {
         );
     }
 
+    /// The actor after a verified read-only start, with the server end of its wire.
+    async fn running_session() -> (
+        Wire,
+        mpsc::Sender<Action>,
+        mpsc::Receiver<Event>,
+        JoinHandle<Result<()>>,
+    ) {
+        let (mut client, mut server) = fixture_pair();
+        let (input, actions) = mpsc::channel(8);
+        let (events, output) = mpsc::channel(16);
+        let (ready, started) = oneshot::channel();
+        let actor =
+            tokio::spawn(
+                async move { run(&mut client, "/owned".into(), ready, actions, events).await },
+            );
+        handshake(
+            &mut server,
+            json!({"type":"readOnly","networkAccess":false}),
+            "never",
+        )
+        .await;
+        started.await.unwrap().unwrap();
+        (server, input, output, actor)
+    }
+
     #[tokio::test]
     async fn resolved_identical_question_cannot_answer_replacement_on_owned_wire() {
         tokio::time::timeout(Duration::from_secs(3), async {
-            let (mut client, mut server) = fixture_pair();
-            let (input, actions) = mpsc::channel(8);
-            let (events, mut output) = mpsc::channel(16);
-            let (ready, started) = oneshot::channel();
-            let actor = tokio::spawn(async move { run(&mut client, "/owned".into(), ready, actions, events).await });
-            handshake(&mut server, json!({"type":"readOnly","networkAccess":false}), "never").await;
-            started.await.unwrap().unwrap();
+            let (mut server, input, mut output, actor) = running_session().await;
             let (done, sent) = oneshot::channel();
             let text = "Ask me twice. ".repeat(4096);
             input.send(Action::Send(text.clone(), done)).await.unwrap();
@@ -1002,6 +1072,66 @@ mod tests {
             drop(input);
             actor.await.unwrap().unwrap();
         }).await.unwrap();
+    }
+
+    async fn stop(input: &mpsc::Sender<Action>) {
+        let (done, result) = oneshot::channel();
+        input.send(Action::Stop(done)).await.unwrap();
+        result.await.unwrap().unwrap();
+    }
+
+    async fn start_turn(input: &mpsc::Sender<Action>, server: &mut Wire) -> Value {
+        let (done, sent) = oneshot::channel();
+        input.send(Action::Send("Go".into(), done)).await.unwrap();
+        let start = server.read().await.unwrap();
+        assert_eq!(start["method"], "turn/start");
+        server
+            .send(json!({"id":start["id"],"result":{"turn":{"id":"turn"}}}))
+            .await
+            .unwrap();
+        sent.await.unwrap().unwrap();
+        start
+    }
+
+    #[tokio::test]
+    async fn stop_interrupts_only_the_running_turn_and_its_late_reply_keeps_the_session() {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let (mut server, input, mut output, actor) = running_session().await;
+            stop(&input).await; // idle: nothing reaches Codex, so turn/start is read next
+            start_turn(&input, &mut server).await;
+            stop(&input).await;
+            stop(&input).await;
+            let interrupt = server.read().await.unwrap();
+            assert_eq!(interrupt["method"], "turn/interrupt");
+            assert_eq!(
+                interrupt["params"],
+                json!({"threadId":"thread","turnId":"turn"})
+            );
+            server
+                .send(json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"interrupted"}}}))
+                .await
+                .unwrap();
+            assert!(matches!(output.recv().await, Some(Event::Finished)));
+            let (done, sent) = oneshot::channel();
+            input.send(Action::Send("Next".into(), done)).await.unwrap();
+            let next = server.read().await.unwrap();
+            assert_eq!(next["method"], "turn/start"); // the repeated stop wrote nothing
+            server
+                .send(json!({"id":interrupt["id"],"result":{}}))
+                .await
+                .unwrap();
+            server
+                .send(json!({"id":next["id"],"result":{"turn":{"id":"second"}}}))
+                .await
+                .unwrap();
+            sent.await.unwrap().unwrap();
+            stop(&input).await;
+            assert_eq!(server.read().await.unwrap()["params"]["turnId"], "second");
+            drop(input);
+            actor.await.unwrap().unwrap();
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -1120,6 +1250,7 @@ mod tests {
             early: Vec::new(),
             pending: None,
             seen_requests: HashSet::new(),
+            interrupting: None,
         };
         let (events, mut output) = mpsc::channel(8);
         let approval = json!({"id":5,"method":"item/commandExecution/requestApproval","params":{

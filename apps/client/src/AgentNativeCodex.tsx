@@ -57,6 +57,7 @@ export default function AgentNativeCodex({hostSession,initialFolder,access,invok
   const [entries,setEntries]=useState<Entry[]>([]);
   const [historyPages,setHistoryPages]=useState(1);
   const [question,setQuestion]=useState<Request>();
+  const [accepted,setAccepted]=useState(false);
   const [answering,setAnswering]=useState(false);
   const [answerFailed,setAnswerFailed]=useState(false);
   const [failed,setFailed]=useState(false);
@@ -151,11 +152,18 @@ export default function AgentNativeCodex({hostSession,initialFolder,access,invok
     if(!current||!owns(current)||phase!=='ready'||running.current||token.current||!text.trim())return;
     running.current=true;
     setPhase('running');
+    setAccepted(false);
     append('user',text);
     try {
       await invoke('codex_native_send',{hostSession,id:current,text});
-      if(owns(current))setDraft(value=>value===text?'':value);
+      if(owns(current)){setAccepted(true);setDraft(value=>value===text?'':value);}
     }catch{end(current,true);}
+  }
+  async function stop() {
+    const current=id.current;
+    if(!current||!owns(current)||!running.current)return;
+    try {await invoke('codex_native_stop',{hostSession,id:current});}
+    catch{end(current,true);}
   }
   async function answer(request:string,answers:Record<string,string>) {
     const current=id.current;
@@ -193,6 +201,7 @@ export default function AgentNativeCodex({hostSession,initialFolder,access,invok
       {phase==='blocked'&&<p role="alert">{t('agentNativeCodexBlocked')}</p>}
       {phase==='ended'&&<p role={failed?'alert':'status'}>{t(failed?'agentNativeCodexUnavailable':'agentNativeCodexEnded')}</p>}
       {question&&<Questions key={question.token} request={question} busy={answering} failed={answerFailed} answer={answer}/>}
+      {phase==='running'&&<button type="button" disabled={!accepted} onClick={()=>void stop()}>{t('agentStop')}</button>}
       <form className="agent-native-codex-editor" hidden={!!question} onSubmit={event=>{event.preventDefault();void send();}}>
         <textarea ref={editor} aria-label={t('agentAcpMessage')} value={draft} onChange={event=>setDraft(event.target.value)}/>
         <button className="primary-button" type="submit" disabled={phase!=='ready'||!draft.trim()}>{t('agentComposerSend')}</button>
