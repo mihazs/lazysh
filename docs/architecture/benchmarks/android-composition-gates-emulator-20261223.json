@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-23",
+  "run": "local owned emulator",
+  "source": {
+    "commit": "e237978402eb5ea85e52b88c7dbad0a587b00478"
+  },
+  "apks": {
+    "app": "4c53c9b0e8003cdc8a438ed5cc64c23fdde710de05fc78e66c7613f06c81f4d5",
+    "test": "2a4a3b648dfe0b2b779270cb77884e94de79cd2dd2ebf1ef890b7ba6b77cd9e6",
+    "build": "x86_64 debug, native-terminal"
+  },
+  "device": {
+    "image": "Android SDK built for x86_64 (AOSP)",
+    "android": "16",
+    "sdk": 36,
+    "webView": "com.android.webview 133.0.6943.137",
+    "size": "1080x1920",
+    "densityDpi": 420,
+    "gpu": "swiftshader_indirect (software)",
+    "inputMethod": "com.android.inputmethod.latin"
+  },
+  "classes": {
+    "NativeSurfaceCompositionTest": {
+      "passed": 9,
+      "failed": 0
+    },
+    "NativeTerminalSurfaceTest": {
+      "passed": 8,
+      "failed": 0
+    },
+    "NativeTerminalCompositionTest": {
+      "passed": 3,
+      "failed": 0
+    },
+    "NativeScreenReaderTest": {
+      "passed": 1,
+      "failed": 0
+    },
+    "NativeAcceptanceTest": {
+      "passed": 1,
+      "failed": 0,
+      "cases": {
+        "engine-choice-native": "pass",
+        "native-session-connects": "pass",
+        "status-bar-names-native": "pass",
+        "prompt-drawn": "pass",
+        "soft-keyboard-opens-on-tap": "pass",
+        "type-with-the-guest-keyboard": "pass",
+        "enter-backspace-arrows": "pass",
+        "toolbar-keys-cat-v": "pass",
+        "composer-and-page-fields-take-input": "pass",
+        "scroll-history-by-touch": "pass",
+        "selection-and-copy": "pass",
+        "paste-from-toolbar": "pass",
+        "paste-from-toolbar-bracketing": "pass",
+        "link-hold": "pass",
+        "attachment-path-paste": "pass",
+        "osc52-clipboard-consent": "pass",
+        "pinch-zoom": "pass",
+        "big-output-without-loss": "pass",
+        "vim-with-mouse-mode": "pass",
+        "stop-and-start": "pass",
+        "rotation-and-resize": "pass",
+        "tmux-status-line-and-splits": "pass",
+        "mosh-session-resize": "not-testable",
+        "kill-switch-fallback": "not-testable",
+        "vendor-keyboards": "not-testable",
+        "battery-and-thermal": "not-testable",
+        "real-gpu-and-arm64": "not-testable"
+      },
+      "rotationAndResize": {
+        "portraitOrOriginal": "14x21",
+        "rotated": "5x24",
+        "resized": "7x14"
+      },
+      "selectionAndCopy": {
+        "handles": 2,
+        "clipboardChanged": true
+      }
+    },
+    "NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart": {
+      "passed": 1,
+      "failed": 0,
+      "receipt": {
+        "keyboardOpenedOnTap": true,
+        "keyboardEditorServed": true,
+        "keyboardHandedBackAndForth": true,
+        "nativeWordCopy": true,
+        "nativeSelectionHandleCopy": true,
+        "nativeSelectionCopyAfterKeyboardOpen": true,
+        "nativeSelectionCopyAfterKeyboardClose": true,
+        "portrait-grid": "49 x 32",
+        "landscape-grid": "55 x 12",
+        "portrait-again-grid": "49 x 32",
+        "keyboard-grid": "49 x 14",
+        "keyboardHideResize": {
+          "count": 1,
+          "requests": [
+            {
+              "columns": 49,
+              "rows": 32,
+              "queued": true,
+              "outcome": true
+            }
+          ]
+        },
+        "sameChecksum": true
+      }
+    }
+  }
+}
