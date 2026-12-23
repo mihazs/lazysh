@@ -3,8 +3,8 @@
 Status: specification. Tracked by the epic [#1129](https://github.com/mihazs/lazysh/issues/1129) and its slice issues on the
 [GitHub Project](https://github.com/users/mihazs/projects/2). Nothing here is released
 until the slice that implements it ships. Today's behaviour is described in
-[Local desktop terminals](local-terminal.md), including the native multiplexer commands
-that already accept local session ids ahead of their interface.
+[Local desktop terminals](local-terminal.md), and what is verified or still missing in the
+[Local sessions parity table](reference/parity-matrix.md#local-sessions).
 
 lazysh on the desktop (Linux and Windows; macOS follows Linux unless noted) must be
 the single place to run and supervise coding agents, on remote hosts **and** on the
@@ -181,8 +181,8 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | tmux discovery, attach, Jump To, navigation, create | yes | n/a: no native tmux; offered through a WSL target | yes (WSL target: all of them run inside the distribution; see [local terminal](local-terminal.md#files-and-diff-inside-a-wsl-target)) | #1131 |
 | Herdr tree, navigation, workspaces, guarded input | yes | yes, Herdr ≥ 0.8.2 native (named pipe); the companion's `herdr-focus-pane` focuses a pane through that pipe | yes | #1131 |
 | Zellij discovery, attach, actions | yes | yes, Zellij ≥ 0.44 native | yes | #1131 |
-| Companion: Agents board, approvals, settings, transcripts, Chat, usage reports | yes | yes (`windows-agent-x64`); managed hook writes depend on [#490](https://github.com/mihazs/lazysh/issues/490), until then Herdr agent detection supplies state | yes (Linux companion) | #1132 |
-| Agent hooks install | yes | templates only until #490 | yes | #1132 |
+| Companion: Agents board, approvals, settings, transcripts, Chat, usage reports | yes | yes (`windows-agent-x64`); agents without managed Windows hooks rely on Herdr agent detection | yes (Linux companion) | #1132 |
+| Agent hooks install | yes | per agent ([agent hooks](agent-hooks.md)) | yes | #1132 |
 | Inbox and OS notifications | yes | yes | yes | #1132 |
 | Apple status | n/a: macOS hosts only (works on a macOS local target) | n/a | n/a | #1132 |
 | Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules; a macOS local target matches tmux reports the same way) | yes (guarded Herdr; others Stage in terminal) | yes, except that tmux reports are not matched yet ([#1746](https://github.com/mihazs/lazysh/issues/1746)) | #1133 |
