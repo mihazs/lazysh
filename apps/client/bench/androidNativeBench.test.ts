@@ -35,9 +35,14 @@ it.each(['done', 'disconnect'] as const)('removes the sustained-stream gate afte
     peer.write('start\n');
     await vi.waitFor(async () => expect(await access(gate).then(() => true, () => false)).toBe(true));
     if (outcome === 'done') {
-      peer.write('done\n');
+      // The packaged xterm loop asks for one step file per `next`, in order.
+      peer.write('next\n');
+      await vi.waitFor(async () => expect(await access(`${gate}-0`).then(() => true, () => false)).toBe(true));
+      await expect(access(`${gate}-1`)).rejects.toThrow();
+      peer.write('next\ndone\n');
       expect((await input.next()).value).toBe('verified');
       expect(await completed).toBeUndefined();
+      await access(`${gate}-1`);
     } else {
       peer.end();
       expect(await completed).toBeInstanceOf(Error);
