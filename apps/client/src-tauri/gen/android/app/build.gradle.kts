@@ -150,12 +150,6 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {
-                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
-                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
-            }
         }
         getByName("release") {
             if (releaseSigning != null) signingConfig = signingConfigs.getByName("production")
@@ -310,6 +304,13 @@ android {
         // This JUnit fixture reads authored XML rather than packaged resources.
         // Register it so incremental checks cannot reuse a stale passing result.
         it.inputs.file(file("src/main/AndroidManifest.xml"))
+    }
+}
+
+// Per variant: a `packaging` block inside `buildTypes` configures the whole android block, release included.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.jniLibs.keepDebugSymbols.add("**/*.so")
     }
 }
 
