@@ -131,3 +131,33 @@ it('says how many Config settings the pane leaves out of the card', async () => 
   bindSettings(async () => true);
   expect(screen.getByText('Settings not shown here: 16')).toBeTruthy();
 });
+
+const current = (name: string) => styledScreen(`claude-settings/claude-2.1.354-settings-${name}.ansi`, 100);
+const keys = (inputs: readonly DialogAnswer[]) => inputs.map(input => input.kind === 'pick' ? [input.rows, input.enter] : [input.kind]);
+
+it('flips a switch on the Claude Code 2.1.354 pane as /config opens it, with the keyboard in the search box', async () => {
+  const screens = await Promise.all(['config-list-first', 'config-list', 'config-list-off', 'config-tabs-off'].map(current));
+  const show = mountRecorded(await current('config-search'));
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {inputs.push(action); show(screens[inputs.length - 1]); return true;});
+  const idle = () => screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'});
+  await waitFor(() => expect(idle().disabled).toBe(false));
+  fireEvent.click(idle());
+  await waitFor(() => expect(idle().checked).toBe(false), {timeout: 4000});
+  expect(keys(inputs)).toEqual([[1, false], [2, false], [0, true], [-4, false]]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('moves up to the tabs before closing a 2.1.354 Config pane whose keyboard is in the search box', async () => {
+  const tabs = await current('config-tabs');
+  const show = mountRecorded(await current('config-search'));
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {
+    inputs.push(action);
+    show(inputs.length === 1 ? tabs : await styledScreen('claude-input-empty'));
+    return true;
+  });
+  await clickWhenReady('Close settings');
+  await waitFor(() => expect(screen.queryByRole('region', {name: 'Claude Settings'})).toBeNull(), {timeout: 4000});
+  expect(keys(inputs)).toEqual([[-1, false], ['dismiss']]);
+});
