@@ -389,7 +389,9 @@ exit "$SDK_EXIT"
   // The first failing case stops the run: the cases after it are not started.
   const sdkCases = ['devices::tests::android_owned_emulator_inventory_and_screenshot',
     'devices::android::tests::owned_device::owned_emulator_video_delivers_frames_while_idle_and_after_a_change',
-    'devices::tests::android_owned_emulator_video_gestures_follow_the_display_size'].slice(0, sdk === 0 ? 3 : 1);
+    'devices::tests::android_owned_emulator_video_gestures_follow_the_display_size',
+    'devices::tests::android_owned_emulator_accessibility_click_opens_the_listed_screen',
+    'devices::tests::android_owned_emulator_lifecycle_reboots_shuts_down_and_boots'].slice(0, sdk === 0 ? 5 : 1);
   const qrExpected = owner === 'auxiliary' && fdroid === 0;
   const voiceExpected = qrExpected && qr === 0;
   const sdkExpected = voiceExpected && voice === 0;

@@ -19,9 +19,9 @@ against that emulator. It taps with the real display size, shrinks the display w
 resets the size afterwards (also when an assertion fails). It rotates nothing and
 reads no screen content.
 
-This gate does not exercise touch calibration to pixel accuracy, lifecycle commands,
-the video stream, SSH/frontend delivery, latency, battery use or physical devices.
-Those remain under issue #19. A passing synthetic inventory/image fixture alone does not
+These two cases do not exercise touch calibration to pixel accuracy, lifecycle commands,
+the video stream, SSH/frontend delivery, latency, battery use or physical devices; the sections
+below cover video, lifecycle and frontend delivery. A passing synthetic inventory/image fixture alone does not
 establish the real SDK gate's result.
 
 The initial [API 36 emulator run](https://github.com/mihazs/lazysh/actions/runs/40268377280/job/121395629728)
@@ -57,6 +57,22 @@ with all three of an access unit delimiter (`00 00 00 01 09 10`) written after t
 of 4096 and no `fps=8` filter, which holds a frame until the next one. That means relaying the stream
 and writing a delimiter after a pause, with the risk of cutting a unit that is still arriving, and
 giving up the 8 fps cap, so the screenshots stay.
+
+## Android accessibility and lifecycle acceptance
+
+The `native-android-auxiliary` job ends with two more cases against `emulator-5580`.
+`android_owned_emulator_accessibility_click_opens_the_listed_screen` opens Settings, reads the tree,
+clicks the listed `Network & internet` element (an identity the screen does not have is refused first)
+and requires the screen it opens. `android_owned_emulator_lifecycle_reboots_shuts_down_and_boots` runs
+last, because it ends the job's emulator: it requires the selected serial to be the AVD named by
+`LAZYSH_TEST_ANDROID_AVD`, then reboots it (a new kernel boot id), shuts it down (gone from
+discovery), boots the AVD through `devices boot` (listed and booted) and shuts it down again. A boot
+sent before the stopped emulator released its AVD is refused by the emulator, so the case asks again
+when nothing is listed after 60 seconds.
+
+Both passed, with the inventory, video and gesture cases, on a local API 36 `default` x86_64 emulator
+(pixel_2, 2026-12-23). Physical devices, the app's own Boot, Reboot and Shutdown buttons against a
+real emulator, and Windows hosts were not exercised.
 
 ## Device panel on the owned emulator
 

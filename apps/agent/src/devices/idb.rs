@@ -318,6 +318,7 @@ pub fn stream(id: &str, socket: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices::tests::wait_until;
     const ID: &str = "9C405382-203A-4DC0-A11B-B2FC37EBA881";
     // A private socket in an owned 0700 directory, bound through its real path:
     // Darwin temporary roots may use /var -> /private/var, which the adapter
@@ -566,13 +567,6 @@ mod tests {
         );
     }
 
-    fn wait_until(what: &str, limit: Duration, mut condition: impl FnMut() -> bool) {
-        let started = Instant::now();
-        while !condition() {
-            assert!(started.elapsed() < limit, "timed out waiting for {what}");
-            thread::sleep(Duration::from_secs(1));
-        }
-    }
     /// The hosted runner's few CPUs are shared with the Simulator, so any adapter command can pass its
     /// ten-second limit now and then. A repeatable command is retried twice, and every timeout is reported.
     fn patient(what: &str, mut attempt: impl FnMut() -> Result<Value>) -> Value {
