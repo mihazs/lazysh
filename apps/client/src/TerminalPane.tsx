@@ -48,6 +48,11 @@ import {rgbOf, trackSurfaceAnchor} from "./terminalSurfaceAnchor";
 import {mountScreenReaderMirror, needsScreenReaderMirror} from "./terminalScreenReader";
 import "./TerminalNativeSurface.css";
 
+/** How long a size the transport refused waits before it is sent again. */
+const RESIZE_RETRY_MS = 250;
+/** Terminals whose size never reached the transport: one already at that size raises no intent on the next fit. */
+const unsentSizes = new WeakSet<TerminalAdapter>();
+
 function herdrNavigationAt(adapter: TerminalAdapter, x: number, y: number) {
   const cell = adapter.cellAt(x, y);
   return !!cell && herdrNavigationCell(adapter, cell.x, cell.y - adapter.viewport().top);
@@ -924,16 +929,33 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     });
     setModifierInput((output?.available ?? false) || !!adapter.setInputModifier);
     const ownsResize = () => session.connected && !owner.disposed && inputOwner.current === owner && mounted.current && access.current();
-    const resizeRemote = ({cols, rows}: {cols: number; rows: number}, onRejected?: () => void) => {
-      if (ownsResize()) void api.resize(session.id, cols, rows).catch(error => {
-        if (onRejected && ownsResize() && session.id.startsWith('local:') && error && typeof error === 'object' &&
-            'kind' in error && error.kind === 'backpressure') onRejected();
+    let asked = 0, retry: number | undefined;
+    const resizeRemote = (size: {cols: number; rows: number}, onRejected?: () => void, again = false) => {
+      const intent = ++asked;
+      window.clearTimeout(retry);
+      // Nothing was sent: this pane's next fit, or the next pane, has to send it.
+      if (!ownsResize()) {unsentSizes.add(adapter); onRejected?.(); return;}
+      unsentSizes.delete(adapter);
+      void api.resize(session.id, size.cols, size.rows).catch(error => {
+        if (ownsResize() && session.id.startsWith('local:') && error && typeof error === 'object' &&
+            'kind' in error && error.kind === 'backpressure') {
+          onRejected?.();
+          // No layout change may follow, so the refused size is sent again unless a newer one replaced it.
+          if (intent === asked) retry = window.setTimeout(() => resizeRemote(size, onRejected, true), RESIZE_RETRY_MS);
+          // A queue that stays full is reported once, not at every retry.
+          if (again) return;
+        }
         reportError(captureUiError(error));
       });
     };
     // Authoritative Mosh parser resizes never echo back to the server.
     const size = session.moshResize ? session.moshResize.onResizeIntent(resizeRemote)
       : adapter.subscribe(event => {if (event.type === "resizeIntent") resizeRemote({cols: event.size.columns, rows: event.size.rows}, event.onRejected);}, ["resizeIntent"]);
+    // Mosh's controller tells a new listener the next size it is asked for, so only a locally sized terminal is sent here.
+    if (!session.moshResize && unsentSizes.has(adapter)) {
+      const {columns, rows} = adapter.size();
+      resizeRemote({cols: columns, rows});
+    }
     const fitTerminal = () => {
       // Keep at least one measured row while the composer yields its remaining room.
       const rowHeight = adapter.layoutRowHeight();
@@ -964,6 +986,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     focusActivatedTerminal();
     return () => {
       owner.disposed = true;
+      window.clearTimeout(retry);
       latestPath++;
       if (inputOwner.current === owner) inputOwner.current = null;
       lanes.forEach(name => element.removeEventListener(name, keyboardLane, true));
