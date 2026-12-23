@@ -312,6 +312,8 @@ enum Command {
         #[arg(long)]
         reported_history: bool,
     },
+    /// Print a Qwen Code `settings.json` hook fragment; never changes settings.
+    QwenConfig,
     /// Probe the installed Antigravity ACP server without starting a session.
     AntigravityAcpProbe,
     /// Run one explicit ACP session over newline-delimited stdin and stdout.
@@ -988,6 +990,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         } else {
             lazysh_agent::hooks::grok_config()
         }),
+        Command::QwenConfig => Some(lazysh_agent::hooks::qwen_config()),
         Command::AntigravityConfig => Some(lazysh_agent::hooks::antigravity_config()),
         Command::DroidConfig => Some(lazysh_agent::hooks::droid_config()),
         Command::KimiConfig { dialect } => Some(match dialect {

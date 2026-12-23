@@ -189,6 +189,7 @@ pub enum Agent {
     Codex,
     Opencode,
     Gemini,
+    Qwen,
     Grok,
     Antigravity,
     Droid,
@@ -252,8 +253,8 @@ impl Waiting {
     /// A permission hook names the tool; the tools that ask a question or for a plan decision are not approvals.
     fn for_tool(tool: Option<&str>) -> Self {
         match tool {
-            Some("AskUserQuestion" | "request_user_input") => Self::Question,
-            Some("ExitPlanMode") => Self::Plan,
+            Some("AskUserQuestion" | "request_user_input" | "ask_user_question") => Self::Question,
+            Some("ExitPlanMode" | "exit_plan_mode") => Self::Plan,
             _ => Self::Approval,
         }
     }
@@ -481,6 +482,7 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
         Agent::Claude
         | Agent::Codex
         | Agent::Gemini
+        | Agent::Qwen
         | Agent::Droid
         | Agent::Kimi
         | Agent::Copilot => {
@@ -526,11 +528,16 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                 }
                 "PostToolUse" if !matches!(agent, Agent::Gemini) => (SessionState::Working, kind),
                 "PostToolUseFailure"
-                    if matches!(agent, Agent::Claude | Agent::Kimi | Agent::Copilot) =>
+                    if matches!(
+                        agent,
+                        Agent::Claude | Agent::Kimi | Agent::Copilot | Agent::Qwen
+                    ) =>
                 {
                     (SessionState::Working, kind)
                 }
-                "PermissionRequest" if matches!(agent, Agent::Claude | Agent::Codex) => {
+                "PermissionRequest"
+                    if matches!(agent, Agent::Claude | Agent::Codex | Agent::Qwen) =>
+                {
                     (SessionState::NeedsAttention, "Permission requested")
                 }
                 "Interrupt" if matches!(agent, Agent::Codex) => {
@@ -542,6 +549,9 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                 "AfterAgent" if matches!(agent, Agent::Gemini) => {
                     (SessionState::Done, "Turn finished")
                 }
+                "StopFailure" if matches!(agent, Agent::Qwen) => {
+                    (SessionState::NeedsAttention, "Turn failed")
+                }
                 "SessionEnd" => (SessionState::Done, "Session ended"),
                 "Notification"
                     if matches!(agent, Agent::Claude | Agent::Droid)
@@ -549,6 +559,13 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                             payload.get("notification_type").and_then(Value::as_str),
                             Some("permission_prompt" | "idle_prompt" | "elicitation_dialog")
                         ) =>
+                {
+                    (SessionState::NeedsAttention, "Agent needs attention")
+                }
+                "Notification"
+                    if matches!(agent, Agent::Qwen)
+                        && payload.get("notification_type").and_then(Value::as_str)
+                            == Some("permission_prompt") =>
                 {
                     (SessionState::NeedsAttention, "Agent needs attention")
                 }
@@ -591,8 +608,10 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                 ) {
                     ("PermissionRequest", _) => Waiting::for_tool(tool),
                     (_, Some("elicitation_dialog")) => Waiting::Question,
-                    // Claude also sends its PermissionRequest hook; the notification adds nothing the hook did not say.
-                    (_, Some("permission_prompt")) if matches!(agent, Agent::Claude) => {
+                    // Claude and Qwen also send their PermissionRequest hook; the notification adds nothing the hook did not say.
+                    (_, Some("permission_prompt"))
+                        if matches!(agent, Agent::Claude | Agent::Qwen) =>
+                    {
                         Waiting::Unknown
                     }
                     (_, Some("permission_prompt" | "ToolPermission")) => Waiting::Approval,
@@ -613,6 +632,7 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                     Agent::Claude => "Claude Code",
                     Agent::Codex => "Codex",
                     Agent::Gemini => "Gemini CLI",
+                    Agent::Qwen => "Qwen Code",
                     Agent::Droid => "Droid",
                     Agent::Kimi => "Kimi CLI",
                     Agent::Copilot => "GitHub Copilot CLI",

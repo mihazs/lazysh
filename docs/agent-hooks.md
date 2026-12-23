@@ -470,6 +470,18 @@ failed tools while the agent continues. Only the documented permission_prompt
 notification is treated as a permission wait. SessionStart and child lifecycle
 notifications do not finish a parent or create a fictitious working turn.
 
+`lazysh-agent qwen-config` prints a `hooks` block to merge into Qwen Code's
+`~/.qwen/settings.json`; it never edits the file, and managed setup does not
+cover Qwen Code. The block observes UserPromptSubmit, PostToolUse,
+PostToolUseFailure, PermissionRequest, Notification, Stop, StopFailure and
+SessionEnd, never PreToolUse, and prints no decision. Its 5000 timeout means five
+seconds: Qwen Code reads values of 1000 or more as milliseconds. A permission
+request for `ask_user_question` or `exit_plan_mode` is a question or plan wait,
+and `idle_prompt` is ignored. Cancelling with Esc runs no hook, so the last state
+stays until the next event. Checked on 2026-12-23 with Qwen Code 0.31.0 in tmux
+against a loopback model endpoint, not a hosted model: working, approval wait,
+done, question wait, failed turn and session end.
+
 Hook discovery reports separate metadata candidates for current Kimi Code 2.4.1
 (`KIMI_CODE_HOME`, otherwise `~/.kimi-code`) and legacy Kimi CLI 1.52.0
 (`KIMI_SHARE_DIR`, otherwise `~/.kimi`), in that order. Nonempty overrides are
@@ -924,6 +936,7 @@ usage; commercial issue trackers and action repositories are not comparable.
 | [Codex](https://learn.chatgpt.com/docs/hooks) | UserPromptSubmit/tool events; PermissionRequest; Stop/Interrupt/SessionEnd | Native adapter and print-only configuration; contract fixtures |
 | [OpenCode](https://opencode.ai/docs/plugins/) | session.status busy/retry; permission.asked/question.asked; status idle/session.deleted | Native plugin and adapter; contract fixtures |
 | [Gemini CLI](https://geminicli.com/docs/hooks/reference/) | BeforeAgent/BeforeTool; Notification ToolPermission; AfterAgent/SessionEnd | Native adapter, print-only fragment and explicit Linux managed setup; contract fixtures |
+| [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks) | UserPromptSubmit/tool events; PermissionRequest and permission_prompt; Stop/StopFailure/SessionEnd | Native adapter and print-only fragment; contract fixtures, 0.31.0 checked against a loopback endpoint |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/hooks-reference) | Prompt/post-tool aliases; attention notifications; Stop/SessionEnd | Explicit V2 managed setup and manual shell-free hooks; scoped Linux 1.0.105 root/attention/no-tools child qualification |
 | [Cursor CLI](https://cursor.com/docs/hooks) | beforeSubmitPrompt/tool events; permission-capable hooks; stop/sessionEnd | Native activity/completion adapter, print-only fragment and explicit Linux managed setup; actual permission-wait detection unavailable |
 | [Droid](https://docs.factory.com/harness/hooks) | UserPromptSubmit/tool events; Notification permission_prompt; Stop/SessionEnd | Native adapter, standalone printer and explicit existing-file Linux setup; contract fixtures, native runtime unverified |
@@ -934,7 +947,7 @@ usage; commercial issue trackers and action repositories are not comparable.
 | [Kimi CLI](https://moonshotai.github.io/kimi-cli/en/customization/hooks.html) | Prompt/tool activity; permission notification; root CLI SessionEnd | Native observable callbacks and TOML fragment; unscoped per-turn completion remains unavailable; hooks are beta |
 
 Generic schema-1 ingestion remains available for explicit integrations, but a
-generic wrapper is not evidence of native parity. Ten agents have some native
+generic wrapper is not evidence of native parity. Eleven agents have some native
 lifecycle coverage; Aider has health-only callback coverage. Cursor permission
 waits and Kimi per-turn completion remain unavailable. This milestone does not
 close issue #603 or install hooks into any profile automatically.
