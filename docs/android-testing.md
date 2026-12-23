@@ -92,7 +92,7 @@ If the 487 MB publisher download or the ONNX Runtime archives the native build f
 
 A failure at any stage cancels an open import, removes the model (Whisper or Parakeet) and deletes the staged directory; a cleanup failure never replaces the first failure. The ordinary `test:android` run excludes both cases because they need the staged files (and, for Parakeet, a 487 MB download). Set `LAZYSH_RUNTIME_FIXTURES` to reuse a download directory.
 
-This runs the real bundled whisper.cpp and sherpa-onnx with ONNX Runtime on an x86_64 emulator. It does not cover ARM64 devices (the arm64 Parakeet build is only compiled in CI), the microphone, inference latency, memory or battery use on a phone-class device, a low-storage refusal on a full device, or the Portuguese sample with `ggml-tiny.bin` (Android non-English inference). The Google emulator APK is the only build that carries Parakeet. The parity matrix keeps the Android cells `implemented` until `native-android-auxiliary` is green on `main`.
+This runs the real bundled whisper.cpp and sherpa-onnx with ONNX Runtime on an x86_64 emulator. It does not cover ARM64 devices (the arm64 Parakeet runtime runs on an ARM processor only in [the arm64 workflow](voice-parakeet.md#android), not on a phone), the microphone, inference latency, memory or battery use on a phone-class device, a low-storage refusal on a full device, or the Portuguese sample with `ggml-tiny.bin` (Android non-English inference). The Google emulator APK is the only build that carries Parakeet. The parity matrix keeps the Android cells `implemented` until `native-android-auxiliary` is green on `main`.
 
 ## Key management through the real UI (#986)
 
