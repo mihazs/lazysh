@@ -1726,6 +1726,9 @@ jobs:
         run: "cargo test --locked -p lazysh --lib desktop_launch::"
       - name: Exercise multiplexer version gates, command building and tree parsing
         run: "cargo test --locked -p lazysh --lib -- multiplexer:: zellij:: herdr:: herdr_create:: tmux_jump::"
+      # rmux capability parsing and the wire-mismatch verdict live in the protocol crate, so the step above never runs them (#1140).
+      - name: Exercise rmux capability parsing, the wire-mismatch verdict and tmux-family server labels
+        run: "cargo test --locked -p lazysh-multiplexer-protocol --lib -- tmux:: tmux_server::"
       - name: Exercise the companion's Herdr pane focus over a real Windows named pipe
         if: runner.os == 'Windows'
         shell: bash
