@@ -25,9 +25,8 @@ it('names the mode a leading character selects in the agent\'s own prompt box',(
   expect(promptMode('claude','#remember this')).toBe('memory');
   expect(promptMode('codex','#remember this')).toBeUndefined();
   expect(promptMode('claude','ls !')).toBeUndefined();
-  // Not checked against OpenCode, so its prompt names no mode and offers no command.
+  // Not checked against OpenCode, so its prompt names no mode.
   expect(promptMode('opencode','!ls')).toBeUndefined();
-  expect(matchSlash('opencode','/')).toBeUndefined();
 });
 
 it('adds skills and commands after the agent\'s own, lists a name once, and ranks prefix before substring matches',()=>{
@@ -37,4 +36,8 @@ it('adds skills and commands after the agent\'s own, lists a name once, and rank
   expect(matchSlash('claude','/ponytail:r',extra)?.map(command=>command.name)).toEqual(['ponytail:review']);
   expect(matchSlash('claude','/',Array.from({length:80},(_,index)=>({name:`s${index}`})))).toHaveLength(50);
   expect(matchSlash('claude','/zzz',extra)).toBeUndefined();
+});
+
+it('offers OpenCode undo and redo with no space after them, which OpenCode would read as a prompt',()=>{
+  expect(matchSlash('opencode','/')?.map(slashText)).toEqual(['/undo','/redo']);
 });
