@@ -195,7 +195,7 @@ describe('native backend specifics', () => {
     expect(adapter.capabilities.accessibility).toBe(false);
     const host = document.createElement('div');
     document.body.append(host);
-    const mirror = mountScreenReaderMirror(adapter, host, {settleMs: 1, minIntervalMs: 0, maxLines: 2, logSize: 3});
+    const mirror = mountScreenReaderMirror(adapter, host, {settleMs: 1, minIntervalMs: 0, msPerChar: 0, maxLines: 2, logSize: 3});
     expect(adapter.capabilities.accessibility).toBe(true);
     // The backend's registration is what selection reads: it still refuses a screen-reader session.
     expect(nativeCapabilities.accessibility).toBe(false);

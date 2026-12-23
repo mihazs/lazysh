@@ -694,6 +694,10 @@ button svg {
 .terminal-canvas .xterm {
   height: 100%;
 }
+/* TalkBack's explore by touch is a DOM hit test: xterm's row tree must take pointer events to be found (#1329). */
+.terminal-canvas[data-talkback] .xterm .xterm-accessibility {
+  pointer-events: auto;
+}
 @media (pointer: coarse) {
   /* Row redraws replace touched spans; keep the finger on the stable screen. */
   .terminal-canvas:not(.terminal-screen-reader) .xterm-rows {
