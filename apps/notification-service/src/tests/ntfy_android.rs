@@ -628,15 +628,18 @@ async fn real_ntfy_android_encrypted_challenge() {
             }),
         );
     let confirms = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    // A confirmation this late means the distributor missed the first copy (or was slow).
+    let challenge_sent = Arc::new(Mutex::new(None::<std::time::Instant>));
+    let late = Arc::new(AtomicBool::new(false));
     let router=service.router().layer(axum::middleware::from_fn({
-        let background=background.clone();let confirmed=confirmed.clone();let confirms=confirms.clone();let service=service.clone();let replay=replay.clone();let traffic=challenge_traffic.clone();
+        let background=background.clone();let confirmed=confirmed.clone();let confirms=confirms.clone();let service=service.clone();let replay=replay.clone();let traffic=challenge_traffic.clone();let sent=challenge_sent.clone();let late=late.clone();
         move |request:axum::extract::Request,next:axum::middleware::Next| {
-            let background=background.clone();let confirmed=confirmed.clone();let confirms=confirms.clone();let service=service.clone();let replay=replay.clone();let traffic=traffic.clone();
+            let background=background.clone();let confirmed=confirmed.clone();let confirms=confirms.clone();let service=service.clone();let replay=replay.clone();let traffic=traffic.clone();let sent=sent.clone();let late=late.clone();
             async move {
                 let subscription=request.uri().path()=="/v1/push/subscription";
                 let confirmation=request.uri().path()=="/v1/push/confirm";
                 if subscription {traffic.subscribe_seen.store(true,Ordering::SeqCst);}
-                if confirmation {traffic.confirm_seen.store(true,Ordering::SeqCst);}
+                if confirmation {traffic.confirm_seen.store(true,Ordering::SeqCst);late.store(sent.lock().unwrap().is_some_and(|at|at.elapsed()>=Duration::from_secs(2)),Ordering::SeqCst);}
                 if subscription && tokio::time::timeout(Duration::from_secs(8),background.acquire()).await.is_err() {
                     return StatusCode::GATEWAY_TIMEOUT.into_response();
                 }
@@ -645,7 +648,7 @@ async fn real_ntfy_android_encrypted_challenge() {
                     if let Ok(Some(encoded))=saved {if encoded.len()<=16384 {*replay.lock().unwrap()=Some(Zeroizing::new(encoded));}}
                 }
                 let response=next.run(request).await;
-                if subscription && response.status()==StatusCode::OK {traffic.subscribe_ok.store(true,Ordering::SeqCst);}
+                if subscription && response.status()==StatusCode::OK {traffic.subscribe_ok.store(true,Ordering::SeqCst);*sent.lock().unwrap()=Some(std::time::Instant::now());}
                 if confirmation && response.status()==StatusCode::OK {traffic.confirm_ok.store(true,Ordering::SeqCst);}
                 if confirmation && response.status()==StatusCode::OK {
                     confirms.fetch_add(1,Ordering::SeqCst);
@@ -766,6 +769,10 @@ async fn real_ntfy_android_encrypted_challenge() {
     assert!(
         matches!(service.db(|store|store.status()).await,Ok(status) if !status.enabled),
         "Owned destination disabled after event proof"
+    );
+    println!(
+        "lazysh real ntfy relay: confirmedAfterRedelivery={}",
+        late.load(Ordering::SeqCst)
     );
     println!("lazysh real ntfy relay: actualServerConfirmed=true oneConfirmation=true backgroundBeforeChallenge=true authenticatedRevocation=true boundEventAccepted=true eventReplayPublished=true eventDestinationDisabled=true");
 }
