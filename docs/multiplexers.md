@@ -291,7 +291,8 @@ never resent). `retired` and `uncertain` end the actor, so the caller must confi
 destination again and keeps its draft.
 
 Two more requests serve the quick-command output receipt of the Agent view
-(#4981; the app bridge and the viewer do not use them yet). `create` makes a tab
+(#4981; the quick command of an SSH session on the host's own Herdr uses them, and
+keeps the actor of the latest launch for **View output**). `create` makes a tab
 in a workspace without focusing it (`tab.create` with `focus:false`, absolute
 working directory, label up to 200 bytes) on the pinned server and answers `launch`
 with the workspace, tab, root pane and terminal ids taken from that exact reply, or

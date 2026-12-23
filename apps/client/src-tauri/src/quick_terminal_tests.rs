@@ -39,7 +39,7 @@ fn request(command: &str) -> RunRequest {
     }
 }
 fn run(host: &Host, remote: &mut Scripted, request: &RunRequest) -> Result<Outcome> {
-    execute(remote, host, request)
+    execute(remote, host, request, std::future::ready(None))
         .now_or_never()
         .expect("the scripted host completes synchronously")
 }
@@ -101,7 +101,7 @@ fn a_tmux_launch_produces_a_receipt_for_its_exact_root_pane() {
     let mut remote = Scripted::replying([(0, "$1|@4|%6|20|30|40\n")]);
     let outcome = run(&host, &mut remote, &request("make")).unwrap();
     assert_eq!(outcome.tab.as_deref(), Some("@4"));
-    let token = outcome.output_target.unwrap().token;
+    let token = outcome.output_target.unwrap().token().to_owned();
     assert!(remote.calls[0].iter().any(|word| word.contains(&token)));
 }
 
@@ -370,9 +370,13 @@ async fn real_tmux_output_stays_with_the_launched_pane_after_focus_changes() {
         directory: remote.0.path().to_str().unwrap().into(),
         ..request("printf 'owned quick output with shell name %s\\n' \"$0\"")
     };
-    let outcome = execute(&mut remote, &host, &launch).await.unwrap();
+    let outcome = execute(&mut remote, &host, &launch, std::future::ready(None))
+        .await
+        .unwrap();
     let tab = outcome.tab.unwrap();
-    let target = outcome.output_target.unwrap();
+    let Some(Launched::Tmux(target)) = outcome.output_target else {
+        panic!("a tmux launch keeps its pane")
+    };
 
     remote.tmux(&["select-window", "-t", &tab]);
     remote.tmux(&["select-window", "-t", "=work:foreign"]);
@@ -393,4 +397,84 @@ async fn real_tmux_output_stays_with_the_launched_pane_after_focus_changes() {
     assert!(original);
     remote.tmux(&["respawn-pane", "-k", "-t", &tab, "sleep 30"]);
     assert!(target.read(&mut remote).await.is_err());
+}
+
+/// A stand-in for the companion's pinned actor: ready, then one line per request.
+async fn pinned(answers: Vec<&'static str>) -> Option<Actor> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let (near, far) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(async move {
+        let (read, mut write) = tokio::io::split(far);
+        let mut requests = BufReader::new(read).lines();
+        write.write_all(b"{\"event\":\"ready\"}\n").await.unwrap();
+        for answer in answers {
+            requests.next_line().await.unwrap();
+            write
+                .write_all(format!("{answer}\n").as_bytes())
+                .await
+                .unwrap();
+        }
+        let _ = requests.next_line().await;
+    });
+    let lease = crate::app_lock::AccessState::disabled()
+        .lease(None)
+        .unwrap();
+    let (cancel, closed) = tokio::sync::watch::channel(false);
+    let actor = Actor::start(near, lease, closed).await.unwrap();
+    std::mem::forget(cancel);
+    Some(actor)
+}
+const LAUNCH: &str = r#"{"id":1,"outcome":"launch","launch":{"workspaceId":"w1","tabId":"w1:t2","paneId":"w1:p3","terminalId":"term"}}"#;
+
+#[tokio::test]
+async fn a_pinned_herdr_launch_runs_in_its_own_pane_and_reads_it_back_until_it_is_replaced() {
+    let host = Host::Herdr("main");
+    let mut remote = Scripted::replying([(0, "")]);
+    let actor = pinned(vec![
+        LAUNCH,
+        r#"{"id":2,"outcome":"output","output":{"text":"done\n","truncated":false,"revision":1}}"#,
+        r#"{"id":3,"outcome":"refused","reason":"occupant_changed"}"#,
+    ]);
+    let outcome = execute(&mut remote, &host, &request("make"), actor)
+        .await
+        .unwrap();
+    assert_eq!(outcome.tab.as_deref(), Some("w1:t2"));
+    assert_eq!(remote.calls.len(), 1, "no second tab is created");
+    assert_eq!(
+        words(&remote.calls[0])[3..],
+        ["pane", "run", "w1:p3", "make"]
+    );
+    let launched = outcome.output_target.unwrap();
+    let output = launched.read(&mut remote).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(output).unwrap(),
+        serde_json::json!({"text":"done\n","truncated":false})
+    );
+    assert!(launched.read(&mut remote).await.is_err());
+}
+
+#[tokio::test]
+async fn a_companion_without_tab_creation_leaves_the_launch_as_it_was_without_output() {
+    let host = Host::Herdr("main");
+    let reply = r#"{"result":{"tab":{"tab_id":"w1:t2"},"root_pane":{"pane_id":"w1:p3"}}}"#;
+    let mut remote = Scripted::replying([(0, reply), (0, "")]);
+    let actor = pinned(vec![r#"{"event":"retired","reason":"malformed_request"}"#]);
+    let outcome = execute(&mut remote, &host, &request("make"), actor)
+        .await
+        .unwrap();
+    assert_eq!(outcome.tab.as_deref(), Some("w1:t2"));
+    assert!(remote.calls[0].contains(&"create".into()));
+    assert!(outcome.output_target.is_none());
+}
+
+#[tokio::test]
+async fn an_unconfirmed_herdr_tab_is_never_created_a_second_time() {
+    let host = Host::Herdr("main");
+    let mut remote = Scripted::default();
+    let actor = pinned(vec![r#"{"id":1,"outcome":"uncertain"}"#]);
+    let error = execute(&mut remote, &host, &request("make"), actor)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), "herdr_pane_input_uncertain");
+    assert!(remote.calls.is_empty());
 }
