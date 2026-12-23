@@ -10,6 +10,39 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.59.0] - 2026-12-23
+
+### New
+
+- **settings:** set tmux and Herdr prefix keys in Preferences without a session ([#5206](https://github.com/mihazs/lazysh/pull/5206))
+- **agents:** sign in to a new Claude Code from the Agent view ([#5222](https://github.com/mihazs/lazysh/pull/5222))
+- **rmux:** show Jump To for a local rmux 0.11.0 session on Linux ([#5180](https://github.com/mihazs/lazysh/pull/5180))
+
+### Improved
+
+- **agents:** show the newest turn first when a long conversation is opened ([#5213](https://github.com/mihazs/lazysh/pull/5213))
+
+### Fixed
+
+- **agents:** let managed Herdr folder trust be answered from the Agent view ([#5218](https://github.com/mihazs/lazysh/pull/5218))
+- **terminal:** say how an SSH session ended instead of only "Session closed" ([#5217](https://github.com/mihazs/lazysh/pull/5217))
+- **zellij:** say when Zellij answered Jump To with an empty client list ([#5215](https://github.com/mihazs/lazysh/pull/5215))
+- **terminal:** keep the grid the size of its pane after a lost resize ([#5275](https://github.com/mihazs/lazysh/pull/5275))
+- **agents:** stop terminal mirroring from deleting the Agent view draft ([#5273](https://github.com/mihazs/lazysh/pull/5273))
+- **companion:** removing lazysh from a host leaves your Claude settings as they were ([#5224](https://github.com/mihazs/lazysh/pull/5224))
+- **agents:** say when Antigravity history cannot be reloaded ([#5214](https://github.com/mihazs/lazysh/pull/5214))
+- **agents:** keep a long Antigravity message instead of ending the conversation and losing it ([#5227](https://github.com/mihazs/lazysh/pull/5227))
+- **agents:** say a question was declined or timed out instead of showing the agent's internal note ([#5220](https://github.com/mihazs/lazysh/pull/5220))
+- **accessibility:** notice a screen reader turned on while a terminal session is open ([#5201](https://github.com/mihazs/lazysh/pull/5201))
+- **onboarding:** stop the gesture tour from pointing to a bottom bar that is no longer drawn ([#5203](https://github.com/mihazs/lazysh/pull/5203))
+- **terminal:** follow a Herdr pane switch made in lazysh in the composer at once ([#5212](https://github.com/mihazs/lazysh/pull/5212))
+- **terminal:** redraw the native terminal at its new size as soon as it is resized ([#5275](https://github.com/mihazs/lazysh/pull/5275))
+- **agents:** say what a new agent on tmux 3.4 takes as its first prompt ([#5228](https://github.com/mihazs/lazysh/pull/5228))
+- **chat:** stop asking for a terminal answer once a question's answer is recorded ([#5225](https://github.com/mihazs/lazysh/pull/5225))
+- **notifications:** stop pane text from raising a false "multiplexer stopped" alert ([#5211](https://github.com/mihazs/lazysh/pull/5211))
+- **notifications:** open the right pane when another connected host has no companion ([#5208](https://github.com/mihazs/lazysh/pull/5208))
+- **agents:** answer Codex's "Hooks need review" dialog from the Agent view ([#5221](https://github.com/mihazs/lazysh/pull/5221))
+
 ## [2.58.0] - 2026-12-23
 
 ### New

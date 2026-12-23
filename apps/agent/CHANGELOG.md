@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.59.0
+
+### Patch Changes
+
+- fix(companion): removing lazysh from a host leaves your Claude settings as they were ([#5224](https://github.com/mihazs/lazysh/pull/5224))
+
+  <details><summary>Details</summary>
+
+  Removing the lifecycle hooks no longer leaves an empty `hooks` object in a Claude Code `settings.json` that had none before. Hooks installed by an earlier version keep the previous behavior.
+
+  </details>
+
 ## 2.58.0
 
 No changes in this release.

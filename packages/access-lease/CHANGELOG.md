@@ -1,5 +1,9 @@
 # @lazysh/access-lease
 
+## 2.59.0
+
+No changes in this release.
+
 ## 2.58.0
 
 No changes in this release.

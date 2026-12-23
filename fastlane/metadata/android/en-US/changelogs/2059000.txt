@@ -1,0 +1,8 @@
+- set tmux and Herdr prefix keys in Preferences without a session
+- sign in to a new Claude Code from the Agent view
+- let managed Herdr folder trust be answered from the Agent view
+- say how an SSH session ended instead of only "Session closed"
+- say when Zellij answered Jump To with an empty client list
+- keep the grid the size of its pane after a lost resize
+- stop terminal mirroring from deleting the Agent view draft
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.59.0
