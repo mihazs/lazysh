@@ -78,6 +78,8 @@ session switch continues to show the conversation in its own terminal pane.
 Codex questions appear in the conversation. Pick an answer, or enter text when
 Codex allows it. If there are several questions, review each one before submitting
 all the answers. The message draft remains available after the question closes.
+**Stop** interrupts the running reply, including one waiting on a question; the
+conversation stays open for the next message.
 Use **Load earlier messages** to expand the transcript.
 
 ## Input box mirroring

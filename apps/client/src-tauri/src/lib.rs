@@ -432,6 +432,7 @@ pub fn run() {
                 codex_native::codex_native_send,
                 codex_native::codex_native_next,
                 codex_native::codex_native_answer,
+                codex_native::codex_native_stop,
                 codex_native::codex_native_close,
                 transcript_watch::agent_watch_start,
                 transcript_watch::agent_watch_stop,

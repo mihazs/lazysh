@@ -126,6 +126,22 @@ it('cancels Codex startup when the user leaves during the handshake',async()=>{
 });
 
 
+it('stops the running reply, also while a question is open, and allows the next message',async()=>{
+  const fixture=harness();
+  const editor=await fixture.start();
+  expect(screen.queryByRole('button',{name:'Stop'})).toBeNull();
+  fireEvent.change(editor,{target:{value:'Plan it'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));});
+  await act(async()=>fixture.push({type:'question',token:'request-a',questions:[question]}));
+  fireEvent.click(screen.getByRole('button',{name:'Stop'}));
+  expect(fixture.invoke).toHaveBeenCalledWith('codex_native_stop',{hostSession,id:sessionId});
+  await act(async()=>fixture.push({type:'finished'}));
+  expect(screen.queryByRole('heading',{name:'Confirm'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Stop'})).toBeNull();
+  fireEvent.change(editor,{target:{value:'Try again'}});
+  expect(screen.getByRole('button',{name:'Send to the agent'})).toHaveProperty('disabled',false);
+});
+
 it('loads earlier messages without dropping them from a long conversation',async()=>{
   const fixture=harness();
   const editor=await fixture.start();

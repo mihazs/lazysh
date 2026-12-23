@@ -119,7 +119,7 @@
     "allow-voice-cloud-cancel",
     "allow-herdr-tree",
     "allow-agent-herdr-conversation",
-    "allow-codex-native-open", "allow-codex-native-start", "allow-codex-native-send", "allow-codex-native-next", "allow-codex-native-answer", "allow-codex-native-close",
+    "allow-codex-native-open", "allow-codex-native-start", "allow-codex-native-send", "allow-codex-native-next", "allow-codex-native-answer", "allow-codex-native-stop", "allow-codex-native-close",
     "allow-acp-open", "allow-acp-prompt", "allow-acp-resume", "allow-acp-cancel", "allow-acp-next", "allow-acp-decide", "allow-acp-answer-form", "allow-acp-close",
     "allow-agent-watch-start",
     "allow-agent-watch-stop",
