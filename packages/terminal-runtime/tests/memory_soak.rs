@@ -73,8 +73,11 @@ fn five_and_ten_full_sessions_stay_in_budget_and_churn_does_not_grow_the_process
     report(format_args!(
         "churn: round 5 {warm} KiB, round 30 {last} KiB, all rounds {round_rss:?}"
     ));
+    // The iOS simulator's allocator took 1,040 KiB more in one run, once, up to the plateau another
+    // run held from round 1; a session kept alive costs hundreds of KiB, 25 rounds of 10 tens of MiB.
+    let slack = if cfg!(target_os = "ios") { 2048 } else { 1024 };
     assert!(
-        last <= warm + 1024,
+        last <= warm + slack,
         "open/close churn grew the process from {warm} to {last} KiB"
     );
 }
