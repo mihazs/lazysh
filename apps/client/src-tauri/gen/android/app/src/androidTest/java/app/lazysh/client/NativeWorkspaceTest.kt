@@ -3621,6 +3621,9 @@ class NativeWorkspaceTest {
         }
         var capture = 0
         fun screenshot(name: String) {
+            // The banner stays until dismissed: a refused terminal write (#661) from any earlier step is still shown here.
+            assertEquals("Navigation must not raise an app error before $name", "\"\"",
+                evaluate(scenario, "document.querySelector('.global-error[role=alert] span')?.textContent?.slice(0,160) ?? ''"))
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val directory = java.io.File(requireNotNull(instrumentation.targetContext.getExternalFilesDir(null)), "herdr-navigation")
             require(directory.mkdirs() || directory.isDirectory)
