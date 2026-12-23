@@ -1662,11 +1662,12 @@ jobs:
           cargo test --locked -p lazysh-account-usage --all-features --test cline_store_read "$case_name" -- --ignored --exact --nocapture
       - run: bun run build:native
       - run: bunx moon run credential-vault:test-rust
-      - name: Exercise the actual Windows Credential Manager round trip and chunked deletion
-        if: runner.os == 'Windows'
+      - name: Exercise the actual macOS Keychain or Windows Credential Manager round trip and chunked deletion
         shell: bash
         run: |
-          for case_name in tests::os_vault_roundtrip chunked::tests::windows_credential_manager_deletion_leaves_no_chunks; do
+          cases=(tests::os_vault_roundtrip)
+          if [[ "$RUNNER_OS" == Windows ]]; then cases+=(chunked::tests::windows_credential_manager_deletion_leaves_no_chunks); fi
+          for case_name in "${cases[@]}"; do
             cargo test --locked -p tauri-plugin-lazysh-vault --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
             cargo test --locked -p tauri-plugin-lazysh-vault --lib "$case_name" -- --ignored --exact
           done
