@@ -1003,9 +1003,9 @@ ships no user-facing UI. It is in the repository as `apps/agent/src/host_browser
 
 ## Open questions
 
-- Whether Google Chrome 144 or newer behaves like the Chromium 157 that was measured, including its refusal of the
-  debug flag on the default profile ([#1697](https://github.com/mihazs/lazysh/issues/1697) records what was not
-  tried).
+- How the approval dialog behaves for a person at a real desktop with the browser minimized, covered or locked.
+  Google Chrome stable 159 matched Chromium 157 and refused the debug flag on its default profile, on a virtual
+  display ([measured](reference/host-browser-feasibility.md#google-chrome-stable-159)).
 - Whether a hosted-runner headed run (Xvfb) is worth adding once the relay exists.
 - Whether Safari's remote automation has a place on macOS hosts. It is not investigated.
 
