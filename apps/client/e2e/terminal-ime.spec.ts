@@ -95,6 +95,19 @@ test('a terminal query burst keeps the exact protocol replies and the next typed
   expect(result.writes).toBeLessThanOrEqual(32);
 });
 
+// Stock Herdr asks for both default colors and all 256 palette entries on attach and on every resize (#661).
+test('a Herdr host color query burst and the next typed byte stay within the native queue',async({page})=>{
+  const result=await page.evaluate(async()=>{
+    const {adapter,writes}=window.ownedIme;
+    const palette=Array.from({length:256},(_,index)=>`\x1b]4;${index};?\x1b\\`).join('');
+    await adapter.write(new TextEncoder().encode(`\x1b]10;?\x1b\\\x1b]11;?\x1b\\${palette}`),()=>adapter.sendInput('s','keyboard'));
+    return {bytes:writes.join(''),writes:writes.length};
+  });
+  expect(result.bytes.split(';rgb:')).toHaveLength(258+1);
+  expect(result.bytes.endsWith('\x1b\\s')).toBe(true);
+  expect(result.writes).toBeLessThanOrEqual(32);
+});
+
 test('batched terminal replies stay within the native plain-input limit',async({page})=>{
   const result=await page.evaluate(async()=>{
     const {adapter,writes}=window.ownedIme,encoder=new TextEncoder();
