@@ -68,6 +68,20 @@ object TerminalKeys {
         KeyEvent.KEYCODE_NUMPAD_EQUALS to "NumpadEqual",
     )
 
+    /** What a keypad key does with NumLock off, where Android produces no character for it; 5 has no navigation name. */
+    private val keypadNavigation = mapOf(
+        KeyEvent.KEYCODE_NUMPAD_0 to "Insert",
+        KeyEvent.KEYCODE_NUMPAD_1 to "End",
+        KeyEvent.KEYCODE_NUMPAD_2 to "ArrowDown",
+        KeyEvent.KEYCODE_NUMPAD_3 to "PageDown",
+        KeyEvent.KEYCODE_NUMPAD_4 to "ArrowLeft",
+        KeyEvent.KEYCODE_NUMPAD_6 to "ArrowRight",
+        KeyEvent.KEYCODE_NUMPAD_7 to "Home",
+        KeyEvent.KEYCODE_NUMPAD_8 to "ArrowUp",
+        KeyEvent.KEYCODE_NUMPAD_9 to "PageUp",
+        KeyEvent.KEYCODE_NUMPAD_DOT to "Delete",
+    )
+
     /** The DOM `code` of a key code, or null for a key that is not the terminal's (Back, Home, volume, media, power). */
     fun code(keyCode: Int): String? = when (keyCode) {
         in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> "Key" + ('A' + (keyCode - KeyEvent.KEYCODE_A))
@@ -98,7 +112,7 @@ object TerminalKeys {
             ?: if (keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12) code
             else if (text and DEAD != 0) "Dead"
             else if (text > 0) String(Character.toChars(text))
-            else "Unidentified"
+            else keypadNavigation[keyCode] ?: "Unidentified"
         return TerminalKey(
             code = code,
             key = name,

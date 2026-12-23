@@ -102,4 +102,13 @@ class TerminalKeysTest {
         assertEquals("Unidentified", key(KeyEvent.KEYCODE_COMMA, unicode = 0)?.key)
         assertNotNull(key(KeyEvent.KEYCODE_COMMA, unicode = ','.code))
     }
+
+    @Test fun theKeypadWithoutNumLockNavigates() {
+        // NumLock off: the key produces no character, and the DOM key is the navigation name on the same physical code.
+        // Keypad 0 to 9 in order, then the decimal point; 5 has no navigation name.
+        val names = "Insert End ArrowDown PageDown ArrowLeft Unidentified ArrowRight Home ArrowUp PageUp".split(" ")
+        assertEquals(names, (0..9).map { key(KeyEvent.KEYCODE_NUMPAD_0 + it)?.key })
+        assertEquals(TerminalKey("NumpadDecimal", "Delete"), key(KeyEvent.KEYCODE_NUMPAD_DOT))
+        assertEquals(TerminalKey("Numpad8", "8"), key(KeyEvent.KEYCODE_NUMPAD_8, KeyEvent.META_NUM_LOCK_ON, '8'.code))
+    }
 }
