@@ -342,8 +342,8 @@ pub(super) fn resolve_owner(
 const HOLD_RECHECK: i64 = 20;
 /// The longest a `done` push is held: a monitor or a dev server can run for days, and the person is told then.
 const HOLD_LIMIT: i64 = 3600;
-/// Whether the `done` push `id` is not true yet: Claude Code's own records say its session still runs background work
-/// (or a turn no hook reported) as of the turn the push reports. A push with no such evidence is sent.
+/// Whether the `done` push `id` is not true yet: the agent's own records say its session still runs background work
+/// (or, for Claude Code, a turn no hook reported) as of the turn the push reports. A push with no such evidence is sent.
 fn held(
     connection: &Connection,
     id: &str,
@@ -363,21 +363,27 @@ fn held(
         .optional()?;
     Ok(owner.is_some_and(|(agent, session)| holds(&agent, &session, created, now)))
 }
-/// `claim` as the sender runs it: Claude Code's records decide which `done` pushes wait.
+/// `claim` as the sender runs it: each agent's own records decide which `done` pushes wait.
 pub(super) fn claim(connection: &mut Connection, revision: i64, now: i64) -> Result<Option<Job>> {
+    let processes = crate::session_processes(connection)?;
     claim_with(
         connection,
         revision,
         now,
         &|agent, session, created, now| {
             let at = |seconds| chrono::DateTime::from_timestamp(seconds, 0);
-            agent == "Claude Code"
-                && crate::rejected_dialog::claude_config_dir()
+            let Some(now) = at(now) else { return false };
+            if agent == "Claude Code" {
+                return crate::rejected_dialog::claude_config_dir()
                     .zip(at(created))
-                    .zip(at(now))
-                    .is_some_and(|((root, created), now)| {
+                    .is_some_and(|(root, created)| {
                         crate::background::holds_done(&root, session, created, now)
-                    })
+                    });
+            }
+            processes
+                .iter()
+                .find(|claim| claim.agent == agent && claim.session_id == session)
+                .is_some_and(|claim| crate::vendor_background::holds_done(claim, now))
         },
     )
 }

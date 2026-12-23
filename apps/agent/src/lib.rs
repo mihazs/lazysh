@@ -1367,21 +1367,7 @@ impl Store {
     }
     /// Every session's recorded process claim, unverified. Use `correlate::correlate` to keep only those still live.
     pub fn session_processes(&self) -> Result<Vec<correlate::SessionProcess>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT agent,session_id,pid,start_time,uid FROM session_process ORDER BY agent,session_id")?;
-        let rows = statement.query_map([], |row| {
-            Ok(correlate::SessionProcess {
-                agent: row.get(0)?,
-                session_id: row.get(1)?,
-                process: live_agents::ProcessIdentity {
-                    pid: row.get(2)?,
-                    start_time: row.get::<_, i64>(3)? as u64,
-                    uid: row.get(4)?,
-                },
-            })
-        })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        session_processes(&self.connection)
     }
     pub fn snapshot(&mut self, limit: u8, now: DateTime<Utc>) -> Result<Snapshot> {
         if !(1..=100).contains(&limit) {
@@ -1484,6 +1470,24 @@ pub fn claude_config() -> Value {
 #[cfg(all(test, unix))]
 #[path = "../tests/support/permissions.rs"]
 mod test_permissions;
+fn session_processes(connection: &Connection) -> Result<Vec<correlate::SessionProcess>> {
+    let mut statement = connection.prepare(
+        "SELECT agent,session_id,pid,start_time,uid FROM session_process ORDER BY agent,session_id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(correlate::SessionProcess {
+            agent: row.get(0)?,
+            session_id: row.get(1)?,
+            process: live_agents::ProcessIdentity {
+                pid: row.get(2)?,
+                start_time: row.get::<_, i64>(3)? as u64,
+                uid: row.get(4)?,
+            },
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
