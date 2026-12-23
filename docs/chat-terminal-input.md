@@ -361,10 +361,27 @@ unit and owned OpenSSH plus stock Herdr tests. The owned API 36 x86_64 Android
 instrumentation case `ownedStockHerdrChatThroughRealUi` passed on 2026-12-10 with stock
 Herdr 0.9.5: it opens the transcript, explicitly reviews and confirms the named pane,
 checks the exact prompt and Escape at its receiver, leaves the other two receivers empty,
-and detaches the owned display before ending the parent session. Hosted main, foreign
-display focus and replaced-server retirement acceptance remain tracked in
-[#1769](https://github.com/mihazs/lazysh/issues/1769); none of this establishes an
-original-process identity that stock Herdr cannot offer.
+and detaches the owned display before ending the parent session. None of this
+establishes an original-process identity that stock Herdr cannot offer.
+
+Hosted evidence comes from [main run 51203337290](https://github.com/mihazs/lazysh/actions/runs/51203337290)
+(`fa49c0f99`, stock Herdr 0.9.5). Both packaged cases send under a foreign display
+focus, replace the server behind the confirmed pane ID, and require a retired
+confirmation, a kept draft and no new bytes at either server:
+
+- Linux desktop: the `native-linux`
+  [job](https://github.com/mihazs/lazysh/actions/runs/51203337290/job/158173805340) passed.
+- Android: `ownedStockHerdrChatThroughRealUi` passed inside the
+  [`native-android-herdr-navigation` job](https://github.com/mihazs/lazysh/actions/runs/51203337290/job/158173805331).
+  The job itself failed in its separate two-display navigation case
+  ([#5199](https://github.com/mihazs/lazysh/issues/5199)), so the xterm.js zero-input
+  navigation owner is not passing there. The guarded input owners
+  ([job](https://github.com/mihazs/lazysh/actions/runs/51203337290/job/158173805474)) and
+  the native-engine navigation owner
+  ([job](https://github.com/mihazs/lazysh/actions/runs/51203337290/job/158173805453)) passed.
+
+Not covered: macOS and Windows hosts (the companion command needs Linux 6.5 or newer),
+the macOS, Windows and iOS apps, and physical Android devices.
 
 ## Plain session PTY proof
 
@@ -447,10 +464,11 @@ are qualified.
 
 ### Stock Herdr Android CI owner
 
-`bun run test:android-herdr-navigation` builds the emulator APK and selects only
-`ownedSharedHerdrNavigationThroughRealUi` through the existing owned SSH fixture.
-The client task sets its own opt-in; it does not run guarded SSH/Mosh owners against
-stock. The selected native case must produce one fresh, bounded JUnit report with
+`bun run test:android-herdr-navigation` builds the emulator APK and runs
+`ownedSharedHerdrNavigationThroughRealUi`, `ownedStockHerdrChatThroughRealUi` and the
+force-stop restore pair through the existing owned SSH fixture. The client task sets
+its own opt-in; it does not run guarded SSH/Mosh owners against stock. Each selected
+native case must produce one fresh, bounded JUnit report with
 its exact class/method and no failure, error or skip. Existing receiver identity,
 zero-input monitoring and native/host cleanup remain required.
 
