@@ -352,16 +352,27 @@ fn seen_valid(seen: &[String]) -> bool {
         && seen.last().is_some_and(|row| !row.trim().is_empty())
 }
 
+/// The panel's title row: its version, or the copy result Codex shows in its place (alone on the row at a narrow width).
+fn status_title(row: &str) -> bool {
+    const COPIED: &str = "Sent Whole status · try pasting";
+    let Some(row) = row.strip_prefix("  ") else {
+        return false;
+    };
+    if row == COPIED {
+        return true;
+    }
+    let Some(result) = row.strip_prefix(">_ Session status ").map(str::trim) else {
+        return false;
+    };
+    result == COPIED
+        || result.strip_prefix('v').is_some_and(|version| {
+            version.split('.').count() == 3
+                && version.split('.').all(|part| part.parse::<u16>().is_ok())
+        })
+}
+
 fn status_tab_move(seen: &[String], rows: i8) -> bool {
-    let Some(version) = seen[0].strip_prefix("  >_ Session status ").map(str::trim) else {
-        return false;
-    };
-    let Some(version) = version.strip_prefix('v') else {
-        return false;
-    };
-    if version.split('.').count() != 3
-        || version.split('.').any(|part| part.parse::<u16>().is_err())
-    {
+    if !status_title(&seen[0]) {
         return false;
     }
     let Some(tabs) = seen.iter().skip(1).find(|row| !row.is_empty()) else {
@@ -1321,6 +1332,22 @@ mod tests {
         }
         assert!(!pick(status.clone(), 1, true, false).valid());
         assert!(!pick(status.clone(), 1, false, true).valid());
+        for title in [
+            "  >_ Session status          Sent Whole status · try pasting",
+            "  Sent Whole status · try pasting",
+        ] {
+            let mut copied = status.clone();
+            copied[0] = title.into();
+            assert!(pick(copied, 1, false, false).valid(), "{title}");
+        }
+        for title in [
+            "  Sent session id · try pasting",
+            "Sent Whole status · try pasting",
+        ] {
+            let mut other = status.clone();
+            other[0] = title.into();
+            assert!(!pick(other, 1, false, false).valid(), "{title}");
+        }
         let screen = status.join("\n");
         assert!(dialog_at_end(&screen, &status));
         assert!(!dialog_at_end(&format!("{screen}\n› Next prompt"), &status));
