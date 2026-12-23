@@ -235,6 +235,27 @@ class NativeTerminalSessionTest {
     }
 
 
+    /**
+     * A hardware chord at the focused native editor reaches the app as it does from xterm.js (#1328): the page never sees the key itself,
+     * so what the bridge hands over has to be raised there. Ctrl+Shift+W opens Workspaces and a second press returns.
+     */
+    private fun NativeSessionDriver.hardwareShortcuts(id: String) {
+        typeIntoTheSurface("")
+        val ctrlShift = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        fun chord() {
+            PageDriver.invoke("native_terminal_surface_focus", "{session:${quoted(id)},focused:true}")
+            val now = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                instrumentation.sendKeySync(KeyEvent(now, now, action, KeyEvent.KEYCODE_W, 0, ctrlShift))
+            }
+        }
+        chord()
+        until("Workspaces to open from a hardware chord on the native terminal", 30, "Boolean(document.querySelector('.sidebar.sidebar-open[data-navigation=workspaces]'))")
+        chord()
+        until("the terminal to return on a second press", 30, "!document.querySelector('.sidebar.sidebar-open')")
+        evidence.put("hardwareShortcutFromNativeTerminal", true)
+    }
+
     private fun NativeSessionDriver.armModifier(label: String) {
         click("button", label)
         PageDriver.poll("the $label toolbar modifier to arm", 15) {
@@ -1507,6 +1528,9 @@ class NativeTerminalSessionTest {
             unicodeInTheirCells(id)
             // The pane follows a rotation, the keyboard and a recreated Activity (#2502).
             val fresh = followsTheDevice(id)
+
+            // After the layout checks: a visited destination stays docked beside the terminal once the device is wide.
+            hardwareShortcuts(fresh)
 
             // A multiplexer in the reconnected session, drawn by the core on its new surface.
             hostTmux(fresh)

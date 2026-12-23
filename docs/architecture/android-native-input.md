@@ -21,6 +21,8 @@ Editor setup follows the page's terminal editor: plain multi-line text without a
 
 ## What reaches the core
 
+The page never sees a hardware key itself, so `nativeSurfaceInput.ts` raises each press as a DOM `keydown` before the core gets it, in the order xterm.js' editor gives it: the app's captured shortcuts (Ctrl/Cmd+Shift chords), the pane's key interceptor (Ctrl+Shift+F search, the toolbar's armed modifiers on a hardware key), then the host's keys (Shift+PageUp and Shift+PageDown scroll, Ctrl+Insert and Meta chords are not the program's). Only the chords xterm.js lets through (Meta chords, and Ctrl+1, 2 and 9) bubble on to the session shortcuts, so the shell keeps Ctrl+K, O, N and W. A press taken this way sends no release.
+
 The surface input relay delivers native keyboard events to the adapter in order. The core encodes hardware events using `KeyInput::from_dom` and handles committed text through `CoreInput::Text`. Android key codes provide the physical key names and the active layout provides the text. The native editor requests the IME after Android processes the touch and cancels pending focus on handoff or detach.
 
 ## Tests and what they establish
@@ -35,6 +37,8 @@ The surface input relay delivers native keyboard events to the adapter in order.
 Run on Waydroid (Android 13, API 33, x86_64, host AMD GPU): `NativeTerminalInputTest` `OK (8 tests)`.
 
 The owned API 36 emulator passed `NativeTerminalSessionTest` with SwiftShader enabled. The report includes `keyboardOpenedOnTap`, `keyboardEditorServed`, `keyboardHandedBackAndForth`, and `toolbarKeysThroughCatV`. [Emulator result](https://github.com/mihazs/lazysh/pull/2495#issuecomment-7135985972)
+
+The same case's `hardwareShortcuts` step sends Ctrl+Shift+W as Android key events to the focused native editor and expects Workspaces to open and close (`hardwareShortcutFromNativeTerminal`). On a private API 36 AOSP x86_64 emulator it passed, and it timed out with the previous page sources.
 
 ## Remaining verification
 
