@@ -1491,3 +1491,96 @@ async fn a_client_reported_multiplexer_failure_is_delivered_once_over_tls_withou
     drop(bodies);
     shutdown_delivery(shutdown, worker).await;
 }
+
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "support/reporting_agent.rs"]
+mod reporting_agent;
+
+/// A Codex session whose turn ended with a sub-agent open: its `codex` process, reported over the fixture's state.
+#[cfg(target_os = "linux")]
+fn codex_done_with_open_sub_agent(
+    fixture: &Fixture,
+    home: &std::path::Path,
+    session: &str,
+) -> (std::process::Child, PathBuf) {
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let day = home.join("sessions/2026/12/18");
+    std::fs::create_dir_all(&day).unwrap();
+    let rollout = day.join(format!("rollout-2026-12-18T00-00-00-{session}.jsonl"));
+    let records = include_str!("fixtures/codex-open-subagent.jsonl")
+        .replace("{FINISHED_LAUNCH}", &now)
+        .replace("{FINISHED_END}", &now)
+        .replace("{OPEN_LAUNCH}", &now);
+    std::fs::write(&rollout, records).unwrap();
+    let directory = home.join(session);
+    std::fs::create_dir(&directory).unwrap();
+    let stop = json!({"hook_event_name":"Stop","session_id":session,"cwd":"/work/project"});
+    let agent = reporting_agent::spawn_with(
+        &directory,
+        &fixture.state,
+        "codex",
+        "codex",
+        &stop.to_string(),
+        &[
+            ("CODEX_HOME", home.to_str().unwrap()),
+            ("LAZYSH_RELAY_AUTOSTART", "0"),
+        ],
+    );
+    (agent, rollout)
+}
+
+/// One `relay flush` by a sender that reads `home`, after making every held push due again.
+#[cfg(target_os = "linux")]
+async fn flush_due(fixture: &Fixture, home: &std::path::Path) -> Value {
+    rusqlite::Connection::open(fixture.state.join("events.sqlite3"))
+        .unwrap()
+        .execute("UPDATE relay_outbox SET next_attempt=0", [])
+        .unwrap();
+    let mut command = fixture.command(&["relay", "flush"]);
+    command.env("CODEX_HOME", home);
+    child_report(command.spawn().unwrap(), 8).await
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_done_push_of_a_vendor_session_waits_for_its_open_sub_agent() {
+    let fixture = Fixture::new().await;
+    fixture.remote_enable().await;
+    fixture.configure("0").await;
+    let home = tempfile::tempdir().unwrap();
+    let end = |mut agent: std::process::Child| {
+        agent.kill().unwrap();
+        agent.wait().unwrap();
+    };
+
+    let (agent, rollout) = codex_done_with_open_sub_agent(
+        &fixture,
+        home.path(),
+        "11111111-1111-4111-8111-111111111111",
+    );
+    assert_eq!(flush_due(&fixture, home.path()).await["relayRecorded"], 0);
+    assert_eq!(fixture.status().await["pending"], 1);
+    // The sub-agent finished.
+    let records = std::fs::read_to_string(&rollout).unwrap();
+    let finished: Vec<&str> = records
+        .lines()
+        .filter(|line| !line.contains("call_spawn2"))
+        .collect();
+    std::fs::write(&rollout, finished.join("\n")).unwrap();
+    assert_eq!(flush_due(&fixture, home.path()).await["relayRecorded"], 1);
+    end(agent);
+
+    // Work still recorded as open, but the process that would finish it is gone.
+    let (agent, _) = codex_done_with_open_sub_agent(&fixture, home.path(), "dead-session");
+    end(agent);
+    assert_eq!(flush_due(&fixture, home.path()).await["relayRecorded"], 1);
+
+    // A record that cannot be read proves nothing.
+    let (agent, rollout) =
+        codex_done_with_open_sub_agent(&fixture, home.path(), "unreadable-session");
+    std::fs::remove_file(rollout).unwrap();
+    assert_eq!(flush_due(&fixture, home.path()).await["relayRecorded"], 1);
+    end(agent);
+    assert_eq!(fixture.status().await["pending"], 0);
+}
