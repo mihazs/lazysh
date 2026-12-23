@@ -4169,12 +4169,15 @@ class NativeWorkspaceTest {
             fun tapObserved(selector: String, ready: String, panel: String, stage: String, condition: String) {
                 val controlTap = "window.ownedAgentControlTap"
                 evaluate(scenario, """
-                    (()=>{const controller=new AbortController(),events=[];
+                    (()=>{const controller=new AbortController(),events=[],tops=[];let miss=null;
                       const button=()=>document.querySelector(${JSONObject.quote("$view $selector")});
-                      for (const type of ['pointerdown','pointerup','pointercancel','click']) {
+                      for (const type of ['pointerdown','pointerup','pointercancel','mousedown','mouseup','click']) {
                         document.addEventListener(type,event=>{
                           if(events.length>=8)return;
                           const current=button();
+                          tops.push(current?Math.round(current.getBoundingClientRect().top):null);
+                          if(type==='click'&&!event.composedPath().includes(current))
+                            miss=(event.target.tagName+'.'+(event.target.getAttribute('class')??'')).slice(0,60);
                           events.push({type,trusted:event.isTrusted,target:event.composedPath().includes(current),
                             enabled:!!current&&!current.disabled});
                         },{capture:true,signal:controller.signal});
@@ -4182,7 +4185,8 @@ class NativeWorkspaceTest {
                       const panel=()=>document.querySelector(${JSONObject.quote("$view $panel")});
                       $controlTap={read:()=>{
                           const current=button(),surface=panel();
-                          return {events,present:!!current,enabled:!!current&&!current.disabled,
+                          // Where a missed click landed and whether the button moved lead: the CI log keeps only the start of the message.
+                          return {miss,tops,events,present:!!current,enabled:!!current&&!current.disabled,
                             mounted:!!surface,transcript:!!surface?.querySelector('.agent-turn'),
                             alert:!!surface?.querySelector('[role=alert],.chat-error')};
                         },stop:()=>controller.abort()};
