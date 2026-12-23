@@ -1709,6 +1709,12 @@ jobs:
       - name: Exercise Windows SID and DACL admission on real files, grants and junctions
         if: runner.os == 'Windows'
         run: "cargo test --locked -p lazysh-common --lib windows_acl::"
+      - name: Exercise the tmux server identity against real macOS processes and sockets
+        if: runner.os == 'macOS'
+        run: |
+          # A renamed module must not turn this step into a zero-test pass.
+          cargo test --locked -p lazysh-common --lib tmux_server_instance:: -- --list | grep -c ': test$' | grep -Fx 2
+          cargo test --locked -p lazysh-common --lib tmux_server_instance::
       - name: Exercise native companion WAL admission and recovery
         run: bun run test:storage
       - name: Exercise managed hook setup against native macOS ACLs, links and replacement races

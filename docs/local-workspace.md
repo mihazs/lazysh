@@ -183,8 +183,8 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Agent hooks install | yes | templates only until #490 | yes | #1132 |
 | Inbox and OS notifications | yes | yes | yes | #1132 |
 | Apple status | n/a: macOS hosts only (works on a macOS local target) | n/a | n/a | #1132 |
-| Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules) | yes (guarded Herdr; others Stage in terminal) | yes | #1133 |
-| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | not yet: the plan is POSIX, a Windows `.exe` and `.cmd` launch is open in #1133 | not yet (refused with a message) | #1133 |
+| Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules; a macOS local target matches tmux reports the same way) | yes (guarded Herdr; others Stage in terminal) | yes, except that tmux reports are not matched yet ([#1746](https://github.com/mihazs/lazysh/issues/1746)) | #1133 |
+| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim gets no user arguments) | not yet (refused with a message; [#1746](https://github.com/mihazs/lazysh/issues/1746)) | #1133 |
 | Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | yes (`/tmp` in the distro) | #1134 |
 | Copy to host clipboard | n/a: the host is this device; uses the device clipboard | n/a, same | n/a, same | #1134 |
 | Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (WSL forwards localhost) | #1134 |
