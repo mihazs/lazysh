@@ -3,8 +3,8 @@
 Status: specification. Tracked by the epic [#1129](https://github.com/mihazs/lazysh/issues/1129) and its slice issues on the
 [GitHub Project](https://github.com/users/mihazs/projects/2). Nothing here is released
 until the slice that implements it ships. Today's behaviour is described in
-[Local desktop terminals](local-terminal.md), including the native multiplexer commands
-that already accept local session ids ahead of their interface.
+[Local desktop terminals](local-terminal.md), and what is verified or still missing in the
+[Local sessions parity table](reference/parity-matrix.md#local-sessions).
 
 lazysh on the desktop (Linux and Windows; macOS follows Linux unless noted) must be
 the single place to run and supervise coding agents, on remote hosts **and** on the
@@ -179,16 +179,16 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | tmux discovery, attach, Jump To, navigation, create | yes | n/a: no native tmux; offered through a WSL target | yes (WSL target: discovery, attach and create inside the distribution; no Jump To yet, #1746) | #1131 |
 | Herdr tree, navigation, workspaces, guarded input | yes | yes, Herdr ≥ 0.8.2 native (named pipe); the companion's `herdr-focus-pane` focuses a pane through that pipe | yes | #1131 |
 | Zellij discovery, attach, actions | yes | yes, Zellij ≥ 0.44 native | yes | #1131 |
-| Companion: Agents board, approvals, settings, transcripts, Chat, usage reports | yes | yes (`windows-agent-x64`); managed hook writes depend on [#490](https://github.com/mihazs/lazysh/issues/490), until then Herdr agent detection supplies state | yes (Linux companion) | #1132 |
-| Agent hooks install | yes | templates only until #490 | yes | #1132 |
+| Companion: Agents board, approvals, settings, transcripts, Chat, usage reports | yes | yes (`windows-agent-x64`); agents without managed Windows hooks rely on Herdr agent detection | yes (Linux companion) | #1132 |
+| Agent hooks install | yes | per agent; Codex templates only | yes | #1132 |
 | Inbox and OS notifications | yes | yes | yes | #1132 |
 | Apple status | n/a: macOS hosts only (works on a macOS local target) | n/a | n/a | #1132 |
 | Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules) | yes (guarded Herdr; others Stage in terminal) | yes | #1133 |
-| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | not yet: the plan is POSIX, a Windows `.exe` and `.cmd` launch is open in #1133 | not yet (refused with a message) | #1133 |
-| Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | yes (`/tmp` in the distro) | #1134 |
+| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (new terminal, `.exe` and `.cmd` shim) | not yet (refused with a message) | #1133 |
+| Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | not yet (#5322) | #1134 |
 | Copy to host clipboard | n/a: the host is this device; uses the device clipboard | n/a, same | n/a, same | #1134 |
-| Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (WSL forwards localhost) | #1134 |
-| Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | yes for Android | #1134 |
+| Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | not yet (#5322) | #1134 |
+| Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | not yet (#5322) | #1134 |
 | Workspace restore, crash reattach, `--dir` with `--mux` | yes | yes | yes | #1134 |
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
 
