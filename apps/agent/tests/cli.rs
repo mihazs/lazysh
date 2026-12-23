@@ -1657,9 +1657,9 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
             );
         }
         // A Windows host binds only the providers `qualified` in hook_setup/mod.rs (Claude Code, OpenCode,
-        // Cline, Amp); every other provider stays a print-only template there.
+        // Gemini CLI, Cline, Amp); every other provider stays a print-only template there.
         let bound = cfg!(any(target_os = "linux", target_os = "macos"))
-            || (cfg!(windows) && matches!(agent, "claude" | "opencode" | "amp"));
+            || (cfg!(windows) && matches!(agent, "claude" | "gemini" | "opencode" | "amp"));
         if bound {
             assert_eq!(preview["binaryBinding"], "currentExecutable");
             assert!(Path::new(preview["binary"].as_str().unwrap()).is_absolute());
