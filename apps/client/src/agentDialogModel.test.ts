@@ -29,8 +29,8 @@ describe('the registry of recorded screens', () => {
     // A dialog nothing reads still carries the terminal's own text, so it can be shown with a way to the terminal.
     if (entry.kind === 'unknown') expect(found?.text.length).toBeGreaterThan(0);
   });
-  it('has no reader for Gemini CLI yet, and says so for each recorded screen', () => {
-    for (const entry of fixtures.filter(candidate => candidate.agent === 'Gemini CLI')) expect(entry.kind).toBe('none');
+  it('reads no Gemini CLI screen outside its rewind pages', () => {
+    for (const entry of fixtures.filter(candidate => candidate.agent === 'Gemini CLI' && !candidate.file.includes('-rewind'))) expect(entry.kind).toBe('none');
   });
   // A dangerous row the vendor highlights by default would mean one Enter removes a safeguard: the guard flags it. A caution may be the vendor's default (Codex highlights
   // "Trust and continue"), which is why a container never draws the TUI's highlight as the app's own default.

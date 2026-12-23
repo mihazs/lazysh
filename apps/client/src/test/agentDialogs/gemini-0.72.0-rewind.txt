@@ -1,0 +1,26 @@
+╭──────────────────────────────────────────╮
+│                                          │
+│ > Rewind                                 │
+│                                          │
+│   <session_context>                      │
+│   This is the Gemini CLI. We are setting │
+│   up the context for our ...             │
+│   No files have been changed             │
+│                                          │
+│   say hello                              │
+│   No files have been changed             │
+│                                          │
+│ ● please add a file called notes         │
+│   1 file changed +1                      │
+│                                          │
+│   what is in it                          │
+│   No files have been changed             │
+│                                          │
+│   Stay at current position               │
+│   Cancel rewind and stay here            │
+│                                          │
+│                                          │
+│ (Use Enter to select a message, Esc to   │
+│ close, Right/Left to expand/collapse)    │
+│                                          │
+╰──────────────────────────────────────────╯

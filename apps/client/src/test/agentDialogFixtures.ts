@@ -7,11 +7,9 @@ import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScr
  * changes what a reader returns, so the test that walks this list fails before a user sees a card that disappeared; a screen added without an entry fails it too (`unregistered`).
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
-/** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
-export type UnreadAgent = 'Gemini CLI';
 /** The styled screens of OpenCode (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
 export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => entry.agent === 'OpenCode' && entry.file.endsWith('.ansi');
-export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
+export type Fixture = Readonly<{file: string; agent: DialogAgent; version: string} & (
   | {kind: 'choice' | 'multi' | 'tabs'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
   | {kind: 'unknown'}
@@ -155,6 +153,9 @@ export const fixtures: readonly Fixture[] = [
   unknown('codex-resume', 'Codex', 'unrecorded'),
   choice('codex-review', 'Codex', 'unrecorded', 'review', 'none', 4, 0),
   unknown('config', 'Claude Code', 'unrecorded'),
+  choice('gemini-0.72.0-rewind', 'Gemini CLI', '0.72.0', 'rewind', 'none', 5, 2),
+  choice('gemini-0.72.0-rewind-confirm', 'Gemini CLI', '0.72.0', 'rewind-confirm', 'caution', 4, 0),
+  choice('gemini-0.72.0-rewind-confirm-no-code', 'Gemini CLI', '0.72.0', 'rewind-confirm', 'none', 2, 0),
   none('gemini-0.72.0-busy', 'Gemini CLI', '0.72.0', 'the busy screen, no dialog'),
   none('gemini-0.72.0-draft', 'Gemini CLI', '0.72.0', 'the composer input box, no dialog'),
   none('gemini-0.72.0-idle', 'Gemini CLI', '0.72.0', 'the idle prompt'),
