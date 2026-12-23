@@ -68,6 +68,7 @@ test('Windows installer dispatches only build the requested profile', async () =
     expect(names.includes('Build the native-enabled app and run the Windows anchor test')).toBe(anchor);
     expect(names.includes('Build and verify the unsigned native terminal test installer')).toBe(installer);
     expect(names.includes('Verify xterm.js in the installed kill-switch build')).toBe(gui);
+    expect(names.includes('Verify the NVDA fallback in the installed native build')).toBe(installer_engine === 'on');
   }
 });
 
@@ -364,6 +365,78 @@ async function withInstalledGui(name: string, scenario: (gui: InstalledGui) => P
 
 const actual = test.skipIf(process.env.LAZYSH_TEST_WINDOWS_GUI !== '1');
 
+/** A saved Native preference stays saved, and Preferences shows it disabled for `reason`. */
+async function expectNativeRefused(browser: WebDriver, reason: string) {
+  await browser.script(`
+    localStorage.setItem('lazysh.preferences.v1', JSON.stringify({version: 1, terminalEngine: 'native'}));
+    localStorage.setItem('lazysh.terminal.backend', 'native');
+  `);
+  await browser.request('POST', `/session/${browser.session}/refresh`, {});
+  await until('application shell after setting Native', () => browser.find('button.about-button'));
+  await browser.click(await until('Workspace tools', () => browser.find('button.workspace-tools-trigger')));
+  const menu = await until('Application tools', () => browser.find('#workspace-tools-page-application:not([aria-hidden="true"])'));
+  await browser.click(await until('Preferences in Workspace tools', () =>
+    browser.find(".//button[normalize-space()='Preferences']", menu, 'xpath')));
+  await browser.click(await until('Terminal and accessibility settings', () => browser.find('button[data-settings-target="terminal"]')));
+  const refusal = await until('disabled native engine reason', () => browser.find('#terminal-engine-native-off'));
+  expect(await browser.text(refusal)).toContain(reason);
+  const native = await until('Native engine radio', () => browser.find('input[name="terminal-engine"][value="native"]'));
+  expect(await browser.property(native, 'checked')).toBe(true);
+  expect(await browser.property(native, 'disabled')).toBe(true);
+  await browser.click(await until('Close Preferences', () => browser.find('button[aria-label="Close Preferences"]')));
+}
+
+// ---- Screen reader (#1335): a running NVDA keeps the native engine off and speaks what the xterm.js fallback prints. ----
+
+/** What NVDA said: at log level 12 (input and output) it logs every utterance as a `Speaking [...]` line. */
+const nvdaSpeech = (log: string) => log.split(/\r?\n/).filter(line => line.startsWith('Speaking '));
+
+test('NVDA speech is read from the utterance lines of its log only', () => {
+  const log = "IO - inputCore.InputManager.executeGesture (10:00:00):\r\nInput: kb(desktop):enter\r\nIO - speech.speech.speak (10:00:01):\r\nSpeaking ['7006652']\r\nDEBUG - 7006652";
+  expect(nvdaSpeech(log)).toEqual(["Speaking ['7006652']"]);
+});
+
+/** A task-owned portable copy of the NVDA installer `LAZYSH_TEST_WINDOWS_NVDA` names, running for the length of `scenario`. */
+async function withNvda(scenario: (speech: () => Promise<string[]>) => Promise<void>) {
+  requireOwnedWindowsRunner();
+  const directory = join(process.env.RUNNER_TEMP!, `lazysh-nvda-${crypto.randomUUID()}`);
+  const program = join(directory, 'portable', 'nvda.exe'), log = join(directory, 'nvda.log');
+  await mkdir(directory);
+  await runToExit(process.env.LAZYSH_TEST_WINDOWS_NVDA!, ['--create-portable-silent', `--portable-path=${join(directory, 'portable')}`, '--minimal'], 300_000);
+  await until('portable NVDA', async () => (await exists(program)) || undefined, 60_000);
+  const reader = launch(program, ['--minimal', '--disable-addons', '--log-level=12', `--log-file=${log}`, `--config-path=${join(directory, 'config')}`]);
+  const read = () => Bun.file(log).text().catch(() => '');
+  try {
+    await until('NVDA startup', async () => (await read()).includes('NVDA initialized') || undefined, 120_000);
+    await scenario(async () => nvdaSpeech(await read()));
+  } finally {
+    await mkdir(results, { recursive: true });
+    await writeFile(join(results, 'nvda-speech.log'), nvdaSpeech(await read()).join('\n'));
+    await runToExit(program, ['-q'], 60_000).catch(error => console.error(`NVDA quit failed: ${error}`));
+    reader.child.kill();
+    await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }).catch(error => console.error(`NVDA cleanup failed: ${error}`));
+  }
+}
+
+test.skipIf(process.env.LAZYSH_TEST_WINDOWS_GUI !== '1' || !process.env.LAZYSH_TEST_WINDOWS_NVDA)(
+  'actual Windows installed GUI falls back to xterm.js while NVDA runs, and NVDA speaks the shell output', () =>
+    withNvda(speech => withInstalledGui('nvda', async ({ browser, secondary }) => {
+      await until('application shell', () => browser.find('button.about-button'));
+      expect(await browser.script("return window.__TAURI_INTERNALS__.invoke('screen_reader_active')")).toBe(true);
+      expect(await browser.script("return window.__TAURI_INTERNALS__.invoke('terminal_core_available')")).toMatchObject({ available: true });
+      await expectNativeRefused(browser, 'a screen reader is active and the native engine cannot be read by it');
+      await secondary(['--dir', process.env.RUNNER_TEMP!]);
+      const screen = await until('local terminal', () => browser.find('.terminal-canvas .xterm-screen'));
+      await until('shell prompt', async () => (await browser.text(screen)).includes('>') || undefined, 30_000);
+      await browser.click(screen);
+      // The answer is never typed, so neither the echo nor NVDA reading the keys can satisfy the checks.
+      await browser.keys('set /a 1234*5678\uE007');
+      await until('result in the xterm accessibility tree', async () => (await browser.script(
+        "return document.querySelector('.terminal-canvas .xterm-accessibility')?.textContent?.includes('7006652') === true")) || undefined, 30_000);
+      const spoken = await until('NVDA speaks the result', async () => (await speech()).find(line => line.includes('7006652')), 60_000);
+      console.info(`Windows NVDA pass: ${spoken}`);
+    })), 900_000);
+
 actual('actual Windows installed GUI owns the installed image, shows its bundled identity, shuts down in bounds and uninstalls cleanly', () =>
   withInstalledGui('identity', async ({ browser, app, version, revision, image, hwnd }) => {
     // Bundled About identity: the shown version and source revision are the ones this job built.
@@ -417,25 +490,7 @@ actual('actual Windows installed GUI opens a caller-relative literal directory i
   try {
     await withInstalledGui('singleton-dir', async ({ browser, app, secondary, connections, owned }) => {
       await until('application shell', () => browser.find('button.about-button'));
-      if (process.env.LAZYSH_NATIVE_TERMINAL === 'off') {
-        await browser.script(`
-          localStorage.setItem('lazysh.preferences.v1', JSON.stringify({version: 1, terminalEngine: 'native'}));
-          localStorage.setItem('lazysh.terminal.backend', 'native');
-        `);
-        await browser.request('POST', `/session/${browser.session}/refresh`, {});
-        await until('application shell after setting Native', () => browser.find('button.about-button'));
-        await browser.click(await until('Workspace tools', () => browser.find('button.workspace-tools-trigger')));
-        const menu = await until('Application tools', () => browser.find('#workspace-tools-page-application:not([aria-hidden="true"])'));
-        await browser.click(await until('Preferences in Workspace tools', () =>
-          browser.find(".//button[normalize-space()='Preferences']", menu, 'xpath')));
-        await browser.click(await until('Terminal and accessibility settings', () => browser.find('button[data-settings-target="terminal"]')));
-        const reason = await until('disabled native engine reason', () => browser.find('#terminal-engine-native-off'));
-        expect(await browser.text(reason)).toContain('disabled in this build');
-        const native = await until('Native engine radio', () => browser.find('input[name="terminal-engine"][value="native"]'));
-        expect(await browser.property(native, 'checked')).toBe(true);
-        expect(await browser.property(native, 'disabled')).toBe(true);
-        await browser.click(await until('Close Preferences', () => browser.find('button[aria-label="Close Preferences"]')));
-      }
+      if (process.env.LAZYSH_NATIVE_TERMINAL === 'off') await expectNativeRefused(browser, 'disabled in this build');
       await secondary(['--dir', name], caller);
       const screen = await until('local terminal', () => browser.find('.terminal-canvas .xterm-screen'));
       expect(await owned()).toEqual([app]);
