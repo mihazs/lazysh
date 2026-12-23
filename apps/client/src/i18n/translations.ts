@@ -2933,6 +2933,7 @@ const translations = {
   agentClaudeSettingsTitle: ["Configurações do Claude", "Configuración de Claude"],
   agentClaudeSettingsClose: ["Fechar configurações", "Cerrar configuración"],
   agentClaudeSettingsUnavailable: ["Os controles de configuração estão indisponíveis nesta sessão.", "Los controles de configuración no están disponibles en esta sesión."],
+  agentClaudeConfigHidden: ["Configurações não mostradas aqui: {{count}}", "Ajustes que no se muestran aquí: {{count}}"],
   agentClaudeConfigSaved: ["Alternar uma configuração altera a configuração do próprio Claude Code na hora.", "Cambiar un ajuste modifica de inmediato la configuración del propio Claude Code."],
   agentDialogUnavailable: ["Esta conexão ainda não pode responder a esta caixa de diálogo com segurança.", "Esta conexión aún no puede responder a este diálogo de forma segura."],
   agentDialogDisconnected: ["A conexão de entrada da caixa de diálogo foi perdida.", "Se perdió la conexión de entrada del diálogo."],

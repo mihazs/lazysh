@@ -7,7 +7,7 @@ type SettingsTab = typeof claudeSettingsTabs[number];
 
 export type ConfigRow = Readonly<{label: string; value: string; current: boolean}>;
 /** The Config list as Claude Code 2.1.326 draws it in a wide pane: `tabs`, `search` and `list` are the three places the keyboard focus can be (the search box is never typed into). */
-export type ClaudeConfig = Readonly<{focus: 'tabs' | 'search' | 'list'; rows: readonly ConfigRow[]; current: number; changeable: boolean}>;
+export type ClaudeConfig = Readonly<{focus: 'tabs' | 'search' | 'list'; rows: readonly ConfigRow[]; current: number; changeable: boolean; hidden: number}>;
 
 export type ClaudeSettingsScreen = Readonly<{
   tab: SettingsTab;
@@ -35,8 +35,10 @@ function readConfig(lines: readonly string[], box: number, footer: string): Clau
     return value && !extra.length ? [{label, value, current: !!row![1]}] : [];
   });
   const current = rows.findIndex(row => row.current);
+  // A short pane draws part of the list and counts the rest above and below it.
+  const hidden = lines.slice(box + 1, -1).reduce((sum, line) => sum + Number(/^ {3,5}[↑↓] (\d+) more\b/.exec(line)?.[1] ?? 0), 0);
   return focus && current >= 0 && rows.filter(row => row.current).length === 1
-    ? {focus, rows, current, changeable: footer.startsWith('Enter/Space')} : undefined;
+    ? {focus, rows, current, changeable: footer.startsWith('Enter/Space'), hidden} : undefined;
 }
 
 export function readClaudeSettings(
