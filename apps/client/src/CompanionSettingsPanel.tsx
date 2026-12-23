@@ -6,6 +6,7 @@ import {RefreshCw} from 'lucide-react';
 import HostBrowserSwitch from './HostBrowserSwitch';
 import CompanionSchedule from './CompanionSchedule';
 import NotificationSwitches from './NotificationSwitches';
+import AccountQuotaSwitch from './AccountQuotaSwitch';
 import { parseHostFeatures, type HostFeatures } from './hostFeatures';
 import CompanionUpdateNotice from './CompanionUpdateNotice';
 import {companionUpdatedEvent} from './companionUpdate';
@@ -126,6 +127,7 @@ export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visi
     {saved&&<p role="status">{t('companionSaved')}</p>}
     <HostBrowserSwitch key={sessionId} sessionId={sessionId} hostKey={hostKey} visible={visible} reload={reload}/>
     {draft&&loadedSource.current===sessionId&&<NotificationSwitches key={`notifications:${sessionId}`} sessionId={sessionId} visible={visible} reload={reload}/>}
+    {draft&&loadedSource.current===sessionId&&<AccountQuotaSwitch key={`account-quota:${sessionId}`} sessionId={sessionId} visible={visible} reload={reload}/>}
     <p className="agent-note">{t('companionIndependent')}</p>
   </section>;
 }
