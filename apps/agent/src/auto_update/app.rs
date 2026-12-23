@@ -245,7 +245,28 @@ pub(super) fn spawn_detached(args: &[&str]) -> io::Result<()> {
     // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0000_0008 | 0x0000_0200);
+    #[cfg(windows)]
+    keep_standard_handles();
     command.spawn().map(drop)
+}
+
+/// Windows hands every inheritable handle to a child even when its streams are null, so the runner
+/// would hold the reply's pipes, and with them the SSH exec channel, until the update ended.
+// shortcut: only the three standard handles; a shell that leaks further ones needs CreateProcessW
+// with an explicit handle list.
+#[cfg(windows)]
+fn keep_standard_handles() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    for handle in [
+        io::stdin().as_raw_handle(),
+        io::stdout().as_raw_handle(),
+        io::stderr().as_raw_handle(),
+    ] {
+        // SAFETY: only the flag of this process's own standard handle changes. A missing handle
+        // fails the call and has nothing to keep.
+        unsafe { SetHandleInformation(handle.cast(), HANDLE_FLAG_INHERIT, 0) };
+    }
 }
 
 /// The user rolled back from this very version: it is not installed again behind their back.
