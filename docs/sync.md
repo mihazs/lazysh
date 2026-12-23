@@ -5,7 +5,7 @@ lazysh works locally without sync or an account. Sync is an explicit backup/merg
 ## Configure and enroll devices
 
 1. Create an HTTPS WebDAV folder whose certificate is trusted by the standard web PKI. The server must support GET/PUT, strong ETags, `If-Match` and `If-None-Match`. Use a dedicated app password for each device so its server access can be revoked independently.
-2. Open encrypted sync, enter the folder URL, username and app password, and separately choose **Settings** and/or **Credentials**. Both categories start disabled. Configure saves enrollment locally; it uploads nothing.
+2. Open encrypted sync, enter the folder URL, username and app password, and separately choose **Settings** and/or **Credentials**. Both categories start disabled. Configure saves enrollment locally; it uploads nothing. A category's Preview and Upload stay off until that choice is saved.
 3. A first enrollment generates a 256-bit recovery secret. Save it through a trusted channel. An enrolled device can show it again explicitly through the native credential store. The secret is never included in ordinary status responses or remote preview metadata.
 4. On another trusted device, configure the same folder with that device's WebDAV app password and paste the recovery secret. Preview each selected category, review host identities and any imported fingerprints, then apply it.
 

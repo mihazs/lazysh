@@ -100,6 +100,8 @@ export default function SyncPanel({
   const [settingsEnabled, setSettingsEnabled] = useState(false);
   const [credentialsEnabled, setCredentialsEnabled] = useState(false);
   const [configured, setConfigured] = useState(false);
+  // What the native enrollment holds; a ticked box alone enables nothing there.
+  const [saved, setSaved] = useState({ settings: false, credentials: false });
   const [busy, setBusy] = useState(true);
   const running = useRef(true);
   const operation = useRef(0);
@@ -124,6 +126,10 @@ export default function SyncPanel({
         setUsername(status.username || "");
         setSettingsEnabled(status.settingsEnabled === true);
         setCredentialsEnabled(status.credentialsEnabled === true);
+        setSaved({
+          settings: status.settingsEnabled === true,
+          credentials: status.credentialsEnabled === true,
+        });
       })
       .catch((e) => {
         if (alive.current && generation === operation.current)
@@ -166,6 +172,7 @@ export default function SyncPanel({
     );
     if (!alive.current) return;
     setConfigured(true);
+    setSaved({ settings: settingsEnabled, credentials: credentialsEnabled });
     setPassword("");
     setRecoveryKey("");
     setPreview(undefined);
@@ -311,6 +318,7 @@ export default function SyncPanel({
               key={scope}
               disabled={
                 busy ||
+                !saved[scope] ||
                 !(scope === "settings" ? settingsEnabled : credentialsEnabled)
               }
             >
