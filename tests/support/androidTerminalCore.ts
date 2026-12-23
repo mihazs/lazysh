@@ -1,6 +1,7 @@
 import {mkdir,open,readdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {OwnedProcess,SshFixture,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,ownedSoftwareKeyboard,retainInstrumentationReport} from './androidSsh';
+import {validateInstrumentationRun} from './androidForceStopRestore';
 import {companionFixtureBudget} from './sshFixture';
 
 const nativeClass='app.lazysh.client.NativeTerminalCoreTest';
@@ -38,7 +39,9 @@ function validateCases(text:string,expected:Cases) {
 }
 
 /** What one owned-device run of native-terminal instrumentation classes needs: the classes, the cases that must each pass once, and where the results go. */
-export type TerminalCaseRun={title:string;classes:readonly string[];cases:Cases;evidenceName:string;evidence:readonly string[];arguments?:readonly string[];keyboard?:Parameters<typeof ownedSoftwareKeyboard>[3];moshBinary?:string;shellSeconds?:number;observePtySize?:true};
+export type TerminalCaseRun={title:string;classes:readonly string[];cases:Cases;evidenceName:string;evidence:readonly string[];arguments?:readonly string[];keyboard?:Parameters<typeof ownedSoftwareKeyboard>[3];moshBinary?:string;shellSeconds?:number;observePtySize?:true;
+  /** Each case runs in its own instrumentation process, in order, so the app's process is gone between two of them. */
+  processPerCase?:true};
 
 /** Observe only calls to stty size in the owned interactive shell. Its output and status still go to the caller. */
 export async function watchOwnedPtySize(fixture:SshFixture) {
@@ -110,6 +113,10 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
     await device(['shell','rm','-rf','--',evidenceDirectory]);
     // A failed case leaves the most useful evidence (the pictures and measurements up to the failure), so it is kept before the failure is raised.
     const evidenceTo=join(results,run.evidenceName);
+    if(run.processPerCase) {
+      await instrumentOneByOne(run,{android,root,adb,serial,device},`${remote}/fixture.json`,evidenceTo);
+      return;
+    }
     const gradle=new OwnedProcess(join(android,'gradlew'),['-p',android,':app:connectedUniversalDebugAndroidTest','--no-daemon',
       '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug','-PlazyshTerminalCoreAcceptance=true',
       classArgument(run.classes),
@@ -140,6 +147,26 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
   finally {await androidSshCleanup(primary,[...ownedDeviceCleanup(device,{reverses,remote,keyboard}),['SSH',()=>fixture.stop()]]);}
 }
 
+async function instrumentOneByOne(run:TerminalCaseRun,
+  {android,root,adb,serial,device}:{android:string;root:string;adb:string;serial:string;device(args:string[]):Promise<string>},fixture:string,evidenceTo:string) {
+  await new OwnedProcess(join(android,'gradlew'),['-p',android,':app:installUniversalDebug',':app:installUniversalDebugAndroidTest','--no-daemon',
+    '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug','-PlazyshTerminalCoreAcceptance=true'],root)
+    .finish(`Android ${run.title} install`,900_000);
+  try {
+    const extras=['waitForActivitiesToComplete=false',`lazyshSshFixture=${fixture}`,...(run.arguments??[])].flatMap(argument=>['-e',...argument.split('=')]);
+    for(const [className,name] of run.cases) {
+      const output=await new OwnedProcess(adb,['-s',serial,'shell','am','instrument','-w','-r','-e','class',`${className}#${name}`,...extras,
+        'app.lazysh.client.test/androidx.test.runner.AndroidJUnitRunner']).finish(`Android ${run.title} ${name}`,420_000);
+      validateInstrumentationRun(output,name,className);
+    }
+  } finally {
+    const kept=await keepDeviceEvidence(device,evidenceTo);
+    await device(['uninstall','app.lazysh.client.test']);
+    await device(['uninstall','app.lazysh.client']);
+    console.log(`Android ${run.title} evidence: ${kept.join(', ')}`);
+  }
+}
+
 const coreCases=[[nativeClass,'theCoreInsideTheAppParsesTheOutputOfARealShellAndReadsItBack'],[nativeClass,'theProbeRefusesASoftwareRasterizerUnlessTheDebugSwitchAllowsOne'],
   [compositionClass,'thePageShowsTheSurfaceThroughItsNativePaneWithItsOverlayAboveAndTheWebViewIsOpaqueAgainWhenItEnds'],
   [compositionClass,'aPlacedSurfaceChangesNothingOnAPageThatIsNotANativePane'],
@@ -165,6 +192,12 @@ export const androidNativeSessionAcceptance=(root?:string,softwareGpu=true)=>run
   evidenceName:'native-session-evidence',evidence:['native-session.json'],keyboard:softwareGpu?'aosp-latin':undefined,arguments:softwareGpu?['lazyshSoftwareGpu=true']:[],
   // This case keeps its original shell through keyboard, clipboard, rotation and renderer checks.
   shellSeconds:companionFixtureBudget/1000,observePtySize:true},root);
+
+const restartClass='app.lazysh.client.NativeProcessRestartTest';
+/** The process-restart journey (#1327): a native session is open when the process ends, and the next process opens one from what the app kept. */
+export const restartCases=[[restartClass,'aNativeSessionIsOpenWhenTheProcessEnds'],[restartClass,'theSavedChoiceAndHostOpenANativeSessionAgain']] as const;
+export const androidNativeProcessRestart=(root?:string,softwareGpu=true)=>runTerminalCases({title:'native process restart',classes:[],cases:restartCases,
+  evidenceName:'native-process-restart-evidence',evidence:[],arguments:softwareGpu?['lazyshSoftwareGpu=true']:[],processPerCase:true},root);
 
 export const androidNativeMoshResize=(moshBinary:string)=>runTerminalCases({title:'native Mosh resize',classes:sessionSelection,cases:sessionCases,
   evidenceName:'native-mosh-resize-evidence',evidence:['native-mosh-resize.json'],arguments:['lazyshSoftwareGpu=true'],moshBinary});
