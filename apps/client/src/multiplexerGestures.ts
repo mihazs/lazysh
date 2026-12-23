@@ -17,7 +17,13 @@ const prefixKey = (kind: PrefixKind) => `lazysh.multiplexer.prefix.${family(kind
 export function storedPrefix(kind: PrefixKind): string {
   try { return localStorage.getItem(prefixKey(kind)) || defaultPrefix; } catch { return defaultPrefix; }
 }
-export function savePrefix(kind: PrefixKind, prefix: string) { localStorage.setItem(prefixKey(kind), prefix); }
+const prefixListeners = new Set<() => void>();
+/** Preferences and an attached session's shortcut panel edit the same saved prefix. */
+export function subscribePrefix(listener: () => void) { prefixListeners.add(listener); return () => { prefixListeners.delete(listener); }; }
+export function savePrefix(kind: PrefixKind, prefix: string) {
+  localStorage.setItem(prefixKey(kind), prefix);
+  prefixListeners.forEach(listener => listener());
+}
 /** A prefix is exactly one parsed key, never a literal or a multi-step chord. */
 export function validPrefix(prefix: string): boolean {
   try { return !prefix.startsWith('text:') && !/\s/.test(prefix.trim()) && parseChordSteps(prefix).length === 1; }
