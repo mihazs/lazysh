@@ -23,8 +23,9 @@ use lazysh_common::windows_acl::{self, Need};
 use serde_json::Value;
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 #[path = "support/binary.rs"]
 mod binary;
@@ -376,7 +377,7 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
         fs::metadata(&companion).unwrap().len() <= 64 * 1024 * 1024,
         "the companion is over the 64 MiB bound hook setup binds"
     );
-    for agent in ["codex", "droid", "gemini", "cursor", "copilot"] {
+    for agent in ["codex", "droid", "cursor", "copilot"] {
         let preview = cli(&companion, "preview", agent, None, None);
         assert_eq!(preview["binaryBinding"], "unboundTemplate", "{agent}");
         assert_eq!(preview["managedSetupSupported"], false, "{agent}");
@@ -391,7 +392,7 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
             .unwrap();
         assert!(!refused.status.success(), "{agent}");
     }
-    for agent in ["claude", "opencode", "cline", "amp"] {
+    for agent in ["claude", "gemini", "opencode", "cline", "amp"] {
         let profile = root.path().join(format!("{agent} profile é"));
         fs::create_dir(&profile).unwrap();
         let preview = cli(&companion, "preview", agent, None, None);
@@ -410,6 +411,11 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
                 );
             }
             fs::write(profile.join("settings.json"), FOREIGN).unwrap();
+        } else if agent == "gemini" {
+            assert_eq!(preview["dialect"], "powershell");
+            assert!(preview["asset"]
+                .to_string()
+                .contains("ingest --agent gemini"));
         } else {
             assert!(
                 preview["asset"]
@@ -549,6 +555,19 @@ fn a_foreign_edit_of_the_claude_settings_during_the_commit_is_preserved_and_neve
     }
 }
 
+/// The companion recorded the lifecycle event of `session` in `state`.
+fn assert_working(fixture: &Fixture, state: &Path, session: &str) {
+    let report = json_output::decode(
+        Command::new(&fixture.companion)
+            .args(["snapshot", "--limit", "1"])
+            .env("LAZYSH_STATE_DIR", state)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(report["sessions"][0]["sessionId"], session);
+    assert_eq!(report["sessions"][0]["state"], "working");
+}
+
 /// The launcher is a fixture (the real Claude Code needs an account): it spawns the installed handler's
 /// `command` with its `args` and no shell, which is what the documented exec form does on every platform. The
 /// companion path has spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and characters outside the ANSI code page.
@@ -566,15 +585,40 @@ fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launche
         &state,
         &serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"owned-exec","cwd":"C:\\owned\\project"}),
     );
-    let report = json_output::decode(
-        Command::new(&fixture.companion)
-            .args(["snapshot", "--limit", "1"])
-            .env("LAZYSH_STATE_DIR", &state)
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(report["sessions"][0]["sessionId"], "owned-exec");
-    assert_eq!(report["sessions"][0]["state"], "working");
+    assert_working(&fixture, &state, "owned-exec");
+}
+
+/// The launcher is a fixture (the real Gemini CLI needs an account): it runs the installed command the way
+/// Gemini CLI's hook runner does on Windows, `powershell -NoProfile -NonInteractive -Command` with the exit
+/// code check it appends, so the real PowerShell parses the quoted companion path.
+#[test]
+fn the_installed_gemini_handler_runs_the_companion_through_the_powershell_launcher_fixture() {
+    let fixture = Fixture::new(record::Agent::Gemini);
+    fs::copy(binary::path(), &fixture.companion).unwrap();
+    fixture.apply_current(Action::Install);
+    let installed = settings(&fixture);
+    let command = installed["hooks"]["BeforeAgent"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    let state = fixture.root.path().join("state é");
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!(
+            "{command}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}"
+        ))
+        .env("LAZYSH_STATE_DIR", &state)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let payload = serde_json::json!({"hook_event_name":"BeforeAgent","session_id":"owned-gemini","cwd":"C:\\owned\\project"});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&serde_json::to_vec(&payload).unwrap())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_working(&fixture, &state, "owned-gemini");
 }
 
 #[test]
@@ -672,7 +716,6 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
     for agent in [
         "codex",
         "droid",
-        "gemini",
         "cursor",
         "copilot",
         "kimi",

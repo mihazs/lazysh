@@ -104,11 +104,12 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
     })
 }
 
-/// The template version a host persists for `agent`. Claude Code on Windows runs the executable itself (version
-/// 2, `args` present, no shell) because its default launcher there is Git Bash, or PowerShell without it, and
-/// no one quoting is true for both; every other host and provider keeps the POSIX command line of version 1.
+/// The template version a host persists for `agent`. Version 2 is the Windows form. Claude Code runs the
+/// executable itself there (`args` present, no shell) because its default launcher is Git Bash, or PowerShell
+/// without it, and no one quoting is true for both. Gemini CLI always runs the command through PowerShell.
+/// Every other host and provider keeps the POSIX command line of version 1.
 pub(super) fn template_version(agent: Agent) -> u8 {
-    if cfg!(windows) && agent == Agent::Claude {
+    if cfg!(windows) && matches!(agent, Agent::Claude | Agent::Gemini) {
         2
     } else {
         1
@@ -141,8 +142,34 @@ pub(super) fn template_entry(
             );
             Ok(entry)
         }
+        (2, Agent::Gemini) => {
+            let mut entry = v1_entry(agent, binary, event)?;
+            *entry
+                .group
+                .pointer_mut("/hooks/0/command")
+                .ok_or("HooksInvalidTemplate")? = gemini_powershell(binary)?.into();
+            Ok(entry)
+        }
         _ => Err("HooksInvalidTemplate"),
     }
+}
+
+/// The command line Gemini CLI hands to `powershell -Command`. A single-quoted PowerShell string expands
+/// nothing and ends only at a quote character, typographic ones included, each written twice. Gemini CLI
+/// replaces its `$…` placeholders in the text before PowerShell reads it, so such a path is refused.
+fn gemini_powershell(binary: &Path) -> Result<String, &'static str> {
+    let path = binary.to_str().ok_or("HooksInvalidBinary")?;
+    if path.contains("$GEMINI_") || path.contains("$CLAUDE_PROJECT_DIR") {
+        return Err("HooksInvalidBinary");
+    }
+    let mut quoted = String::new();
+    for character in path.chars() {
+        if matches!(character, '\'' | '\u{2018}'..='\u{201b}') {
+            quoted.push(character);
+        }
+        quoted.push(character);
+    }
+    Ok(format!("& '{quoted}' ingest --agent gemini"))
 }
 
 pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'static str> {

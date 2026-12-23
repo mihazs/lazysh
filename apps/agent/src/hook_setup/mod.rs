@@ -119,14 +119,18 @@ pub enum Command {
     },
 }
 /// Whether managed setup is qualified for `agent` on this host. A Windows host runs the plugin providers' hook
-/// as a JavaScript plugin that spawns the executable as an argument vector, and Claude Code's hook in its
-/// documented exec form (`command` plus `args`, no shell), so the absolute path needs no shell dialect. Every
-/// other provider runs a command line through a launcher that has not been qualified.
+/// as a JavaScript plugin that spawns the executable as an argument vector, Claude Code's hook in its
+/// documented exec form (`command` plus `args`, no shell), and Gemini CLI's through PowerShell, so each
+/// absolute path has a known quoting. Every other provider's launcher has not been qualified.
 fn qualified(agent: AgentProfile) -> bool {
     !cfg!(windows)
         || matches!(
             agent,
-            AgentProfile::Claude | AgentProfile::Opencode | AgentProfile::Cline | AgentProfile::Amp
+            AgentProfile::Claude
+                | AgentProfile::Gemini
+                | AgentProfile::Opencode
+                | AgentProfile::Cline
+                | AgentProfile::Amp
         )
 }
 pub fn run(command: Command) -> Result<Value> {
@@ -190,10 +194,10 @@ fn preview(agent: AgentProfile) -> Result<Value> {
         };
         (
             asset,
-            if render::template_version(agent) == 2 {
-                "shell-free-exec"
-            } else {
-                "posix-shell"
+            match (agent, render::template_version(agent)) {
+                (record::Agent::Gemini, 2) => "powershell",
+                (_, 2) => "shell-free-exec",
+                _ => "posix-shell",
             },
         )
     };

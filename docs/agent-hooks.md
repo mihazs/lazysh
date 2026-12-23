@@ -119,11 +119,11 @@ print-only configuration commands below.
 
 ### Windows hosts
 
-On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage four providers:
+On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage five providers:
 three whose hook is a JavaScript plugin that spawns the companion as an argument vector
-(OpenCode, Cline and Amp) and Claude Code. The plugin holds the absolute `lazysh-agent.exe`
+(OpenCode, Cline and Amp), Claude Code and Gemini CLI. The plugin holds the absolute `lazysh-agent.exe`
 path as a JSON string literal, so no shell dialect quotes it, and `hooks preview` reports
-`binaryBinding: currentExecutable` for these four.
+`binaryBinding: currentExecutable` for these five.
 
 Claude Code runs a hook `command` string through Git Bash on Windows, or PowerShell when Git
 Bash is not installed, and no single quoting is true for both. Lazysh therefore writes the
@@ -131,12 +131,21 @@ exec form Claude Code documents: `command` is the absolute `lazysh-agent.exe` pa
 string and `args` is `["ingest", "--agent", "claude"]`, which Claude Code spawns directly with
 no shell, so `'`, `%`, `!`, `^`, `&`, `$` and spaces need no quoting. Preview labels the
 dialect `shell-free-exec`, and the persisted record carries template version 2 (POSIX hosts
-and every other provider keep version 1, and a record of one version is refused by the other
+and every other provider but Gemini CLI keep version 1, and a record of one version is refused by the other
 version's entries). The minimum Claude Code version that honours `args` is not documented;
 an older release would ignore `args` and run the bare path as a shell command, so keep Claude
 Code current on a Windows host.
 
-Every other provider (Codex, Droid, Gemini CLI, Cursor CLI, GitHub Copilot CLI) keeps the
+Gemini CLI runs a hook command through PowerShell on Windows (`pwsh`, else Windows PowerShell,
+with `-NoProfile -NonInteractive -Command`, as its hook runner's source shows). Lazysh writes
+`& '<path>' ingest --agent gemini`: a single-quoted PowerShell string expands nothing, and every
+quote character in the path, typographic ones included, is doubled. Preview labels the dialect
+`powershell`, and the record carries template version 2. Gemini CLI replaces its `$GEMINI_…` and
+`$CLAUDE_PROJECT_DIR` placeholders in the command text first, so a companion path holding one is
+refused. The Windows runner case runs the installed command through Windows PowerShell with the
+arguments Gemini CLI uses; it is a fixture, not the real Gemini CLI, and `pwsh` is not exercised.
+
+Every other provider (Codex, Droid, Cursor CLI, GitHub Copilot CLI) keeps the
 unbound print-only template (`binaryBinding: unboundTemplate`, `managedSetupSupported: false`),
 `hooks status` answers `HooksAclUnsupported` and `install` and `remove` refuse: a Windows path
 is never quoted as a POSIX command, and no launcher of those providers has been shown to run a
