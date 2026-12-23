@@ -2839,6 +2839,7 @@ export const english = {
   agentAcpYou: "You",
   agentAcpAgent: "Antigravity",
   agentAcpMessage: "Message",
+  agentAcpTooLong: "This message is over the 32 KB Antigravity can take. Shorten it to send; nothing was cut.",
   agentAcpSend: "Send",
   agentAcpCancel: "Cancel turn",
   agentViewTitle: "Agent view",
