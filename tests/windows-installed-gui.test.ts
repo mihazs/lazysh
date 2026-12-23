@@ -8,8 +8,8 @@ import { digestFile } from '../.changeset/release-artifacts';
 import { project } from './support/gitFixture';
 import { document, evaluate, executedSteps } from './support/workflowGraph';
 import { exactlyOne, windowsNsisBinaryDigest } from '../.changeset/release-platform';
-import { assertCargoReceipt, descendantsOf, edgeDriverVersion, freePorts, hostState, installWebViewArguments, launch, mainWindow, parseHostState,
-  parseProcessTable, pinnedTools, powershell, processTable, protocolHandlerImage, quote, registeredProtocolHandler, removeWebViewArguments, requireOwnedWindowsRunner, sameImage, killOwned, until,
+import { assertCargoReceipt, descendantsOf, displayRequests, edgeDriverVersion, freePorts, hostState, installWebViewArguments, launch, mainWindow, parseHostState,
+  parseProcessTable, pinnedTools, powershell, processTable, protocolHandlerImage, quote, registeredProtocolHandler, removeWebViewArguments, requireOwnedWindowsRunner, sameImage, showWindow, killOwned, until,
   WebDriver, WebDriverError, type HostState, type ProcessRow } from './support/windowsGui';
 import { startOwnedSshServer, type OwnedSshServer } from './support/windowsSshServer';
 
@@ -77,6 +77,14 @@ test('Windows installed GUI acceptance refuses any job it does not own', () => {
   for (const [env, platform] of [[owned, 'linux'], [{ ...owned, RUNNER_ENVIRONMENT: 'self-hosted' }, 'win32'],
     [{ ...owned, GITHUB_ACTIONS: undefined }, 'win32'], [{ ...owned, RUNNER_TEMP: '' }, 'win32']] as const)
     expect(() => requireOwnedWindowsRunner(env, platform)).toThrow('owned GitHub-hosted Windows job');
+});
+
+test('the powercfg report yields only the display requests', () => {
+  const report = (display: string) => ['DISPLAY:', display, '', 'SYSTEM:', '[DRIVER] Audio', 'An audio stream is in use.', '', 'AWAYMODE:', 'None.'].join('\r\n');
+  const owner = '[PROCESS] \\Device\\HarddiskVolume4\\Installed\\lazysh.exe';
+  expect(displayRequests(report('None.'))).toEqual([]);
+  expect(displayRequests(report(`${owner}\r\nSupervising agents in lazysh`))).toEqual([[owner, 'Supervising agents in lazysh']]);
+  expect(() => displayRequests('This command requires administrator privileges')).toThrow('Unrecognized powercfg');
 });
 
 test('process ownership follows real parent chains and ignores recycled parent identifiers', () => {
@@ -635,4 +643,71 @@ actual('actual Windows installed GUI refuses a key the owned server rejects and,
       expect(await owned()).toEqual([app]);
     });
   } finally { await server?.stop(); }
+}, 900_000);
+
+/** The reason the native adapter attaches to its power request (packages/display-idle). */
+const awakeReason = 'Supervising agents in lazysh';
+
+actual('actual Windows installed GUI holds a Windows display power request only while the opted-in Agent board is shown', async () => {
+  const server = await startOwnedSshServer();
+  try {
+    await withInstalledGui('keep-awake', async ({ browser, hwnd }) => {
+      const appear = (selector: string, using?: 'xpath') => until(selector, () => browser.find(selector, undefined, using));
+      const press = async (selector: string, using?: 'xpath') => browser.click(await appear(selector, using));
+      // What Windows itself lists, not what the application reports.
+      const held = async () => displayRequests(await powershell('powercfg.exe /requests')).filter(entry => entry.includes(awakeReason));
+      const holds = (count: number) => until(`${count} display power request(s)`, async () => (await held()).length === count ? true : undefined);
+      const stays = async (count: number) => {
+        await new Promise(resolve => setTimeout(resolve, 1_500));
+        expect(await held()).toHaveLength(count);
+      };
+
+      await addOwnedSshHost(browser, server);
+      await connectWithKey(browser, server.privateKey);
+      await trustHostKey(browser, server.fingerprint);
+      // The connected window opens on Connections, where the header still has Workspace tools; the wide Agent board covers it.
+      const control = '[data-settings-page="agents"]:not([hidden]) .keep-awake-control';
+      /** Flip the switch in Preferences > Agents, which must have been `from`, and close Preferences again. */
+      const toggle = async (from: boolean) => {
+        await press('button[aria-label="Workspace tools"]');
+        const tools = await appear('[role="dialog"][aria-label="Workspace tools"]');
+        await browser.click(await until('Preferences tool', () => browser.find(button('Preferences'), tools, 'xpath')));
+        await press('[role="dialog"][aria-label="Preferences"] button[data-settings-target="agents"]');
+        const box = await appear(`${control} input[type="checkbox"]:not([disabled])`);
+        expect(await browser.property(box, 'checked')).toBe(from);
+        await browser.click(box);
+        await press('button[aria-label="Close Preferences"]');
+        await until('Preferences closed', async () => (await browser.find(control)) ? undefined : true);
+      };
+      const board = () => press('button[data-workspace-mode="agents"]:not([disabled])');
+      const connections = () => press('button[data-workspace-mode="connections"]');
+
+      await appear('button[data-workspace-mode="agents"]:not([disabled])');
+      await stays(0);
+      await toggle(false);
+      await stays(0);
+      await board();
+      await holds(1);
+      const [[owner]] = await held();
+      expect(owner).toMatch(/^\[PROCESS\] .*\\lazysh\.exe$/i);
+
+      await showWindow(hwnd, 6);
+      await holds(0);
+      await stays(0);
+      await showWindow(hwnd, 9);
+      await holds(1);
+
+      await connections();
+      await holds(0);
+      await board();
+      await holds(1);
+
+      await connections();
+      await holds(0);
+      await toggle(true);
+      await board();
+      await stays(0);
+      console.info(`Windows installed GUI keep-awake evidence: powercfg listed one DISPLAY request for ${owner} only while the opted-in board was shown`);
+    });
+  } finally { await server.stop(); }
 }, 900_000);

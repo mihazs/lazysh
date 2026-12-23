@@ -172,6 +172,18 @@ export const sameImage = (path: string | null, image: string) => path !== null &
 export const mainWindow = async (pid: number) =>
   Number(await powershell(`(Get-Process -Id ${Math.trunc(pid)}).MainWindowHandle.ToInt64()`));
 
+/** Minimize (6) or restore (9) a native window, as its own title bar would. */
+export const showWindow = (hwnd: number, command: 6 | 9) => powershell(String.raw`
+$user32 = Add-Type -Namespace Lazysh -Name Window -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int command);'
+$null = $user32::ShowWindowAsync([IntPtr]::new(${Math.trunc(hwnd)}), ${command})`);
+
+/** The entries `powercfg /requests` (elevated) lists under DISPLAY, each as its `[KIND] owner` line followed by its reason. */
+export function displayRequests(report: string) {
+  const section = /^DISPLAY:\r?\n([\s\S]*?)^[A-Z]+:\r?$/m.exec(report)?.[1];
+  if (section === undefined) throw new Error('Unrecognized powercfg request report');
+  return section.split(/^(?=\[)/m).filter(entry => entry.startsWith('[')).map(entry => entry.trim().split(/\r?\n/));
+}
+
 /** Start a long-lived tool whose most recent 64 KiB of output is kept for failure reports. */
 export function launch(program: string, args: string[]) {
   let output = '';
