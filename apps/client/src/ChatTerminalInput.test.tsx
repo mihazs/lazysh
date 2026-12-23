@@ -295,6 +295,27 @@ function herdrFixture(overrides:Partial<ComponentProps<typeof ChatTerminalInput>
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   return fixture({labels:herdrLabels,...overrides});
 }
+it.each(['prepare','confirm'] as const)('waits for the %s another input of the session left behind, so the host is not asked while it is busy',async stage=>{
+  let reply!:(value:unknown)=>void,held=false,pause=true;
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const {kind}=(args as {action:{kind:string}}).action;
+    // The host holds the pane from a preparation until the release of what that preparation became.
+    if(kind==='release'&&(args as {action:{receipt:string}}).action.receipt===(stage==='prepare'?herdrCandidate:herdrReceipt))held=false;
+    if(kind==='prepare') {
+      if(held)return Promise.reject({kind:'herdr_chat_busy'});
+      held=true;
+    }
+    if(kind===stage&&pause){pause=false;return new Promise(resolve=>{reply=resolve;});}
+    return herdrChatReply(command,args);
+  });
+  const first=fixture({labels:herdrLabels,proves:()=>true});
+  await waitFor(()=>expect(actions().some(action=>action.kind===stage)).toBe(true));
+  first.view.unmount();
+  let control:TerminalControl|undefined;
+  fixture({labels:herdrLabels,proves:()=>true,onControl:value=>{control=value;}});
+  await act(async()=>{reply(stage==='prepare'?herdrPrepared:herdrBound);});
+  await waitFor(()=>expect(control?.ready).toBe(true));
+});
 it.each(['old','malformed','current'] as const)('uses only the exact running Herdr feature proof (%s)',async mode=>{
   let control:TerminalControl|undefined;
   const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
