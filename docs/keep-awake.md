@@ -47,8 +47,15 @@ The Linux native GUI suite (`apps/client/native-e2e/keepAwake.spec.ts`, describe
 [native GUI testing](native-gui-testing.md)) drives the real bundled app against an owned portal
 server on a private bus. It checks the opt-in, the exact request closed when Preferences opens over the board, on window
 focus loss and on leaving the board, no reacquisition while covered or unfocused, nothing asked after
-an opt-out, and the error shown without a portal. It does not run a compositor, a real display timer or a battery, and nothing here has been
-run on Windows or macOS hardware.
+an opt-out, and the error shown without a portal. It does not run a compositor, a real display timer or a battery.
+
+On Windows the installed-GUI case (`tests/windows-installed-gui.test.ts`, described in
+[native GUI testing](native-gui-testing.md)) asks `powercfg /requests` for the OS's own list while it
+opts in, minimizes and restores the window, leaves the board and opts out. On macOS the native
+package test requires `pmset -g assertions` to list the assertion for its process and to drop it on
+release; no macOS GUI case exists, because `tauri-driver` does not drive macOS. Both run on hosted
+runners in `native-desktop`. A listed request is not a measured display timeout, and nothing here has
+been run on physical hardware.
 
 Native policy tests, actual OS API round trips, synthetic browser lifecycle tests
 and physical hardware acceptance are separate. No simulator/unit result proves
