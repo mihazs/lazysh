@@ -2840,6 +2840,7 @@ const translations = {
   agentAcpYou: ["Você", "Tú"],
   agentAcpAgent: ["Antigravity", "Antigravity"],
   agentAcpMessage: ["Mensagem", "Mensaje"],
+  agentAcpTooLong: ["Esta mensagem passa dos 32 KB que o Antigravity aceita. Encurte para enviar; nada foi cortado.", "Este mensaje supera los 32 KB que admite Antigravity. Acórtalo para enviarlo; no se ha cortado nada."],
   agentAcpSend: ["Enviar", "Enviar"],
   agentAcpCancel: ["Cancelar rodada", "Cancelar turno"],
   agentViewTitle: ["Visualização do agente", "Vista del agente"],
