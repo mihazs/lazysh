@@ -1,6 +1,6 @@
 # Rex server API discovery
 
-Tracks [issue #452](https://github.com/mihazs/lazysh/issues/452). This page records what the pinned Rex 1.0.1 server itself reports about its API. It is discovery evidence only: lazysh has no Rex transport, and nothing here certifies Rex compatibility, native desktop client coverage or any real-device workflow.
+Tracks [issue #452](https://github.com/mihazs/lazysh/issues/452). This page records what the pinned Rex 1.0.1 server itself reports about its API. It is discovery evidence only: lazysh has no Rex transport, and nothing here certifies Rex compatibility or any real-device workflow.
 
 ## Evidence level
 
@@ -66,9 +66,21 @@ unshare -Urnmp --fork --kill-child sh -c '
 
 Block creators: `com.superlogical.terminal` (flavor `.shell`, 20 methods: `format`, `blob_read`, `write`, `resize`, `size`, `title`, `pwd`, `process`, `modes`, `ports`, `program_status`, `program_resume_records`, `clipboard_read`, `list_dir`, `upload_begin`, `download_begin`, `clear`, `reset`, `set_theme`, `input_mode`), `com.superlogical.onboarding` (2) and `com.superlogical.tunnel` (1). Several of these methods mutate state or reach other machines (`server.stop`, `pairing.*`, `tailscale.*`, `hosts.put`, `upload_begin`, `download_begin`, `write`); a lazysh integration must allow-list the read methods it needs rather than expose the whole table.
 
+## Desktop client scope
+
+**Documented by the vendor**, read on 2026-12-23; neither client was run.
+
+| Source | What it says about Rex |
+| --- | --- |
+| [Moshi Desktop page](https://getmoshi.app/desktop) | Native apps for macOS, Windows and Linux. Its multiplexer note reads "Herdr or tmux, or Rex on a Mac"; the getting-started and FAQ text name only tmux and Herdr sessions. |
+| [Moshi Desktop install guide](https://getmoshi.app/docs/install-desktop) | Lists the same three native apps and a browser UI served by `moshi-hook`. |
+| [Moshi Rex page](https://getmoshi.app/docs/rex) | Covers the phone and the web app (`moshi-hook` 0.4.39 or newer) on macOS and Linux hosts. No native Windows hosts. It makes no native desktop app claim. |
+
+The only native desktop promise found is Rex on a Mac. No source promises Rex in the Windows or Linux desktop apps, or on a Linux host from any native desktop app. Desktop Rex support is therefore not a release blocker; recheck these pages before claiming parity.
+
 ## What this does not establish
 
 - No session, block, stream or input path was exercised, so framing, ticket and resume behavior is documented by the server, not observed end to end. Session selection, exact block navigation, agent binding and fail-closed handling remain unimplemented.
-- Behavior over SSH, Tailscale, pairing or `--allow-anonymous` listeners, and over Android or desktop clients, was not tested. Native Go-desktop client coverage is unverified.
+- Behavior over SSH, Tailscale, pairing or `--allow-anonymous` listeners, and over Android or desktop clients, was not tested. Native desktop clients are covered from documentation only (see above).
 - Host IDs and process IDs in captured output were from a throwaway server and are omitted.
 - The server accepts the `ssh://` form only through the vendor CLI; whether lazysh reaches the Unix socket through its own SSH channel is a design question for the transport slice, not answered here.
