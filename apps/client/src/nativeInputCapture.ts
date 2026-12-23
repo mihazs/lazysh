@@ -2,7 +2,8 @@
  * The typed-input editor of a native session on desktop and iOS (#1334): a hidden textarea inside the terminal's container that
  * holds focus and takes what the user types, because a native surface has no DOM of its own to type into. Keys go to the core as
  * DOM-shaped key inputs, after the platform rules of `terminalPlatformKeys.ts`; the core encodes them, as it is held to what
- * xterm.js sends. Text an input method committed goes as text, once. A paste goes through the adapter, which brackets it.
+ * xterm.js sends. Text an input method committed goes as text, once. A paste goes through the adapter, which brackets it, and a copy
+ * takes the adapter's selection.
  * Android has a native input connection of its own instead (docs/architecture/android-native-input.md).
  */
 import type {NativeTerminalAdapter} from './nativeTerminalAdapter';
@@ -79,8 +80,14 @@ export class NativeInputCapture implements Disposable {
       this.adapter.scroll({kind: 'pages', delta: event.key === 'PageUp' ? -1 : 1});
       return;
     }
-    // Left to the browser, as xterm.js leaves them: Shift+Insert pastes, Ctrl+Insert copies, and a letter with Cmd is the app's (copy, paste, search).
-    if ((event.key === 'Insert' && (event.shiftKey || event.ctrlKey)) || (event.metaKey && typesCharacter(event.key))) return;
+    // xterm.js selects the whole buffer on Cmd+A (macOS) and sends nothing; the editor is empty, so the browser would select nothing.
+    if (event.keyCode === 65 && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && keyboardPlatform() === 'mac') {
+      event.preventDefault();
+      this.adapter.selectAll();
+      return;
+    }
+    // Left to the browser, as xterm.js leaves them: Shift+Insert and Ctrl+Shift+V paste, Ctrl+Insert copies, and a letter with Cmd is the app's (copy, paste, search).
+    if ((event.key === 'Insert' && (event.shiftKey || event.ctrlKey)) || (event.keyCode === 86 && event.ctrlKey && event.shiftKey && !event.altKey) || (event.metaKey && typesCharacter(event.key))) return;
     event.preventDefault();
     const input = this.key(event);
     this.pressed.set(event.code, input);
@@ -133,6 +140,13 @@ export class NativeInputCapture implements Disposable {
     if (text && !this.composing) this.adapter.paste(text);
   };
 
+  /** The browser's copy (Cmd+C, Ctrl+Insert, the Edit menu) acts on the empty editor, so it takes the terminal's selection, as under xterm.js. */
+  private readonly copy = (event: ClipboardEvent) => {
+    if (!this.adapter.hasSelection() || !event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', this.adapter.selectedText());
+  };
+
   /** A composition that loses focus is dropped, and the keys still held are released, so no program waits for one that cannot come. */
   private readonly lostFocus = () => {
     clearTimeout(this.settling);
@@ -155,7 +169,7 @@ export class NativeInputCapture implements Disposable {
 
   private readonly listeners = [
     ['keydown', this.keydown], ['keyup', this.keyup], ['compositionstart', this.compositionstart], ['compositionupdate', this.compositionupdate],
-    ['compositionend', this.compositionend], ['input', this.input], ['paste', this.paste], ['blur', this.lostFocus], ['focus', this.gainedFocus],
+    ['compositionend', this.compositionend], ['input', this.input], ['paste', this.paste], ['copy', this.copy], ['blur', this.lostFocus], ['focus', this.gainedFocus],
   ] as const;
 
   /** The editor and the preedit sit on the cursor's cell, in the container's coordinates. */

@@ -737,6 +737,7 @@ const translations = {
   terminalSelectionEnd: ["Alça de fim da seleção", "Controlador de fin de la selección"],
   terminalCompose: ["Compor", "Redactar"],
   terminalDraftLimit: ["O rascunho combinado ultrapassa 65.536 caracteres. Reduza o rascunho atual primeiro.", "El borrador combinado supera los 65.536 caracteres. Acorta primero el borrador actual."],
+  terminalPasteLimit: ["Este texto tem mais de 64 KiB, por isso nada foi colado. Cole em partes menores.", "Este texto supera los 64 KiB, así que no se pegó nada. Pégalo en partes más pequeñas."],
   terminalCopyUnavailable: ["O acesso à área de transferência não estava disponível. Use o menu de cópia do sistema.", "El acceso al portapapeles no estaba disponible. Usa el menú de copia del sistema."],
   terminalBrowserUnavailable: ["O navegador do sistema não conseguiu abrir este link. Copie a URL.", "El navegador del sistema no pudo abrir este enlace. Copia su URL."],
   terminalPasteUnavailable: ["O acesso à área de transferência não estava disponível. Cole usando o teclado ou o menu do sistema.", "El acceso al portapapeles no estaba disponible. Pega el texto con el teclado o el menú del sistema."],

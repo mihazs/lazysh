@@ -41,6 +41,8 @@ export type NativeAdapterOptions = {
 
 /** The most columns or rows the transport takes (`check_size` in the shell). */
 const MAX_GRID = 1000;
+/** The most bytes the core takes in one input (`MAX_PASTE` in terminal_core.rs). */
+const MAX_PASTE_BYTES = 64 * 1024;
 
 /**
  * The native backend: the terminal's state lives in a Rust core behind a {@link NativeCoreBridge}. The adapter keeps a
@@ -265,7 +267,10 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   paste(text: string) {
     const body = text.replace(/\r?\n/g, '\r');
     // The end marker is stripped inside a bracketed paste: pasted text must not be able to end it.
-    this.sendInput(this.mirror.state.modes.bracketedPaste ? `\x1b[200~${body.replaceAll('\x1b[201~', '')}\x1b[201~` : body, 'paste');
+    const wire = this.mirror.state.modes.bracketedPaste ? `\x1b[200~${body.replaceAll('\x1b[201~', '')}\x1b[201~` : body;
+    // The core would refuse it and the refusal is dropped with every other refused write, so it is said here.
+    if (new TextEncoder().encode(wire).length > MAX_PASTE_BYTES) { this.emit({type: 'pasteRefused'}); return false; }
+    this.sendInput(wire, 'paste');
   }
 
   /** Mosh: the core was opened to follow the frames' sizes; from now on a size asked for is an intent for the transport, and a frame the core refuses fails the display. Call it before the transport's first output. */

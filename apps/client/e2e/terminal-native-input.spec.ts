@@ -116,6 +116,23 @@ test.describe('paste',()=>{
   });
 });
 
+test.describe("the browser's own clipboard shortcuts",()=>{
+  test.use({permissions:['clipboard-read','clipboard-write']});
+  const clipboard=(page:Page)=>page.evaluate(()=>navigator.clipboard.readText());
+
+  test('Ctrl+Insert copies the selection and Ctrl+Shift+V pastes, with no key sent to the program',async({page})=>{
+    await mount(page);
+    await page.evaluate(()=>window.nativeSurface.output('hello world'));
+    await expect.poll(()=>page.evaluate(()=>window.nativeSurface.session.adapter.cursor().x)).toBe(11);
+    await page.evaluate(()=>{window.nativeSurface.session.adapter.select({start:{x:6,y:0},end:{x:10,y:0}});return navigator.clipboard.writeText('before');});
+    await page.keyboard.press('Control+Insert');
+    await expect.poll(()=>clipboard(page)).toBe('world');
+    await page.keyboard.press('Control+Shift+V');
+    await expect.poll(()=>texts(page)).toEqual([{data:'world',origin:'paste'}]);
+    expect((await keys(page)).filter(({code})=>code==='Insert'||code==='KeyV')).toEqual([]);
+  });
+});
+
 test.describe('IME composition',()=>{
   /** What a browser fires for one composition of `text`: Chromium confirms before `compositionend`, WebKit after it. */
   const compose=(page:Page,text:string,order:'chromium'|'webkit')=>page.evaluate(async({text,order,editor})=>{

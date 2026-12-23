@@ -197,7 +197,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     // A backend without an input observer (native) delivers its paste itself, so nothing is captured to write: Enter follows through the same path, in order.
     if (!session.adapter.observeInput) {
       if (!session.connected) return false;
-      session.adapter.paste(text);
+      if (session.adapter.paste(text) === false) return false;
       if (submit) session.adapter.sendInput("\r", "keyboard");
       return true;
     }
@@ -864,6 +864,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
         },
       },
     });
+    const refusedPaste = adapter.subscribe(() => reportError(new LocalUiError('terminalPasteLimit')), ['pasteRefused']);
     const keys = adapter.interceptKeys(event => {
       if (event.type === "keydown" && !event.isComposing && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         setSearching(true);
@@ -992,7 +993,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       lanes.forEach(name => element.removeEventListener(name, keyboardLane, true));
       element.removeEventListener("paste", literalLane, true);
       pointerEvents.forEach(name => document.removeEventListener(name, pointerLane, true));
-      resize.disconnect(); imeInput.current = null; adapter.setInputModifier?.(undefined); output?.dispose(); size.dispose(); reports.dispose(); links.dispose(); keys.dispose();
+      resize.disconnect(); imeInput.current = null; adapter.setInputModifier?.(undefined); output?.dispose(); size.dispose(); reports.dispose(); links.dispose(); keys.dispose(); refusedPaste.dispose();
       void adapter.detach();
       fit.current = null;
     };
