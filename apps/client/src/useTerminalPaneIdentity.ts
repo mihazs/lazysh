@@ -87,7 +87,7 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
 export const useTmuxPane=(sessionId:string|null,server:string|undefined,withAgent:boolean,hostId='')=>usePane('tmux',sessionId,server,withAgent,hostId);
 
 /** The verified pane a terminal controls, independent of the Agent view: null when the terminal is not in tmux or Herdr or the pane cannot be read, undefined until the first read and again while a pane change is being re-read.
- * Herdr has no focus event, so a pane change there shows on the next periodic read. Zellij has no guarded destination read outside its composer. */
+ * Herdr has no focus event: a `herdr_action` run by lazysh announces its change, one made inside Herdr shows on the next periodic read. Zellij has no guarded destination read outside its composer. */
 export function useTerminalPaneIdentity(sessionId:string|null,attached:{kind:string;name?:string;tmuxServer?:string}|undefined,enabled:boolean):TerminalPaneIdentity|null|undefined {
   const kind=attached?.kind==='tmux'||attached?.kind==='herdr'?attached.kind:undefined;
   const found=usePane(kind??'tmux',enabled&&kind?sessionId:null,kind==='herdr'?attached?.name:attachedPaneServer(attached),false);
