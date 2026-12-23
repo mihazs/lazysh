@@ -117,6 +117,25 @@ exit 28
   expect(await read(join(cache, sha))).toBe(pinned);
 });
 
+test('a slow pinned download keeps resuming while it makes progress and stops when it stalls', async () => {
+  for (const [chunk, exit, calls] of [['printf x', 0, 4], [':', 28, 2]] as const) {
+    const { root: directory } = await roots.create();
+    const output = join(directory, 'fixture.tar.gz'), count = join(directory, 'calls');
+    await writeFile(join(directory, 'curl'), `#!/bin/sh
+for target; do :; done
+printf . >> ${count}
+if [ "$(wc -c < ${count})" -ge 4 ]; then printf 'pinned fixture bytes' > "$target"; exit 0; fi
+if [ "$(wc -c < ${count})" = 1 ]; then printf x > "$target"; else ${chunk} >> "$target"; fi
+exit 28
+`, {mode: 0o700});
+    const child = Bun.spawn(['sh', script, sha, output, 'https://example.invalid/fixture.tar.gz'], {env:{
+      ...process.env, PATH:`${directory}:${process.env.PATH}`, LAZYSH_PINNED_DOWNLOADS:join(directory, 'cache'), LAZYSH_RESUME_PINNED_DOWNLOAD:'1',
+    }});
+    expect(await child.exited).toBe(exit);
+    expect((await read(count))?.length).toBe(calls);
+  }
+});
+
 test('the tmux fixture retries on Ubuntu and rejects a corrupt fallback archive', async () => {
   const primary = 'https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz';
   const mirror = 'https://archive.ubuntu.com/ubuntu/pool/main/t/tmux/tmux_3.4.orig.tar.gz';
