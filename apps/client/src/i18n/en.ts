@@ -2928,6 +2928,7 @@ export const english = {
   agentClaudeSettingsTitle: "Claude Settings",
   agentClaudeSettingsClose: "Close settings",
   agentClaudeSettingsUnavailable: "Settings controls are unavailable in this session.",
+  agentClaudeConfigHidden: "Settings not shown here: {{count}}",
   agentClaudeConfigSaved: "Switching a setting changes Claude Code's own configuration right away.",
   agentDialogUnavailable: "This connection cannot safely answer this dialog yet.",
   agentDialogDisconnected: "The dialog input connection was lost.",

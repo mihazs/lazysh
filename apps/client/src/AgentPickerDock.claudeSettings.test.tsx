@@ -125,3 +125,9 @@ it('stops after the first key when the search box does not take the keyboard', a
   expect(answer).toHaveBeenCalledTimes(1);
   expect(screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'}).checked).toBe(true);
 });
+
+it('says how many Config settings the pane leaves out of the card', async () => {
+  mountRecorded(await recorded('config-tabs'));
+  bindSettings(async () => true);
+  expect(screen.getByText('Settings not shown here: 16')).toBeTruthy();
+});
