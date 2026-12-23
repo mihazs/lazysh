@@ -912,6 +912,26 @@ fn a_flood_of_input_is_rate_limited_and_the_browser_gets_a_bounded_share() {
 }
 
 #[test]
+fn a_release_passes_the_limit_so_a_flood_does_not_leave_the_button_held() {
+    let (fixture, mut relay) = Fixture::started(true);
+    let drag = Relay::frame(&pointer("move", "left", 0, 10, 10));
+    let mut bytes = Relay::frame(&pointer("press", "left", 1, 10, 10));
+    bytes.extend((0..2000).flat_map(|_| drag.clone()));
+    bytes.extend(Relay::frame(&pointer("release", "left", 1, 20, 10)));
+    relay.send_bytes(&bytes);
+    let deadline = Instant::now() + WAIT;
+    while !fixture
+        .input_calls(1)
+        .iter()
+        .any(|call| call["params"]["type"] == "mouseReleased")
+    {
+        assert!(Instant::now() < deadline, "the release never arrived");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    relay.stop();
+}
+
+#[test]
 fn whatever_a_client_sends_the_browser_only_gets_allow_listed_input_methods() {
     let (fixture, mut relay) = Fixture::started(true);
     let mut hostile = Vec::new();

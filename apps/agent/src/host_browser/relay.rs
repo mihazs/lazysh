@@ -1086,7 +1086,7 @@ impl Relay {
         }
         match input::commands(message, self.viewport) {
             Err(reason) => self.refuse(reason),
-            Ok(_) if !self.limit.take(Instant::now()) => self.refuse(input::RATE_LIMITED),
+            Ok(_) if !self.limit.admit(message, Instant::now()) => self.refuse(input::RATE_LIMITED),
             Ok(calls) => {
                 self.ladder.input(Instant::now());
                 for (method, params) in calls {

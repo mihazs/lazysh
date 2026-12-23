@@ -345,7 +345,8 @@ classes and counts (see "The Firefox adapter"). A value outside a bound is refus
 shortcut that moves the clipboard (Control or Meta with C, X or V, and Shift with Delete) is refused with
 `PermissionRefused`, and a key event never carries editing commands. A flood is refused with `InputRateLimited`:
 the relay forwards at most 240 input messages a second, with a burst of the same size, which a hand on a phone
-does not reach (a drag is one `wheel` per frame). The relay does not log or keep a coordinate, a key or a text.
+does not reach (a drag is one `wheel` per frame). The release of a press that was forwarded always passes, so a
+flood never leaves the page's button held. The relay does not log or keep a coordinate, a key or a text.
 
 Pacing is the relay's job. On a Chromium older than 154 it acknowledges the browser's screencast frame at once and
 keeps only the newest frame for the device; from Chromium 154 it starts the screencast with one frame in flight and
