@@ -308,6 +308,13 @@ pub fn attached_clients(listing: &str) -> Result<usize> {
             "Zellij returned an unreadable client list",
         )
     };
+    // Zellij prints at least the header, even with no client, so no output is not a garbled listing (#3204).
+    if listing.trim().is_empty() {
+        return Err(SshError::new(
+            "zellij_protocol",
+            "Zellij returned an empty client list",
+        ));
+    }
     let mut lines = listing.trim().lines();
     if !lines.next().is_some_and(|header| {
         header
@@ -775,6 +782,17 @@ mod tests {
                 "an unreadable listing cannot authorize a jump: {malformed:?}"
             );
         }
+    }
+    #[test]
+    fn an_empty_reply_is_reported_apart_from_an_unreadable_listing() {
+        let message = |listing| attached_clients(listing).unwrap_err().message;
+        for empty in ["", " \n"] {
+            assert_eq!(message(empty), "Zellij returned an empty client list");
+        }
+        assert_eq!(
+            message("not a header\n"),
+            "Zellij returned an unreadable client list"
+        );
     }
     #[test]
     fn the_verified_current_tab_must_still_exist_in_the_tab_list() {
