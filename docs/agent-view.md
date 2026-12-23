@@ -905,7 +905,7 @@ The **Terminal** button beside the paperclip opens a panel above the field with 
 **Folder** it starts in (the agent's folder; the editable path is behind a collapsed disclosure so only the
 field and one full-width **Run in new tab** button show while the keyboard is open) and the button. The
 button shows a spinner and is disabled while the host works, so a second tap cannot start the command twice.
-Success closes the panel and shows **Started in tab _name_**. On tmux, choose **View output** to read recent
+Success closes the panel and shows **Started in tab _name_**. On tmux, and on the host's own Herdr over SSH (below), choose **View output** to read recent
 text from the new pane in Agent view and **Refresh** to read it again. The view shows up to about 200 lines
 and 16 KiB of recent plain text. Reading leaves the focused pane and message draft in place. The latest completed
 launch in the connection owns the output receipt. On Herdr and Zellij, **Show terminal** selects the tab and
@@ -922,12 +922,19 @@ reaches the host as one literal argument:
 | Multiplexer | What runs |
 | --- | --- |
 | tmux | `tmux new-window -d -P -F '#{window_id}' -c <folder> -n <name> -- sh -c 'eval "$1"; exec "${SHELL:-sh}"' sh <command>`; the window stays after the command ends, and **Show terminal** runs `select-window` |
-| Herdr | `herdr tab create --no-focus --workspace <workspace of the followed pane> --cwd <folder> --label <name>`, then `herdr pane run <root pane of the new tab> <command>`; **Show terminal** runs `tab focus` |
+| Herdr | `herdr tab create --no-focus --workspace <workspace of the followed pane> --cwd <folder> --label <name>`, then `herdr pane run <root pane of the new tab> <command>`; **Show terminal** runs `tab focus`. Over SSH with the host's own Herdr, the companion's pinned `herdr-pane-input` actor creates the tab so **View output** can read it back |
 | Zellij | `zellij action new-tab --name <name> --cwd <folder> -- sh -c 'eval "$1"; exec "${SHELL:-sh}"' sh <command>` (verified against the `new-tab` help of Zellij 0.46.0). Zellij focuses a new tab itself |
 
 tmux and Zellij start the command as the first process of the tab rather than typing it, because keys typed
 before a slow shell has started are lost. The command therefore does not appear in the shell's history.
 Herdr has no such start, so its `pane run` is the one step that can fail after the tab exists.
+
+**View output** on Herdr needs an SSH session, the host's own (not managed) Herdr, a Linux host with kernel 6.5
+or newer and a companion that has the actor's `create` request. The actor pins the Herdr server before it creates
+the tab and returns the text only while that server still holds the launched terminal in the pane. Without it the
+tab is created as in the table and the view says output is unavailable. An unconfirmed creation is reported and
+never repeated. Local terminals and managed Herdr are not covered yet
+([#4981](https://github.com/mihazs/lazysh/issues/4981)).
 
 The button is not offered without a multiplexer (a plain shell), for a conversation ineligible for a live composer, or while access is locked, and a Herdr view without a workspace for the followed or focused
 pane has none either. The host refuses before anything runs: an empty command, one with a line break or any

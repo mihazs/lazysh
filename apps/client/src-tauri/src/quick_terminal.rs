@@ -4,18 +4,21 @@
 //! command is the only user-typed shell text and it runs in the tab this call created, never in an
 //! existing pane. tmux and Zellij start the tab with the command as its first process (typed keys are
 //! lost while a slow shell starts); Herdr has no such start, so the tab is created in the background
-//! (`--no-focus`) and `herdr pane run` runs the command in the root pane the reply names.
+//! (`--no-focus`) and `herdr pane run` runs the command in the root pane the reply names. Over SSH with the host's own
+//! Herdr the tab is created by the companion's pinned actor instead, which can later read that pane back.
 use crate::app_lock::AccessLease;
+use crate::herdr_backend;
 use crate::herdr_create::{
     absolute_path, args, bounded, failed, json, server, text, Failure, Host, OnHost, Output, Remote,
 };
+use crate::herdr_pane_input::{self, Actor, Launch};
 use crate::local::LocalState;
 use crate::multiplexer::{tmux_word, Entry, MultiplexerKind};
-use crate::quick_terminal_output::{Receipt, Target, IDENTITY};
+use crate::quick_terminal_output::{Launched, Receipt, Target, IDENTITY};
 use crate::ssh::{AppState, Result, Session, SshError};
 use crate::tmux_server::Binary;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{future::Future, time::Duration};
 use tauri::State;
 
 const COMMAND_LIMIT: usize = 4096;
@@ -52,7 +55,7 @@ pub struct Outcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     output_receipt: Option<String>,
     #[serde(skip)]
-    output_target: Option<Target>,
+    output_target: Option<Launched>,
 }
 
 fn validate(host: &Host, request: &RunRequest) -> Result<()> {
@@ -202,8 +205,24 @@ pub(crate) async fn execute(
     remote: &mut impl Remote,
     host: &Host<'_>,
     request: &RunRequest,
+    pinned: impl Future<Output = Option<Actor>>,
 ) -> Result<Outcome> {
     validate(host, request)?;
+    if matches!(host, Host::Herdr(_)) {
+        if let Some(actor) = pinned.await {
+            let workspace = request.workspace.as_deref().unwrap_or_default();
+            if let Some(launch) =
+                Launch::create(actor, workspace, &request.name, &request.directory).await?
+            {
+                let (tab, pane) = (Some(launch.tab.clone()), launch.pane.clone());
+                let mut outcome = run_in(remote, host, &request.command, tab, &pane).await;
+                if outcome.failure.is_none() {
+                    outcome.output_target = Some(Launched::herdr(launch));
+                }
+                return Ok(outcome);
+            }
+        }
+    }
     let stamp = match host {
         Host::Tmux(_, server) if server.binary() == Binary::Tmux => {
             Some(format!("lazysh-{}", uuid::Uuid::new_v4().simple()))
@@ -222,30 +241,40 @@ pub(crate) async fn execute(
             bounded(&format!("Unrecognized new tab reply: {}", reply.text)),
         )
     })?;
-    for argv in run_argvs(host, &pane, &request.command) {
+    let mut outcome = run_in(remote, host, &request.command, tab, &pane).await;
+    if let (Host::Tmux(_, server), Some(stamp), None) = (host, stamp, &outcome.failure) {
+        outcome.output_target = Target::from_launch(server, stamp, &reply.text).map(Launched::Tmux);
+    }
+    Ok(outcome)
+}
+
+/// Starts the command in the tab that now exists; a failure here keeps the tab.
+async fn run_in(
+    remote: &mut impl Remote,
+    host: &Host<'_>,
+    command: &str,
+    tab: Option<String>,
+    pane: &str,
+) -> Outcome {
+    for argv in run_argvs(host, pane, command) {
         let problem = match remote.run(&argv, STEP_TIMEOUT).await {
             Ok(Output { status: 0, .. }) => continue,
             Ok(output) => failed(&output),
             Err(error) => bounded(error.message()),
         };
-        return Ok(Outcome {
+        return Outcome {
             tab,
             failure: Some(Failure {
                 stage: "run",
                 message: problem,
             }),
             ..Outcome::default()
-        });
+        };
     }
-    let output_target = match (host, stamp) {
-        (Host::Tmux(_, server), Some(stamp)) => Target::from_launch(server, stamp, &reply.text),
-        _ => None,
-    };
-    Ok(Outcome {
+    Outcome {
         tab,
-        output_target,
         ..Outcome::default()
-    })
+    }
 }
 
 /// Selects the tab [`execute`] created. Zellij already focused it when it was created.
@@ -312,6 +341,8 @@ pub async fn terminal_tab_run(
     request: RunRequest,
     access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
+    // `None` for a terminal on this device, whose launches have no output receipt yet except tmux's.
+    let ssh = state.session(&session_id).await.ok();
     access
         .run(on_session(
             &state,
@@ -319,13 +350,24 @@ pub async fn terminal_tab_run(
             &session_id,
             &multiplexer,
             &access,
-            async |remote, host, session| {
-                let mut outcome = execute(remote, host, &request).await?;
-                if let Some(session) = session {
+            async |remote, host, _| {
+                // Only the host's own Herdr is read back; any failure here leaves the launch without output.
+                let pinned = async {
+                    match (host, &ssh) {
+                        (Host::Herdr(name), Some(session))
+                            if herdr_backend::captured(&session.handle).is_system() =>
+                        {
+                            herdr_pane_input::open(session, &access, name).await.ok()
+                        }
+                        _ => None,
+                    }
+                };
+                let mut outcome = execute(remote, host, &request, pinned).await?;
+                if let Some(session) = &ssh {
                     access.with_current(|| {
                         if let Ok(mut slot) = session.bindings.quick_output.lock() {
                             *slot = outcome.output_target.take().map(|target| {
-                                outcome.output_receipt = Some(target.token.clone());
+                                outcome.output_receipt = Some(target.token().to_owned());
                                 Receipt {
                                     target,
                                     generation: access.generation(),
