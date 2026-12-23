@@ -1309,12 +1309,13 @@ impl Wire for ProcessWire {
 }
 /// The command that runs a control client for session `name` on this device, with the
 /// environment host commands get; the caller may adjust it before `prepare_local` spawns it.
+/// It runs the server's own binary, so an rmux session never reaches a tmux server.
 #[cfg(desktop)]
 pub(crate) async fn local_control_command(
     name: &str,
     server: &crate::tmux_server::TmuxServer,
 ) -> tokio::process::Command {
-    let mut command = crate::host::local_command("tmux").await;
+    let mut command = crate::host::local_command(server.binary().name()).await;
     command.args(["-u", "-L", server.label(), "-C", "attach-session", "-f"]);
     command.args([
         "no-output,ignore-size",
@@ -1329,6 +1330,7 @@ pub(crate) async fn prepare_local(
     mut command: tokio::process::Command,
     identity: Identity,
     lease: &AccessLease,
+    binary: Binary,
 ) -> Option<Control> {
     use std::process::Stdio;
     let deadline = tokio::time::Instant::now() + DEADLINE;
@@ -1345,7 +1347,7 @@ pub(crate) async fn prepare_local(
         _tree: tree,
     };
     establish(
-        Control::new(Box::new(wire), identity, Binary::Tmux),
+        Control::new(Box::new(wire), identity, binary),
         lease,
         deadline,
     )
