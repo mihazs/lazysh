@@ -1,5 +1,19 @@
 # @lazysh/agent
 
+## 2.60.0
+
+### Patch Changes
+
+- fix(host-browser): a burst of input no longer leaves the host's mouse button held ([#5232](https://github.com/mihazs/lazysh/pull/5232))
+
+  <details><summary>Details</summary>
+
+  The relay forwards at most 240 input messages a second. When a long or repeated Select drag passed that limit,
+  the release was refused along with the rest and the page kept the button down. The release of a press that
+  reached the page now always goes through.
+
+  </details>
+
 ## 2.59.0
 
 ### Patch Changes

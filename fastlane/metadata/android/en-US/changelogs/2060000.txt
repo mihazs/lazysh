@@ -1,0 +1,8 @@
+- read quick Herdr command output over SSH in Agent view
+- stop a running reply in the private Codex Plan conversation
+- say which rmux versions Sessions accepts and where Jump To works
+- keep both drafts when another window saved one first
+- keep the terminal readable by Narrator and NVDA on Windows
+- switch Codex Session status tabs after Codex has copied the status
+- answer at once while a Windows host updates its companion
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.60.0

@@ -1,5 +1,113 @@
 # @lazysh/client
 
+## 2.60.0
+
+### Minor Changes
+
+- feat(agents): read quick Herdr command output over SSH in Agent view ([#5236](https://github.com/mihazs/lazysh/pull/5236))
+
+  <details><summary>Details</summary>
+
+  On a Linux SSH host that runs its own Herdr and a current lazysh companion, **View output** now reads the tab a quick command started, without focusing it or typing into it. Local terminals, managed Herdr and other hosts still say that output is unavailable.
+
+  </details>
+- feat(agents): stop a running reply in the private Codex Plan conversation ([#5244](https://github.com/mihazs/lazysh/pull/5244))
+
+  <details><summary>Details</summary>
+
+  Native Codex in Plan mode now has a Stop button while Codex is working, including while it waits on a question. The conversation stays open for your next message.
+
+  </details>
+
+### Patch Changes
+
+- fix(rmux): say which rmux versions Sessions accepts and where Jump To works ([#5261](https://github.com/mihazs/lazysh/pull/5261))
+
+  <details><summary>Details</summary>
+
+  The Limited notice no longer says Jump To and Chat input are unavailable for rmux altogether: they need an
+  rmux 0.11.0 session attached over SSH or Mosh. The unsupported-rmux notice now names wire versions 8 and 9.
+
+  </details>
+- fix(agents): keep both drafts when another window saved one first ([#5241](https://github.com/mihazs/lazysh/pull/5241))
+
+  <details><summary>Details</summary>
+
+  When a fresh agent pane reports its conversation, an unsent message now moves only if the saved drafts have not changed. If another window saved text for that conversation in the meantime, both drafts are kept and your editor keeps showing your own.
+
+  </details>
+- feat(terminal): keep the terminal readable by Narrator and NVDA on Windows ([#5238](https://github.com/mihazs/lazysh/pull/5238))
+
+  <details><summary>Details</summary>
+
+  New sessions use xterm.js while Narrator or another Windows screen reader is running, even if Native is chosen and in-app announcements are off.
+
+  </details>
+- fix(agents): switch Codex Session status tabs after Codex has copied the status ([#5230](https://github.com/mihazs/lazysh/pull/5230))
+
+  <details><summary>Details</summary>
+
+  In a managed Herdr pane, after Copy all in Codex's panel, the Overview, Configuration and Session buttons in Agent view were refused until the panel was reopened.
+
+  </details>
+- fix(companion): answer at once while a Windows host updates its companion ([#5245](https://github.com/mihazs/lazysh/pull/5245))
+
+  <details><summary>Details</summary>
+
+  The command that started an automatic companion update on a Windows host waited until the update finished, holding the SSH channel open. The reply now returns right away and the update carries on in the background.
+
+  </details>
+- fix(sync): keep a category's buttons off until your choice is saved ([#5256](https://github.com/mihazs/lazysh/pull/5256))
+
+  <details><summary>Details</summary>
+
+  Ticking Settings or Credentials in encrypted sync no longer enables Preview and Upload before you save; they also turn off as soon as you clear the box.
+
+  </details>
+- fix(terminal): tell programs about focus changes on the Native engine ([#5237](https://github.com/mihazs/lazysh/pull/5237))
+
+  <details><summary>Details</summary>
+
+  A program that enables focus events (as vim and tmux can) now learns when the terminal gains or loses focus on the Native engine, as it already does with xterm.js.
+
+  </details>
+- fix(tmux): keep Jump To when a busy host drops the attach handshake ([#5233](https://github.com/mihazs/lazysh/pull/5233))
+
+  <details><summary>Details</summary>
+
+  On a loaded host, tmux could discard the line that identifies a newly attached terminal before SSH had read it, so the session opened without Jump To. The attach shell now waits for lazysh to read that line before it starts tmux.
+
+  </details>
+- fix(agents): say how many Claude Config settings the Agent view card does not show ([#5246](https://github.com/mihazs/lazysh/pull/5246))
+
+  <details><summary>Details</summary>
+
+  When Claude Code draws only part of its `/config` list, the card now gives the number of settings left out instead of looking complete.
+
+  </details>
+- feat(agents): show text typed in the Gemini CLI input box in the Agent view ([#5248](https://github.com/mihazs/lazysh/pull/5248))
+
+  <details><summary>Details</summary>
+
+  A message started in the Gemini CLI terminal (0.72.0) now appears in the Agent view composer. It is read only: lazysh does not write into Gemini's box, and Send stays held while that box holds text.
+
+  </details>
+- fix(agents): show a read-only model badge for Cline, Copilot, Kimi, Droid, Cursor, Amp and Pi ([#5240](https://github.com/mihazs/lazysh/pull/5240))
+
+  <details><summary>Details</summary>
+
+  The Agent view now says the model cannot be changed from here for these agents. The Cline badge, which never appeared because
+  the host reports the agent as "Cline CLI", shows again with the model and effort Cline's settings name.
+
+  </details>
+- fix(terminal): redraw the Native terminal at the right scale after moving to another screen ([#5234](https://github.com/mihazs/lazysh/pull/5234))
+
+  <details><summary>Details</summary>
+
+  Moving the window to a display with another scale factor now places the Native surface and measures its cells again, even when the pane keeps the same size.
+
+  </details>
+
 ## 2.59.0
 
 ### Minor Changes
