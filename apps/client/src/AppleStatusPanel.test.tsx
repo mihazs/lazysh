@@ -92,7 +92,7 @@ it('routes Watch review only to the selected enabled SSH session',async()=>{
   callback({payload:{...payload,sessionId:'b11c6ca6-e4f7-4f63-859c-d08e66df2240'}});expect(review).not.toHaveBeenCalled();
   callback({payload:{...payload,subscriptionId:'b11c6ca6-e4f7-4f63-859c-d08e66df2240'}});expect(review).not.toHaveBeenCalled();
   callback({payload:{...payload,expiresAt:Math.floor(Date.now()/1000)-1}});expect(review).not.toHaveBeenCalled();
-  callback({payload});expect(review).toHaveBeenCalledOnce();
+  callback({payload});expect(review).toHaveBeenCalledOnce();expect(review).toHaveBeenLastCalledWith(id);
   fireEvent.click(screen.getByRole('button',{name:'Stop Apple status'}));
   callback({payload});expect(review).toHaveBeenCalledOnce();
   expect(vi.mocked(invoke).mock.calls.some(([command])=>command==='resolve_agent_approval')).toBe(false);
