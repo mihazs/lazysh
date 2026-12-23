@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createHeadlessCore} from './xterm/nativeCoreHeadless';
 import {openNativeTerminalAdapter} from './nativeTerminalAdapter';
+import {displays} from './test/displays';
 import {defaults, terminalPreferences} from './preferences';
 import type {TerminalEvent, TerminalPreferences} from './terminalAdapter';
 import type {CellSize} from './terminalSurfaceAnchor';
@@ -68,6 +69,20 @@ describe('the grid of a native terminal follows its pane', () => {
     await vi.waitFor(() => expect(adapter.size()).toEqual({columns: 20, rows: 20}));
     await coreGrid(core, {columns: 20, rows: 20});
     expect(adapter.layoutRowHeight()).toBe(24);
+  });
+
+  it('is measured again when the window moves to a display of another density, though the pane keeps its size', async () => {
+    const display = displays();
+    const {adapter, cell, preferences} = await open();
+    adapter.applyPreferences(preferences);
+    await vi.waitFor(() => expect(adapter.size()).toEqual({columns: 80, rows: 20}));
+    display.moveTo(1.25);
+    // 10 px text at 1.25 is an 8 x 15 pixel cell: 600 x 300 device pixels hold 75 x 20.
+    await vi.waitFor(() => expect(adapter.size()).toEqual({columns: 75, rows: 20}));
+    expect(cell).toHaveBeenLastCalledWith(10, 1.25);
+    await adapter.dispose();
+    display.moveTo(2);
+    expect(cell).toHaveBeenCalledTimes(2);
   });
 
   it('is measured at the display density: a denser screen has more pixels to a cell, not more cells', async () => {

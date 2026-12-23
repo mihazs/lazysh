@@ -52,6 +52,22 @@ export function rgbOf(css: string): number | undefined {
 /** Frames of no change after which the tracker stops looking: long enough for a CSS transition to start, short enough to cost nothing idle. */
 export const SETTLE_FRAMES = 12;
 
+/**
+ * Calls `changed` each time the page's device pixel ratio changes, as when the window moves between a 1x and a Retina display:
+ * the CSS viewport keeps its size then, so no resize event or observer has to say so. A query matches one ratio and is made again after each change.
+ */
+export function watchPixelRatio(changed: () => void): () => void {
+  let query: MediaQueryList | undefined;
+  const listen = () => {
+    query?.removeEventListener('change', listener);
+    query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query?.addEventListener('change', listener);
+  };
+  const listener = () => { listen(); changed(); };
+  listen();
+  return () => { query?.removeEventListener('change', listener); query = undefined; };
+}
+
 export type AnchorTrackerOptions = {
   session: string;
   element: Element;
@@ -154,7 +170,9 @@ export function trackSurfaceAnchor({session, element, background, onError, frame
   const viewport: EventTarget = window.visualViewport ?? window;
   const events: [EventTarget, string][] = [[window, 'resize'], [window, 'scroll'], [viewport, 'resize'], [viewport, 'scroll'], [document, 'transitionrun'], [document, 'transitionend'], [document, 'animationstart']];
   for (const [target, type] of events) target.addEventListener(type, hint, {capture: true, passive: true});
+  const unwatch = watchPixelRatio(hint);
   const teardown = () => {
+    unwatch();
     observer?.disconnect();
     mutations?.disconnect();
     for (const [target, type] of events) target.removeEventListener(type, hint, {capture: true});

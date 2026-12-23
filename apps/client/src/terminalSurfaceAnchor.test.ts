@@ -5,6 +5,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({invoke, isTauri: () => true}));
 
 import {applyAccessStatus} from './access';
+import {displays} from './test/displays';
 import {DRAW_CHECK_TRIES, nativeSurface, rgbOf, SETTLE_FRAMES, trackSurfaceAnchor} from './terminalSurfaceAnchor';
 
 /** Frames the tracker asked for, run by hand so a test decides when the page "paints". */
@@ -82,6 +83,21 @@ describe('trackSurfaceAnchor', () => {
     await nudge({y: 40, height: 60});
     expect(commands().map(([, , anchor]) => anchor?.y)).toEqual([0, 40]);
     await tracker.stop();
+  });
+
+  it('places the surface again at the new density when the window moves to another display', async () => {
+    const display = displays();
+    const {f, tracker} = scene();
+    try {
+      await f.settle();
+      for (const ratio of [2, 1]) { display.moveTo(ratio); await f.settle(); }
+      expect(commands().map(([, , anchor]) => anchor?.dpr)).toEqual([1, 2, 1]);
+      await tracker.stop();
+      display.moveTo(2);
+      expect(f.pending()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('repositions the iOS surface when the keyboard pans the visual viewport', async () => {
