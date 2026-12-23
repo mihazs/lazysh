@@ -265,6 +265,7 @@ fn main() {
         "codex_native_send",
         "codex_native_next",
         "codex_native_answer",
+        "codex_native_stop",
         "codex_native_close",
         "agent_watch_start",
         "agent_watch_stop",
