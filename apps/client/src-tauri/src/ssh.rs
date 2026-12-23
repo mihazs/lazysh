@@ -2234,9 +2234,21 @@ async fn spawn_terminal(
                     },
                     message=channel.wait()=> match message {
                         Some(ChannelMsg::Data{data})|Some(ChannelMsg::ExtendedData{data,..}) => send_output(&session,&events,&data).await?,
-                        Some(ChannelMsg::ExitStatus{..})|Some(ChannelMsg::ExitSignal{..})=>ending.exited=true,
+                        Some(message @ (ChannelMsg::ExitStatus{..}|ChannelMsg::ExitSignal{..}))=>ending.exit(&message),
                         None=>{ending.dropped=true;break},
-                        Some(ChannelMsg::Close)|Some(ChannelMsg::Eof)=>break,
+                        Some(ChannelMsg::Close)=>break,
+                        Some(ChannelMsg::Eof)=>{
+                            // A host may send EOF ahead of the exit report; wait briefly for it.
+                            let _ = timeout(Duration::from_secs(1), async {
+                                while ending.exit.is_none() {
+                                    match channel.wait().await {
+                                        Some(ChannelMsg::Close)|None=>break,
+                                        Some(message)=>ending.exit(&message),
+                                    }
+                                }
+                            }).await;
+                            break
+                        },
                         _=>{}
                     },
                     input=rx.recv(), if pending.is_none()=>match input {
@@ -2248,7 +2260,9 @@ async fn spawn_terminal(
             }
             Ok(())
         }.await;
-        let lost = ending.lost(session.handle.is_closed());
+        let transport_closed = session.handle.is_closed();
+        let lost = ending.lost(transport_closed);
+        let reason = ending.reason(transport_closed);
         let _ = session.cancel.send(true);
         let _ = timeout(Duration::from_secs(2), channel.close()).await;
         retire_session(&sessions, &retiring, &task_id, &session).await;
@@ -2258,10 +2272,7 @@ async fn spawn_terminal(
             &session.access,
             Some((&session.creation, &session.adopted, &session.renderer_gone)),
             &events,
-            result
-                .err()
-                .map(|error| error.message)
-                .unwrap_or_else(|| "Session closed".into()),
+            result.err().map(|error| error.message).unwrap_or(reason),
             lost,
         )
         .await;
@@ -2275,12 +2286,38 @@ async fn spawn_terminal(
 #[derive(Default)]
 struct TerminalEnding {
     local: bool,
-    exited: bool,
+    /// What the host reported about the remote program, as shown to the user.
+    exit: Option<String>,
     dropped: bool,
 }
 impl TerminalEnding {
+    fn exit(&mut self, message: &ChannelMsg) {
+        match message {
+            ChannelMsg::ExitStatus { exit_status } => {
+                self.exit = Some(format!(
+                    "The remote program exited with status {exit_status}"
+                ));
+            }
+            ChannelMsg::ExitSignal { signal_name, .. } => {
+                // A custom signal name is host-controlled text, so it is not repeated.
+                self.exit = Some(match signal_name {
+                    russh::Sig::Custom(_) => "The remote program was stopped by a signal".into(),
+                    name => format!("The remote program was stopped by signal {name:?}"),
+                });
+            }
+            _ => {}
+        }
+    }
     fn lost(&self, transport_closed: bool) -> bool {
-        !self.local && !self.exited && (self.dropped || transport_closed)
+        !self.local && self.exit.is_none() && (self.dropped || transport_closed)
+    }
+    fn reason(&self, transport_closed: bool) -> String {
+        match &self.exit {
+            _ if self.local => "Session closed".into(),
+            Some(exit) => exit.clone(),
+            None if self.lost(transport_closed) => "The connection to the host was lost".into(),
+            None => "The host closed the session without an exit status".into(),
+        }
     }
 }
 #[tauri::command]
@@ -5748,6 +5785,19 @@ mod tests {
             session: &mut server::Session,
         ) -> std::result::Result<(), Self::Error> {
             self.input_data.lock().unwrap().extend_from_slice(data);
+            // Terminal endings a test asks the host for by typing them.
+            if let Some(ending) = data.strip_prefix(b"fixture-end:") {
+                session.eof(channel)?;
+                match ending {
+                    b"status" => session.exit_status_request(channel, 3)?,
+                    b"signal" => {
+                        session.exit_signal_request(channel, russh::Sig::TERM, false, "", "")?
+                    }
+                    _ => {}
+                }
+                session.close(channel)?;
+                return Ok(());
+            }
             if self.clipboard_mode.load(Ordering::SeqCst) == 0
                 && self.guard_response.lock().unwrap().is_none()
             {
@@ -8086,6 +8136,54 @@ mod tests {
         .await
         .unwrap();
         assert!(app.state::<AppState>().sessions.lock().await.is_empty());
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_terminal_the_host_ends_says_how_it_ended() {
+        let (host, _, server_task) = server(false).await;
+        let (_dir, state) = fixture_state();
+        for (ending, notice) in [
+            ("status", "The remote program exited with status 3"),
+            ("signal", "The remote program was stopped by signal TERM"),
+            (
+                "close",
+                "The host closed the session without an exit status",
+            ),
+        ] {
+            let handle = password_handle(&state, &host).await;
+            let (channel, initial) = open_terminal(&handle, 80, 24, None).await.unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let events = Channel::new(move |body| {
+                if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                    let _ = tx.send(json);
+                }
+                Ok(())
+            });
+            let connected =
+                spawn_terminal(&state, access_lease(), handle, channel, initial, events)
+                    .await
+                    .unwrap();
+            let session = state.session(&connected.session_id).await.unwrap();
+            let typed = format!("fixture-end:{ending}");
+            session
+                .input
+                .send(Input::Data(typed.into(), access_lease()))
+                .await
+                .unwrap();
+            let closed = timeout(Duration::from_secs(5), async {
+                loop {
+                    let event: serde_json::Value =
+                        serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+                    if event["type"] == "closed" {
+                        break event;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(closed["message"], notice);
+        }
         server_task.abort();
     }
 
