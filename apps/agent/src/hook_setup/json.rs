@@ -111,6 +111,9 @@ pub(super) struct Entry {
     pub group: Value,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub created_event: bool,
+    /// The `hooks` object holding this event was absent before lazysh added it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_hooks: bool,
 }
 fn entry<'a>(entries: &'a [Entry], event: &str) -> Option<&'a Entry> {
     entries.iter().find(|entry| entry.event == event)
@@ -210,6 +213,7 @@ pub(super) fn mark_created_events(
             || !events
                 .as_ref()
                 .is_some_and(|events| events.0.iter().any(|(key, _)| key == &entry.event));
+        entry.created_hooks = events.is_none() || previous.iter().any(|old| old.created_hooks);
     }
     Ok(())
 }
@@ -348,24 +352,38 @@ fn rewrite_map(
         output.replace_range(range, &text);
     }
     if !empty_events.is_empty() {
-        prune_empty_events(&mut output, &empty_events)?;
+        prune_empty(&mut output, false, &empty_events)?;
+    }
+    if desired.is_empty() && previous.iter().any(|entry| entry.created_hooks) {
+        prune_empty(&mut output, true, &["hooks"])?;
     }
     document(&output)?;
     Ok(output)
 }
 
-fn prune_empty_events(input: &mut String, names: &[&str]) -> Result<()> {
-    let hooks = event_map(document(input)?, false)?.ok_or(Fault::Invalid)?;
-    let mut preceding = span(input, hooks)?.start + 1;
+/// Delete the named members that are empty, from the document itself or from its `hooks` object.
+fn prune_empty(input: &mut String, in_root: bool, names: &[&str]) -> Result<()> {
+    let root = document(input)?;
+    let object = if in_root {
+        root
+    } else {
+        event_map(root, false)?.ok_or(Fault::Invalid)?
+    };
+    let mut preceding = span(input, object)?.start + 1;
     let mut spans = Vec::new();
     let mut removed = Vec::new();
-    for (key, raw) in decode::<Object<'_>>(hooks.get())?.0 {
+    for (key, raw) in decode::<Object<'_>>(object.get())?.0 {
         let value = span(input, raw)?;
         let start = preceding
             + input[preceding..value.start]
                 .find('"')
                 .ok_or(Fault::Invalid)?;
-        if names.contains(&key.as_str()) && decode::<Vec<&RawValue>>(raw.get())?.is_empty() {
+        let empty = match decode::<Value>(raw.get())? {
+            Value::Array(items) => items.is_empty(),
+            Value::Object(members) => members.is_empty(),
+            _ => false,
+        };
+        if names.contains(&key.as_str()) && empty {
             removed.push(spans.len());
         }
         spans.push(start..value.end);
