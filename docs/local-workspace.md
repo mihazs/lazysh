@@ -255,9 +255,9 @@ Tests assert observable behaviour (repository testing policy). Each slice ships 
   `--list --ignored` so a renamed case fails.
 - **Windows** cases in the `native-desktop` windows-latest job: argv exec, `std::fs`
   files, `git.exe`, pwsh/PowerShell/cmd targets, native Zellij and Herdr fixtures with
-  pinned binaries, `.cmd` shim refusal. Hosted runners are expected to lack a WSL
-  distribution; WSL cases are written as ignored tests, and the matrix records WSL as
-  unverified until a runner with WSL runs them. The companion cases also run from the
+  pinned binaries, `.cmd` shim refusal. WSL target cases are ignored tests that the
+  `native-windows-linux-host` job runs against the Ubuntu WSL 2 distribution it installs;
+  the companion inside a distribution is still unverified. The companion cases also run from the
   packaged desktop app: macOS against the built app's `Contents/MacOS`, Windows against
   the installed NSIS directory (`LAZYSH_TEST_BUNDLE_DIR`; see
   [bundled companion](release-artifacts.md#bundled-companion)).
