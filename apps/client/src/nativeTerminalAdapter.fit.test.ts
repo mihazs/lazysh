@@ -94,6 +94,20 @@ describe('the grid of a native terminal follows its pane', () => {
     await vi.waitFor(() => expect(adapter.size()).toEqual({columns: 16, rows: 4}));
   });
 
+  it('is asked for again when the window moves to a display of another density, though nothing asks for a fit', async () => {
+    let moved: (() => void) | undefined;
+    vi.stubGlobal('devicePixelRatio', 1);
+    vi.stubGlobal('matchMedia', () => ({addEventListener: (_: string, listener: () => void) => { moved = listener; }, removeEventListener: () => { moved = undefined; }}));
+    const {adapter, cell, preferences} = await open();
+    adapter.applyPreferences(preferences);
+    await vi.waitFor(() => expect(cell).toHaveBeenCalledWith(10, 1));
+    vi.stubGlobal('devicePixelRatio', 1.5);
+    moved!();
+    await vi.waitFor(() => expect(cell).toHaveBeenLastCalledWith(10, 1.5));
+    await adapter.detach();
+    expect(moved).toBeUndefined();
+  });
+
   it('is asked of the shell once for each font size and density, and a refusal is asked again', async () => {
     const {adapter, cell, preferences} = await open();
     adapter.applyPreferences(preferences);

@@ -41,6 +41,22 @@ const names = () => commands().map(([name]) => name);
 const PLACE = 'native_terminal_surface_place';
 const REMOVE = 'native_terminal_surface_remove';
 
+/** A window a test can move between displays: the media query of the current density changes once it is left. */
+function stubDisplays() {
+  let listeners: (() => void)[] = [];
+  vi.stubGlobal('devicePixelRatio', 1);
+  vi.stubGlobal('matchMedia', () => ({
+    addEventListener: (_: string, listener: () => void) => { listeners.push(listener); },
+    removeEventListener: (_: string, listener: () => void) => { listeners = listeners.filter(other => other !== listener); },
+  }));
+  return {move(dpr: number) {
+    vi.stubGlobal('devicePixelRatio', dpr);
+    const fire = listeners;
+    listeners = [];
+    fire.forEach(listener => listener());
+  }};
+}
+
 /** A tracked element on a page whose frames the test runs by hand. `nudge` moves the element and tells the page, as a scroll would. */
 function scene(rect = {x: 0, y: 0, width: 100, height: 100}, onError = vi.fn()) {
   const f = frames();
@@ -103,6 +119,21 @@ describe('trackSurfaceAnchor', () => {
       await tracker.stop();
       vi.unstubAllGlobals();
       userAgent.mockRestore();
+    }
+  });
+
+  it('places the surface again when the window moves to a display of another density, though the element did not move', async () => {
+    const displays = stubDisplays();
+    const {f, tracker} = scene();
+    try {
+      await f.settle();
+      for (const dpr of [1.5, 2]) { displays.move(dpr); await f.settle(); }
+      expect(commands().map(([, , anchor]) => anchor?.dpr)).toEqual([1, 1.5, 2]);
+      await tracker.stop();
+      displays.move(1);
+      expect(f.pending()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

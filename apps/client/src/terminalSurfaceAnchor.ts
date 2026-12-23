@@ -49,6 +49,18 @@ export function rgbOf(css: string): number | undefined {
   return parts && parts.every(part => part <= 255) ? (parts[0] << 16) | (parts[1] << 8) | parts[2] : undefined;
 }
 
+/** Calls `changed` when the page moves to a display of another density, which no resize or layout observer reports by itself. */
+export function watchPixelRatio(changed: () => void): () => void {
+  let query: MediaQueryList | undefined;
+  const moved = () => { listen(); changed(); };
+  const listen = () => {
+    query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query?.addEventListener?.('change', moved, {once: true});
+  };
+  listen();
+  return () => query?.removeEventListener?.('change', moved);
+}
+
 /** Frames of no change after which the tracker stops looking: long enough for a CSS transition to start, short enough to cost nothing idle. */
 export const SETTLE_FRAMES = 12;
 
@@ -154,7 +166,9 @@ export function trackSurfaceAnchor({session, element, background, onError, frame
   const viewport: EventTarget = window.visualViewport ?? window;
   const events: [EventTarget, string][] = [[window, 'resize'], [window, 'scroll'], [viewport, 'resize'], [viewport, 'scroll'], [document, 'transitionrun'], [document, 'transitionend'], [document, 'animationstart']];
   for (const [target, type] of events) target.addEventListener(type, hint, {capture: true, passive: true});
+  const unwatch = watchPixelRatio(hint);
   const teardown = () => {
+    unwatch();
     observer?.disconnect();
     mutations?.disconnect();
     for (const [target, type] of events) target.removeEventListener(type, hint, {capture: true});
