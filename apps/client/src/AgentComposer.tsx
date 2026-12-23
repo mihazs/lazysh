@@ -13,7 +13,7 @@ import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTermina
 import QuickTerminalOutput from './QuickTerminalOutput';
 import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,freshName,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration} from './agentDrafts';
+import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,freshName,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration,useDraftPlace} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -114,7 +114,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const name=fresh?freshName(fresh):conversation.report?.sessionId??conversation.path;
   const key=JSON.stringify([sessionId,conversation.agent,name]);
   // The stored draft is named without the live session, so it survives a reload and a reconnect.
-  const stored=draftKey(hostId,conversation.agent,name);
+  const {stored,moving}=useDraftPlace(draftKey(hostId,conversation.agent,name));
   const startup=!!conversation.startup;
   // A reported startup and a fresh pane each take one first prompt: nothing else of a followed conversation is offered.
   const first=startup||!!fresh;
@@ -285,7 +285,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
   // A fresh pane's refusal proves nothing was written (the host retired no keys), so its one attempt is still unspent.
   useEffect(()=>{if(fresh&&receipt?.phase==='refused')setFirstAttempt(undefined);},[fresh,receipt?.phase]);
-  const sendable=ready && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && !moving && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;

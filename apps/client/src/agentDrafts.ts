@@ -214,13 +214,59 @@ export function saveDraft(key:string,patch:Partial<Draft>) {
   if(database&&existing)void flushDrafts();
 }
 
+/** Moves still running or refused, by destination: that conversation's editor stays on the source. */
+const moves=new Map<string,string>(),running=new Set<string>();
+/** Where the editor of `key` reads and writes now, and whether a move into `key` is still running. */
+export function useDraftPlace(key:string) {
+  const stored=useSyncExternalStore(subscribe,()=>moves.get(key)??key,()=>key);
+  return {stored,moving:useSyncExternalStore(subscribe,()=>running.has(key),()=>false)};
+}
+
+const content=(row:Stored|null|undefined)=>JSON.stringify(row&&[row.text,row.attachments,row.streamReceipt]);
+
+/** One transaction moves the saved source, only while it is what this display last saw and the destination is still empty.
+ * shortcut: a refused move keeps this page's editor on the source until reload, which shows the destination; list the source when it needs recovering after a reload. */
+function move(db:IDBDatabase,from:string,to:string,change:(row:Stored)=>Stored) {
+  if(moves.has(to))return;
+  moves.set(to,from);running.add(to);
+  writing=writing.then(async()=>{
+    let used:Stored|null|undefined,moved=false;
+    try {
+      memory=await updateDatabase(db,(saved,staged)=>{
+        const all=merged(validated(saved),staged);
+        used=pending.has(from)?pending.get(from):all[from];
+        moved=!!used&&!all[to]&&!pending.has(to)&&content(all[from])===content(memory[from]);
+        if(moved){all[to]=change(used!);delete all[from];}
+        return all;
+      });
+      setStorageFailed(false);
+    }catch{moved=false;setStorageFailed(true);}
+    running.delete(to);
+    if(moved){
+      // What was typed while the transaction committed follows the draft.
+      const later=pending.get(from);
+      if(later!==undefined&&later!==used)pending.set(to,later&&change(later));
+      pending.delete(from);moves.delete(to);
+      if(pending.has(to))void flushDrafts();
+    }else if(!current(from))moves.delete(to);
+    listeners.forEach(listener=>listener());
+    return !storageFailed;
+  });
+}
+
+/** True when moved at once (legacy storage); with a database the move runs as one transaction and may be refused. */
+function transfer(from:string,to:string,change:(row:Draft)=>Draft) {
+  if(database){move(database,from,to,row=>({...change(row),at:Date.now()}));return false;}
+  saveDraft(to,change(readDraft(from)!));
+  saveDraft(from,{text:'',attachments:[],streamReceipt:undefined});flushDrafts();
+  return true;
+}
+
 /** A fresh pane's unsent draft becomes the draft of the conversation its agent then reported: moved once, never over a draft that conversation already has, and never a sent one. */
 export function adoptDraft(from:string,to:string) {
   const held=readDraft(from);
   if(!held || held.streamReceipt || (!held.text && !held.attachments.length) || readDraft(to))return false;
-  saveDraft(to,{text:held.text,attachments:held.attachments});
-  clearDraft(from);
-  return true;
+  return transfer(from,to,row=>row);
 }
 
 /** A fresh runtime names its draft by its pane and process: a tmux pane by its process id, a managed Herdr runtime by the terminal Herdr reported for it. */
@@ -231,9 +277,10 @@ export const freshName=(runtime:{paneId:string;panePid?:number;terminalId?:strin
 export function adoptFreshReceipt(from:string,to:string,source:{path:string;reference:boolean}) {
   const held=readDraft(from),receipt=held?.streamReceipt;
   if(!held || !receipt || receipt.phase==='unverified' || readDraft(to))return false;
-  saveDraft(to,{text:held.text,attachments:held.attachments,streamReceipt:{...receipt,identity:{...receipt.identity,...source}}});
-  saveDraft(from,{text:'',attachments:[],streamReceipt:undefined});flushDrafts();
-  return true;
+  return transfer(from,to,row=>{
+    const kept=row.streamReceipt;
+    return kept&&kept.phase!=='unverified'?{...row,streamReceipt:{...kept,identity:{...kept.identity,...source}}}:row;
+  });
 }
 
 /** An emptied draft cannot discard unresolved transfer authority. */
@@ -286,7 +333,7 @@ function merged(all:Record<string,Stored>,changes:ReadonlyMap<string,Stored|null
 
 export function flushDrafts():boolean|Promise<boolean> {
   clearTimeout(timer);
-  if(!pending.size)return !storageFailed;
+  if(!pending.size)return running.size?writing:!storageFailed;
   if(hydration!=='ready')return false;
   if(database){
     const db=database;
