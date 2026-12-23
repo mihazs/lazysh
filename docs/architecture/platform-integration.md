@@ -56,9 +56,13 @@ Keyboard, as modelled. The events a platform's keyboard fires are not what the c
 | Platform | Service | Status |
 | --- | --- | --- |
 | Android | TalkBack | xterm path uses `screenReaderMode`; native path: row mirror and selection rule built and unit-tested, TalkBack reading unproven ([#1329](https://github.com/mihazs/lazysh/issues/1329), [native rendering](native-rendering.md#accessibility)) |
-| iOS, macOS | VoiceOver | unproven ([#1335](https://github.com/mihazs/lazysh/issues/1335)) |
-| Windows | Narrator, NVDA | unproven (#1335) |
-| Linux | Orca | unproven (#1335) |
+| iOS | VoiceOver | refusal and xterm.js fallback tested with a simulated reader signal (`androidScreenReader.test.ts`, `terminalBackends.test.ts`, `TerminalPane.test.tsx`). No VoiceOver pass: it needs a physical iPhone ([#1335](https://github.com/mihazs/lazysh/issues/1335)) |
+| macOS | VoiceOver | the same simulated-signal tests. No VoiceOver pass recorded ([#1333](https://github.com/mihazs/lazysh/issues/1333), #1335) |
+| Windows | NVDA | fallback recorded on the installed native-enabled build with NVDA 2026.3.3 ([run 51443448177](https://github.com/mihazs/lazysh/actions/runs/51443448177)): Native refused, local shell in xterm.js, and NVDA's speech log holds the command's output. A speech log, not audio; an unsigned test installer |
+| Windows | Narrator | refusal and the output in the xterm.js accessibility DOM recorded ([run 45866989962](https://github.com/mihazs/lazysh/actions/runs/45866989962)); what Narrator said was not recorded |
+| Linux | Orca | fallback recorded on a local KWin Wayland session at 09c24f72: Orca submitted the terminal output to Speech Dispatcher (#1335). No audio check, no public build |
+
+Repeat the NVDA pass on any branch with `gh workflow run windows-surface-probe.yml --ref <branch> -f installer_engine=on`.
 
 Rule: where accessibility is unproven for a platform, capability detection must not select the native backend while a screen reader is active.
 
