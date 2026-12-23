@@ -28,6 +28,11 @@ runs:
     - name: Keep the WSL instance running before anything starts in it
       shell: pwsh
       run: Start-Process -WindowStyle Hidden -FilePath wsl.exe -ArgumentList '--distribution','Ubuntu-24.04','--exec','sleep','7200'
+    # The distribution is imported with --no-launch, so the first interactive shell would stop at Ubuntu's
+    # "create a user" prompt. A distribution a person installed has already answered it.
+    - name: Skip the distribution's first-run account prompt
+      shell: wsl-bash {0}
+      run: rm /etc/wsl-distribution.conf
     - name: Exercise a local WSL target of the Windows client in the distribution
       shell: bash
       run: |
