@@ -163,8 +163,21 @@ The first revision removed the placeholder but, as soon as the access policy was
 ### Limits of the second capture
 
 - Same as the first capture: a debug build on an x86_64 guest, not a Galaxy S23+ with One UI, so the durations describe the order of the frames, not their speed on a phone. Frames before the native cover can be blanked by `FLAG_SECURE` in the recorder.
-- Three cold starts and one restore per build, in the first-run state (no saved host). A saved host, a different language or an enabled app lock were not recorded.
+- Three cold starts and one restore per build, in the first-run state (no saved host). A saved host, a different language or an enabled app lock were not recorded here (see the third capture for a saved host with app lock).
 - Physical Galaxy S23+ frames, the published arm64 build and release (non-debug) timing remain unverified.
+
+## Third capture: saved host and app lock (emulator, 2026-12-23)
+
+Tracked in [#582](https://github.com/mihazs/lazysh/issues/582). The main CI debug x86_64 APK (2.60.0, commit `7c30439bf`) on an owned API 36 emulator (1080×1920), with a disposable PIN and simulated fingerprint, one saved SSH host with saved credentials (an owned `sshd` on the host loopback) and the app lock on. Frames come from `adb emu screenrecord`, which records on the emulator side and so is not blanked by `FLAG_SECURE`.
+
+- Locked cold start: system splash, the branded cover, the lock screen, the biometric prompt, the cover again and then the workspace. No placeholder or black frame between the cover and the workspace. The saved host then reconnected with its saved credentials.
+- Before the cover, every launch (three of three) lost the lazysh mark for about 0.5 s: the splash faded to a plain navy window and a smaller mark appeared only when the cover was attached.
+
+The window background now draws the cover's mark at the cover's size and place, and the cover sets the window back to plain navy once it is attached. Rebuilt with that change (same native library), three launches go from the splash crossfade into the cover mark, with one frame without a mark at the trough of the system's own splash exit.
+
+![Frames from the splash to the cover, before and after](android-native-launch-2026-12-23/startup-mark.png)
+
+Limits: an emulator with software rendering, so durations are not what a phone shows. Physical Galaxy S23+ frames and the published arm64 build remain unverified.
 
 ## Inspected screenshot gallery
 

@@ -2,6 +2,7 @@ package app.lazysh.vault
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -47,7 +48,7 @@ internal class ResumeCover(private var activity: Activity) {
         val root = activity.window.decorView as? ViewGroup ?: return
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(11, 23, 40)); isFocusable = true; isFocusableInTouchMode = true
+            setBackgroundColor(NAVY); isFocusable = true; isFocusableInTouchMode = true
             isClickable = true // a visible WebView beneath must not receive touches
             logo = ImageView(activity).apply {
                 setImageDrawable(activity.applicationInfo.loadIcon(activity.packageManager))
@@ -61,6 +62,8 @@ internal class ResumeCover(private var activity: Activity) {
             }.also { addView(it) }
         }
         overlay = panel
+        // The cover owns the startup mark from here; left in the window it would show around a resized WebView.
+        activity.window.setBackgroundDrawable(ColorDrawable(NAVY))
         root.addView(panel, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         render()
         if (replacement) send("rebind")
@@ -123,5 +126,8 @@ internal class ResumeCover(private var activity: Activity) {
             override fun onComplete(requestId: Long) { cover.removeCallbacks(finish); finish.run() }
         })
     }
-    private companion object { const val UNCOVER_TIMEOUT_MS = 300L }
+    private companion object {
+        const val UNCOVER_TIMEOUT_MS = 300L
+        val NAVY = Color.rgb(11, 23, 40)
+    }
 }
