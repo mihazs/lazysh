@@ -2455,7 +2455,7 @@ it('covers the output while composing without fitting the terminal, then fits on
   }finally{width.mockRestore();}
 });
 
-it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired'] as const)(
+it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired', 'left alone', 'dropped while locked'] as const)(
   'fits a native local pane after its previous resize was %s', async outcome => {
     let pixels = 650;
     vi.stubGlobal('devicePixelRatio', 2.625);
@@ -2485,9 +2485,29 @@ it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired'] as const)(
       const view = render(pane);
       await waitFor(() => expect(adapter.proposeSize()).toEqual({columns:49,rows:14}));
       mocks.resize.mockClear().mockImplementationOnce(() => first);
+      if (outcome === 'left alone') mocks.resize.mockImplementationOnce(() => Promise.reject({kind:'backpressure',message:'Local terminal input queue is full'}));
       pixels = 1254;
       fit();
       expect(mocks.resize.mock.calls).toEqual([['local:resize',49,28]]);
+      if (outcome === 'left alone') {
+        // No layout change follows: the refused size is sent again by itself.
+        await act(async () => refuse({kind:'backpressure',message:'Local terminal input queue is full'}));
+        await waitFor(() => expect(mocks.resize.mock.calls).toEqual(Array(3).fill(['local:resize',49,28])));
+        expect(reportError).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (outcome === 'dropped while locked') {
+        await act(async () => admit());
+        act(() => access(true));
+        pixels = 1424;
+        fit();
+        expect(mocks.resize).toHaveBeenCalledTimes(1);
+        view.unmount();
+        act(() => access());
+        render(pane);
+        await waitFor(() => expect(mocks.resize).toHaveBeenLastCalledWith('local:resize',49,32));
+        return;
+      }
       if (outcome === 'superseded') {
         pixels = 1424;
         fit();
@@ -2521,6 +2541,23 @@ it.each(['refused', 'admitted', 'uncertain', 'superseded', 'retired'] as const)(
       await adapter.dispose();
     }
   });
+
+it('sends an xterm.js size dropped while locked when the next pane mounts',async()=>{
+  let resize!:(size:{cols:number;rows:number})=>void;
+  terminal.onResize=callback=>{resize=callback;return{dispose(){}};};
+  const session={id:'ssh',name:'Host',connected:true,terminal,adapter:adapterOf(terminal)} as unknown as LiveSession;
+  const pane=<TerminalPane session={session} active reportError={vi.fn()}/>;
+  const view=render(pane);
+  act(()=>access(true));
+  // xterm.js takes the size, so no later fit of the same pane size raises another intent.
+  Object.assign(terminal,{cols:72,rows:19});
+  await act(async()=>resize({cols:72,rows:19}));
+  expect(mocks.resize).not.toHaveBeenCalled();
+  view.unmount();
+  act(()=>access());
+  render(pane);
+  await waitFor(()=>expect(mocks.resize).toHaveBeenCalledWith('ssh',72,19));
+});
 
 it('keeps ordinary non-Mosh fits and resize notifications on the stock path',async()=>{
   const width=vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400);let resize!:(size:{cols:number;rows:number})=>void;
