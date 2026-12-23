@@ -2883,6 +2883,8 @@ export const english = {
   agentAnswerSent: "Sent to the terminal. The answer shows here when the agent records it.",
   agentQuestionStep: "Question {{n}} of {{m}}",
   agentQuestionYours: "your answer",
+  agentQuestionDeclined: "You declined this question.",
+  agentQuestionTimedOut: "No answer in time. The agent continued without one.",
   agentQuestionReadOnly: "Native answering is not available for this question yet.",
   agentQuestionStalled: "The agent did not move to the next page, so nothing more was sent. Wait for a live update.",
   agentQuestionReview: "Review your answers",

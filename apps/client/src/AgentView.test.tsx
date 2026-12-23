@@ -2016,6 +2016,15 @@ describe('answering the open question of the agent',()=>{
     await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'User declined to answer questions',isError:true}]}]);await bind();await advance(400);
     expect(within(card()).getByText('User declined to answer questions')).toBeTruthy();
   });
+  const rejected="The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+  it.each([
+    ['declined',`${rejected} STOP what you are doing and wait for the user to tell you how to proceed.`,'You declined this question.'],
+    ['declined with a reply',`${rejected} To tell you how to proceed, the user said:\nUse the theme color\n\nNote: The user's next message may contain a correction.`,'You declined this question. Use the theme color'],
+    ['not answered in time',"No response after 60s — the user may be away from keyboard. Proceed using your best judgment.",'No answer in time. The agent continued without one.'],
+  ])('says a question was %s instead of showing the note written for the agent',async(_name,result,shown)=>{
+    await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:result,isError:true}]}]);await bind();await advance(400);
+    expect(within(card()).getByText(shown)).toBeTruthy();
+  });
   it.each([['claude','Claude Code'],['codex','Codex']] as const)('shows successive and batched %s questions in order without guessing the active request',async(agent,label)=>{
     const first={question:'Explain your preference',multiple:false,options:[]};
     const second={...single,question:'Pick a color'};
