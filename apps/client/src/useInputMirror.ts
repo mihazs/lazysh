@@ -135,25 +135,26 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
 
 /** What the line under the field says: text taken, a write running, or why one did not happen (`other` text in the box, the terminal `failed` to take it, the box would not empty). */
 export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck' | 'unverified' | 'clipped';
-/** One reading of the agent's input box against the composer draft and the text both last held: the view the person typed in last wins.
- * The box is taken into the composer only when the composer holds nothing typed since (it is empty or still the last text), and a box
- * that is unchanged since the last sync never overwrites the composer. `unknown` changes nothing. */
-export function mirrorStep(box: InputBox, draft: string, last: string): {set?: string; caret?: number; last: string; skipped?: true} | undefined {
+/** One reading of the agent's input box against the composer draft and the text both last held. A screen reading can lag or be partial, so
+ * an empty one never replaces a draft. A draft unchanged since the last sync takes other box text, but never while the person is in the
+ * composer (`typing`), and not a part of the draft (a partial reading) unless the view just `appeared`. `unknown` changes nothing. */
+export function mirrorStep(box: InputBox, draft: string, last: string, {typing = false, appeared = false} = {}): {set?: string; caret?: number; last: string; skipped?: true} | undefined {
   if (box.kind === 'unknown') return undefined;
   const text = box.kind === 'text' ? box.text : '';
   if (text === draft) return {last: text};
   if (text === last) return {last};
-  if (draft === '' || draft === last) return {set: text, caret: box.kind === 'text' ? box.caret : undefined, last: text};
+  if (draft === '' || draft === last && text !== '' && !typing && (appeared || !draft.includes(text))) return {set: text, caret: box.kind === 'text' ? box.caret : undefined, last: text};
   return {last, skipped: true};
 }
 
 /** Takes the text of the agent's own input box into the composer while the Agent view is shown (TUI to Agent): read when the view appears,
  * which is the switch from the terminal, and again about 150 ms after output. `hold` (a dialog, a send in flight) and `paused` (an IME
  * composition) read nothing, and a pause that ends reads again. The caret lands where the terminal cursor was in the box, else at the end of the text taken. */
-export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, paused, adopt, writer}: {
+export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, paused, typing, adopt, writer}: {
   screen?: ScreenSource; agent?: string; active: boolean; mirrorKey: string; draft: string; hold: boolean; paused: boolean;
   /** Where the draft can be written into the box (Agent to TUI); absent when the draft is not exactly the text the agent would get, or no guarded write exists. */
   writer?: BoxWriter;
+  /** Whether the person is in the composer now. */ typing?: () => boolean;
   /** Puts the text into the composer, caret where the terminal's caret was (else at its end). */ adopt: (text: string, caret?: number) => void;
 }): {note: MirrorNote; retry?: () => void} | undefined {
   // `taken` is the text last put into the composer, `problem` why the box does not hold the draft, `syncing` that a write is running.
@@ -166,12 +167,12 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   const again = useRef(false);
   const wasClipped = useRef(false);
   const [written, setWritten] = useState(0);
-  const latest = useRef({draft, hold, paused, adopt, mirrorKey,screen});
-  latest.current = {draft, hold, paused, adopt, mirrorKey,screen};
+  const latest = useRef({draft, hold, paused, typing, adopt, mirrorKey,screen});
+  latest.current = {draft, hold, paused, typing, adopt, mirrorKey,screen};
   const read = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     if (!screen?.readRows || !agent || !active) {read.current = undefined; return;}
-    let timer: ReturnType<typeof setTimeout> | undefined, gone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined, gone = false, appeared = true;
     read.current = () => {
       timer = undefined;
       const now = latest.current;
@@ -191,8 +192,9 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
         if (box.kind === 'unknown' || (box.kind === 'text' && (box.text === previous.text || box.text === previous.sent))) return;
         setWritten(count => count + 1);
       }
-      const step = mirrorStep(box, now.draft, previous?.sent === undefined ? previous?.text ?? '' : '');
+      const step = mirrorStep(box, now.draft, previous?.sent === undefined ? previous?.text ?? '' : '', {typing: now.typing?.(), appeared});
       if (!step) return;
+      appeared = false;
       synced.set(now.mirrorKey, {text: step.last});
       if (step.set !== undefined) now.adopt(step.set, step.caret);
       setState(previous => {

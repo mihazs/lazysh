@@ -94,11 +94,12 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
 
 **Rules.**
 
-- The view the person last typed in wins. The box is taken into the composer only when
-  the composer is empty or still holds the text last taken from the box; a draft typed
-  in the Agent view since is never overwritten, and a line under the field says so.
-- A box that has not changed since the last read never overwrites the composer. The box
-  emptying (a send from the terminal) clears a composer that still holds the old text.
+- Mirroring is silent: no status line. When a read or write fails, the draft in the composer is
+  left as typed and nothing is shown; **Send** still checks the box before anything is submitted.
+- A screen reading never deletes or replaces what is being typed. It fills an empty composer.
+  A draft unchanged since the last sync also takes other box text, but not while the composer
+  is focused, not an empty box, and not a part of the draft (a partial reading) unless the
+  Agent view just appeared.
 - The caret lands where the terminal cursor is in the box (Claude Code, Codex and OpenCode
   park the cursor on their caret; measured on 2.1.326, 0.174.0 and 2.3.2, on OpenCode's
   start screen box and its session box) when the screen is the live
@@ -162,17 +163,11 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
    repeated** for what is left, up to 4 rounds, and the screen must show it empty before anything is pasted. Text that two rounds do not move, or that comes back whole after a round, is
    the agent's own suggestion drawn back into the emptied box (Claude Code draws its suggested next prompt again after every Ctrl+U; only the tmux terminal reads it as faint, so the
    native engine, Herdr and Zellij read it as text, [#4371](https://github.com/mihazs/lazysh/issues/4371)): it is typed over by the paste of step 4, which is read back, and an emptied draft
-   leaves it in the box and is not given it back as a draft. A box that still holds other text after 4 rounds, or whose paste does not read back, is not written to further ("Not mirrored:
-   the terminal's message box could not be emptied"). The record of the last sync follows what each round left in the box, so a stuck write does not turn the next one into "other text".
+   leaves it in the box and is not given it back as a draft. A box that still holds other text after 4 rounds, or whose paste does not read back, is not written to further. The record of the last sync follows what each round left in the box, so a stuck write does not turn the next one into "other text".
 4. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
    line and nothing is submitted, with the caret at its end.
 
-A line under the field says "Syncing…" while a write runs. A failed write says "Not mirrored:
-<reason>" (other text in the box, the terminal did not take the text, the box could not be
-emptied) with a **Retry** button that writes again at once; the line stays until the box and
-the draft agree again. A write that the host failed is tried again twice, 1.5 s apart, before the line says
-so (it shows "Syncing…" meanwhile); one that was refused (other text in the box, a box that did not empty) is not repeated until the draft changes or Retry,
-and the next draft typed starts a write again, which clears the line. Writes run one at a time: text typed while one runs is written
+A write that the host failed is tried again twice, 1.5 s apart; one that was refused (other text in the box, a box that did not empty) is not repeated until the draft changes. Writes run one at a time: text typed while one runs is written
 after it, as one write of the latest draft. The clear rounds of #4371 were run against a real Claude Code 2.1.326 in tmux (a suggestion drawn back after Ctrl+U, a wrapped one-line box, a two-line box, a box while a turn runs): Ctrl+E then Ctrl+U
 empties them, and the suggestion is typed over by a paste. Not run against a real Codex, Herdr or Zellij. The guarded keys are covered by `cargo test` and the flow by Vitest and
 Playwright with a recorded pane. Claude Code shows a paste of more than 3 lines or 800 characters as a `[Pasted text #1 +N lines]` token, which the reader does not read (fails closed): such a draft is written but not read back (follow-up).
@@ -242,13 +237,10 @@ except one short turn (`reply with the single word ok`) to see the box after a t
 The Agent view side of both directions runs in Playwright on the phone and desktop projects
 (`apps/client/e2e/agent-input-mirror.spec.ts`, over fixtures that behave as Claude Code's
 and OpenCode's boxes): the terminal text reaches the composer, composer text reaches the box without Enter and
-keeps up with more typing, text typed in the terminal while a write is pending is kept and
-shown as "Not mirrored", and nothing is written while an IME composition runs or a dialog
+keeps up with more typing, text typed in the terminal while a write is pending is kept, and nothing is written while an IME composition runs or a dialog
 is open (the draft goes in after both end). It also covers a switch to the Terminal view and back (the box and the composer stay in step, nothing more is written, and text typed in the terminal meanwhile is taken in on return) and the Both layout (the composer text reaches the box shown beside it, without Enter). Not run: Android and iOS devices.
 
-**Layout.** The line ("Mirrored from the terminal", "Syncing…" or "Not mirrored") is a note under
-the field row, the same slot as the other composer notes. The field, Send and the
-keyboard-open layout do not move, and nothing takes focus.
+**Layout.** Mirroring draws nothing, moves nothing and takes no focus.
 
 ## Prompt suggestions
 

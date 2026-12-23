@@ -10,25 +10,20 @@ test('continues in the composer a message started in the agent terminal, without
   const agent=await openAgentView(page,{messages:[],terminal:claudeBox('hello wor')});
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
   await expect(field).toHaveValue('hello wor');
-  const note=agent.getByText('Mirrored from the terminal. Keep typing to continue it.');
-  await expect(note).toBeVisible();
-  // The line sits under the field row: the field and Send keep their row and alignment.
-  const [row,send,line]=await Promise.all([agent.getByRole('form',{name:'Draft'}).boundingBox(),agent.getByRole('button',{name:'Send to the agent'}).boundingBox(),note.boundingBox()]);
-  expect(send!.y).toBeGreaterThanOrEqual(row!.y);expect(send!.y+send!.height).toBeLessThanOrEqual(row!.y+row!.height+0.5);
-  expect(line!.y).toBeGreaterThanOrEqual(row!.y+row!.height-0.5);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   // The caret is at the end of the mirrored text, so typing goes on from there.
   await field.pressSequentially('ld');
   await expect(field).toHaveValue('hello world');
-  await expect(note).toHaveCount(0);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
 });
 
 test('shows an empty composer for an empty agent input box, placeholder included',async({page})=>{
   const agent=await openAgentView(page,{messages:[],terminal:claudeBox('Try "create a util logging.py that..."')});
   await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('');
-  await expect(agent.getByText(/Mirrored from the terminal|Not mirrored/)).toHaveCount(0);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
 });
 
-test('pastes only what the composer added, then says why the terminal did not take it and offers Retry',async({page})=>{
+test('pastes only what the composer added, and stays silent and keeps the draft when the terminal does not take it',async({page})=>{
   const agent=await openAgentView(page,{messages:[],terminal:claudeBox('hello wor')});
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
   await expect(field).toHaveValue('hello wor');
@@ -36,12 +31,8 @@ test('pastes only what the composer added, then says why the terminal did not ta
   // The fixture's pane never redraws: the suffix does not show, so the whole box is cleared (twice, it does not move), pasted over, and the paste does not show either.
   const written=()=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {kind:string;input?:{kind:string}}).kind==='input'?[(action as {input:unknown}).input]:[]));
   await expect.poll(written,{timeout:15000}).toEqual([{kind:'insert',text:'ld'},{kind:'clear_input',lines:1,end:true},{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello world'}]);
-  await expect(agent.getByText("Not mirrored: the terminal's message box could not be emptied.")).toBeVisible({timeout:15000});
-  const retry=agent.getByRole('button',{name:'Retry'});
-  await expect(retry).toBeVisible();
-  // The note sits under the field row: Send keeps its row.
-  const [row,send,line]=await Promise.all([agent.getByRole('form',{name:'Draft'}).boundingBox(),agent.getByRole('button',{name:'Send to the agent'}).boundingBox(),retry.boundingBox()]);
-  expect(send!.y+send!.height).toBeLessThanOrEqual(row!.y+row!.height+0.5);expect(line!.y).toBeGreaterThanOrEqual(row!.y+row!.height-0.5);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
+  await expect(field).toHaveValue('hello world');
 });
 
 /** What the composer has asked the pane to do, by the guarded input it was: nothing here is a send. */
@@ -57,7 +48,7 @@ test('writes what is typed in the composer into the agent\'s input box, without 
   await field.pressSequentially(' world');
   await expect.poll(()=>box(page)).toBe('hello world');
   await expect(field).toHaveValue('hello world');
-  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   expect(await writes(page)).not.toContain('send');
 });
 
@@ -139,12 +130,13 @@ test('routes a clipped Claude draft through guarded Send without pasting it agai
   await expect(field).toHaveValue('');
 });
 
-test('says a clipped Claude editor is kept as it is and writes nothing into it',async({page})=>{
+test('silently keeps a clipped Claude editor as it is and writes nothing into it',async({page})=>{
   const clipped=['','─── ↑ 2 more '.padEnd(rule.length,'─'),'  visible suffix',rule,'  ⏵⏵ auto mode on'];
   const agent=await openAgentView(page,{messages:[],terminal:`\x1b[2J\x1b[H${clipped.join('\r\n')}`});
   const field=composer(agent);
   await field.fill('my own draft');
-  await expect(agent.getByText(/holds a long draft that is partly hidden/)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   await expect(field).toHaveValue('my own draft');
   expect(await writes(page)).toEqual([]);
 });
@@ -167,14 +159,14 @@ test('continues in the composer a message from the terminal and writes the whole
   await expect.poll(()=>box(page)).toBe('hello world');
 });
 
-test('keeps the text typed in the terminal and says so when the composer was edited meanwhile',async({page})=>{
+test('silently keeps the text typed in the terminal when the composer was edited meanwhile',async({page})=>{
   const agent=await openAgentView(page,{messages:[],box:'hello'});
   const field=composer(agent);
   await expect(field).toHaveValue('hello');
   await field.pressSequentially(' w');
   // The person types in the terminal before the composer's text settles.
   await page.evaluate(()=>window.agentViewDesign.typeInTerminal('hello there'));
-  await expect(agent.getByText(/^Not mirrored/)).toBeVisible();
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   // Past the settle delay the box is still what was typed in the terminal, and nothing was cleared or pasted.
   await page.waitForTimeout(1500);
   expect(await box(page)).toBe('hello there');
@@ -211,7 +203,7 @@ test('writes nothing into the box while the agent shows a dialog, and writes the
   await expect.poll(()=>box(page)).toBe('hello');
 });
 
-test('keeps up with typing and deleting on a pane that redraws slowly, with no Not mirrored note on the way',async({page})=>{
+test('keeps up with typing and deleting on a pane that redraws slowly, silently',async({page})=>{
   const agent=await openAgentView(page,{messages:[],box:'',slow:900});
   const field=composer(agent);
   await field.pressSequentially('hello world',{delay:150});
@@ -220,7 +212,7 @@ test('keeps up with typing and deleting on a pane that redraws slowly, with no N
   await expect.poll(()=>box(page),{timeout:15000}).toBe('hello wor');
   await field.pressSequentially('ld!',{delay:150});
   await expect.poll(()=>box(page),{timeout:15000}).toBe('hello world!');
-  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   expect(await writes(page)).not.toContain('send');
 });
 
@@ -232,11 +224,11 @@ test('writes an edited draft into a box that draws the agent\'s suggestion back 
   for(let index=0;index<10;index++)await field.press('Backspace');
   await expect(field).toHaveValue('is it');
   await expect.poll(()=>box(page),{timeout:15000}).toBe('is it');
-  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   await field.fill('');
   await expect.poll(()=>box(page),{timeout:15000}).toBe(suggestion);
   await expect(field).toHaveValue('');
-  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
 });
 
 test('keeps a long Claude draft native when the complete visible box cannot be verified',async({page})=>{
@@ -244,7 +236,8 @@ test('keeps a long Claude draft native when the complete visible box cannot be v
   const field=composer(agent);
   const draft=Array.from({length:60},(_,i)=>`Owned sentence ${i+1}, keep this draft.`).join(' ').slice(0,2000);
   await field.fill(draft);
-  await expect(agent.getByText('Draft kept: the complete agent input could not be verified.')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   await expect(field).toHaveValue(draft);
   expect(await box(page)).toBe('');
   expect(await writes(page)).toEqual([]);
@@ -282,7 +275,8 @@ test('writes the composer text into the box while the terminal is shown beside i
   await expect.poll(()=>box(page)).toBe('hello world');
   await expect(page.locator('.terminal-pane:visible .xterm-rows')).toContainText('hello world');
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
-  // Typing in the terminal side is taken into the composer.
+  // Typing in the terminal side (the composer no longer focused) is taken into the composer.
+  await field.blur();
   await page.evaluate(()=>window.agentViewDesign.typeInTerminal('hello there'));
   await expect(field).toHaveValue('hello there');
 });
