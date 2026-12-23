@@ -1801,7 +1801,7 @@ mod desktop {
             .ok_or("This terminal's tmux client cannot be identified")?;
         if server.binary() == crate::tmux_server::Binary::Rmux {
             // As over SSH, only an rmux whose control mode is qualified gets navigation.
-            let host = crate::host::Host::device(state, session.cancel.subscribe());
+            let host = crate::host::Host::device(state, session.cancel.subscribe(), None);
             let probe = crate::host::Cmd::new(&[], &["rmux", "capabilities", "--json"]);
             let capabilities = host
                 .run(lease, &probe)
