@@ -953,8 +953,7 @@ history, multi-line scripts, live output streaming, and a real Zellij and Herdr
 acceptance run on a device (the host steps are unit-tested against a scripted host; tmux and Herdr were also
 run by hand against real servers).
 
-Not covered yet: opening a plain terminal session in the folder when no multiplexer runs, rmux ([#1679](https://github.com/mihazs/lazysh/issues/1679)), local sessions
-([#1133](https://github.com/mihazs/lazysh/issues/1133)) and an Android runtime case.
+Not covered yet: opening a plain terminal session in the folder when no multiplexer runs, rmux ([#1679](https://github.com/mihazs/lazysh/issues/1679)) and an Android runtime case.
 
 #### With no multiplexer
 
@@ -984,8 +983,7 @@ identity is ignored, and so is every report when two share it. On a host whose c
 nothing binds and the new session's Agent view lists the agent's report for you to pick, as before.
 
 Not covered yet: rmux
-([#1679](https://github.com/mihazs/lazysh/issues/1679)), local sessions
-([#1133](https://github.com/mihazs/lazysh/issues/1133)) and an Android runtime case
+([#1679](https://github.com/mihazs/lazysh/issues/1679)) and an Android runtime case
 ([#1683](https://github.com/mihazs/lazysh/issues/1683)).
 
 ## Per-agent capabilities
@@ -1684,8 +1682,8 @@ Limits: a prompt is at most 4,096 bytes (no long paste), the mode key stays in t
 only when its pane is named exactly (see [approvals](approvals.md#in-the-agent-view)), and the pane test reads only the first two words
 of the pane's command line. A
 stale report of an agent that has since exited leaves a shell in its pane, which the foreground check
-refuses. rmux (Limited until its confirmed input is verified, #1675) and plain PTY or local sessions (no proof that the
-agent is the foreground process of the session's PTY, #1133) keep the native draft without enabling Send until foreground identity can be proven.
+refuses. rmux (Limited until its confirmed input is verified, #1675) and plain PTY sessions, local ones included (no proof that the
+agent is the foreground process of the session's PTY, #1422) keep the native draft without enabling Send until foreground identity can be proven.
 
 ## Terminals lazysh starts
 
