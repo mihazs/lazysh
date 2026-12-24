@@ -967,6 +967,11 @@ it.each([true,false])('restores an rmux session on its labelled server with boun
   await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('multiplexer_tree',{sessionId:'restored-rmux',tmuxServer:'lab'},expect.anything()));
   if(!bound){
     expect(screen.queryByRole('button',{name:'Jump To'})).toBeNull();
+    // New agent needs no bound display: it opens a window in the attached rmux session.
+    await user.click(within(screen.getByRole('group',{name:'Session view'})).getByRole('button',{name:'Agent'}));
+    const view=await screen.findByRole('region',{name:'Agent view'},{timeout:5000});
+    await user.click(within(view).getByRole('button',{name:'Agent view options'}));
+    expect(within(view).getAllByRole('button',{name:'New agent'}).length).toBeGreaterThan(0);
     return;
   }
   const snapshot={generation:'rmux-control',current:{sessionId:'$1',windowId:'@1'},sessions:[

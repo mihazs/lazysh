@@ -2788,7 +2788,7 @@ export const english = {
   agentLaunchStageAgentTab: "Start the agent in the new tab",
   agentLaunchNoteTab: "<new-workspace-pane> becomes the first pane of the new tab. Herdr starts the agent at that pane's fresh shell prompt; no existing pane receives input.",
   agentLaunchKeptTab: "The Herdr tab was created.",
-  agentLaunchNoteTmux: "The agent starts as the only process of a new tmux window in this session, and that window becomes the current one. No existing pane receives input.",
+  agentLaunchNoteTmux: "The agent starts as the only process of a new {{name}} window in this session, and that window becomes the current one. No existing pane receives input.",
   agentLaunchNoteZellij: "The agent starts as the only process of a new Zellij pane in this session. No existing pane receives input.",
   agentLaunchWindowsPath: "Enter an absolute drive path, such as C:\\Users\\user, without . or .. segments.",
   agentLaunchShimDraft: "This launcher opens the agent without command-line options and keeps the initial prompt as a draft in Agent view.",

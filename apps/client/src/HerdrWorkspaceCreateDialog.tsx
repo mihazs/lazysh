@@ -29,7 +29,7 @@ export type AgentLaunchRequest=Request;
 /** Opens the new terminal session of a launch that has no multiplexer; it rejects when the session cannot be opened. */
 export type OpenTerminal=(request:Request,draft?:string)=>Promise<void>;
 /** The session's tmux or Zellij, which the launcher starts the agent in; Herdr is addressed by `server`. */
-type Multiplexer={kind:'tmux'|'zellij';name:string};
+type Multiplexer={kind:'tmux'|'rmux'|'zellij';name:string;tmuxServer?:string};
 type Location='folder'|'new'|'worktree';
 type Placement='workspace'|'tab';
 type Shared={sessionId:string;server:string;/** The host and multiplexer server whose fresh Claude Code or Codex pane can claim a first prompt too long for the launch argument; only the Agent view that can claim it passes one. */draftOwner?:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane, and what was started there. */onCreated:(id:string,started?:Pick<Starting,'agent'|'folder'>)=>void};
@@ -61,9 +61,10 @@ export function HerdrWorktreeCreate({label,tree,...props}:Shared&{tree:HerdrTree
     {open && <CreateFlow {...props} tree={tree} source={source} agentFirst close={()=>setOpen(false)}/>}
   </>;
 }
-/** The session's multiplexer as the flow addresses it: Herdr by `server`, tmux and Zellij by `multiplexer`. */
-const flowHost=(multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string})=>({server:multiplexer.name,multiplexer:multiplexer.kind==='herdr'?undefined:{kind:multiplexer.kind,name:multiplexer.name}});
-type LaunchProps=Omit<Shared,'server'|'disabled'>&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
+/** The session's multiplexer as the flow addresses it: Herdr by `server`, tmux, rmux and Zellij by `multiplexer`. */
+type LaunchHost=Multiplexer|{kind:'herdr';name:string};
+const flowHost=(multiplexer:LaunchHost)=>({server:multiplexer.name,multiplexer:multiplexer.kind==='herdr'?undefined:multiplexer});
+type LaunchProps=Omit<Shared,'server'|'disabled'>&({multiplexer:LaunchHost;openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
 /** The Agent view's New agent flow: the attached multiplexer, or a new terminal session when there is none (`openTerminal`), an existing or new folder or a new worktree, and an agent that must be chosen. Nothing runs before the reviewed commands are confirmed. */
 export function AgentLaunchFlow({multiplexer,openTerminal,close,...props}:LaunchProps&{close:()=>void}) {
   return <CreateFlow {...props} disabled={false} {...(multiplexer?flowHost(multiplexer):{server:''})} openTerminal={openTerminal} launcher close={close}/>;
@@ -302,7 +303,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     {startAgent && agentFields}
   </fieldset>;
   const picker=<DirectoryPicker sessionId={sessionId} invoke={invoke} owns={owns} value={directory} onChange={chooseDirectory} recent={recent} nativeWindows={nativeWindows} detecting={!!openTerminal && (!kinds || kinds.state==='loading')} label={launcher?t(location==='worktree'?'agentLaunchRepository':'agentLaunchFolder'):undefined}/>;
-  const stepNote=shim?t('agentLaunchShimDraft'):openTerminal?t('agentLaunchNoteTerminal'):multiplexer?t(multiplexer.kind==='tmux'?'agentLaunchNoteTmux':'agentLaunchNoteZellij'):t('herdrCreatePanePlaceholder');
+  const stepNote=shim?t('agentLaunchShimDraft'):openTerminal?t('agentLaunchNoteTerminal'):multiplexer?multiplexer.kind==='zellij'?t('agentLaunchNoteZellij'):t('agentLaunchNoteTmux',{name:multiplexer.kind}):t('herdrCreatePanePlaceholder');
   // Closing while the host runs would hide what was created, so wait for the outcome.
   return <Modal title={title} close={()=>{if(!running.current)close();}} step={phase}>
     {phase==='form' && <form className="form-stack herdr-create-form" onSubmit={event=>void submit(event)} noValidate>
