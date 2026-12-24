@@ -356,7 +356,7 @@ fn read_page_options(
 }
 
 /// Drops the turns `/undo` removed, names the branch so a reader holding them starts over, and adds the
-/// goal, which is the state of the whole journal, to the page that reaches its end.
+/// goal and, once plan mode was used, the mode, which are the state of the whole journal, to the page that reaches its end.
 fn apply_kimi_journal(page: &mut TranscriptPage, journal: kimi_code_journal::Journal) {
     page.messages.retain(|message| {
         let offset = message["id"]
@@ -368,8 +368,14 @@ fn apply_kimi_journal(page: &mut TranscriptPage, journal: kimi_code_journal::Jou
         .undone
         .last()
         .map(|range| format!("kimi-undo-{}", range.end));
-    if let (false, Some(goal)) = (page.has_more, journal.goal) {
+    if page.has_more {
+        return;
+    }
+    if let Some(goal) = journal.goal {
         page.session.get_or_insert_with(|| json!({}))["goal"] = goal;
+    }
+    if let Some(mode) = journal.mode {
+        page.session.get_or_insert_with(|| json!({}))["mode"] = mode.into();
     }
 }
 
@@ -426,8 +432,10 @@ fn read_records(
             output_bytes += size;
             messages.push(message);
         }
-        if matches!(agent, TranscriptAgent::KimiCode) {
-            event_adapters::kimi_wire_session(&record, &mut session);
+        match agent {
+            TranscriptAgent::KimiCode => event_adapters::kimi_wire_session(&record, &mut session),
+            TranscriptAgent::Copilot => event_adapters::copilot_session(&record, &mut session),
+            _ => {}
         }
         next_offset += bytes as u64;
     }

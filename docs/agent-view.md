@@ -1073,12 +1073,17 @@ does not report is not drawn, never guessed from the last message.
 
 | Agent | Chips | Source | Changed by |
 | --- | --- | --- | --- |
-| Claude Code | Mode: Default, Plan mode, Accept edits, Auto, Bypass permissions | `permission-mode` transcript record, written at the next prompt after a change | Shift+Tab in the terminal, or **Permission mode** in the options |
-| Codex | Mode (collaboration mode), then approval policy and sandbox, such as `never · danger-full-access` | `turn_context` record: `collaboration_mode`, `approval_policy`, `sandbox_policy` | Codex's own `/approvals` and `/plan` commands |
-| OpenCode | Agent name as the mode (`build`, `plan`) | `agent` of the newest assistant message | OpenCode's agent switch (Tab) |
-| Grok Build | Mode: `default`, `plan`, `ask` | ACP `current_mode_update` records in its session log; nothing before the first update | Grok Build's own plan-mode switch |
-| Kimi Code | Mode: `manual`, `auto`, `yolo` (shown as recorded) | The main agent's durable `permission.set_mode` journal record in `agents/main/wire.jsonl`, as written by Kimi Code 2.6.3; nothing before the first record. Shown in the header of the read-only records view, and kept until a later record changes it | Kimi Code's own permission-mode command |
-| Gemini CLI, Copilot CLI, Kimi CLI, Droid | None | Their records carry no mode (Gemini CLI's chat file records the model and tokens only) | Not shown |
+| Claude Code | Mode: Default, Plan mode, Accept edits, Auto, Bypass permissions | The newest of the `permission-mode` record and the `permissionMode` of the last prompt: a change in the terminal is recorded with the next prompt (2.1.354 can leave the `permission-mode` record behind) | Shift+Tab in the terminal, or **Permission mode** in the options, whose read-back the header shows until the next prompt (no mode when the status line was not recognised) |
+| Codex | Mode (collaboration mode), then approval policy and sandbox, such as `never · danger-full-access` | `turn_context`, and `thread_settings_applied`, written at the change | Shift+Tab for Plan mode, `/permissions` |
+| OpenCode | Agent name as the mode (`build`, `plan`) | `agent` of the newest assistant message, so a switch shows with the next reply | OpenCode's agent switch (Shift+Tab) |
+| Grok Build | Mode: `default`, `plan`, `ask`; approval: `always-approve` | ACP `current_mode_update` records in `updates.jsonl` (no mode before the first); `yolo_toggled` and `turn_started` in the session's `events.jsonl`. Nothing is shown when tools still ask | Shift+Tab, `/yolo` |
+| Kimi Code | Mode: `manual`, `auto`, `yolo` (shown as recorded), Plan mode | The main agent's `permission.set_mode` and `plan_mode.enter`, `cancel` and `exit` records in `agents/main/wire.jsonl`; nothing before the first. Shown in the header of the read-only records view | Shift+Tab, `/yolo`, `/auto`, `/permissions` |
+| GitHub Copilot CLI | Mode: `interactive`, Plan mode, `autopilot`; approval: `manual`, `assisted`, `allow-all` | `session.mode_changed`, `session.permissions_changed` and each prompt's `agentMode` in `events.jsonl`; the approval shows from its first change. Read-only records view | Shift+Tab, `/allow-all` |
+| Gemini CLI, Kimi CLI, Droid | None | Their records carry no mode (Gemini CLI's chat file records the model and tokens only). Droid's records have not been observed: it needs a Factory sign-in | Not shown |
+
+Each row but the last is held by a recording of the real CLI driven through the change
+(`apps/agent/tests/fixtures/agent-modes/README.md`), read step by step by `agent_modes.rs` and drawn as chips by
+`AgentModeChips.test.tsx`.
 
 ## Input and control mapping
 

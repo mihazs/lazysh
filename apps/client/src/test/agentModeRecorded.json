@@ -1,0 +1,36 @@
+{
+  "claude": [
+    {"records": 2, "session": {"mode": "auto"}, "chips": ["Auto"]},
+    {"records": 5, "session": {"mode": "acceptEdits"}, "chips": ["Accept edits"]},
+    {"records": 7, "session": {"mode": "plan"}, "chips": ["Plan mode"]}
+  ],
+  "codex": [
+    {"records": 3, "session": {"mode": "default", "approval": "on-request", "sandbox": "workspace-write"}, "chips": ["Default", "on-request · workspace-write"]},
+    {"records": 5, "session": {"mode": "default", "approval": "on-request", "sandbox": "workspace-write"}, "chips": ["Default", "on-request · workspace-write"]},
+    {"records": 6, "session": {"mode": "plan", "approval": "on-request", "sandbox": "workspace-write"}, "chips": ["Plan mode", "on-request · workspace-write"]},
+    {"records": 10, "session": {"mode": "default", "approval": "never", "sandbox": "danger-full-access"}, "chips": ["Default", "never · danger-full-access"]},
+    {"records": 13, "session": {"mode": "plan", "approval": "never", "sandbox": "danger-full-access"}, "chips": ["Plan mode", "never · danger-full-access"]}
+  ],
+  "opencode": [
+    {"records": 2, "session": {"mode": "build"}, "chips": ["build"]},
+    {"records": 5, "session": {"mode": "plan"}, "chips": ["Plan mode"]},
+    {"records": 8, "session": {"mode": "build"}, "chips": ["build"]}
+  ],
+  "copilot": [
+    {"records": 4, "session": {"mode": "interactive"}, "chips": ["interactive"]},
+    {"records": 6, "session": {"mode": "plan"}, "chips": ["Plan mode"]},
+    {"records": 11, "session": {"mode": "autopilot", "approval": "allow-all"}, "chips": ["autopilot", "allow-all"]}
+  ],
+  "grok-acp": [
+    {"records": 3, "events": 1, "session": {}, "chips": []},
+    {"records": 3, "events": 2, "session": {"approval": "always-approve"}, "chips": ["always-approve"]},
+    {"records": 13, "events": 6, "session": {"mode": "plan"}, "chips": ["Plan mode"]}
+  ],
+  "kimi-code": [
+    {"records": 3, "session": {"mode": "manual"}, "chips": ["manual"]},
+    {"records": 6, "session": {"mode": "plan"}, "chips": ["Plan mode"]},
+    {"records": 9, "session": {"mode": "manual"}, "chips": ["manual"]},
+    {"records": 10, "session": {"mode": "yolo"}, "chips": ["yolo"]},
+    {"records": 13, "session": {"mode": "auto"}, "chips": ["Auto"]}
+  ]
+}
