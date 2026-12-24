@@ -505,6 +505,14 @@ fn kimi_code_reports_a_root_approval_request_until_every_request_is_answered() {
         "approval_b",
         Some("main"),
     ));
+    // Each request is its own entry in the event journal.
+    let journal = Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
+        .env("LAZYSH_STATE_DIR", dir.path())
+        .arg("event-journal")
+        .output()
+        .unwrap();
+    let journal: Value = serde_json::from_slice(&journal.stdout).unwrap();
+    assert_eq!(journal["events"].as_array().unwrap().len(), 2);
     send(kimi_code_payload(
         "PermissionResult",
         "approval_a",

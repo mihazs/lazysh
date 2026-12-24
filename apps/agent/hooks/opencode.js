@@ -44,6 +44,8 @@ function publisher(directory) {
       }
       const payload = { type: event.type === 'session.created' ? 'session.updated' : event.type, directory, properties: { sessionID, ...(titles.has(sessionID) ? { title: titles.get(sessionID) } : {}) } };
       if (event.type === 'session.deleted') titles.delete(sessionID);
+      // The provider's request ID tells a second question or approval apart from a repeated report of one.
+      if (event.type.endsWith('.asked') && typeof event.properties.id === 'string' && event.properties.id.length <= 128) payload.properties.requestID = event.properties.id;
       if (event.type === 'session.status') payload.properties.status = { type: event.properties.status?.type };
       const completed = new Promise(resolve => {
         // The latest title per session wins. Only adjacent routine states coalesce (titles are skipped); an idle or actionable event is an ordering barrier.

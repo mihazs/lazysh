@@ -190,6 +190,7 @@ mod tests {
             .execute("INSERT INTO session_title VALUES ('a','s','<task-notification> <task-id>x','prompt')", [])
             .unwrap();
         let event = Event {
+            request_id: None,
             session_id: "s".into(),
             agent: "a".into(),
             project: "/fixture".into(),

@@ -417,6 +417,7 @@ fn waiting_event(request: &Request, agent: ApprovalAgent) -> Result<Option<crate
         return crate::normalize(&payload, agent.lifecycle(), board_pane);
     }
     Ok(Some(crate::Event {
+        request_id: None,
         session_id: request.session_id.clone(),
         agent: "GitHub Copilot CLI".into(),
         project: request.project.clone(),

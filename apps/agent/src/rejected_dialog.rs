@@ -121,6 +121,7 @@ impl Store {
             .query_map([AGENT], |row| {
                 Ok((
                     Event {
+                        request_id: None,
                         session_id: row.get(0)?,
                         agent: AGENT.into(),
                         project: row.get(1)?,
