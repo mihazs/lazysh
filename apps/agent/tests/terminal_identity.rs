@@ -33,7 +33,8 @@ fn reported_pane(environment: &[(&str, &str)]) -> Value {
     let mut snapshot = Command::new(env!("CARGO_BIN_EXE_lazysh-agent"));
     snapshot
         .args(["snapshot", "--limit", "10"])
-        .env("LAZYSH_STATE_DIR", directory.path());
+        .env("LAZYSH_STATE_DIR", directory.path())
+        .env("CLAUDE_CONFIG_DIR", directory.path());
     let output = process::run(&mut snapshot, b"");
     assert!(output.status.success(), "{output:?}");
     let state: Value = serde_json::from_slice(&output.stdout).unwrap();

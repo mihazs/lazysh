@@ -342,6 +342,17 @@ owner, start time and agent type. Only successful checks add `liveProcess: true`
 the existing Agent activity row; the identity itself remains private. Unprovable or exited processes leave
 the report intact without a label. This is informational and never authorizes input or transcript access.
 
+### Sessions no hook reported
+
+On Linux, `lazysh-agent snapshot` also lists running Claude Code sessions that no hook reported, so a session started
+without the hooks or outside a multiplexer appears on the Agents page. For each Claude Code process the inventory
+recognizes (same user, exact executable name), it reads the registry file Claude Code keeps for that process,
+`sessions/<pid>.json` under the companion's `CLAUDE_CONFIG_DIR` (else `~/.claude`). A row is added only for an
+interactive session whose recorded `procStart` still matches the live process, with its project directory, name and
+state. It has no pane, so it never offers terminal input. A hook report of the same session wins, an exited process
+drops its row, and turning off Transcript discovery lists none. Other agents keep no such record that Lazysh reads, so
+they still need hooks, as do macOS and Windows hosts and a session with another configuration directory.
+
 `correlate::correlate` attaches a live process to a stored session only when the claim revalidates at use: the PID is
 a live (not exited) process owned by the same user, its `/proc` start time equals the recorded one and it is still that
 provider's agent. A reused PID, an exited process, another provider's process, another owner, or a session with no claim
