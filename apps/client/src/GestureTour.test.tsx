@@ -221,3 +221,9 @@ it('does not send the user to an on-screen bar for the bottom swipe, which the a
   expect(screen.getByRole('heading', {name: t('gestureTourBottomTitle')})).toBeTruthy();
   expect(document.querySelector('.gt-copy')!.textContent).not.toMatch(/small bar/);
 });
+
+it('says which setting brings the action buttons, which are off by default', async () => {
+  act(() => setGestureInsets(gestureNavigation));
+  render(<GestureTour notes={all} finish={vi.fn()} />);
+  expect(document.querySelector('.gt-copy')!.textContent).toContain(t('preferencesShowActionBar'));
+});
