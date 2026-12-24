@@ -1,6 +1,9 @@
 //! The long-lived `transcript-watch` stream through the real executable.
 #[path = "support/binary.rs"]
 mod binary;
+#[cfg(unix)]
+#[path = "support/codex_daemon.rs"]
+mod codex_daemon;
 #[path = "support/jsonl.rs"]
 mod jsonl;
 #[path = "support/process.rs"]
@@ -931,4 +934,125 @@ fn claude_watch_keeps_streaming_while_the_transcript_crosses_the_size_limit() {
     }
     drop(watch.stdin.take());
     assert!(watch.child.wait().unwrap().success());
+}
+
+#[cfg(unix)]
+fn codex_item(ordinal: u64, kind: &str, id: &str, text: &str) -> Value {
+    json!({"ordinal":ordinal,"type":"event_msg","payload":{"type":"item_completed","thread_id":ID,"turn_id":"t1",
+        "item":{"type":kind,"id":id,"content":[{"type":"text","text":text}]}}})
+}
+
+/// A Codex rollout with a running turn, in a home whose daemon the test plays.
+#[cfg(unix)]
+fn running_codex_turn() -> (tempfile::TempDir, codex_daemon::Daemon, std::path::PathBuf) {
+    let home = tempfile::tempdir().unwrap();
+    let daemon = codex_daemon::Daemon::listen(home.path());
+    let day = home.path().join("sessions/2026/12/23");
+    std::fs::create_dir_all(&day).unwrap();
+    let path = day.join(format!("rollout-2026-12-23T10-00-00-{ID}.jsonl"));
+    jsonl::write(
+        &path,
+        &[
+            json!({"ordinal":0,"type":"session_meta","payload":{"id":ID,"history_mode":"paginated"}}),
+            json!({"ordinal":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}),
+            codex_item(2, "UserMessage", "u1", "go"),
+        ],
+    );
+    (home, daemon, path)
+}
+
+#[cfg(unix)]
+fn watch_codex(path: &Path) -> Watch {
+    let watch = Watch::start(&["--agent", "codex", "--path", path.to_str().unwrap()], &[]);
+    watch.next_of("hello");
+    let snapshot = watch.next_of("snapshot");
+    assert_eq!(snapshot["entries"].as_array().unwrap().len(), 1);
+    watch
+}
+
+#[cfg(unix)]
+fn entry(frame: &Value) -> (&str, u64, &str) {
+    let upsert = &frame["upserts"][0];
+    (
+        upsert["id"].as_str().unwrap(),
+        upsert["rev"].as_u64().unwrap(),
+        upsert["message"]["blocks"][0]["text"].as_str().unwrap(),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reply_the_codex_daemon_streams_grows_in_place_until_the_rollout_records_it() {
+    let (_home, daemon, path) = running_codex_turn();
+    let watch = watch_codex(&path);
+    let mut client = daemon.accept();
+    client.greet(&["other", ID]);
+    let resume = client.answer(
+        "thread/resume",
+        json!({"modelProvider":"mock","thread":{"status":{"type":"active"}},"initialTurnsPage":{"data":[{"id":"t1","items":[
+            {"type":"agentMessage","id":"done","text":"an earlier reply","completedAtMs":1},
+            {"type":"agentMessage","id":"m1","text":"Hel","completedAtMs":null}]}]}}),
+    );
+    // The guard that keeps a thread nobody runs from being started from disk.
+    assert_eq!(resume["modelProvider"], "lazysh-existing-only");
+    assert_eq!(resume["threadId"], ID);
+    let delta = watch.next_of("delta");
+    assert_eq!(entry(&delta), ("2:t1m1", 1, "Hel"));
+    // An approval asked of the terminal reaches every client of the thread.
+    client.send(
+        json!({"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":ID}}),
+    );
+    client.send(json!({"method":"item/agentMessage/delta","params":{"threadId":"other","turnId":"t1","itemId":"m1","delta":"not this thread"}}));
+    client.send(json!({"method":"item/agentMessage/delta","params":{"threadId":ID,"turnId":"t1","itemId":"m1","delta":"lo"}}));
+    assert_eq!(entry(&watch.next_of("delta")), ("2:t1m1", 2, "Hello"));
+    append(&path, &codex_item(3, "AgentMessage", "m1", "Hello there"));
+    let recorded = watch.next_of("delta");
+    assert_eq!(entry(&recorded), ("2:t1m1", 3, "Hello there"));
+    assert_eq!(recorded["upserts"].as_array().unwrap().len(), 1);
+    append(
+        &path,
+        &json!({"ordinal":4,"type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}),
+    );
+    let idle = watch.next_of("delta");
+    assert_eq!(idle["activity"], "idle");
+    // The turn is over: the watcher leaves, having said nothing to the approval.
+    assert_eq!(client.read(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_thread_the_codex_daemon_does_not_run_is_never_resumed() {
+    let (_home, daemon, path) = running_codex_turn();
+    let watch = watch_codex(&path);
+    let mut client = daemon.accept();
+    client.greet(&["other"]);
+    assert_eq!(client.read(), None);
+    append(
+        &path,
+        &codex_item(3, "AgentMessage", "m1", "from the rollout"),
+    );
+    assert_eq!(
+        entry(&watch.next_of("delta")),
+        ("2:t1m1", 1, "from the rollout")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_codex_daemon_that_refuses_the_resume_leaves_the_conversation_as_recorded() {
+    let (_home, daemon, path) = running_codex_turn();
+    let watch = watch_codex(&path);
+    let mut client = daemon.accept();
+    client.greet(&[ID]);
+    let request = client.read().unwrap();
+    client
+        .send(json!({"id":request["id"],"error":{"code":-32600,"message":"no longer configured"}}));
+    assert_eq!(client.read(), None);
+    append(
+        &path,
+        &json!({"ordinal":3,"type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}),
+    );
+    let delta = watch.next_of("delta");
+    assert_eq!(delta["activity"], "idle");
+    assert_eq!(delta["upserts"].as_array().unwrap().len(), 0);
 }
