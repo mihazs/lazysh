@@ -9059,7 +9059,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    #[ignore = "requires owned OpenSSH and python3"]
+    #[ignore = "requires owned OpenSSH, python3 and a current-source companion binary with browser-watch"]
     async fn openssh_sign_in_completes_through_the_tunnel_with_a_fake_provider_and_fake_clis() {
         openssh_interoperability(OpenSshCheck::SignIn).await;
     }
