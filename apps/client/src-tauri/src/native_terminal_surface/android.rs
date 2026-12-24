@@ -90,6 +90,22 @@ fn answer(id: &str, what: &str, call: impl FnOnce() -> Result<(), String>) -> jb
     JNI_FALSE
 }
 
+/// The numbers a benchmark asks of the session `id` as a Java `long[]`, or null when it has none to give.
+#[cfg(debug_assertions)]
+fn longs(
+    env: &mut JNIEnv,
+    id: &JString,
+    of: impl FnOnce(&str) -> Option<Vec<i64>>,
+) -> jni::sys::jlongArray {
+    let array = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let values = of(&text(env, id)?)?;
+        let array = env.new_long_array(values.len() as jint).ok()?;
+        env.set_long_array_region(&array, 0, &values).ok()?;
+        Some(array.into_raw())
+    }));
+    array.ok().flatten().unwrap_or(std::ptr::null_mut())
+}
+
 #[cfg(debug_assertions)]
 #[no_mangle]
 pub extern "system" fn Java_app_lazysh_client_NativeBenchmark_presented(
@@ -97,19 +113,30 @@ pub extern "system" fn Java_app_lazysh_client_NativeBenchmark_presented(
     _: JClass,
     id: JString,
 ) -> jni::sys::jlongArray {
-    let sample = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let id = text(&mut env, &id)?;
-        let (bytes, at, processed) = panes(|panes| panes.benchmark_presented(&id))?;
-        let values = [
+    longs(&mut env, &id, |id| {
+        let (bytes, at, processed) = panes(|panes| panes.benchmark_presented(id))?;
+        Some(vec![
             i64::try_from(bytes).ok()?,
             i64::try_from(at.as_nanos()).ok()?,
             i64::try_from(processed).ok()?,
-        ];
-        let array = env.new_long_array(values.len() as jint).ok()?;
-        env.set_long_array_region(&array, 0, &values).ok()?;
-        Some(array.into_raw())
-    }));
-    sample.ok().flatten().unwrap_or(std::ptr::null_mut())
+        ])
+    })
+}
+
+/// Microseconds the renderer thread spent on each frame presented since the last call.
+#[cfg(debug_assertions)]
+#[no_mangle]
+pub extern "system" fn Java_app_lazysh_client_NativeBenchmark_frameCosts(
+    mut env: JNIEnv,
+    _: JClass,
+    id: JString,
+) -> jni::sys::jlongArray {
+    longs(&mut env, &id, |id| {
+        panes(|panes| panes.benchmark_frame_costs(id))?
+            .iter()
+            .map(|cost| i64::try_from(cost.as_micros()).ok())
+            .collect()
+    })
 }
 
 #[no_mangle]
