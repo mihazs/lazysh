@@ -39,7 +39,16 @@ fn normalize(message: &Value) -> Result<Option<Value>> {
         Some("user") => "user",
         Some("assistant") => "assistant",
         Some("info") => return Ok(None),
-        _ => return Err(Error::InvalidEvent),
+        // A `system` message is not part of the export format; a role Amp adds later is shown by name.
+        Some("system") | None => return Err(Error::InvalidEvent),
+        Some(role) => {
+            return Ok(super::events::labelled(
+                &identity(message)?,
+                role,
+                "",
+                &Value::Null,
+            ))
+        }
     };
     if message
         .get("parentToolUseId")

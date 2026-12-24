@@ -32,7 +32,7 @@ use lazysh_terminal_runtime::{
 };
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
@@ -50,6 +50,10 @@ static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 fn now() -> Duration {
     EPOCH.elapsed()
 }
+
+// A gesture is a few hundred frames; a session nobody reads must not grow without end.
+#[cfg(any(test, all(debug_assertions, target_os = "android")))]
+const MAX_FRAME_COSTS: usize = 4096;
 
 // System.nanoTime() uses this Android clock, so instrumentation can compare the timestamps.
 #[cfg(all(debug_assertions, target_os = "android"))]
@@ -254,6 +258,10 @@ impl From<RenderError> for Trouble {
     }
 }
 
+/// Every host's loop, for [`Loop::recover`] to reach: Direct3D 12 hands a removed device out again
+/// while any renderer holds it, and a hidden one learns of no removal by itself.
+static HOSTS: Mutex<Vec<Sender<Message>>> = Mutex::new(Vec::new());
+
 /// The state of one session's host, owned by its thread.
 struct Loop {
     session: Session,
@@ -273,6 +281,13 @@ struct Loop {
     applied_bytes: u64,
     #[cfg(any(test, all(debug_assertions, target_os = "android")))]
     presented: Option<(u64, Duration)>,
+    /// What this thread has spent on the frame it has not presented yet.
+    #[cfg(any(test, all(debug_assertions, target_os = "android")))]
+    spent: Duration,
+    /// The wall time this thread spent on each presented frame, until a benchmark takes it: applying the core's
+    /// frame, drawing and presenting, without the wait for the display to be due one.
+    #[cfg(any(test, all(debug_assertions, target_os = "android")))]
+    costs: Vec<Duration>,
 }
 
 impl Loop {
@@ -350,7 +365,23 @@ impl Loop {
         }
         let resumed = self.renderer.as_mut().is_some_and(|r| r.resume().is_ok());
         self.retry = (!resumed).then_some(at + RETRY);
+        if !resumed {
+            // Also forgets the hosts that stopped.
+            HOSTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|host| {
+                    host.send(Message::Run(Box::new(Self::release_lost)))
+                        .is_ok()
+                });
+        }
         resumed
+    }
+
+    fn release_lost(&mut self) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.release_lost();
+        }
     }
 
     /// Take what the core has, and draw when the display is due a frame.
@@ -358,6 +389,8 @@ impl Loop {
         let Some(renderer) = self.renderer.as_mut() else {
             return Ok(());
         };
+        #[cfg(any(test, all(debug_assertions, target_os = "android")))]
+        let started = Instant::now();
         let changed = self.wake.pending.swap(false, AcqRel);
         // Composing text replaces cells of the cursor's row, so a row the core did not send again
         // could keep stale text: every frame is a snapshot while a keyboard composes.
@@ -385,7 +418,8 @@ impl Loop {
             selection: self.session.selection_overlay()?,
         })?;
         let due = self.pacer.next_frame(at, renderer.needs_draw());
-        if due.is_some_and(|due| due <= at) {
+        let draws = due.is_some_and(|due| due <= at);
+        if draws {
             renderer.draw()?;
             renderer.present()?;
             #[cfg(any(test, all(debug_assertions, target_os = "android")))]
@@ -398,6 +432,16 @@ impl Loop {
                 }
             }
             self.pacer.drew(at);
+        }
+        #[cfg(any(test, all(debug_assertions, target_os = "android")))]
+        {
+            self.spent += started.elapsed();
+            if draws {
+                let spent = std::mem::take(&mut self.spent);
+                if self.costs.len() < MAX_FRAME_COSTS {
+                    self.costs.push(spent);
+                }
+            }
         }
         Ok(())
     }
@@ -593,11 +637,19 @@ impl Host {
             applied_bytes: 0,
             #[cfg(any(test, all(debug_assertions, target_os = "android")))]
             presented: None,
+            #[cfg(any(test, all(debug_assertions, target_os = "android")))]
+            spent: Duration::ZERO,
+            #[cfg(any(test, all(debug_assertions, target_os = "android")))]
+            costs: Vec::new(),
         };
         let thread = std::thread::Builder::new()
             .name("lazysh-terminal-renderer".into())
             .spawn(move || state.run(from))
             .map_err(|error| error.to_string())?;
+        HOSTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(wake.to.clone());
         let host = Self {
             wake,
             thread: Some(thread),
@@ -628,6 +680,12 @@ impl Host {
         })
         .ok()
         .flatten()
+    }
+
+    /// The cost of each frame presented since the last call.
+    #[cfg(all(debug_assertions, target_os = "android"))]
+    pub(crate) fn benchmark_frame_costs(&self) -> Option<Vec<Duration>> {
+        self.ask(|state| std::mem::take(&mut state.costs)).ok()
     }
 
     /// The session got a new surface: draw it again from a snapshot. A generation that is not

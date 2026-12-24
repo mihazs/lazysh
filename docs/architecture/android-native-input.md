@@ -21,6 +21,8 @@ Editor setup follows the page's terminal editor: plain multi-line text without a
 
 ## What reaches the core
 
+The page never sees a hardware key itself, so `nativeSurfaceInput.ts` raises each press as a DOM `keydown` before the core gets it, in the order xterm.js' editor gives it: the app's captured shortcuts (Ctrl/Cmd+Shift chords), the pane's key interceptor (Ctrl+Shift+F search, the toolbar's armed modifiers on a hardware key), then the host's keys (Shift+PageUp and Shift+PageDown scroll, Ctrl+Insert and Meta chords are not the program's). Only the chords xterm.js lets through (Meta chords, and Ctrl+1, 2 and 9) bubble on to the session shortcuts, so the shell keeps Ctrl+K, O, N and W. A press taken this way sends no release.
+
 The surface input relay delivers native keyboard events to the adapter in order. The core encodes hardware events using `KeyInput::from_dom` and handles committed text through `CoreInput::Text`. Android key codes provide the physical key names and the active layout provides the text. The native editor requests the IME after Android processes the touch and cancels pending focus on handoff or detach.
 
 ## Tests and what they establish
@@ -36,10 +38,12 @@ Run on Waydroid (Android 13, API 33, x86_64, host AMD GPU): `NativeTerminalInput
 
 The owned API 36 emulator passed `NativeTerminalSessionTest` with SwiftShader enabled. The report includes `keyboardOpenedOnTap`, `keyboardEditorServed`, `keyboardHandedBackAndForth`, and `toolbarKeysThroughCatV`. [Emulator result](https://github.com/mihazs/lazysh/pull/2495#issuecomment-7135985972)
 
+The same case's `hardwareShortcuts` step sends Ctrl+Shift+W as Android key events to the focused native editor and expects Workspaces to open and close (`hardwareShortcutFromNativeTerminal`). On a private API 36 AOSP x86_64 emulator it passed, and it timed out with the previous page sources.
+
 ## Remaining verification
 
-- **Physical-device keyboards.** SwiftKey and Gboard still need typing, composition, and latency checks on a physical device.
+- **Physical-device keyboards.** SwiftKey and Gboard still need typing, composition, and latency checks on a physical device. `NativeTerminalSessionTest#ownedRealKeyboardTyping` (`-e lazyshRealKeyboard true` with the usual `lazyshSshFixture`) taps and swipes the keys of whichever of the two is selected and holds the shell's line to them after each step; SwiftKey's key labels have not been tried with it. It passed with Gboard 15.1 on an API 36 `google_apis` x86_64 emulator: a repeated word, Backspace, a word then a dot, Shift, one swiped word and one Enter. Autocorrect and prediction taps were not exercised. Gboard there turned two spaces into `. `, its own double-space setting.
 - **Touch and clipboard.** Long-press selection, handle movement, and clipboard consent still need the wider Android acceptance run. [#2501](https://github.com/mihazs/lazysh/issues/2501)
 - **Hardware keyboards.** Only synthetic key events. No physical keyboard, non-US layout, AltGr, or Alt and Meta from an Android keyboard (the core's platform key parity, [#1653](https://github.com/mihazs/lazysh/pull/1653), was held to DOM events), IME-composed hardware input, or dead keys beyond naming them.
-- **Latency.** Keystroke-to-presentation p50/p95/p99 from the [benchmark harness](terminal-benchmarks.md) needs a presenting renderer; no number exists.
+- **Latency.** No physical-device number exists. The paired echo diagnostic ([lane runbook](waydroid-lane.md#run-it), `androidImePair.ts`) reports p50, p95 and p99 from Android dispatch of an IME commit to the first screenshot with the echo, over SSH. On the same emulator (49 × 20, software GPU for native, 5 runs of 200 commits, medians of the runs) it read 103, 119 and 124 ms for xterm.js and 53, 61 and 72 ms for native: emulator figures qualify the harness only.
 - **Not copied from `terminalIme.ts`** because they are DOM artefacts: key 229, `Process`, `keypress`, `beforeinput` input types and the deferred Enter replay. A keyboard that behaves in a way the fixtures do not cover is the open risk of this bridge.

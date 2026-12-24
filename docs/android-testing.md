@@ -92,7 +92,7 @@ If the 487 MB publisher download or the ONNX Runtime archives the native build f
 
 A failure at any stage cancels an open import, removes the model (Whisper or Parakeet) and deletes the staged directory; a cleanup failure never replaces the first failure. The ordinary `test:android` run excludes both cases because they need the staged files (and, for Parakeet, a 487 MB download). Set `LAZYSH_RUNTIME_FIXTURES` to reuse a download directory.
 
-This runs the real bundled whisper.cpp and sherpa-onnx with ONNX Runtime on an x86_64 emulator. It does not cover ARM64 devices (the arm64 Parakeet build is only compiled in CI), the microphone, inference latency, memory or battery use on a phone-class device, a low-storage refusal on a full device, or the Portuguese sample with `ggml-tiny.bin` (Android non-English inference). The Google emulator APK is the only build that carries Parakeet. The parity matrix keeps the Android cells `implemented` until `native-android-auxiliary` is green on `main`.
+This runs the real bundled whisper.cpp and sherpa-onnx with ONNX Runtime on an x86_64 emulator. It does not cover ARM64 devices (the arm64 Parakeet runtime runs on an ARM processor only in [the arm64 workflow](voice-parakeet.md#android), not on a phone), the microphone, inference latency, memory or battery use on a phone-class device, a low-storage refusal on a full device, or the Portuguese sample with `ggml-tiny.bin` (Android non-English inference). The Google emulator APK is the only build that carries Parakeet. The parity matrix keeps the Android cells `implemented` until `native-android-auxiliary` is green on `main`.
 
 ## Key management through the real UI (#986)
 
@@ -241,7 +241,7 @@ The physical Galaxy S23+, the system file chooser and the camera are not part of
 
 `bun run test:android-terminal-core` builds the x86_64 debug APK with the feature (`build:android:emulator:terminal-core`, which needs Zig 0.16.0 and the admitted Ghostty archives: `ZIG`, `ZIG_LOCAL_CACHE_DIR`, `ZIG_GLOBAL_CACHE_DIR` and `ANDROID_NDK_HOME` come from the environment, as the `native-android-terminal-core` job sets them), then `tests/support/androidTerminalCore.ts` starts a key-only OpenSSH fixture, reverses its port to the device, pushes the fixture file that `ownedSshFixture()` reads and runs only that class through Gradle with its own report namespace (`terminal-core-ui`). It passes only when the report holds that one case, passed. The CI job also builds the arm64 APK, which is compiled and linked and never run, and prints the size of each ABI's library in its summary (`.github/scripts/native-lib-size.sh`; [recorded sizes](architecture/terminal-runtime.md#size-of-the-app-library-on-android)). The shared `test:android` run excludes the class, because its APK has no core and its fixture is not started.
 
-On Waydroid, take the shared lane lock (`mkdir /tmp/lazysh-waydroid-lane.lock`, `rmdir` it when done), start the session, `adb connect 192.168.240.112:5555` and run the same command with `ANDROID_SERIAL=192.168.240.112:5555` (`LAZYSH_WAYDROID_SERIAL` names another address); the harness accepts the guest only for this acceptance. On 2026-11-18 the Waydroid session cannot start without root (see the [lane runbook](architecture/waydroid-lane.md#known-blockers)), so no Waydroid run of this case is recorded: the evidence is the CI emulator's, which counts once `native-android-terminal-core` has passed on `main`.
+On Waydroid, take the shared lane lock (`mkdir /tmp/lazysh-waydroid-lane.lock`, `rmdir` it when done), start the session, `adb connect 192.168.240.112:5555` and run the same command with `ANDROID_SERIAL=192.168.240.112:5555` (`LAZYSH_WAYDROID_SERIAL` names another address); the harness accepts the guest only for this acceptance. No Waydroid run of this case is recorded (see the [lane runbook](architecture/waydroid-lane.md#known-blockers) for what blocks a run now): the evidence is the CI emulator's, which counts once `native-android-terminal-core` has passed on `main`.
 
 ## A native terminal session through the real UI (#2390)
 
@@ -724,6 +724,17 @@ Replay and fuzz coverage: `apps/client/e2e/terminal-swiftkey.spec.ts` replays th
 autocorrect, Backspace, erased composing words, swipes) and requires the terminal line, the editor and the keyboard's model to be
 equal; the emulator case adds a `dropWord` transaction to `OwnedImeService`. Without the fix 4 of the 14 swiftkey specs and the
 fuzz fail with a terminal line that stays behind the editor.
+
+**Real SwiftKey traces.** `e2e/fixtures/swiftkeyRealTraces.json` holds the same event tuples recorded while SwiftKey
+9.13.18.4 itself typed into the terminal: an x86_64 Android 15 emulator (WebView 124), the debug app's WebView pointed at a
+page that mounts `TerminalImeHarness` from the dev server with a `$ ` prompt written first, key taps and swipes injected with
+`adb shell input`, and the DOM listeners registered on `window` in the capture phase before the terminal opens. Only
+synthetic words were typed. `lazysh-ime-trace` shows how SwiftKey drops a composition: after Backspace has emptied the
+editor, the next dot is `setComposingRegion(0, 0)`, `setComposingText("")`, `finishComposingText()`, `commitText(".")`.
+Blink starts a composition for the empty region and never ends it. With the fix disabled, 4 of the 8 real traces fail: the
+two that erase everything with Backspace (`long`, `eraseall`) lose or skip text, and `suggest` and `swipe` repeat words.
+Typing words and a dot without erasing first did not stall. Print the prompt first: xterm.js leaves the editor zero pixels
+wide until the cursor has moved, and Blink then keeps the caret at the start of it, so the text arrives reversed.
 
 Run the same probe on a local guest: a scratch IME that executes a fixed script of `InputConnection` calls and logs
 `getTextBeforeCursor`/`getExtractedText` (not part of the repository), the Vite dev server for `apps/client` forwarded with

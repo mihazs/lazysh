@@ -155,6 +155,9 @@ fn file_change_patch(changes: &Value) -> Option<String> {
             _ => return None,
         };
         patch.push_str(&format!("*** {verb} File: {path}\n"));
+        if let Some(moved) = change["move_path"].as_str().filter(|_| verb == "Update") {
+            patch.push_str(&format!("*** Move to: {moved}\n"));
+        }
         for line in body.lines() {
             patch.push_str(mark);
             patch.push_str(line);
@@ -172,6 +175,22 @@ fn file_change_patch(changes: &Value) -> Option<String> {
     }
     patch.push_str("*** End Patch");
     Some(patch)
+}
+/// A recorded Codex argv as the command a person reads. Codex records `[shell, "-lc", script]`: the script is the command,
+/// and joining the wrapper to it loses the quoting the Agent view reads the changed files from.
+fn command_line(argv: &[Value]) -> String {
+    let argv: Vec<_> = argv.iter().filter_map(Value::as_str).collect();
+    match argv.as_slice() {
+        [shell, "-c" | "-lc", script]
+            if matches!(
+                shell.rsplit('/').next(),
+                Some("sh" | "bash" | "zsh" | "dash")
+            ) =>
+        {
+            (*script).to_owned()
+        }
+        _ => argv.join(" "),
+    }
 }
 /// A Codex multi-agent item as one event line of the conversation: what the sub-agent's thread did (`SubAgentActivity`) or
 /// the multi-agent call the agent made (`CollabAgentToolCall`). Codex encrypts the task and message texts it writes, so a
@@ -450,13 +469,7 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
             )
         }
         "CommandExecution" => {
-            let command = item["command"]
-                .as_array()
-                .ok_or(Error::InvalidEvent)?
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(" ");
+            let command = command_line(item["command"].as_array().ok_or(Error::InvalidEvent)?);
             let mut blocks =
                 vec![json!({"type":"tool_use","id":id,"name":"command","text":command})];
             if let Some(output) = item["aggregated_output"].as_str() {
@@ -521,11 +534,32 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
         "SubAgentActivity" | "CollabAgentToolCall" => {
             return Ok(sub_agent_line(item, id, timestamp))
         }
-        // Other recorded provider surfaces do not gain approval/stop authority.
-        _ => return Ok(None),
+        // Compaction has its own record, which draws the line.
+        // Compaction and the review mode markers draw nothing of their own, so they never move a turn.
+        "ContextCompaction" | "EnteredReviewMode" | "ExitedReviewMode" => return Ok(None),
+        // Another item type is a label alone: its payload stays private and gains no approval/stop authority.
+        other => return Ok(events::labelled(id, other, "", timestamp)),
     };
     Ok(message(id, role, blocks, timestamp))
 }
+/// Whether a canonical item belongs in the thread's conversation. `/review` runs on its own thread but records into this
+/// rollout, between the two review mode items; its prompt is not something the user sent.
+fn admits_item(event: &Value, thread: &str, reviewing: &mut bool) -> Result<bool> {
+    let kind = event["item"]["type"].as_str();
+    if required(event, "thread_id")? == thread {
+        match kind {
+            Some("EnteredReviewMode") => *reviewing = true,
+            Some("ExitedReviewMode") => *reviewing = false,
+            _ => {}
+        }
+        return Ok(true);
+    }
+    if !*reviewing {
+        return Err(Error::InvalidEvent);
+    }
+    Ok(kind != Some("UserMessage"))
+}
+
 fn canonical_event(event: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let item = &event["item"];
     let mut projected = canonical(item, timestamp, images)?;
@@ -576,12 +610,7 @@ fn legacy(event: &Value, key: &str, timestamp: &Value, images: bool) -> Result<O
             let id = required(event, "call_id")?;
             let command = event["command"]
                 .as_array()
-                .map(|args| {
-                    args.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
+                .map(|args| command_line(args))
                 .unwrap_or_default();
             let mut blocks =
                 vec![json!({"type":"tool_use","id":id,"name":"command","text":command})];
@@ -680,16 +709,10 @@ fn unmapped_record(value: &Value, key: &str) -> Option<Value> {
     } else {
         value["type"].as_str()
     }?;
-    if kind.trim().is_empty() || MAPPED.contains(&kind) || HOUSEKEEPING.contains(&kind) {
+    if MAPPED.contains(&kind) || HOUSEKEEPING.contains(&kind) {
         return None;
     }
-    let label: String = kind.chars().filter(|c| !c.is_control()).collect();
-    Some(events::unmapped_message(
-        &format!("unmapped-{key}"),
-        &label,
-        "",
-        &value["timestamp"],
-    ))
+    events::labelled(&format!("unmapped-{key}"), kind, "", &value["timestamp"])
 }
 
 /// Track recorded `request_user_input` calls that have no output yet.
@@ -785,6 +808,7 @@ fn project(
     let mut session = super::session_info::Session::default();
     let mut goal_seen: Option<(Option<&str>, Option<&str>)> = None;
     let mut agents = super::work::CodexAgents::default();
+    let mut reviewing = false;
     for record in &history.records {
         let value = &record.value;
         session.codex(value);
@@ -898,8 +922,8 @@ fn project(
                 continue;
             }
             required(event, "turn_id")?;
-            if required(event, "thread_id")? != record.thread {
-                return Err(Error::InvalidEvent);
+            if !admits_item(event, &record.thread, &mut reviewing)? {
+                continue;
             }
             canonical_event(event, &value["timestamp"], images)?
         } else {

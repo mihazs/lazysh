@@ -17,6 +17,8 @@ mod codex_children;
 mod codex_conversation;
 mod codex_large;
 mod codex_lineage;
+#[cfg(unix)]
+mod codex_live;
 mod conversation;
 mod cursor;
 mod database;
@@ -345,11 +347,16 @@ fn read_page_options(
     if matches!(agent, TranscriptAgent::KimiCode) {
         apply_kimi_journal(&mut page, kimi_code_journal::scan(path));
     }
+    if matches!(agent, TranscriptAgent::Copilot) && !page.has_more {
+        if let Some(goal) = event_adapters::copilot_goal(path) {
+            page.session.get_or_insert_with(|| json!({}))["goal"] = goal;
+        }
+    }
     Ok(page)
 }
 
 /// Drops the turns `/undo` removed, names the branch so a reader holding them starts over, and adds the
-/// goal, which is the state of the whole journal, to the page that reaches its end.
+/// goal and, once plan mode was used, the mode, which are the state of the whole journal, to the page that reaches its end.
 fn apply_kimi_journal(page: &mut TranscriptPage, journal: kimi_code_journal::Journal) {
     page.messages.retain(|message| {
         let offset = message["id"]
@@ -361,8 +368,14 @@ fn apply_kimi_journal(page: &mut TranscriptPage, journal: kimi_code_journal::Jou
         .undone
         .last()
         .map(|range| format!("kimi-undo-{}", range.end));
-    if let (false, Some(goal)) = (page.has_more, journal.goal) {
+    if page.has_more {
+        return;
+    }
+    if let Some(goal) = journal.goal {
         page.session.get_or_insert_with(|| json!({}))["goal"] = goal;
+    }
+    if let Some(mode) = journal.mode {
+        page.session.get_or_insert_with(|| json!({}))["mode"] = mode.into();
     }
 }
 
@@ -419,8 +432,10 @@ fn read_records(
             output_bytes += size;
             messages.push(message);
         }
-        if matches!(agent, TranscriptAgent::KimiCode) {
-            event_adapters::kimi_wire_session(&record, &mut session);
+        match agent {
+            TranscriptAgent::KimiCode => event_adapters::kimi_wire_session(&record, &mut session),
+            TranscriptAgent::Copilot => event_adapters::copilot_session(&record, &mut session),
+            _ => {}
         }
         next_offset += bytes as u64;
     }
@@ -655,6 +670,21 @@ fn normalize_options(
         TranscriptAgent::Droid => return droid::normalize(record, offset),
         TranscriptAgent::Cursor => return cursor::normalize(record, offset),
         TranscriptAgent::GrokAcp => return grok_acp::normalize(record, offset),
+        TranscriptAgent::Pi
+        | TranscriptAgent::Omp
+        | TranscriptAgent::Omo
+        | TranscriptAgent::Senpi
+            if !event_adapters::pi_turn(record) =>
+        {
+            return event_adapters::pi_entry(record, offset)
+        }
+        // Qoder IDE writes Claude Code's record shape, so the same record types are bookkeeping.
+        TranscriptAgent::QoderIde
+            if !matches!(record["type"].as_str(), Some("system" | "session_meta"))
+                && events::fallback_candidate(record) =>
+        {
+            return event_adapters::unknown(record, record["type"].as_str()?, offset)
+        }
         _ => {}
     }
     let (role, mut blocks, id, usage) = match agent {
@@ -662,14 +692,8 @@ fn normalize_options(
         | TranscriptAgent::Omp
         | TranscriptAgent::Omo
         | TranscriptAgent::Senpi => {
-            if record["type"] != "message" {
-                return None;
-            }
             let message = record.get("message")?;
             let role = message["role"].as_str()?;
-            if !matches!(role, "user" | "assistant" | "toolResult") {
-                return None;
-            }
             let mut blocks = content(message.get("content")?);
             if role == "toolResult" {
                 blocks = vec![block(

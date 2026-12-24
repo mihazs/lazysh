@@ -7,7 +7,7 @@ const names={default:'agentModeDefault',acceptEdits:'agentModeAcceptEdits',plan:
 
 /** Shift+Tab of the agent's TUI as a button. Each tap cycles the permission mode once and names the mode the agent's own
  * status line showed afterwards, so the note is a read-back and never a guess. `key` is the followed conversation. */
-export function useModeSwitch(control:TerminalControl|undefined,offered:boolean,key:string):{button?:ReactNode;note?:ReactNode} {
+export function useModeSwitch(control:TerminalControl|undefined,offered:boolean,key:string,onRead?:(mode:PermissionMode)=>void):{button?:ReactNode;note?:ReactNode} {
   const [mode,setMode]=useState<PermissionMode>();
   const [pending,setPending]=useState(false);
   useEffect(()=>setMode(undefined),[key]);
@@ -15,7 +15,7 @@ export function useModeSwitch(control:TerminalControl|undefined,offered:boolean,
   const label=t('agentModeSwitch');
   return {
     button:<button type="button" className="icon-button" disabled={control.busy || pending} aria-label={label} title={label}
-      onClick={()=>{setPending(true);void control.cycleMode().then(landed=>{if(landed)setMode(landed);}).finally(()=>setPending(false));}}><ShieldCheck size={18} aria-hidden="true"/></button>,
+      onClick={()=>{setPending(true);void control.cycleMode().then(landed=>{if(landed){setMode(landed);onRead?.(landed);}}).finally(()=>setPending(false));}}><ShieldCheck size={18} aria-hidden="true"/></button>,
     note:mode && <p role="status" className="agent-composer-note">{mode==='unconfirmed'?t('agentModeUnconfirmed'):t('agentModeNow',{mode:t(names[mode])})}</p>,
   };
 }

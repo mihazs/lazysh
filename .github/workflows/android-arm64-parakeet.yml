@@ -1,0 +1,87 @@
+name: android-arm64-parakeet
+
+# The arm64 Android build of the Parakeet runtime executing on a 64-bit ARM processor (#1606). The NDK runs only on x86_64,
+# so one job cross-compiles the runtime's ignored inference test and an arm64 runner executes it in the userland of a pinned
+# Android 13 image: bionic, no emulator and no booted system. It is not a phone: latency, memory pressure, battery and heat
+# stay unmeasured (docs/voice-parakeet.md#android). Not a required check (.github/scripts/native-changes.sh).
+on:
+  pull_request:
+    paths: &parakeet-paths
+      - packages/parakeet-runtime/**
+      - .github/workflows/android-arm64-parakeet.yml
+  push:
+    branches: [main]
+    paths: *parakeet-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  arm64-parakeet-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-toolchains
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - id: ort
+        uses: ./.github/actions/parakeet-onnxruntime
+        with:
+          platform: android-arm64
+      - name: Cross-compile the inference test for arm64 Android
+        env:
+          LAZYSH_PARAKEET_ORT_ARCHIVE: ${{ steps.ort.outputs.archive }}
+        run: |
+          set -o pipefail
+          llvm=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
+          export ANDROID_NDK_HOME="$NDK_HOME"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$llvm/bin/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$llvm/bin/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$llvm/bin/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$llvm/bin/llvm-ar"
+          mkdir "$RUNNER_TEMP/arm64"
+          binary=$(cargo test --release --locked -p lazysh-parakeet-runtime --target aarch64-linux-android --test inference --no-run \
+            --message-format=json-render-diagnostics | jq -r 'select(.reason == "compiler-artifact" and .target.name == "inference") | .executable // empty')
+          cp "$binary" "$RUNNER_TEMP/arm64/inference"
+          cp "$llvm/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$RUNNER_TEMP/arm64/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lazysh-parakeet-arm64-test
+          path: ${{ runner.temp }}/arm64
+          retention-days: 1
+
+  arm64-parakeet-inference:
+    needs: arm64-parakeet-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      ANDROID_IMAGE: redroid/redroid:13.0.0_64only-latest@sha256:5a42a569ee1d7c71796c0385e906cbaa4c3e0a162a56d9f26b29bdb1befac13b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lazysh-parakeet-arm64-test
+          path: ${{ runner.temp }}/arm64
+      - run: sh .github/scripts/speech-fixtures.sh "$RUNNER_TEMP/fixtures" parakeet-v3-int8.tar.bz2
+      - name: Transcribe the public speech sample with the arm64 Android build
+        run: |
+          set -o pipefail
+          test "$(uname -m)" = aarch64
+          # The image's /apex is filled only when Android boots, so its bootstrap linker and libraries load the test.
+          docker run --rm --network none \
+            -v "$RUNNER_TEMP/arm64:/run-arm64:ro" -v "$RUNNER_TEMP/fixtures:/fixtures:ro" \
+            -e LD_LIBRARY_PATH=/run-arm64:/system/lib64/bootstrap:/system/lib64 -e TMPDIR=/data \
+            -e LAZYSH_PARAKEET_TEST_ARCHIVE=/fixtures/parakeet-v3-int8.tar.bz2 \
+            --entrypoint /system/bin/bootstrap/linker64 "$ANDROID_IMAGE" \
+            /run-arm64/inference --ignored --exact offline_public_speech_with_reused_recognizer --nocapture \
+            2>&1 | tee "$RUNNER_TEMP/inference.log"
+          # A renamed case would otherwise pass with no test run.
+          grep -q 'test result: ok\. 1 passed' "$RUNNER_TEMP/inference.log"
+          { echo '```'; grep '^Parakeet ' "$RUNNER_TEMP/inference.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

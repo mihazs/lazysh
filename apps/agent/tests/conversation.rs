@@ -1110,6 +1110,14 @@ fn codex_records_of_an_unknown_type_are_label_only_lines_and_housekeeping_stays_
                 json!({"turn_id":"one","text":"PRIVATE BODY"}),
             ),
             codex_record("future_record", json!({"text":"PRIVATE BODY"})),
+            codex_event(
+                "item_completed",
+                json!({"turn_id":"one","item":{"type":"FutureItem","id":"item-1","text":"PRIVATE BODY"},"completed_at_ms":1}),
+            ),
+            codex_event(
+                "item_completed",
+                json!({"turn_id":"one","item":{"type":"ContextCompaction","id":"item-2"},"completed_at_ms":1}),
+            ),
             if mode == "legacy" {
                 codex_event("agent_message", json!({"message":"done"}))
             } else {
@@ -1138,7 +1146,8 @@ fn codex_records_of_an_unknown_type_are_label_only_lines_and_housekeeping_stays_
                 labels,
                 [
                     json!({"kind":"unmapped","text":"plugin_status"}),
-                    json!({"kind":"unmapped","text":"future_record"})
+                    json!({"kind":"unmapped","text":"future_record"}),
+                    json!({"kind":"unmapped","text":"FutureItem"})
                 ],
                 "{mode}"
             );
@@ -1545,6 +1554,66 @@ fn codex_subagent_context_is_not_child_conversation_and_attached_projection_is_r
     records[0]["payload"]["attached_thread"] = json!(true);
     write(&child, &records);
     assert!(conversation(&child, TranscriptAgent::Codex, 100).is_err());
+}
+#[test]
+fn codex_side_chat_shows_only_its_own_turns_and_needs_no_parent() {
+    // Shape recorded by Codex 0.174.0 `/side`: an attached fork with the boundary in its session record.
+    let dir = tempfile::tempdir().unwrap();
+    let (parent, child, mut records) = codex_fork(dir.path());
+    records[0]["payload"]["attached_thread"] = json!(true);
+    records[0]["payload"]["forked_from_ordinal_exclusive"] = json!(4);
+    write(&child, &records);
+    let read = || codex_text(&conversation(&child, TranscriptAgent::Codex, 100).unwrap());
+    assert_eq!(read(), "fork question");
+    fs::remove_file(parent).unwrap();
+    assert_eq!(read(), "fork question");
+}
+#[test]
+fn codex_review_shows_the_review_threads_work_without_its_prompt() {
+    use lazysh_agent::transcript::{conversation_window_large, window::Window};
+    // Shape recorded by Codex 0.180.0 `/review`: the review runs on its own thread inside the parent rollout.
+    let review = |kind: &str, id: &str, text: &str| {
+        let mut record = codex_item("review", kind, id, text);
+        record["payload"]["thread_id"] = json!("77777777-7777-4777-8777-777777777777");
+        record
+    };
+    let mode = |kind: &str| {
+        codex_event(
+            "item_completed",
+            json!({"turn_id":"outer","item":{"type":kind,"id":kind}}),
+        )
+    };
+    let mut records = vec![
+        codex_meta("11111111-1111-4111-8111-111111111111", "paginated"),
+        mode("EnteredReviewMode"),
+        codex_turn("review"),
+        review("UserMessage", "prompt", "current changes"),
+        review("AgentMessage", "work", "reading the diff"),
+        mode("ExitedReviewMode"),
+        codex_item("outer", "AgentMessage", "result", "no findings"),
+    ];
+    let (_directory, path) = codex_ordered(records.clone());
+    assert_eq!(
+        codex_text(&conversation(&path, TranscriptAgent::Codex, 100).unwrap()),
+        "reading the diff|no findings"
+    );
+    // The indexed read of a rollout over the plain bound admits the same records.
+    let hidden = codex_record(
+        "response_item",
+        json!({"type":"hidden","data":"x".repeat(1024 * 1024)}),
+    );
+    records.splice(1..1, vec![hidden; 17]);
+    let (_directory, path) = codex_ordered(records);
+    let page = conversation_window_large(
+        &path,
+        TranscriptAgent::Codex,
+        100,
+        false,
+        &Window::Tail,
+        true,
+    )
+    .unwrap();
+    assert_eq!(codex_text(&page), "reading the diff|no findings");
 }
 #[test]
 fn codex_lineage_rejects_missing_ambiguous_cutoff_unknown_mode_and_ordinal_gaps() {

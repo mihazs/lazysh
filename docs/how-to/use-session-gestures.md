@@ -1,6 +1,6 @@
 # Use the session gestures on a phone
 
-On a phone, a connected session offers edge swipes and visible session actions. When the top bar is hidden, a compact action strip keeps navigation, the Agent view and the bottom menu reachable without drawing over the terminal. With the top bar visible, open **Workspace tools → Open bottom menu**. This guide covers the three swipes, when they switch themselves off, how to turn them off, and the animated tour that explains them.
+On a phone, a connected session offers edge swipes, and no line or handle is drawn over the terminal to mark them. For single taps instead, turn on **Show the action bar on phones** in **Preferences → Appearance and fonts**: a compact strip then keeps navigation, the Agent view and the bottom menu reachable. The strip is off by default so the terminal keeps its height, and it comes back by itself with **Screen reader** on or an edge swipe switched off. With the top bar visible, open **Workspace tools → Open bottom menu**. This guide covers the three swipes, when they switch themselves off, how to turn them off, and the animated tour that explains them.
 
 Desktop and the connection list keep their existing controls.
 
@@ -22,7 +22,7 @@ An edge swipe never starts, and never completes, while you type or edit text. Th
 
 ## Turn a swipe off or use buttons
 
-In **Preferences → Keyboard and gestures → Terminal touch gestures**, switch off the side menu, bottom menu or Agent view swipe, or set **Gesture style** to **Off**. Visible buttons remain available alongside enabled swipes. Turning the left-edge swipe off or enabling **Show the top bar on phones** restores the top bar. With **Screen reader** on, or **Gesture style** set to **Off**, every swipe is off and visible buttons stand in for them.
+In **Preferences → Keyboard and gestures → Terminal touch gestures**, switch off the side menu, bottom menu or Agent view swipe, or set **Gesture style** to **Off**. The action bar can stay on alongside enabled swipes. Turning the left-edge swipe off or enabling **Show the top bar on phones** restores the top bar. With **Screen reader** on, or **Gesture style** set to **Off**, every swipe is off and visible buttons stand in for them.
 
 ## The gesture tour
 

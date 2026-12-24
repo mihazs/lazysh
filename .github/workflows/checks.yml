@@ -742,10 +742,12 @@ jobs:
         run: |
           cargo +1.96.1 clippy --locked --all-targets -- -D warnings
           cargo +1.96.1 test --locked --no-fail-fast
-      - name: Report the Metal adapter the renderer ran on
+      - name: Report the Metal adapter the renderer ran on and what the device probe costs
         if: ${{ !cancelled() }}
         working-directory: ${{ runner.temp }}/lazysh-herdr-native/terminal-renderer-wgpu
-        run: cargo +1.96.1 test --locked --test frames -- --exact --nocapture on_apple_the_renderer_runs_on_metal
+        run: |
+          cargo +1.96.1 test --locked --test frames -- --exact --nocapture on_apple_the_renderer_runs_on_metal
+          cargo +1.96.1 test --locked --test probe_cost -- --nocapture
 
   # The Linux composition probe (#1331, gate G19): a native surface next to the WebKitGTK web view, read back as the
   # compositor's own pixels. Wayland runs in a headless sway (wlroots, pixman, no GPU) captured with grim, for wl_shm
@@ -845,6 +847,7 @@ jobs:
           cargo +1.96.1 test --locked
           # Name the adapter the tests drew on in the log: Direct3D 12 on a hosted runner is WARP.
           cargo +1.96.1 test --locked --test frames windows_draws_on_direct3d_12 -- --nocapture
+          cargo +1.96.1 test --locked --test probe_cost -- --nocapture
       # Preserve the original failure; serial output can name a reproducible text case, but may miss a concurrency-only crash.
       - name: Diagnose a Windows renderer test failure
         if: ${{ failure() && steps.windows-renderer-tests.outcome == 'failure' }}
@@ -1197,6 +1200,8 @@ jobs:
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
       - name: Exercise a fake-provider sign-in through the tunnel over owned SSH
+        env:
+          LAZYSH_TEST_AGENT_BIN: ${{ github.workspace }}/target/release/lazysh-agent
         run: |
           case_name=ssh::tests::openssh_sign_in_completes_through_the_tunnel_with_a_fake_provider_and_fake_clis
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
@@ -2841,7 +2846,7 @@ jobs:
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$events" -- --list --ignored --exact | grep -Fx -- "$events: test"
           LAZYSH_TEST_AGENT_BIN="$GITHUB_WORKSPACE/target/debug/lazysh-agent" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$events" -- --ignored --exact
           # A renamed case must not turn the local attach cases into a zero-test pass.
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::attach_tests::runtime::real_ | grep -c ': test$' | grep -Fx 6
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::attach_tests::runtime::real_ | grep -c ': test$' | grep -Fx 7
           # A renamed case must not turn the local launcher cases into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::launch_tests::real_ | grep -c ': test$' | grep -Fx 3
           # A renamed case must not turn the local-session cases into a zero-test pass.

@@ -993,9 +993,11 @@ mod desktop {
         rows: u32,
         events: Channel<SshEvent>,
     ) -> Result<Connected, String> {
+        // A distribution's tmux client is found again by this mark: its PID and tty exist only inside.
+        let mark = uuid::Uuid::new_v4().simple().to_string();
         #[cfg_attr(not(test), allow(unused_mut))]
         let mut command = match &wsl {
-            Some(wsl) => wsl_attach_command(wsl, &entry)?,
+            Some(wsl) => wsl_attach_command(wsl, &entry, &mark)?,
             None => attach_command(
                 &entry,
                 crate::host::login_path().await.cloned(),
@@ -1049,10 +1051,9 @@ mod desktop {
             guarded.then_some(ticket),
         )
         .await?;
+        let in_wsl = wsl.is_some();
         if let Some(wsl) = wsl {
-            // Navigation needs the tmux client's PID and tty on this device; the distribution's are not.
             let _ = state.0.session(&connected.session_id)?.wsl.set(wsl);
-            return Ok(connected);
         }
         if guarded {
             // A failed or uncertain private start closes this terminal; it never falls back
@@ -1071,14 +1072,16 @@ mod desktop {
                 return Err(error);
             }
         }
-        if entry.kind.is_tmux_family() {
+        // A distribution's rmux has no navigation: only tmux is offered there.
+        let tmux = matches!(entry.kind, crate::multiplexer::MultiplexerKind::Tmux);
+        if tmux || (!in_wsl && entry.kind.is_tmux_family()) {
             // As over SSH, a client that cannot be verified leaves the terminal without
             // navigation; the attach itself stands.
             let server = entry.server().map_err(|error| error.message().to_owned())?;
             let _ = bind_tmux(
                 state,
                 &connected.session_id,
-                &entry.name,
+                (&entry.name, &mark),
                 server,
                 &creation,
                 control_events,
@@ -1146,9 +1149,14 @@ mod desktop {
     fn wsl_attach_command(
         wsl: &Wsl,
         entry: &crate::multiplexer::Entry,
+        mark: &str,
     ) -> Result<CommandBuilder, String> {
         let argv = entry.argv().map_err(|error| error.message().to_owned())?;
-        let mut words = wsl.argv(&[("TERM", "xterm-256color")], &argv).into_iter();
+        let mut env = vec![("TERM", "xterm-256color")];
+        if matches!(entry.kind, crate::multiplexer::MultiplexerKind::Tmux) {
+            env.push((wsl::CLIENT_MARK, mark));
+        }
+        let mut words = wsl.argv(&env, &argv).into_iter();
         let mut command = CommandBuilder::new(words.next().unwrap_or_default());
         command.args(words);
         Ok(command)
@@ -1781,7 +1789,7 @@ mod desktop {
     async fn bind_tmux(
         state: &LocalState,
         id: &str,
-        name: &str,
+        (name, mark): (&str, &str),
         server: crate::tmux_server::TmuxServer,
         lease: &AccessLease,
         events: Channel<SshEvent>,
@@ -1792,13 +1800,17 @@ mod desktop {
             .tmux_server
             .lock()
             .map_err(|_| "Local terminal lock failed")? = Some(server.clone());
-        let identity = session
-            .process
-            .lock()
-            .map_err(|_| "Local process lock failed")?
-            .as_ref()
-            .and_then(Process::display_identity)
-            .ok_or("This terminal's tmux client cannot be identified")?;
+        let wsl = session.wsl.get();
+        let identity = match wsl {
+            Some(wsl) => wsl.tmux_client(server.label(), mark).await,
+            None => session
+                .process
+                .lock()
+                .map_err(|_| "Local process lock failed")?
+                .as_ref()
+                .and_then(Process::display_identity),
+        }
+        .ok_or("This terminal's tmux client cannot be identified")?;
         if server.binary() == crate::tmux_server::Binary::Rmux {
             // As over SSH, only an rmux whose control mode is qualified gets navigation.
             let host = crate::host::Host::device(state, session.cancel.subscribe(), None);
@@ -1812,7 +1824,7 @@ mod desktop {
             }
         }
         #[cfg_attr(not(test), allow(unused_mut))]
-        let mut command = crate::tmux_jump::local_control_command(name, &server).await;
+        let mut command = crate::tmux_jump::local_control_command(name, &server, wsl).await;
         #[cfg(test)]
         command.envs(state.test_env());
         let control = crate::tmux_jump::prepare_local(command, identity, lease, server.binary())
@@ -3555,7 +3567,7 @@ mod tests {
             assert!(output.contains("Major"), "{}: {output}", target.id());
         }
     }
-    /// Needs a WSL distribution, which hosted Windows runners lack: run it where one is installed.
+    /// Run by `native-windows-linux-host` (`.github/actions/windows-linux-host`), which installs a distribution.
     #[cfg(windows)]
     #[tokio::test]
     #[ignore = "needs a WSL distribution"]
@@ -3570,10 +3582,10 @@ mod tests {
         assert!(output.contains("__WSL_Linux__"));
     }
     /// Starts a real WSL target and runs its host tools: makes a repository in the distribution,
-    /// reads a file through `\\wsl.localhost\<distro>\` and shows a diff. Needs a distribution
-    /// with `git`, which hosted Windows runners lack; it compiles everywhere and runs only there.
+    /// reads a file through `\\wsl.localhost\<distro>\`, shows a diff and lists a tmux session.
+    /// Needs a distribution with `git` and `tmux`; `native-windows-linux-host` runs it.
     #[tokio::test]
-    #[ignore = "needs a WSL distribution with git"]
+    #[ignore = "needs a WSL distribution with git and tmux"]
     async fn real_wsl_target_reads_a_file_and_shows_a_diff_through_the_host_context() {
         use crate::host::{Cmd, Host};
         async fn run(
@@ -3652,9 +3664,33 @@ mod tests {
         )
         .await;
         let _ = run(&host, &lease, &["rm", "-rf", &work]).await;
+        let session = format!("lazysh-wsl-{}", uuid::Uuid::new_v4().simple());
+        run(
+            &host,
+            &lease,
+            &["tmux", "new-session", "-d", "-s", &session],
+        )
+        .await
+        .unwrap();
+        let listed = crate::multiplexer::local_discovery(
+            &host,
+            &lease,
+            &crate::tmux_server::TmuxServer::default(),
+        )
+        .await;
+        let _ = run(&host, &lease, &["tmux", "kill-session", "-t", &session]).await;
         desktop::disconnect(&state, &connected.session_id);
         assert_eq!(read.unwrap(), "after\n");
         assert!(diff.unwrap().contains("+after"));
+        let listed = listed.unwrap();
+        assert!(listed.starts_with("tmux\t1\ttmux "), "{listed}");
+        // A whole tab-separated field, so a listing with its separators replaced does not pass.
+        assert!(
+            listed
+                .lines()
+                .any(|line| line.split('\t').any(|field| field == session)),
+            "{listed}"
+        );
     }
     #[cfg(unix)]
     #[tokio::test]

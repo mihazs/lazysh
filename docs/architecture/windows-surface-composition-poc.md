@@ -45,7 +45,7 @@ Host: a GitHub-hosted `windows-latest` runner (Windows NT 10.0.26100, one 1024x7
 | Child created with `WS_CLIPSIBLINGS` | **Fail**: Windows clips it by the web view's window above it. The child must be created without it. |
 | Child above the web view with the overlay cut out | **Pass**, as a fallback that needs the page to report every overlay rectangle |
 | GDI-painted child | **Unusable**: GDI writes no alpha, so on a transparent tao window DWM adds the colour to what is behind the app (a screenshot shows the runner's console text through the green), and on either window a moved or destroyed child leaves its old pixels in the window's surface |
-| Resize, per-monitor DPI change, input and focus, IME, device reset | **Not measured** |
+| Resize, per-monitor DPI change, input and focus, IME, device reset | **Not measured** by this probe (device reset: the [renderer's removal test](native-rendering.md)) |
 
 What the measurement settles. The desk study's open question, whether a transparent windowed WebView2 shows a *sibling* window behind it and not only its parent's background, is answered yes for a window that presents with a flip-model swapchain, which is what the wgpu renderer does on Windows. It does not need the tao window to be transparent: an opaque window with a transparent web view shows the surface too, which also answers the study's second question (the web view background can be transparent while the host window is not layered). Composition hosting of WebView2, which needs a different wry, is therefore not needed and was not probed.
 
@@ -58,13 +58,13 @@ Decision for the plan: the Windows composition gate is **provisionally passed on
 
 The feature-enabled Windows app hosts a D3D12 renderer in a child HWND below WebView2. Its surface commands place the child in device pixels using the CSS anchor and report the drawable size. The web view keeps input ownership. The renderer worker stops before its child window is destroyed.
 
-The Windows probe workflow also compiles the feature-enabled app and tests fractional and high-DPI anchor conversion. Real app capture, per-monitor DPI transitions, input, accessibility, device recovery and rollback still need their own acceptance evidence for [#1332](https://github.com/mihazs/lazysh/issues/1332).
+The Windows probe workflow also compiles the feature-enabled app and tests fractional and high-DPI anchor conversion. Real app capture, per-monitor DPI transitions, input, accessibility and device recovery inside the app still need their own acceptance evidence for [#1332](https://github.com/mihazs/lazysh/issues/1332).
 
 ## What this does not establish
 
 - **No hardware.** A hosted runner has no GPU (Direct3D 12 is WARP) and no physical display: a real driver's swapchain, its DirectFlip and independent flip paths, and multiple monitors are not measured. **Accepted risk, not measured.**
 - **Composition hosting is not probed.** wry 0.57.1 hosts WebView2 in a window (`CreateCoreWebView2Controller` on an `HWND`); hosting it as a visual in the app's own DirectComposition tree needs a different wry (a fork or a patch, none proposed here). It is the strategy to evaluate if the two probed ones stop working, for example after a WebView2 update (the job fails then).
-- **Per-monitor DPI changes, IME through TSF, device reset, Narrator and NVDA, input routing and focus** are the later acceptance items of #1332 and are not exercised: the runner is one monitor at one scale, and no input is injected.
+- **Per-monitor DPI changes, IME through TSF, Narrator and NVDA, input routing and focus** are the later acceptance items of #1332 and are not exercised: the runner is one monitor at one scale, and no input is injected. Device reset is exercised on the renderer, not by this probe.
 - **The fixture page, not the app's.** The real page's opaque backgrounds, its cost when translucent and the real Tauri window setup were not in the loop.
 - **One runner image and one WebView2 runtime**, and one run. A measurement of this kind is only as good as its repeatability; the main-branch runs are the evidence the plan counts.
 

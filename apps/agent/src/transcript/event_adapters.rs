@@ -1,5 +1,6 @@
 use super::{block, content, string};
 use serde_json::{json, Value};
+use std::{io::Read, path::Path};
 
 /// Copilot record types, and prefixes of them, that are bookkeeping: they stay hidden instead of showing as `unmapped`.
 const COPILOT_QUIET: [&str; 9] = [
@@ -31,10 +32,12 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
     }
     let (role, blocks) = match record["type"].as_str()? {
         "user.message" => {
-            if data["source"]
-                .as_str()
-                .is_some_and(|source| source.starts_with("skill-") || source.starts_with("agent-"))
-            {
+            // `autopilot` is the harness continuing an objective, with no text of its own.
+            if data["source"].as_str().is_some_and(|source| {
+                source == "autopilot"
+                    || source.starts_with("skill-")
+                    || source.starts_with("agent-")
+            }) {
                 return None;
             }
             let mut blocks = vec![block("text", string(data, "content")?, None, None)];
@@ -96,23 +99,153 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
     Some(message)
 }
 
+/// The autopilot objective of a Copilot session, from the state file beside its `events.jsonl`. The file
+/// holds the current objective only and is deleted when that is cleared; an unreadable one reads as none.
+pub(super) fn copilot_goal(events: &Path) -> Option<Value> {
+    let file = super::open_transcript(&events.with_file_name("autopilot-objective.json")).ok()?;
+    let state: Value = serde_json::from_reader(file.take(super::MAX_LINE)).ok()?;
+    let current = &state["current"];
+    let objective = string(current, "objective").filter(|text| !text.trim().is_empty())?;
+    let status = match (current["status"].as_str()?, current["pauseReason"].as_str()) {
+        ("cap_reached", _) | ("paused", Some("max_ai_credits")) => "budget_limited",
+        (status, _) => status,
+    };
+    let mut goal = json!({"objective":objective,"status":status});
+    if let Some(updated) = string(current, "updatedAt") {
+        goal["updatedAt"] = json!(updated);
+    }
+    if let Some(tokens) = current["tokenCount"].as_u64() {
+        goal["tokensUsed"] = json!(tokens);
+    }
+    Some(goal)
+}
+
 /// A record of a type neither mapped nor bookkeeping: a label-only line, its payload stays private.
 fn copilot_unmapped(record: &Value, kind: &str, offset: u64) -> Option<Value> {
     let quiet = COPILOT_QUIET.iter().any(|quiet| kind.starts_with(quiet))
         && !COPILOT_NOTICES.contains(&kind);
-    let label: String = kind.chars().filter(|c| !c.is_control()).collect();
-    (!quiet && !label.trim().is_empty()).then(|| {
-        super::events::unmapped_message(
-            &string(record, "id").unwrap_or_else(|| format!("record-{offset}")),
-            &label,
-            "",
-            &record["timestamp"],
+    (!quiet).then(|| unknown(record, kind, offset)).flatten()
+}
+
+/// A label-only line for a record type or role this reader does not know; its payload stays private.
+pub(super) fn unknown(record: &Value, kind: &str, offset: u64) -> Option<Value> {
+    labelled(record, kind, "", offset)
+}
+
+fn labelled(record: &Value, kind: &str, display: &str, offset: u64) -> Option<Value> {
+    super::events::labelled(
+        &string(record, "id").unwrap_or_else(|| format!("record-{offset}")),
+        kind,
+        display,
+        &record["timestamp"],
+    )
+}
+
+/// Pi-family entry types that only store state (the last two are OMP's); the screen shows nothing for them.
+const PI_QUIET: [&str; 15] = [
+    "session",
+    "title",
+    "session_info",
+    "session_init",
+    "label",
+    "custom",
+    "model_change",
+    "model_usage",
+    "model_preset",
+    "thinking_level_change",
+    "sampling_change",
+    "service_tier_change",
+    "credential_pin",
+    "mode_change",
+    "ttsr_injection",
+];
+
+/// Whether a Pi, OMP, OmO or Senpi entry is a turn of the conversation, which the shared message reader takes.
+pub(super) fn pi_turn(record: &Value) -> bool {
+    record["type"] == "message"
+        && matches!(
+            record["message"]["role"].as_str(),
+            Some("user" | "assistant" | "toolResult")
         )
-    })
+}
+
+/// Every other Pi-family entry: what the screen shows (an extension's message, a shell command typed with `!`,
+/// a compaction or branch summary) and a label for anything this reader does not know.
+pub(super) fn pi_entry(record: &Value, offset: u64) -> Option<Value> {
+    let id = string(record, "id").unwrap_or_else(|| format!("record-{offset}"));
+    match record["type"].as_str()? {
+        "message" => {
+            let message = &record["message"];
+            match message["role"].as_str()? {
+                "system" | "developer" => None,
+                "bashExecution" => shell(record, id, "bash", "command"),
+                "pythonExecution" => shell(record, id, "python", "code"),
+                "custom" | "hookMessage" => extension_message(record, message, offset),
+                role => unknown(record, role, offset),
+            }
+        }
+        "custom_message" => extension_message(record, record, offset),
+        "compaction" => Some(super::events::compacted(&id, &record["timestamp"])),
+        kind @ "branch_summary" => labelled(record, kind, record["summary"].as_str()?, offset),
+        kind if PI_QUIET.contains(&kind) => None,
+        kind => unknown(record, kind, offset),
+    }
+}
+
+/// A command the person ran from the agent's prompt, as the tool call and result the screen draws.
+fn shell(record: &Value, id: String, name: &str, input: &str) -> Option<Value> {
+    let message = &record["message"];
+    let call = block(
+        "tool_use",
+        string(message, input)?,
+        Some(id.clone()),
+        Some(name.into()),
+    );
+    let mut output = string(message, "output").unwrap_or_default();
+    // The app accepts no error flag on this turn, so a failure is stated in the output.
+    if let Some(code) = message["exitCode"].as_i64().filter(|code| *code != 0) {
+        output.push_str(&format!("\nExit code: {code}"));
+    }
+    let result = block("tool_result", output, Some(id.clone()), None);
+    let mut turn = json!({"id":id,"role":"assistant","blocks":[call, result]});
+    if let Some(timestamp) = string(record, "timestamp") {
+        turn["timestamp"] = json!(timestamp);
+    }
+    Some(turn)
+}
+
+/// An extension's message: shown with its text only when the extension marked it `display`.
+fn extension_message(record: &Value, message: &Value, offset: u64) -> Option<Value> {
+    if message["display"] != true {
+        return None;
+    }
+    let text = content(message.get("content")?)
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let label = message["customType"].as_str().unwrap_or("custom_message");
+    labelled(record, label, &text, offset)
 }
 
 pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
     if record["agentId"] == "main" {
+        // Kimi Code documents every record type outside its two conversation ones as bookkeeping.
+        if record["type"] == "context.append_loop_event" {
+            let event = &record["event"];
+            let kind = match event["type"].as_str()? {
+                "step.begin" | "step.end" => None,
+                // A call with its id is drawn as a tool block below; one without stays a label.
+                "tool.call" | "tool.result" if event["toolCallId"].is_string() => None,
+                "content.part" => event["part"]["type"]
+                    .as_str()
+                    .filter(|kind| *kind != "text"),
+                kind => Some(kind),
+            };
+            if let Some(kind) = kind {
+                return unknown(record, kind, offset);
+            }
+        }
         if record["type"] == "context.append_message"
             && record["message"]["role"] == "user"
             && record["message"]["origin"]["kind"] == "user"
@@ -126,28 +259,96 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
             return (!blocks.is_empty())
                 .then(|| json!({"id":format!("record-{offset}"),"role":"user","blocks":blocks}));
         }
-        if record["type"] == "context.append_loop_event"
-            && record["event"]["type"] == "content.part"
-            && record["event"]["part"]["type"] == "text"
-        {
-            let text = string(&record["event"]["part"], "text")?;
-            return Some(
-                json!({"id":format!("record-{offset}"),"role":"assistant","blocks":[block("text", text, None, None)]}),
-            );
+        if record["type"] == "context.append_loop_event" {
+            let event = &record["event"];
+            let (role, block) = match event["type"].as_str()? {
+                "content.part" if event["part"]["type"] == "text" => (
+                    "assistant",
+                    block("text", string(&event["part"], "text")?, None, None),
+                ),
+                "tool.call" => (
+                    "assistant",
+                    block(
+                        "tool_use",
+                        event["args"].to_string(),
+                        string(event, "toolCallId"),
+                        string(event, "name"),
+                    ),
+                ),
+                "tool.result" => {
+                    // A string, or content parts (a tool that returns an image).
+                    let output = content(&event["result"]["output"])
+                        .iter()
+                        .filter_map(|part| part["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let mut result =
+                        block("tool_result", output, string(event, "toolCallId"), None);
+                    if event["result"]["isError"] == true {
+                        result["isError"] = json!(true);
+                    }
+                    ("tool", result)
+                }
+                _ => return None,
+            };
+            let mut message = json!({"id":format!("record-{offset}"),"role":role,"blocks":[block]});
+            super::window::fit(&mut message);
+            return Some(message);
         }
     }
     None
 }
 
+/// Session facts Copilot CLI's event log records (1.0.129): the agent mode (`interactive`, `plan`, `autopilot`) from
+/// `session.mode_changed` and each prompt and turn, the permission mode (`manual`, `assisted`, `allow-all`) from
+/// `session.permissions_changed`, and the model of the newest reply. Sub-agent events report nothing about the pane.
+pub(super) fn copilot_session(record: &Value, session: &mut serde_json::Map<String, Value>) {
+    let data = &record["data"];
+    if record["ephemeral"] == true
+        || !record["agentId"].is_null()
+        || data["parentToolCallId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    {
+        return;
+    }
+    let mut set = |name: &str, value: &Value| {
+        if let Some(value) = super::session_info::label(value) {
+            session.insert(name.to_owned(), json!(value));
+        }
+    };
+    let mode = |value: &Value| {
+        matches!(value.as_str(), Some("interactive" | "plan" | "autopilot"))
+            .then(|| value.clone())
+            .unwrap_or_default()
+    };
+    match record["type"].as_str() {
+        // The model that answered, as for the other agents.
+        Some("assistant.message") => set("model", &data["model"]),
+        Some("session.mode_changed") => set("mode", &data["newMode"]),
+        Some("user.message" | "assistant.turn_start") => set("mode", &mode(&data["agentMode"])),
+        // 1.0.129 writes `allowAllPermissionMode`; its published schema names the field `mode`.
+        Some("session.permissions_changed") => match data["allowAllPermissionMode"].as_str() {
+            Some("on") => set("approval", &json!("allow-all")),
+            Some("off") => set("approval", &json!("manual")),
+            _ => set("approval", &data["mode"]),
+        },
+        _ => {}
+    }
+}
+
 /// Session facts the main agent's durable journal records set: the permission mode (`manual`, `auto`, `yolo`)
-/// from `permission.set_mode`, and the model alias and thinking effort from `profile.bind`.
+/// from `permission.set_mode`, and the model alias and thinking effort from `profile.bind` and from `config.update`, which a
+/// `/model` switch writes with only what changed.
 pub(super) fn kimi_wire_session(record: &Value, session: &mut serde_json::Map<String, Value>) {
     if record["agentId"] != "main" {
         return;
     }
     let fields: &[(&str, &str)] = match record["type"].as_str() {
         Some("permission.set_mode") => &[("mode", "mode")],
-        Some("profile.bind") => &[("model", "modelAlias"), ("effort", "thinkingEffort")],
+        Some("profile.bind" | "config.update") => {
+            &[("model", "modelAlias"), ("effort", "thinkingEffort")]
+        }
         _ => return,
     };
     for (name, key) in fields {
@@ -159,8 +360,14 @@ pub(super) fn kimi_wire_session(record: &Value, session: &mut serde_json::Map<St
 
 pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
     let role = record["role"].as_str()?;
-    if !matches!(role, "user" | "assistant" | "tool") || record["partial"] == true {
+    if record["partial"] == true {
         return None;
+    }
+    if !matches!(role, "user" | "assistant" | "tool") {
+        // `_checkpoint`, `_usage` and `_system_prompt` are the context file's own bookkeeping.
+        return (role != "system" && !role.starts_with('_'))
+            .then(|| unknown(record, role, offset))
+            .flatten();
     }
     let raw = record.get("content")?;
     let mut blocks = Vec::new();

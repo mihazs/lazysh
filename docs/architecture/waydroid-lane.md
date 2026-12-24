@@ -1,6 +1,6 @@
 # Waydroid lane runbook
 
-Status: **the harness exists and is tested against stub `waydroid` and `adb` executables; no journey is wired to it yet. One live-guest run is recorded, `benchmarks/terminal-lane-core-waydroid.json` (see [First live run](#first-live-run)).** The lane is the Android acceptance environment for the native terminal engine release ([decision of 2026-11-18](terminal-migration-plan.md#decision-of-2026-11-18-waydroid-is-the-android-acceptance-environment), [ADR 0001, Amendment 6](adr-0001-terminal-runtime.md#amendment-6-2026-11-18-waydroid-is-the-android-acceptance-environment)). This page covers the harness of [#2093](https://github.com/mihazs/lazysh/issues/2093); the journeys and the benchmarks that run inside it are separate slices. The harness moves no row of the [gate table](terminal-migration-plan.md#acceptance-gates-and-evidence): a row moves only when evidence written by a run of the lane is on `main`. Related: [benchmarks](terminal-benchmarks.md) · [Android instrumentation](../android-testing.md) · [mobile end-to-end suite](../../apps/client/mobile-e2e/README.md).
+Status: **the harness and the journeys run on a live guest ([full-functionality run](android-native-acceptance.md#runs)). The second required run and the complete performance comparison with xterm.js are still open ([#2093](https://github.com/mihazs/lazysh/issues/2093)).** The lane is the Android acceptance environment for the native terminal engine release ([decision of 2026-11-18](terminal-migration-plan.md#decision-of-2026-11-18-waydroid-is-the-android-acceptance-environment), [ADR 0001, Amendment 6](adr-0001-terminal-runtime.md#amendment-6-2026-11-18-waydroid-is-the-android-acceptance-environment)). This page covers the harness; the journeys and the benchmarks that run inside it are described where they are recorded. The harness moves no row of the [gate table](terminal-migration-plan.md#acceptance-gates-and-evidence): a row moves only when evidence written by a run of the lane is on `main`. Related: [benchmarks](terminal-benchmarks.md) · [Android instrumentation](../android-testing.md) · [mobile end-to-end suite](../../apps/client/mobile-e2e/README.md).
 
 ## What it does
 
@@ -23,6 +23,7 @@ It does not change the guest's window size, density, navigation mode or input me
 | `waydroid` with an initialised image and an active container (`systemctl is-active waydroid-container`) | the guest | exit 3 or 4. Starting the container needs root: `sudo systemctl start waydroid-container` |
 | A Wayland compositor: `WAYLAND_DISPLAY` naming a socket in `XDG_RUNTIME_DIR`, such as the desktop session | `waydroid session start` draws into it. Needed only to start a session: a running one is attached to as it is | exit 5. A headless compositor (for example `weston --backend=headless`) started by the caller also works |
 | `adb` on `PATH` (or `ADB=<path>`) and `jq` | the guest is driven and the evidence is written with them | exit 3 |
+| This host's `adb` key authorised in the guest | every step after the boot goes through `adb`. With a session running, run `waydroid show-full-ui` and accept "Allow USB debugging" with "Always allow from this computer". Android can revoke an unused authorisation (by default after 7 days, unless "Disable adb authorization timeout" is on in Developer options) | exit 7, naming the missing authorisation |
 | The guest at `192.168.240.112:5555` | the address of the Waydroid guest on this machine; `LAZYSH_WAYDROID_SERIAL` or `ANDROID_SERIAL` chooses another | exit 7 after `LAZYSH_WAYDROID_BOOT_WAIT_S` seconds |
 
 The harness never uses `sudo` and never tries to repair the container.
@@ -278,7 +279,7 @@ rendered row count. Then run
 `bun apps/client/bench/androidImePair.ts xterm-ssh.json native-commit.json`.
 The tool requires matching run, guest, display, PTY grid, input hash, and
 the installed base and split APK digests before reporting each engine’s
-median run p50 and p95. Both drivers verify their APK digests at the start
+median run p50, p95 and p99. Both drivers verify their APK digests at the start
 and end of measurement. Its output
 covers this workload only. The full Android gate still requires the
 remaining workloads and paired Waydroid runs.
@@ -294,7 +295,7 @@ remaining workloads and paired Waydroid runs.
 | 4 | the Waydroid container is not active | no |
 | 5 | no Wayland compositor to start a session in | no |
 | 6 | the lane lock was held for the whole wait | no |
-| 7 | the session did not start or the guest did not boot in time; the message carries the last lines of `waydroid session start` | no |
+| 7 | the session did not start, the guest did not boot in time or it has not authorised this `adb` key; the message says which and carries the last lines of `waydroid session start` when that failed | no |
 
 ## The lock
 
@@ -321,7 +322,7 @@ The README screenshots and clips are real captures from this guest, made through
 
 ## Known blockers
 
-On the maintainer's machine on 2026-11-18 the container is active and the session is stopped, and `waydroid session start` fails in `/usr/lib/waydroid/data/scripts/waydroid-net.sh start`, which needs root. The lane then exits 7 with that line and leaves the session stopped, and no evidence is written. Until it is repaired (as root, outside the lane), Android acceptance rests on the CI emulator, and nothing may be reported as a Waydroid result. The first recorded run of the lane against a live guest is the follow-up that this page's status line waits for.
+On 2026-12-23 the session on the maintainer's machine starts and the guest boots, but it has no authorised `adb` key, so the lane exits 7 and records nothing. Accepting the prompt in the guest (see [Prerequisites](#prerequisites)) is the maintainer's step. Earlier blockers, `waydroid-net.sh` needing root and WebView sandbox processes failing to attach, did not recur on that day.
 
 ## First live run
 

@@ -5,12 +5,13 @@ import {invoke} from '@tauri-apps/api/core';
 import AgentView from './AgentView';
 import {storedImages} from './agentImagePreferences';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
-import {tmuxChatReply,tmuxChatSnapshot} from './test/tmuxChat';
+import {tmuxChatMode,tmuxChatReply,tmuxChatSnapshot} from './test/tmuxChat';
 import {herdrNavigationTree} from './test/herdrNavigation';
 import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrChat';
 import {dialogScreen,fakeTerminal,modelScreen,onTmux} from './test/agentDialogScreens';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
+import copilotGoals from '../../agent/tests/fixtures/copilot-goal-projection.json';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
 import {draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
@@ -379,6 +380,15 @@ describe('Switch model in the options, for a companion that cannot switch models
   const inputs=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;input?:unknown}}).action).filter(action=>action.kind==='input').map(action=>action.input);
   const mount=()=>render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
 
+  /** The conversation pages carry `session()` as their header facts. */
+  const reportSession=(session:()=>unknown)=>{
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      const reply=await base(command,args);
+      return command==='agent_reported_conversation'?{...(reply as object),session:session()}:reply;
+    });
+  };
+
   it('asks a Claude Code pane for its model list with one guarded /model and closes the options',async()=>{
     host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
     mount();await advance(0);
@@ -411,14 +421,28 @@ describe('Switch model in the options, for a companion that cannot switch models
     expect(screen.getByText('[File #1] notes.txt')).toBeTruthy();
   });
 
+  it('shows the mode the mode button read back until the transcript records one',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    let session={mode:'default'};
+    reportSession(()=>session);
+    mount();await advance(0);
+    const chip=()=>screen.queryByTitle('Mode')?.textContent;
+    const tap=async()=>{fireEvent.click(screen.getByRole('button',{name:'Switch permission mode (Shift+Tab)'}));await advance(0);};
+    expect(chip()).toBe('Default');
+    tmuxChatMode.landed='acceptEdits';await tap();
+    expect(chip()).toBe('Accept edits');
+    // A status line that was not recognised leaves no mode to show rather than the old one.
+    tmuxChatMode.landed='unconfirmed';await tap();
+    expect(chip()).toBeUndefined();
+    session={mode:'plan'};await advance(5000);
+    expect(chip()).toBe('Plan mode');
+    tmuxChatMode.landed='plan';
+  });
+
   it('updates the model chip as the bound conversation reports new session metadata',async()=>{
     host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
-    const base=vi.mocked(invoke).getMockImplementation()!;
     let session: unknown={model:'claude-opus-4-7',effort:'high'};
-    vi.mocked(invoke).mockImplementation(async(command,args)=>{
-      const reply=await base(command,args);
-      return command==='agent_reported_conversation'?{...(reply as object),session}:reply;
-    });
+    reportSession(()=>session);
     mount();await advance(0);
     const chip=(name:string)=>screen.queryByRole('button',{name});
     expect(chip('Model Opus 4.7, effort high. Change')).toBeTruthy();
@@ -802,6 +826,21 @@ it('shows the recorded Kimi Code goal from the end of its records, follows chang
   expect(screen.getByText('12 / 100 tokens')).toBeTruthy();
   await advance(5000);
   expect(screen.getByText('Goal · Paused · Release')).toBeTruthy();
+  await advance(5000);
+  expect(screen.queryByText(/Goal ·/)).toBeNull();
+});
+
+it('shows the Copilot objective through set, update, pause, achieve and clear',async()=>{
+  const page=copilotRecords.page as {nextOffset:number};
+  const {set,updated,paused,achieved}=copilotGoals;
+  discoveryHost([{...row('GitHub Copilot CLI','%3','needs_attention'),sessionId:copilotRecords.session}],copilotRecords.discovery,
+    [set,updated,paused,achieved,null].map((goal,step)=>({...page,nextOffset:page.nextOffset+step,...(step?{messages:[]}:{}),session:goal?{goal}:undefined})));
+  await mountTmux();
+  expect(screen.getByText('Goal · Active · Make the parser tests pass')).toBeTruthy();
+  for (const summary of ['Goal · Active · Make the lexer tests pass','Goal · Paused · Make the parser tests pass','Goal · Complete · Make the docs build pass']) {
+    await advance(5000);
+    expect(screen.getByText(summary)).toBeTruthy();
+  }
   await advance(5000);
   expect(screen.queryByText(/Goal ·/)).toBeNull();
 });

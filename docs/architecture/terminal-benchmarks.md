@@ -1,6 +1,6 @@
 # Terminal benchmarks
 
-Status: **the xterm.js baseline and the xterm.js canvas and WebGL renderer addons are measured on one desktop host, and the native candidates only by microbenchmarks (the [same-run comparison harness for the Waydroid lane](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) is built and tested, and has no recorded run yet): a wgpu prototype on the host GPU (Vulkan, OpenGL and OpenGL ES backends), the Android Canvas on Waydroid and libghostty-vt as WebAssembly in Node.** No Android, iOS, Windows or macOS device has been measured, none of the native candidates is a complete renderer (no text pipeline, no window surface, no bridge), and none of their figures ranks anything on a device. The measured rows below come from the harness described in [Baseline harness](#baseline-harness-xterm-js-dom-renderer), run in headless desktop Chromium, which is **not an Android WebView**. A number may be quoted elsewhere in `docs/architecture` only if it comes from this suite, with its environment block. Tracking: harness [#1303](https://github.com/mihazs/lazysh/issues/1303), renderer shootout [#1323](https://github.com/mihazs/lazysh/issues/1323), CI regression [#1341](https://github.com/mihazs/lazysh/issues/1341), Android energy [#1340](https://github.com/mihazs/lazysh/issues/1340). Related: [PRD](terminal-performance-prd.md) · [native rendering](native-rendering.md).
+Status: **the xterm.js baseline and the xterm.js canvas and WebGL renderer addons are measured on one desktop host, and the native candidates by microbenchmarks, by the [same-run comparison on the Waydroid lane](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) and by [one in the packaged Linux app](#the-native-engine-against-xtermjs-in-the-packaged-linux-app-1323). The microbenchmarks are a wgpu prototype on the host GPU (Vulkan, OpenGL and OpenGL ES backends), the Android Canvas on Waydroid and libghostty-vt as WebAssembly in Node.** No Android, iOS, Windows or macOS device has been measured, none of the microbenchmarked candidates is a complete renderer (no text pipeline, no window surface, no bridge), and no figure here ranks anything on a physical device. The measured rows below come from the harness described in [Baseline harness](#baseline-harness-xterm-js-dom-renderer), run in headless desktop Chromium, which is **not an Android WebView**. A number may be quoted elsewhere in `docs/architecture` only if it comes from this suite, with its environment block. Tracking: harness [#1303](https://github.com/mihazs/lazysh/issues/1303), renderer shootout [#1323](https://github.com/mihazs/lazysh/issues/1323), CI regression [#1341](https://github.com/mihazs/lazysh/issues/1341), Android energy [#1340](https://github.com/mihazs/lazysh/issues/1340). Related: [PRD](terminal-performance-prd.md) · [native rendering](native-rendering.md).
 
 ## Principles
 
@@ -47,7 +47,7 @@ Each workload has a replayable fixture, a duration, and a pass or fail correctne
 | W12 | Keyboard composition and repeated input | Latency, correctness of IME commits |
 | W13 | Long-running sustained workload (thermal) | Throttling, energy |
 
-W13's xterm workload is opt-in: `LAZYSH_BENCH_THERMAL=1 bun run bench:terminal --project=desktop -g 'W13 sustained terminal output'` runs repeated unpaced W2 streams targeting 4 MiB for at least 30 minutes through the adapter in the benchmark page, not the packaged app. Each stream resets the terminal and checks its final screen; approximately 30-second windows record elapsed time, stream count, bytes and throughput, with focus sampled at each window boundary on Android. The result records the fixture hash and available environment fields; `LAZYSH_BENCH_W13_OUT` selects its output independently of the baseline's `LAZYSH_BENCH_OUT`. It does not collect thermal or energy counters. Pair a physical-device run with the external measurements and controls below before drawing thermal or battery conclusions. The short desktop smoke run checks the workload mechanics only; the matching native-engine workload and physical comparison remain open in #1303 and #1340.
+W13's xterm workload is opt-in: `LAZYSH_BENCH_THERMAL=1 bun run bench:terminal --project=desktop -g 'W13 sustained terminal output'` runs repeated unpaced W2 streams targeting 4 MiB for at least 30 minutes through the adapter in the benchmark page, not the packaged app. Each stream resets the terminal and checks its final screen; approximately 30-second windows record elapsed time, stream count, bytes and throughput, with focus sampled at each window boundary on Android. The result records the fixture hash and available environment fields; `LAZYSH_BENCH_W13_OUT` selects its output independently of the baseline's `LAZYSH_BENCH_OUT`. On an Android device each window boundary also reads the [battery and thermal state](#battery-thermal-and-energy-readings); a desktop run records them as unavailable. Only a physical device under the controls below supports thermal or battery conclusions. The short desktop smoke run checks the workload mechanics only; the matching native-engine workload and physical comparison remain open in #1303 and #1340.
 
 ## Metrics
 
@@ -143,6 +143,21 @@ Seeded jitter is used because an early probe without it phase-locked every keyst
 ### Counters
 
 Main-thread time (`Performance.getMetrics`: `TaskDuration`, `ScriptDuration`, `LayoutDuration`, `RecalcStyleDuration`, style recalculation and layout counts), per-process CPU time of the renderer, GPU and browser processes (`SystemInfo.getProcessInfo`, 10 ms resolution), JS heap after a forced garbage collection, and the page's renderer resident set from `/proc` (Linux only), all read through the Chrome DevTools Protocol around each run. In-page: write-to-ack latency per chunk, bridge decode time, `requestAnimationFrame` intervals with dropped frames (intervals above 1.5 nominal frames, counted as whole missed frames), and Long Task entries. `performance.now()` has 0.1 ms resolution here, so sub-0.1 ms values read as 0.
+
+Peak memory is the high-water mark (`VmHWM`), which covers the time since the process started, so a workload's figure includes the workloads that ran before it in the same process: `cost.rendererPeakRssMiB` (the desktop renderer, Linux only) and, on Android, `android.peakRssKiB` (the sum over the app and its WebView renderers, an upper bound).
+
+### Battery, thermal and energy readings
+
+The Android runs of `terminal-bench.spec.ts` (baseline and W13), `terminal-programs.spec.ts` and `androidNativeBench.ts` write a `power` block (`apps/client/bench/androidPower.ts`); `androidEngineBench.ts` carries the baseline's into its arm. A desktop run writes `{ "unavailable": <reason> }`.
+
+| Field | Source | Meaning |
+| --- | --- | --- |
+| `conditions` | `getprop`, `/proc/meminfo`, `settings get` | SoC, RAM, screen brightness and mode, airplane mode, Wi-Fi; `null` where the device does not say |
+| `samples[].battery` | `dumpsys battery` | level, temperature, voltage, charge counter and what powers the device |
+| `samples[].thermal` | `dumpsys thermalservice` | throttling status (0 none to 6 shutdown) and the current temperatures |
+| `drain` | first and last battery sample | charge used (mAh), energy (mWh, at the mean voltage) and level drop |
+
+Samples are taken at the start and the end of a run, outside the measured windows; W13 also samples during the run (each window for xterm.js, every 30 s for native). `drain` is the whole device's, screen and radios included, not the app's share, and is `unavailable` with a reason when the device was externally powered at any sample, has no charge counter, or the counter did not move. So an energy figure needs an unplugged phone (adb over Wi-Fi). Waydroid and emulator readings are simulated and are not evidence.
 
 ### Measured baseline
 
@@ -615,7 +630,7 @@ The harness drives the benchmark page over CDP; on the Waydroid lane it does so 
 1. Fix the conditions and record them in the environment block: physical device (model, SoC, RAM, Android build, WebView version from `adb shell dumpsys webviewupdate`), release build of the app (`app.lazysh.client`), fixed brightness, airplane mode with Wi-Fi only (or a fixed radio), battery above 80 %, thermal state cool, screen kept awake, the same SSH host and the same replay fixture for each run.
 2. Reset counters: `adb shell dumpsys batterystats --reset`, `adb shell dumpsys gfxinfo app.lazysh.client reset`.
 3. Run one workload (for example `cat` of the W2 fixture on the host over SSH, then W0 idle for 5 minutes) while recording a Perfetto trace from the Perfetto UI "Record new trace" page with the scheduling, CPU frequency and idle, GPU, frame timeline, input and `webview` categories enabled; keep each trace short enough to open.
-4. Collect: `adb shell dumpsys gfxinfo app.lazysh.client framestats` (frame pacing and janky frames), `adb shell dumpsys meminfo app.lazysh.client` (peak and steady memory, per-session by opening N sessions), `adb shell dumpsys batterystats app.lazysh.client` plus a bug report for energy attribution, and `adb shell dumpsys cpuinfo` for CPU share. A debuggable build and Chrome DevTools remote debugging (`chrome://inspect`) can add `Performance.getMetrics`-style counters for diagnosis but must not be used for the final figures.
+4. Collect: `adb shell dumpsys gfxinfo app.lazysh.client framestats` (frame pacing and janky frames), `adb shell dumpsys meminfo app.lazysh.client` (peak and steady memory, per-session by opening N sessions), `adb shell dumpsys batterystats app.lazysh.client` plus a bug report for per-app energy attribution (the [`power` block](#battery-thermal-and-energy-readings) only has the whole device's drain), and `adb shell dumpsys cpuinfo` for CPU share. A debuggable build and Chrome DevTools remote debugging (`chrome://inspect`) can add `Performance.getMetrics`-style counters for diagnosis but must not be used for the final figures.
 5. Input-to-presentation needs an external reference (a high-speed camera or a photodiode); without one, an in-app marker plus the frame timeline gives an estimate that must be labelled as such.
 6. Repeat at least five times per workload, keep the raw traces beside the JSON, and fill the schema above with `null` for anything the device cannot provide.
 
@@ -643,7 +658,7 @@ The xterm runner starts on the measured native grid and verifies the actual grid
 
 **The native arm** starts with W0 in `androidNativeBench.ts`, using the placed terminal and the same guest probes as the baseline. The remaining native workloads are tracked in [#2407](https://github.com/mihazs/lazysh/issues/2407). For a valid comparison, the native arm produces a record with the same run id and guest, the adapter `native-wgpu`, the wgpu adapter and backend in `arms[].gpu`, the same workload and variant ids and the same metric ids, folded with `perRun` and `perRunSummaries` from `androidEvidence.ts` (so p50 and p95 mean the same thing); the workloads' bytes from `bench/workloads.ts` (same seeds, sizes and 16 KiB chunks) and the same end-screen checks, with `correct` false when the screen differs; the instruments above read from the guest, not from the engine's own counters (`GpuStats` may explain a result, it decides nothing). A latency is the key or burst to the frame the renderer submitted for it. It runs in the real app, so its total PSS includes the app's own page: the compare script then compares growth over one session, unless the xterm.js arm also ran in the real app (the engine chosen in Settings), in which case the arms name the same host and the totals are compared too.
 
-For the opt-in native W13 mechanics, install the native-enabled app and its Android test APK on an owned target, then run `LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <new-output.json> --check-thermal` from `apps/client`. It repeats the seeded 4 MiB plain workload over one owned SSH session for 30 minutes, resetting and checking the native core screen after each stream, and emits bounded roughly 30-second windows with payload byte totals. The output must not already exist. `LAZYSH_BENCH_THERMAL_MS` may shorten the run to 1,000–1,800,000 ms for mechanics checks; a short run is not a W13 thermal measurement. The result records the fixture hash, grid, APK digests, GPU and environment. It includes SSH transport, device-side screen verification and acknowledgements, unlike the xterm benchmark page; the numbers are not directly comparable without accounting for those differences. No temperature, battery or energy is collected, and emulator or shared-host results are not physical-device performance evidence.
+For the opt-in native W13 mechanics, install the native-enabled app and its Android test APK on an owned target, then run `LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <new-output.json> --check-thermal` from `apps/client`. It repeats the seeded 4 MiB plain workload over one owned SSH session for 30 minutes, resetting and checking the native core screen after each stream, and emits bounded roughly 30-second windows with payload byte totals. The output must not already exist. `LAZYSH_BENCH_THERMAL_MS` may shorten the run to 1,000–1,800,000 ms for mechanics checks; a short run is not a W13 thermal measurement. The result records the fixture hash, grid, APK digests, GPU and environment. It includes SSH transport, device-side screen verification and acknowledgements, unlike the xterm benchmark page; the numbers are not directly comparable without accounting for those differences. It records the [battery and thermal readings](#battery-thermal-and-energy-readings) every 30 seconds; emulator or shared-host results are not physical-device performance evidence.
 
 The xterm.js arm uses the first render callback after the last stream chunk was applied for W2–W4 throughput. It retains the earlier apply timing in the raw file for historical reports. If no such callback is observed, the current benchmark fails instead of substituting apply timing.
 
@@ -725,6 +740,34 @@ The Android default still requires the full performance matrix and acceptance on
 
 In the earlier November 22 exploratory runs, with five background sessions streaming at full rate, the WebView's main thread is so busy that a key typed through the DevTools protocol took about 1.8 s to reach the page (about 0.55 keys/s), against about 20 ms in desktop Chromium, so the Android run types 40 keys per W9 run instead of 200 (`sessionKeys` in `e2e/terminal-bench.spec.ts`); the rest of the full-scale run (W0 to W4, W10, W12) took about 8 minutes. The guest's display runs at 240 Hz, so a focused xterm.js terminal with the cursor blinking presents frames at close to the display rate (31 frames in 0.32 s in the smoke run).
 
+### The native engine against xterm.js in the packaged Linux app ([#1323](https://github.com/mihazs/lazysh/issues/1323))
+
+`apps/client/bench/linuxNativeBench.ts` runs both engines in one released app under a private headless KWin, each app launch with its own empty `HOME`, and decides them with the [rules above](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle). Run it with the released binary, the `tauri-driver` 2.1.0 executable and an output path:
+
+```sh
+cd apps/client && bun bench/linuxNativeBench.ts <lazysh binary> <tauri-driver> <out.json>
+```
+
+It needs `kwin_wayland`, `WebKitWebDriver`, `dbus-run-session` and `python3`. The [recorded run](benchmarks/terminal-engine-linux-desktop-20261223.json) used the binary of the v2.60.0 AppImage (SHA-256 `3a3d90bd…`) against the system WebKitGTK 2.54.5, KWin 6.8.4, an AMD Ryzen 9 5900X and a Radeon RX 5500 XT on RADV (Mesa 26.3.3). Both engines drew a 100 × 26 grid (their cells differ, so their window sizes do too: 1144 × 752 and 1104 × 672). Five repetitions, alternating which engine ran first; three for idle. The host was shared, with a one-minute load average from 3 to 23, so the spread of the timing figures is large.
+
+| Metric (median) | xterm.js | Native |
+| --- | ---: | ---: |
+| Plain output (W2), MiB/s | 1.17 | 3.60 |
+| ANSI output (W3), MiB/s | 1.26 | 6.95 |
+| Redraws (W4), MiB/s | 1.19 | 5.68 |
+| W2, CPU ms per MiB | 930 | 210 |
+| W3, CPU ms per MiB | 1,255 | 125 |
+| W4, CPU ms per MiB | 873 | 50 |
+| Idle, blinking cursor: CPU ms/s, wakeups/s | 10.6, 183 | 7.3, 113 |
+| Idle, steady cursor: CPU ms/s, wakeups/s | 15.7, 186 | 6.7, 112 |
+| Memory (PSS), 1 session, MiB | 478 | 464 |
+| Memory (PSS), 5 sessions, MiB | 486 | 679 |
+| Memory (PSS), 10 sessions, MiB | 526 | 998 |
+
+**Verdict: targets not met.** Memory (G15) fails: each native session added about 60 MiB ([#5337](https://github.com/mihazs/lazysh/issues/5337)). No run ended with the cursor off its expected position, no throughput, CPU or idle figure was worse, and at least one key CPU figure was 25 % better beyond the noise.
+
+Not measured: input and output latency (W1, W12), frame pacing, idle frames, presentation (throughput ends when the terminal answers a cursor report sent after the last byte, so it times parsing, not drawing), pixels (correctness here is the reported cursor position; pixel parity is the renderer's own tests), energy, and any compositor, GPU or WebKit other than the ones above.
+
 ## Results
 
 | Workload | xterm DOM (desktop Chromium) | xterm optimized: WebGL addon, hardware GL | xterm canvas addon; WebGL software GL | Native candidate(s) | Winner (per device) |
@@ -733,6 +776,9 @@ In the earlier November 22 exploratory runs, with five background sessions strea
 | W5, W6, W7, W8, W11 | measured on desktop Chromium, [program workloads](#program-workloads-w5-to-w8-and-w11); not on Android (the Waydroid lane could not start) | not measured | not measured | the core on the same bytes and screens, host microbenchmark, same section; no renderer, no device | undecided |
 | W13 | not implemented | not measured | not measured | not measured | undecided |
 | Packaged Android on Waydroid | W0 idle, W1–W4 display latency and W9 memory, [matched measurements](#measured-so-far) | outside these runs | outside these runs | same workloads and guest | lower native display latency and lower PSS at five and ten sessions. Full performance matrix pending. |
+| Packaged Linux app (KWin, desktop GPU) | W0 idle, W2–W4 parse throughput and CPU, W9 memory, [same-run comparison](#the-native-engine-against-xtermjs-in-the-packaged-linux-app-1323) | not run | not run | same app, grid and fixtures | xterm.js: native is faster and uses less CPU but fails memory at five and ten sessions. |
+
+The decision for each platform is in [ADR 0001, Amendment 8](adr-0001-terminal-runtime.md#amendment-8-2026-12-23-renderer-decision-per-platform).
 
 ### Core parse throughput (host microbenchmark, not a device baseline)
 
@@ -815,7 +861,7 @@ Input to write: microseconds from the call of `send_key` to the writer holding t
 
 The slice is the longest a key press can wait for the session lock, so the default is one transport chunk (16 KiB); the 64 KiB run is kept as the evidence for that choice (aggregate throughput of the 64 KiB run, taken at a different load, ranged from 1.5 percent lower to 7 percent higher across the six rows above, so 16 KiB costs little). These are encode-and-queue times on the host: the remote echo, the transport write and the display are not included, so they are not input-to-pixels latency.
 
-Memory (resident set of the benchmark process, KiB): an empty session cost 8 KiB; each session that received 8 MiB of 80-column lines at the 4 MiB scrollback budget cost 3,923 KiB at 5 sessions and 3,921 KiB at 10, and the 100-session churn (create, 1 MiB of output each, close) held at 42,916 KiB across four rounds against 42,900 KiB before the first, so repeated create and close did not grow the process. `Session::close` frees the VT state at that moment, not at a later drop. These figures are for this host's allocator and libghostty-vt build; Android, iOS and Windows numbers do not exist yet.
+Memory (resident set of the benchmark process, KiB): an empty session cost 8 KiB; each session that received 8 MiB of 80-column lines at the 4 MiB scrollback budget cost 3,923 KiB at 5 sessions and 3,921 KiB at 10, and the 100-session churn (create, 1 MiB of output each, close) held at 42,916 KiB across four rounds against 42,900 KiB before the first, so repeated create and close did not grow the process. `Session::close` frees the VT state at that moment, not at a later drop. These figures are for this host's allocator and libghostty-vt build; other platforms are in [the soak table below](#scrollback-compaction-of-idle-sessions-host-microbenchmark-not-a-device-baseline).
 
 The same churn through the Tauri bridge (`a_hundred_terminals_open_and_close_without_growing_the_process_or_the_budget`, `--features native-terminal`, one process on this host): 110 rounds of `terminal_core_open`, a real local PTY printing 30,000 lines into a 1 MiB scrollback (the budget was in bytes when these three runs were taken; since [the History lines mapping](#history-lines-to-scrollback-bytes-1319) the test opens with 1000 lines, a 1.8 MiB budget, and one run on this host held 63,160 KiB after the warm-up and grew by 0 KiB over the next 100 rounds), reading the screen text and `terminal_core_close`. After a 10-round warm-up the resident set was 65,436, 67,784 and 65,864 KiB in three runs and grew by 316, 316 and 352 KiB over the next 100 rounds; the hub held no session and no reserved scrollback afterwards. The test fails above 32 MiB of growth; that bound is a guard, not a target. Single-host figures: Android, iOS and Windows do not exist yet.
 
@@ -909,21 +955,33 @@ Through the hub (`session_bench memory`, sessions filled with 8 MiB of 80-column
 
 Churn (100 sessions, 1 MiB each, created and closed per round) over 40 rounds with compaction on: in each of three runs the process stayed within 64 to 192 KiB of its round-1 value through round 40 (14,364 to 14,428, 15,980 to 16,064 and 15,872 to 16,032 KiB; the baseline differs between invocations), and with it off between 15,028 and 15,192 KiB (the run of 2026-11-14). A first version that kept a closed session's pending compaction until its timer grew by about 1.4 MiB over the first 12 rounds and then held flat; closing a session now drops that entry, and the figures above are from the version that does.
 
-Recorded budget and soak test ([#1338](https://github.com/mihazs/lazysh/issues/1338)): `packages/terminal-runtime/tests/memory_soak.rs` runs in `cargo test` (a test binary of its own, because the resident set is process-wide; it returns at once without `/proc`). With compaction off, it opens 5 and then 10 sessions at 80x24 with the 4 MiB scrollback cap, feeds each 8 MiB of 80-column lines, and reads the growth of the process after the fill and again after 1 s idle. It then runs 30 rounds of 10 sessions that each receive 1 MiB and are closed. It fails when a full session costs more than 5 MiB resident (the budget), when memory grows while idle by more than 256 KiB, or when round 30 is more than 1 MiB above round 5. On 2026-12-18, AMD Ryzen 9 5900X, Linux 7.3.4, rustc 1.96.1, libghostty-vt `ReleaseFast`, both the debug and the release test build:
+Recorded budget and soak test ([#1338](https://github.com/mihazs/lazysh/issues/1338)): `packages/terminal-runtime/tests/memory_soak.rs` runs in `cargo test` (a test binary of its own, because the resident set is process-wide; it reads `VmRSS` on Linux and Android, the physical footprint on Apple and the working set on Windows). With compaction off, it opens 5 and then 10 sessions at 80x24 with the 4 MiB scrollback cap, feeds each 8 MiB of 80-column lines, and reads the growth of the process after the fill and again after 1 s idle. It then runs 30 rounds of 10 sessions that each receive 1 MiB and are closed. It fails when a full session costs more than 5 MiB resident (the budget), when memory grows while idle by more than 256 KiB, or when round 30 is more than 1 MiB above round 5 (2 MiB on iOS, see below). On 2026-12-18, AMD Ryzen 9 5900X, Linux 7.3.4, rustc 1.96.1, libghostty-vt `ReleaseFast`, both the debug and the release test build:
 
 | Sessions | Resident growth, filled | After 1 s idle | Per session |
 | --- | --- | --- | --- |
 | 5 | 21,120 to 21,156 KiB | unchanged | 4,224 to 4,231 KiB |
 | 10 | 39,228 to 39,244 KiB | unchanged | 3,922 to 3,924 KiB |
 
-The churn was flat: round 5 and round 30 held the same resident set (15,088 KiB in the debug build, 16,608 KiB in the release build). The 5 MiB budget is about 20 % above the measured 3.9 to 4.2 MiB; it guards the Linux host against a regression and is not a device budget. Not covered: Android, iOS and Windows reclamation, and any figure on a device, so [#1338](https://github.com/mihazs/lazysh/issues/1338) stays open for those.
+The churn was flat: round 5 and round 30 held the same resident set (15,088 KiB in the debug build, 16,608 KiB in the release build). The 5 MiB budget is about 20 % above the measured 3.9 to 4.2 MiB; it guards against a regression and is not a device budget.
+
+The same two tests (`memory_soak`, and `compaction_memory`: ten detached idle sessions) on the other platforms, 2026-12-23, each printing its figures into the test log. KiB of resident growth; the readings differ per OS (above), so compare each row with the budget, not with another row:
+
+| Where | 5 sessions, per session | 10 sessions, per session | Churn, round 5 to 30 | Ten idle sessions, filled to compacted |
+| --- | --- | --- | --- | --- |
+| Linux x86_64, the host above, release, 3 runs and a debug run | 4,188 to 4,224 | 3,922 to 3,932 | flat (-292 to 0) | 49,100 to 51,272 to 14,876 to 17,048 |
+| Android 16 emulator, x86_64 (`google_apis`), release, 3 runs | 4,096 to 4,224 | 3,899 to 3,930 | -60 to +256 | 48,588 to 49,452 to 14,588 to 15,464 |
+| Windows Server 2025 hosted runner, debug (CI `terminal-windows`) | 3,866 | 3,930 | +16 | 48,780 to 14,576 |
+| macOS 26.7 arm64 hosted runner, debug (CI `terminal-macos`) | 4,150 | 4,019 | +48 | 50,641 to 15,857 |
+| iOS 26.5 simulator on that runner image, debug (CI `terminal-ios`) | 4,045 | 4,030 | 0, and +1,040 in an earlier run | 48,641 to 13,889 |
+
+So every platform stays within the budget at 10 sessions, gives back most of an idle session's scrollback, and does not grow with churn. The one exception to flat is the earlier iOS simulator run: its round 30 (18,340 KiB) was 1,040 KiB above its round 5, the level the next run held in all 30 rounds, so the iOS tolerance is 2 MiB. CI asserts these on Windows for pull requests that touch the runtime, and on macOS and iOS for pushes to `main`. The emulator and the simulator run on a desktop's memory and kernel page policy: a physical Android phone and iPhone, with memory pressure and a 16 KiB-page Android build, are not measured.
 
 How this compares with the recorded xterm.js baseline, and why that comparison is weak: the [baseline](#measured-baseline) measured 7.2 to 8.3 MiB of renderer-process resident memory per session at 5 and 10 sessions with 5000 lines each (whole renderer process, DOM renderer, 152 or 46 columns, hidden panes), and 0.8 to 1.2 MiB of JS heap. The native figures above are the Rust core's process only, at 80 columns, with about 5280 rows kept, no renderer surface and no WebView; they are not the same quantity and no ratio is claimed. They do show that ten sessions cost about 40 MiB while all are active and about 8 MiB when nine are idle and detached (9 x 0.49 + 3.96), against 73 to 77 MiB of baseline renderer growth for ten sessions.
 
 What this says, and does not say:
 
 - The saving is real on this host: 83 to 91 % of a full session's resident memory returned, history intact (asserted on every pass), at a cost of 0.7 to 2.5 ms of worker time per session, no single step above 0.42 ms in these runs, and about 1.2 to 3.5 ms more the first time the whole history is read afterwards. An attach snapshot, which reads the visible screen, did not change.
-- What is not known: whether the reclamation works on Android, iOS and Windows (the library reports it as unsupported on some targets, in which case a step does nothing and the saving is zero), what a phone's allocator does with the freed pages, the cost of scrolling back into a compacted history on a device, and any energy cost of the periodic wake. Linux x86_64 with glibc is the only target measured.
+- What is not known: whether the reclamation works on 32-bit Android (the library supports only 64-bit targets, elsewhere a step does nothing and the saving is zero), what a physical phone does with the freed pages, the cost of scrolling back into a compacted history on a device, and any energy cost of the periodic wake. These timings are from Linux x86_64 with glibc only; the resident-memory figures of the other platforms are in the soak table above.
 - The 2 s delay is a placeholder: it keeps a session that gets output every few seconds from being compacted and restored in turn, and nothing measured here chose it.
 - `HubConfig::scrollback_budget` (256 MiB) and `session_scrollback_max` (64 MiB) are unchanged placeholders: with compaction ten full sessions cost about 8 MiB on this host, which is not evidence for any particular device budget, and the mapping of the History lines setting to bytes is a separate change.
 

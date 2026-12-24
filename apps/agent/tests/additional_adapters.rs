@@ -41,6 +41,53 @@ fn copilot_persisted_events_skip_deltas_hidden_context_and_subagents() {
     }
 }
 
+/// The state files are the ones GitHub Copilot CLI 1.0.129 wrote on `/autopilot` against a local model.
+#[test]
+fn copilot_goal_follows_the_objective_file_through_set_update_pause_achieve_and_clear() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    let objective = dir.path().join("autopilot-objective.json");
+    fs::write(
+        &path,
+        include_str!("fixtures/copilot-autopilot-events.jsonl"),
+    )
+    .unwrap();
+    let states: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/copilot-goal-states.json")).unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/copilot-goal-projection.json")).unwrap();
+    let goal = |limit: u8| {
+        let page = read_page(&path, TranscriptAgent::Copilot, 0, limit).unwrap();
+        serde_json::to_value(page).unwrap()["session"]["goal"].clone()
+    };
+    for step in ["set", "updated", "paused", "achieved"] {
+        fs::write(&objective, states[step].to_string()).unwrap();
+        assert_eq!(goal(50), expected[step], "{step}");
+    }
+    // Only the page that reaches the end of the records carries the current state.
+    assert!(goal(1).is_null());
+    // The autopilot continuation is the harness, not a turn of the user's.
+    let page = read_page(&path, TranscriptAgent::Copilot, 0, 50).unwrap();
+    assert_eq!(
+        page.messages.iter().filter(|m| m["role"] == "user").count(),
+        1
+    );
+    // Not recorded: the two budget limits, as the CLI's source names them.
+    for (status, reason) in [("paused", "max_ai_credits"), ("cap_reached", "")] {
+        let mut state = states["set"].clone();
+        state["current"]["status"] = json!(status);
+        state["current"]["pauseReason"] = json!(reason);
+        fs::write(&objective, state.to_string()).unwrap();
+        assert_eq!(goal(50)["status"], "budget_limited", "{status}");
+    }
+    for unreadable in ["{", r#"{"version":1,"nextId":2,"current":null}"#] {
+        fs::write(&objective, unreadable).unwrap();
+        assert!(goal(50).is_null(), "{unreadable}");
+    }
+    fs::remove_file(&objective).unwrap();
+    assert!(goal(50).is_null() && expected["cleared"].is_null());
+}
+
 #[test]
 fn copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_hidden() {
     let dir = tempfile::tempdir().unwrap();
@@ -83,6 +130,30 @@ fn copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_
     for secret in ["BOOKKEEPING", "PRIVATE", "OTHER-AGENT", "DUPLICATE"] {
         assert!(!output.contains(secret));
     }
+}
+
+#[test]
+fn copilot_header_facts_come_from_the_pane_agent_and_never_from_a_sub_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    records(
+        &path,
+        &[
+            json!({"type":"user.message","data":{"content":"go","agentMode":"interactive"}}),
+            json!({"type":"assistant.message","data":{"content":"done","model":"gpt-6"}}),
+            // The published schema names the permission mode `mode`; 1.0.129 writes `allowAllPermissionMode`.
+            json!({"type":"session.permissions_changed","data":{"previousMode":"manual","mode":"assisted"}}),
+            json!({"type":"assistant.turn_start","agentId":"child","data":{"agentMode":"autopilot"}}),
+            json!({"type":"assistant.message","data":{"content":"child","model":"other","parentToolCallId":"task1"}}),
+            json!({"type":"session.mode_changed","ephemeral":true,"data":{"newMode":"plan"}}),
+            json!({"type":"user.message","data":{"content":"!ls","agentMode":"shell"}}),
+        ],
+    );
+    let page = read_page(&path, TranscriptAgent::Copilot, 0, 50).unwrap();
+    assert_eq!(
+        serde_json::to_value(page).unwrap()["session"],
+        json!({"mode":"interactive","model":"gpt-6","approval":"assisted"})
+    );
 }
 
 #[test]
@@ -183,6 +254,28 @@ fn kimi_code_discovers_and_reads_only_the_matching_main_journal() {
     let output = page.to_string();
     assert!(output.contains("Fix it") && output.contains("Fixed"));
     assert!(!output.contains("HIDDEN") && !output.contains("OTHER") && !output.contains("SECRET"));
+    // A loop event that is not text shows by name alone; a subagent's stays out.
+    records(
+        &path,
+        &[
+            json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"step.begin"}}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"think","think":"SECRET"}}}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","args":"SECRET"}}),
+            json!({"type":"context.append_loop_event","agentId":"agent-0","event":{"type":"tool.result"}}),
+            json!({"type":"usage.record","agentId":"main"}),
+        ],
+    );
+    let page =
+        serde_json::to_value(read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap()).unwrap();
+    let labels: Vec<_> = page["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["event"]["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["think", "tool.call"]);
+    assert!(!page.to_string().contains("SECRET"));
     kimi_state(&session, "session_other");
     no_kimi(root.as_path(), &path);
     fs::write(session.join("state.json"), json!({"id":"session_123","version":2,"agents":{"main":{"type":"main","homedir":root.as_path()}}}).to_string()).unwrap();
@@ -281,6 +374,30 @@ fn kimi_code_reports_the_model_and_effort_the_main_profile_binds() {
     assert_eq!(first["session"]["model"], "k3");
     assert_eq!(first["session"]["effort"], "low");
     assert!(page(&path, first["nextOffset"].as_u64().unwrap())["session"].is_null());
+}
+
+#[test]
+fn kimi_code_follows_a_model_and_effort_switch_made_in_the_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = kimi_session(
+        &dir.path().canonicalize().unwrap().join("wd_p/session_123"),
+        "session_123",
+    );
+    // The records Kimi Code 2.11.0 wrote when `/model` then Alt+S picked another model and level mid-session.
+    records(
+        &path,
+        &[
+            json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}),
+            json!({"type":"profile.bind","agentId":"main","modelAlias":"alpha","profileName":"agent","thinkingEffort":"medium"}),
+            json!({"type":"config.update","agentId":"main","modelAlias":"gamma","thinkingEffort":"medium","time":1798078075980_u64}),
+            json!({"type":"config.update","agentId":"main","thinkingEffort":"high","time":1798078075986_u64}),
+            json!({"type":"config.update","agentId":"agent-0","modelAlias":"other","thinkingEffort":"low"}),
+        ],
+    );
+    let page = read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap();
+    let session = serde_json::to_value(page).unwrap()["session"].take();
+    assert_eq!(session["model"], "gamma");
+    assert_eq!(session["effort"], "high");
 }
 
 #[test]
