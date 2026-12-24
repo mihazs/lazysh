@@ -24,7 +24,7 @@ pub async fn zellij_panes(
         .run(async {
             let command = panes_command(&name)?;
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
-            parse_panes(&host.run(&access, &command).await?)
+            parse_panes(&settled(&host, &access, &command, true).await?)
         })
         .await
 }
@@ -40,14 +40,41 @@ pub async fn zellij_tabs(
         .run(async {
             let command = tabs_command(&name)?;
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
-            parse_tabs(&host.run(&access, &command).await?)
+            parse_tabs(&settled(&host, &access, &command, true).await?)
         })
         .await
 }
 
+const ATTEMPTS: usize = 5;
+
+/// Zellij 0.45.1 removes a finished connection's client id twice, so the next connection can take the id and be cut
+/// off: a command then finds no session, or exits 0 without its output (#3204). `zellij action` probes for the session
+/// and then connects, so one command can do this to itself. `prints` marks a read, which always has output; a change
+/// has none, so only a command that never reached the session repeats it.
+async fn settled(host: &Host, access: &AccessLease, command: &Cmd, prints: bool) -> Result<String> {
+    for _ in 1..ATTEMPTS {
+        match host.run(access, command).await {
+            Ok(output) if prints && output.trim().is_empty() => {}
+            Err(error) if not_sent(&error) => {}
+            result => return result,
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    host.run(access, command).await
+}
+
+/// Zellij's session lookup failed, which happens before it sends the action.
+fn not_sent(error: &SshError) -> bool {
+    let message = error.message();
+    error.kind() == "remote_command_failed"
+        && (message == "There is no active session!"
+            || message.starts_with("Session '")
+                && message.contains("' not found. The following sessions are active:"))
+}
+
 async fn jump_clients(host: &Host, access: &AccessLease, name: &str) -> Result<JumpClients> {
     let clients = session_command(name, vec!["list-clients".into()])?;
-    let listing = host.run(access, &clients).await?;
+    let listing = settled(host, access, &clients, true).await?;
     resolve_jump_clients(attached_clients(&listing), async {
         let session = crate::ssh::quote(&format!("--session={name}"));
         host.companion(access, format!("lazysh-agent zellij-clients {session}"))
@@ -90,7 +117,7 @@ pub async fn zellij_jump_tabs(
         .run(async {
             let tabs = tabs_command(&name)?;
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
-            let tabs = parse_tabs(&host.run(&access, &tabs).await?)?;
+            let tabs = parse_tabs(&settled(&host, &access, &tabs, true).await?)?;
             jump_snapshot(tabs, jump_clients(&host, &access, &name).await?)
         })
         .await
@@ -199,7 +226,8 @@ pub async fn zellij_action(
                 let host = Host::resolve(&state, &local, &session_id, &access).await?;
                 return focus_pane(&name, pane, |cmd| {
                     let (host, access) = (&host, &access);
-                    async move { host.run(access, &cmd).await }
+                    // `focus_pane` waits out empty reads itself.
+                    async move { settled(host, access, &cmd, false).await }
                 })
                 .await;
             }
@@ -224,7 +252,7 @@ pub async fn zellij_action(
                 ZellijAction::ResizePane { amount, .. } => *amount,
                 _ => 1,
             } {
-                host.run(&access, &command).await?;
+                settled(&host, &access, &command, false).await?;
             }
             Ok(())
         })
@@ -235,6 +263,81 @@ pub async fn zellij_action(
 mod tests {
     use super::*;
     use crate::ssh::quote;
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn jump_to_asks_again_when_zellij_loses_a_reply() {
+        use crate::host::tests::local::{lease, ok, Isolated};
+        use std::os::unix::fs::PermissionsExt;
+        use tauri::Manager;
+        let home = Isolated::new();
+        let bin = home.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        // Each command loses its first replies the way 0.45.1 does: a read comes back empty and then finds no
+        // session; the jump finds no session. `$HOME/clients` is the listing and `$HOME/gone` drops the session.
+        std::fs::write(
+            bin.join("zellij"),
+            r#"#!/bin/sh
+echo "$3" >> "$HOME/calls"
+call=$(grep -cx -- "$3" "$HOME/calls")
+if [ -e "$HOME/gone" ] || [ "$3:$call" = go-to-tab-by-id:1 ] || [ "$3:$call" = list-tabs:2 ] || [ "$3:$call" = list-clients:2 ]; then
+  echo 'There is no active session!' >&2
+  exit 1
+fi
+[ "$call" = 1 ] && exit 0
+case $3 in
+  list-tabs) echo '[{"position":0,"name":"alpha","active":true,"tab_id":0},{"position":1,"name":"beta","active":false,"tab_id":1}]' ;;
+  list-clients) cat "$HOME/clients" ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("zellij"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let listing = home.path().join("clients");
+        let header = "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n";
+        std::fs::write(&listing, format!("{header}1 terminal_0 N/A\n")).unwrap();
+        let path = format!("{}:/usr/bin:/bin", bin.display());
+        let (app, id) = home.session_with(&[("PATH", &path)]).await;
+        let tabs =
+            || zellij_jump_tabs(app.state(), app.state(), id.clone(), "work".into(), lease());
+        let jump = || {
+            Box::pin(zellij_action(
+                app.state(),
+                app.state(),
+                id.clone(),
+                "work".into(),
+                ZellijAction::Jump { tab_id: 1 },
+                lease(),
+            ))
+        };
+        let count = |command: &str| {
+            let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
+            calls.lines().filter(|call| *call == command).count()
+        };
+
+        assert_eq!(ok(Box::pin(tabs())).await.clients, 1);
+        ok(jump()).await;
+        // The jump ran once after the lookup failed; its silent success is not a lost reply.
+        assert_eq!(count("go-to-tab-by-id"), 2);
+
+        // A second display still refuses the jump.
+        std::fs::write(
+            &listing,
+            format!("{header}1 terminal_0 N/A\n2 terminal_0 N/A\n"),
+        )
+        .unwrap();
+        let refused = jump().await.err().unwrap().into_inner().unwrap();
+        assert_eq!(refused.kind(), "zellij_client_ambiguous");
+        assert_eq!(count("go-to-tab-by-id"), 2);
+
+        // A session that stays gone is reported after a bounded number of tries.
+        std::fs::write(home.path().join("gone"), "").unwrap();
+        let before = count("list-clients");
+        let gone = jump().await.err().unwrap().into_inner().unwrap();
+        assert_eq!(gone.message(), "There is no active session!");
+        assert_eq!(count("list-clients") - before, ATTEMPTS);
+    }
+
     #[tokio::test]
     async fn a_structured_count_can_resolve_a_multiline_client_listing() {
         let listing = "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n5 terminal_0 sh -c sleep 180\n123 terminal_654 fixture-row-like";
