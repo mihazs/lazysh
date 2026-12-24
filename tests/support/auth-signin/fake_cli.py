@@ -1,4 +1,4 @@
-import base64, hashlib, http.server, json, secrets, sys, threading, urllib.parse, urllib.request
+import base64, hashlib, http.server, json, secrets, subprocess, sys, threading, urllib.parse, urllib.request
 mode, idp, result = sys.argv[1], sys.argv[2], sys.argv[3]
 if mode == 'device':
     print('Open ' + idp + '/device and enter the code ABCD-1234', flush=True)
@@ -29,7 +29,12 @@ redirect = 'http://127.0.0.1:%d/oauth/callback' % port
 browser_idp = sys.argv[5] if len(sys.argv) > 5 else idp
 authorize = browser_idp + '/authorize?' + urllib.parse.urlencode({'client_id': 'fake-cli', 'response_type': 'code', 'redirect_uri': redirect, 'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256'})
 threading.Thread(target=server.serve_forever, daemon=True).start()
-print('Browser will not be automatically opened.\nPlease visit the following URL:\n\n' + authorize + '\n\nWaiting for authorization...', flush=True)
+if mode == 'open':
+    # A tool that only launches a browser: the address is never printed.
+    print('Opening your browser...', flush=True)
+    subprocess.run(['xdg-open', authorize], check=True)
+else:
+    print('Browser will not be automatically opened.\nPlease visit the following URL:\n\n' + authorize + '\n\nWaiting for authorization...', flush=True)
 if not done.wait(float(sys.argv[4]) if len(sys.argv) > 4 else 20):
     print('Timed out waiting for the browser', flush=True)
     sys.exit(3)
