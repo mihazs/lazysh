@@ -253,6 +253,13 @@ jobs:
         if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
         timeout-minutes: 2
         run: cargo test --locked --package lazysh-agent --lib storage_diagnostics::profile_storage_commit_phases -- --ignored --exact --nocapture
+      - name: Start the real Antigravity CLI through the managed hooks, without an account
+        if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
+        timeout-minutes: 8
+        run: &antigravity-hooks |
+          sh .github/scripts/antigravity-cli.sh "$RUNNER_TEMP/antigravity-cli"
+          LAZYSH_TEST_ANTIGRAVITY_CLI="$RUNNER_TEMP/antigravity-cli/antigravity" \
+            cargo test --locked -p lazysh-agent --test hook_setup the_real_antigravity_cli -- --ignored
       - name: Name the server of a hook run in a real named tmux pane
         if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
         timeout-minutes: 3
@@ -1723,6 +1730,12 @@ jobs:
       - name: Exercise managed hook setup against native macOS ACLs, links and replacement races
         if: runner.os == 'macOS'
         run: cargo test --locked -p lazysh-agent --test hook_setup
+      # Informational until a run on main has passed it: pull requests do not run this job (#3189).
+      - name: Start the real Antigravity CLI through the managed hooks on macOS, without an account
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: *antigravity-hooks
       - name: Measure hook fixture setup on macOS
         if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
         run: cargo test --locked -p lazysh-agent --test hook_setup measure_hook_fixture_copy_strip_and_admission -- --ignored --nocapture
