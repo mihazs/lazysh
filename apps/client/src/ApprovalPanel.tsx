@@ -69,7 +69,7 @@ export function parseApprovals(value: unknown): Approval[] {
 /** Opens the terminal whose pane raised a request; resolves false, with nothing opened, unless the connected terminal is that pane on that server. */
 export type ApprovalTerminalOpener = (target: {paneId: string; paneServer?: string}) => Promise<boolean>;
 /** `onOpenTerminal` adds an explicit Open terminal action to each card; `match` shows only the requests of one agent (the approvals store's `claude` or `codex`) session in one pane (any pane when it names none; with `unnamed`, also the requests that name no pane: a companion older than the exact-pane approvals); `validate` must hold again when a decision is sent. */
-export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=false, match, validate, delay=0, onOpenTerminal, dock=false }: { sessionId: string; /** Draw a pending request in the Agent view's dialog dock, in place of the message box. */ dock?:boolean; visible?:boolean; compactEmpty?:boolean; match?:{agent:'claude'|'codex';agentSessionId:string;paneId?:string;unnamed?:boolean}; validate?:()=>Promise<boolean>; delay?:number; onOpenTerminal?:ApprovalTerminalOpener }) {
+export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=false, match, validate, delay=0, onOpenTerminal, dock=false, focusRequest }: { sessionId: string; /** Draw a pending request in the Agent view's dialog dock, in place of the message box. */ dock?:boolean; visible?:boolean; compactEmpty?:boolean; match?:{agent:'claude'|'codex';agentSessionId:string;paneId?:string;unnamed?:boolean}; validate?:()=>Promise<boolean>; delay?:number; onOpenTerminal?:ApprovalTerminalOpener; /** A request to bring into view once the host lists it; a new object asks again. */ focusRequest?:{id:string} }) {
   useUi();
   const invoke = useProtectedInvoke();
   const [requests, setRequests] = useState<Approval[]>([]);
@@ -80,6 +80,8 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
   const [elsewhere, setElsewhere] = useState(false);
   const shown = useRef<Approval[]>([]);
   const decided = useRef(new Set<string>());
+  const wanted = useRef<string>(undefined);
+  const section = useRef<HTMLElement>(null);
   const scope=useRef({sessionId,visible});scope.current={sessionId,visible};
   const owns=(current:number)=>current===generation.current && scope.current.visible && scope.current.sessionId===sessionId;
   function beginRequest() {
@@ -96,7 +98,8 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
     const left=shown.current.some(item=>!decided.current.has(item.id) && Date.parse(item.expiresAt)>Date.now() && !rows.some(row=>row.id===item.id));
     shown.current=rows;
     setRequests(rows);
-    if(match)setElsewhere(rows.length===0 ? left || elsewhere : false);
+    if(wanted.current && !rows.some(row=>row.id===wanted.current)){wanted.current=undefined;setElsewhere(true);}
+    else if(match)setElsewhere(rows.length===0 ? left || elsewhere : false);
   }
   async function refresh() {
     const current=beginRequest();if(current===null)return;
@@ -126,6 +129,15 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
       window.clearInterval(interval);
     };
   }, [sessionId,visible,match?.agent,match?.agentSessionId,match?.paneId,match?.unnamed]);
+  useEffect(()=>{
+    if(!focusRequest)return;
+    wanted.current=focusRequest.id;
+    void refresh();
+  },[focusRequest]);
+  useEffect(()=>{
+    const card=wanted.current && section.current?.querySelector<HTMLElement>(`[aria-labelledby="approval-${wanted.current}"]`);
+    if(card){wanted.current=undefined;card.focus();}
+  },[requests,focusRequest]);
   async function decide(request: Approval, {decision, option, message}: Answer) {
     const current=beginRequest();if(current===null)return;
     try {
@@ -187,7 +199,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
   if(compactEmpty && requests.length===0 && !error && !elsewhere)return null;
   return (
     <DockPortal sessionId={dock ? sessionId : undefined} id="approval" pending={visible && requests.length>0}>
-    <section hidden={!visible} style={visible?undefined:{display:'none'}} aria-label={t('approvalsTitle')} className="approval-panel">
+    <section ref={section} hidden={!visible} style={visible?undefined:{display:'none'}} aria-label={t('approvalsTitle')} className="approval-panel">
       <div className="approval-header">
         <h3>{t('approvalsTitle')}{requests.length>0 && <span className="approval-count">{formatNumber(requests.length)}</span>}</h3>
         <button type="button" className="icon-button" aria-label={t('approvalsRefresh')} title={t('approvalsRefresh')} disabled={busy || !visible} onClick={() => void refresh()}>
@@ -208,7 +220,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
         const expired=expires<=Math.max(now,Date.now());
         const titleId=`approval-${request.id}`;
         return (
-        <article className="approval-card" key={request.id} aria-labelledby={titleId} data-expired={expired?'true':undefined}>
+        <article className="approval-card" tabIndex={-1} key={request.id} aria-labelledby={titleId} data-expired={expired?'true':undefined}>
           <header className="approval-identity">
             <span className="approval-mark" aria-hidden="true"><ShieldAlert size={18} /></span>
             <div className="approval-heading">

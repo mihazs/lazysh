@@ -326,15 +326,31 @@ it('opens Cloud service settings without a terminal session',async()=>{
   expect(mocks.api.connect).not.toHaveBeenCalled();
 });
 
-it('opens Apple status for the exact active session and routes review to agents',async()=>{
+async function openAppleStatus() {
   mocks.api.connect.mockResolvedValue({sessionId:'apple-current'});
   const user=await openConnection();
   await user.click(screen.getByRole('button',{name:'Connect'}));
   await screen.findByText('Live SSH terminal');
   await chooseWorkspaceTool(user,'Apple status');
+  return user;
+}
+
+it('opens Apple status for the exact active session and routes review to agents',async()=>{
+  const user=await openAppleStatus();
   expect(await screen.findByText('Apple controls for apple-current')).toBeTruthy();
   await user.click(screen.getByRole('button',{name:'Review Apple approval'}));
   expect(await screen.findByText('Agent companion')).toBeTruthy();
+});
+
+it('brings the exact approval a Watch review named into view without deciding it',async()=>{
+  mocks.realAgents=true;mocks.appleApprovalId='b714333f-82b1-4ee0-a383-6fd6dc1eca02';
+  const request=(id:string,command:string)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId:'agent-session',project:'/work',paneId:'%7',toolName:'Bash',toolInput:{command},createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300000).toISOString()});
+  const fallback=mocks.invoke.getMockImplementation();
+  mocks.invoke.mockImplementation(async(command,args)=>command==='agent_approvals'?{schemaVersion:1,requests:[request('b714333f-82b1-4ee0-a383-6fd6dc1eca01','first'),request(mocks.appleApprovalId!,'second')]}:command==='agent_snapshot'?{schemaVersion:1,sessions:[]}:fallback?.(command,args));
+  const user=await openAppleStatus();
+  await user.click(await screen.findByRole('button',{name:'Review Apple approval'}));
+  await waitFor(()=>expect(document.activeElement?.getAttribute('aria-labelledby')).toBe(`approval-${mocks.appleApprovalId}`));
+  expect(mocks.invoke.mock.calls.some(([command])=>command==='resolve_agent_approval')).toBe(false);
 });
 
 it('runs workspace tools and application actions from the keyboard-only command palette',async()=>{
