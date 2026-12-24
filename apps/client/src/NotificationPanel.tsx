@@ -15,7 +15,7 @@ import { collectJournal, readJournal } from './eventJournalInbox';
 import { followHerdrServer, herdrMonitorStreams } from './herdrMonitor';
 
 const JOURNAL_RETRY_MS = 10 * 60_000;
-const reasonLabels = { question: 'inboxReasonQuestion', approval: 'inboxReasonApproval', plan: 'inboxReasonPlan', menu: 'inboxReasonMenu', attention: 'inboxReasonAttention', interrupted: 'inboxReasonInterrupted', completion: 'inboxReasonCompletion' } as const;
+const reasonLabels = { question: 'inboxReasonQuestion', approval: 'inboxReasonApproval', plan: 'inboxReasonPlan', menu: 'inboxReasonMenu', attention: 'inboxReasonAttention', interrupted: 'inboxReasonInterrupted', completion: 'inboxReasonCompletion', failed: 'inboxReasonFailed', host_restarted: 'inboxReasonHostRestarted', multiplexer_failed: 'inboxReasonMultiplexerFailed' } as const;
 const inboxGroups = [['needs_attention', 'inboxNeedsYou'], ['working', 'inboxWorking'], ['done', 'inboxDone']] as const;
 import { errorMessage } from './SessionTools';
 
@@ -69,7 +69,7 @@ export function NotificationMonitor({ sessions }: { sessions: InboxSession[] }) 
             if (alerts.length && getInbox().notifications && await isPermissionGranted()) {
               for (const event of alerts) {
                 if (!valid() || !getInbox().notifications) break;
-                await invoke('notify_agent_attention', { sessionId: session.id, agent: event.agent, project: event.project, eventId: event.eventId });
+                await invoke('notify_agent_attention', { sessionId: session.id, agent: event.agent, project: event.project || (event.reason ? t(reasonLabels[event.reason]) : ''), eventId: event.eventId });
               }
             }
             // The host's Herdr tells a blocked or finished agent at once, whatever page is shown; this poll stays the fallback.
@@ -172,7 +172,7 @@ export default function NotificationPanel({ sessions, embedded = false, hidden =
           <div className="inbox-row-body">
             <strong id={`${idPrefix}-${row.id}`}>{row.agent}</strong>
             <span className="inbox-row-context"><span className="inbox-project">{pathBasename(row.project)}</span><span>{row.hostName}</span>{row.reason && <span className="inbox-reason" data-reason={row.reason}>{t(reasonLabels[row.reason])}</span>}{!isUnread(row) && <span>{t("inboxRead")}</span>}<time dateTime={row.updatedAt} title={formatDateTime(new Date(row.updatedAt))}>{formatRelativeTime(row.updatedAt, now)}</time></span>
-            <code>{row.project}</code>
+            {row.project && <code>{row.project}</code>}
           </div>
           <div className="inbox-row-actions">
             <button type="button" className="icon-button" aria-label={t("inboxArchive")} title={t("inboxArchive")} onClick={() => updateInbox({ rows: state.rows.filter(event => event.id !== row.id) })}><Archive size={16} aria-hidden="true" /></button>

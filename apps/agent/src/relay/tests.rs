@@ -1051,6 +1051,45 @@ fn reported_multiplexer_failure_is_queued_once_under_the_clients_uuid() {
 }
 
 #[test]
+fn host_events_stay_in_the_journal_and_a_tap_resolves_to_their_host() {
+    let (_directory, mut store) = enabled();
+    let bound = store::policy(&store.connection).unwrap().config.unwrap();
+    let bound = Configuration::decode(&bound).unwrap();
+    let now = Utc::now();
+    let seconds = now.timestamp();
+    store::observe_boot(&mut store.connection, "installation", "first", seconds).unwrap();
+    store::observe_boot(&mut store.connection, "installation", "second", seconds).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    store.relay_multiplexer_failure(&id, seconds).unwrap();
+    store.relay_multiplexer_failure(&id, seconds + 1).unwrap();
+    let page = serde_json::to_value(store.event_journal(10, 0, None, now).unwrap()).unwrap();
+    let events = page["events"].as_array().unwrap();
+    let reasons: Vec<_> = events.iter().map(|e| e["reason"].as_str()).collect();
+    assert_eq!(
+        reasons,
+        [Some("host_restarted"), Some("multiplexer_failed")]
+    );
+    assert_eq!(events[1]["id"], id.as_str());
+    for event in events {
+        let id = event["id"].as_str().unwrap();
+        let owner = store
+            .relay_event_owner(id, &bound.account_id, &bound.source_id, seconds)
+            .unwrap()
+            .unwrap();
+        assert_eq!((owner.session_id.as_str(), owner.pane_id), (id, None));
+    }
+    // An app from before these reasons would refuse the page, so it gets none of them.
+    let older = store
+        .event_journal(10, 0, None, now)
+        .unwrap()
+        .for_older_apps();
+    assert_eq!(
+        serde_json::to_value(older).unwrap()["events"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
 fn reported_multiplexer_failure_is_ignored_while_relay_delivery_is_off() {
     let directory = tempfile::tempdir().unwrap();
     let mut store = Store::open(directory.path()).unwrap();
