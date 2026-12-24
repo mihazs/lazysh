@@ -534,8 +534,10 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
         "SubAgentActivity" | "CollabAgentToolCall" => {
             return Ok(sub_agent_line(item, id, timestamp))
         }
-        // Other recorded provider surfaces do not gain approval/stop authority.
-        _ => return Ok(None),
+        // Compaction has its own record, which draws the line.
+        "ContextCompaction" => return Ok(None),
+        // Another item type is a label alone: its payload stays private and gains no approval/stop authority.
+        other => return Ok(events::labelled(id, other, "", timestamp)),
     };
     Ok(message(id, role, blocks, timestamp))
 }
@@ -706,16 +708,10 @@ fn unmapped_record(value: &Value, key: &str) -> Option<Value> {
     } else {
         value["type"].as_str()
     }?;
-    if kind.trim().is_empty() || MAPPED.contains(&kind) || HOUSEKEEPING.contains(&kind) {
+    if MAPPED.contains(&kind) || HOUSEKEEPING.contains(&kind) {
         return None;
     }
-    let label: String = kind.chars().filter(|c| !c.is_control()).collect();
-    Some(events::unmapped_message(
-        &format!("unmapped-{key}"),
-        &label,
-        "",
-        &value["timestamp"],
-    ))
+    events::labelled(&format!("unmapped-{key}"), kind, "", &value["timestamp"])
 }
 
 /// Track recorded `request_user_input` calls that have no output yet.

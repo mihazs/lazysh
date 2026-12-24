@@ -4,9 +4,16 @@ use serde_json::{json, Value};
 /// Cursor IDE 3.27.12 JSONL export: thinking is already combined with text;
 /// tool results, timestamps and stable message IDs are not exported.
 pub(super) fn normalize(record: &Value, offset: u64) -> Option<Value> {
+    if let Some(kind) = record["type"].as_str() {
+        return (!matches!(kind, "metadata" | "turn_ended"))
+            .then(|| super::event_adapters::unknown(record, kind, offset))
+            .flatten();
+    }
     let role = record["role"].as_str()?;
-    if !matches!(role, "user" | "assistant") || record.get("type").is_some() {
-        return None;
+    if !matches!(role, "user" | "assistant") {
+        return (!matches!(role, "system" | "tool"))
+            .then(|| super::event_adapters::unknown(record, role, offset))
+            .flatten();
     }
     let parts = record["message"]["content"].as_array()?;
     let supported = Value::Array(
