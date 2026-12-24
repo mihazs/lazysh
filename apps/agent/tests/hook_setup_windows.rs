@@ -672,7 +672,8 @@ fn assert_reported(fixture: &Fixture, state: &Path, expected: &str) {
     let report = snapshot(&fixture.companion, state);
     let agent = fixture.target.agent.name();
     let reported = report["sessions"][0]["agent"].as_str().unwrap_or_default();
-    assert!(reported.eq_ignore_ascii_case(agent), "{report}");
+    // The label is the display name ("Cursor CLI" for `cursor`).
+    assert!(reported.to_ascii_lowercase().starts_with(agent), "{report}");
     assert_eq!(report["sessions"][0]["state"], expected, "{report}");
 }
 
