@@ -10203,13 +10203,38 @@ class NativeWorkspaceTest {
     }
 
     /**
-     * SystemUI shows a preview of a copied clip over the bottom-left of the screen for about six seconds, which is
-     * where the first toolbar chord sits; a native tap meanwhile lands on the preview (opening its editor) instead
-     * of the toolbar. The preview's window has no stable name to wait on, so wait out its timeout with margin.
+     * SystemUI shows a preview of a copied clip over the bottom-left of the screen, and a native touch there lands on the
+     * preview (opening its editor, or losing a swipe) instead of the app. It should leave after about six seconds, but the
+     * compact one shown for a copy made with the keyboard up has outlived that on CI (#5199), so dismiss what remains.
      */
     private fun awaitClipboardPreviewGone(clipSetAt: Long) {
         val remaining = TimeUnit.SECONDS.toMillis(8) - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - clipSetAt)
         if (remaining > 0) Thread.sleep(remaining)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (clipboardPreviewShown()) {
+            assertTrue("The clipboard preview leaves when system dialogs are closed", System.nanoTime() < deadline)
+            shellOutput("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS") { it.readBytes() }
+            Thread.sleep(250)
+        }
+    }
+
+    private fun clipboardPreviewShown() =
+        shellOutput("dumpsys window windows") { it.readBytes().toString(Charsets.UTF_8).contains("ClipboardOverlay") }
+
+    @Test fun lingeringClipboardPreviewIsDismissedBeforeNativeTouches() {
+        org.junit.Assume.assumeTrue("Android 13 introduced the clipboard preview", Build.VERSION.SDK_INT >= 33)
+        awaitDocument(NativeActivityFixture.scenario, "clipboard preview probe ready", "!!document.body")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clipboard = instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        try {
+            instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("lazysh preview probe", "preview probe")) }
+            PageDriver.poll("the clipboard preview is shown", 10) { true.takeIf { clipboardPreviewShown() } }
+            // An already elapsed wait leaves only the dismissal, so the preview is still up when it starts.
+            awaitClipboardPreviewGone(System.nanoTime() - TimeUnit.SECONDS.toNanos(8))
+            assertFalse("No clipboard preview window remains to take a touch", clipboardPreviewShown())
+        } finally {
+            instrumentation.runOnMainSync { clipboard.clearPrimaryClip() }
+        }
     }
 
     /** Native taps send one key from the keys page and one saved chord from the snippets page, which the page indicator selects without a swipe. */
