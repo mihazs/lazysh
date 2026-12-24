@@ -54,8 +54,8 @@ it('clears when the host tools are restored and while the pane cannot be read',a
   act(()=>window.dispatchEvent(new CustomEvent('lazysh-host-tools-restored',{detail:'ssh1'})));expect(text()).toBe('unknown');
   await settle();expect(text()).toBe('none');
 });
-it('is none outside tmux and reads nothing while disabled',async()=>{
-  render(<Probe kind="zellij"/>);await settle();expect(text()).toBe('none');
+it('is none outside a multiplexer and reads nothing while disabled',async()=>{
+  render(<Probe kind="screen"/>);await settle();expect(text()).toBe('none');
   cleanup();render(<Probe enabled={false}/>);await vi.advanceTimersByTimeAsync(5000);
   expect(invoke).not.toHaveBeenCalled();
 });
@@ -128,4 +128,23 @@ it('names the Agent composer draft of the one conversation Herdr reports for the
   tree=herdrTree(agentRow('w1:p1','claude','s1'),agentRow('w1:p3','claude','s1'));await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
   tree=herdrTree();await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
   tree=new Error('old Herdr');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
+});
+
+it('follows the Zellij pane, keeps a reused pane id apart by the server processes and re-reads at once after a Zellij action lazysh ran',async()=>{
+  let reply:unknown={generation:'41 Thu Dec 24 02:00:54 2026',pane:0};
+  vi.mocked(invoke).mockImplementation(async command=>command==='zellij_display_pane'?reply:undefined);
+  render(<Probe kind="zellij" name="work"/>);expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe('ssh1 0 41 Thu Dec 24 02:00:54 2026');
+  expect(invoke).toHaveBeenLastCalledWith('zellij_display_pane',{sessionId:'ssh1',name:'work'},expect.anything());
+  reply={generation:'41 Thu Dec 24 02:00:54 2026',pane:1};
+  await act(()=>protectedInvoke('zellij_action',{sessionId:'ssh1',name:'work',action:{type:'nextPane'}}));
+  await settle();expect(text()).toBe('ssh1 1 41 Thu Dec 24 02:00:54 2026');
+  // The session was killed and recreated under the same name: pane 0 again, another server process.
+  reply={generation:'97 Thu Dec 24 02:05:00 2026',pane:0};focus();expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe('ssh1 0 97 Thu Dec 24 02:05:00 2026');
+  reply=null;focus();await settle();expect(text()).toBe('none');
+});
+it('reads an RMUX pane through the tmux snapshot of the RMUX server',async()=>{
+  vi.mocked(invoke).mockImplementation(async command=>command==='tmux_chat'?at('%3'):undefined);
+  render(<Probe kind="rmux"/>);await settle();expect(text()).toContain('%3');
 });

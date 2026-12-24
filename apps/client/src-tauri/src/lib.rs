@@ -455,6 +455,7 @@ pub fn run() {
                 zellij::zellij_tabs,
                 zellij::zellij_panes,
                 zellij::zellij_jump_tabs,
+                zellij::zellij_display_pane,
                 multiplexer::multiplexer_sessions,
                 multiplexer::tmux_action,
                 ssh::attach_multiplexer,
