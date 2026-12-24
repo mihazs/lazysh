@@ -254,6 +254,28 @@ fn kimi_code_discovers_and_reads_only_the_matching_main_journal() {
     let output = page.to_string();
     assert!(output.contains("Fix it") && output.contains("Fixed"));
     assert!(!output.contains("HIDDEN") && !output.contains("OTHER") && !output.contains("SECRET"));
+    // A loop event that is not text shows by name alone; a subagent's stays out.
+    records(
+        &path,
+        &[
+            json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"step.begin"}}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"think","think":"SECRET"}}}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","args":"SECRET"}}),
+            json!({"type":"context.append_loop_event","agentId":"agent-0","event":{"type":"tool.result"}}),
+            json!({"type":"usage.record","agentId":"main"}),
+        ],
+    );
+    let page =
+        serde_json::to_value(read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap()).unwrap();
+    let labels: Vec<_> = page["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["event"]["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["think", "tool.call"]);
+    assert!(!page.to_string().contains("SECRET"));
     kimi_state(&session, "session_other");
     no_kimi(root.as_path(), &path);
     fs::write(session.join("state.json"), json!({"id":"session_123","version":2,"agents":{"main":{"type":"main","homedir":root.as_path()}}}).to_string()).unwrap();
