@@ -204,7 +204,10 @@ Qualified on a hosted Windows runner by `discovery_finds_agents_through_pathext_
 in `apps/agent/tests/hook_setup_windows.rs`, and by Vitest cases for the panel. Over SSH the app sends the panel's
 commands to an identified Windows host through the same PowerShell adapter as its other companion commands,
 and applies Windows path rules to that host's profile roots; this is covered against a scripted SSH server.
-The panel against a real Windows companion over SSH is not exercised yet (#1961).
+`tests/windows-installed-gui.test.ts` drives the panel of the installed Windows application against an
+owned Windows OpenSSH server and the companion its installer carries: it inspects, installs and removes
+OpenCode's hooks in a profile root. It runs in the Windows desktop job, which pull requests do not select;
+#1961 stays open until it has a green run.
 
 Configuration is separate from live reporting. Provider disable settings,
 selected-layer overrides and Codex trust review still apply. Lazysh never

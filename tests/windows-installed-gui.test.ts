@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
-import { lstat, mkdir, readdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { digestFile } from '../.changeset/release-artifacts';
@@ -456,13 +456,20 @@ actual('actual Windows installed GUI opens a caller-relative literal directory i
 const fixtures = join(root, 'apps/client/src-tauri/fixtures');
 const element = (tag: string, text: string) => `.//${tag}[normalize-space()=${JSON.stringify(text)}]`;
 
-/** Preferences, Appearance and the "Import and share theme" section; the app theme is `custom` only once a theme has been applied. */
-async function enterThemeImport(browser: WebDriver) {
-  // Above 600 px wide the header keeps only the Workspace tools button; Preferences is a tool in its sheet (one page without a connection).
+async function openPreferences(browser: WebDriver) {
+  // Above 600 px wide the header keeps only the Workspace tools button; Preferences is a tool in its sheet.
   await browser.click(await until('Workspace tools button', () => browser.find('button[aria-label="Workspace tools"]')));
   const tools = await until('Workspace tools sheet', () => browser.find('[role="dialog"][aria-label="Workspace tools"]'));
+  // With a connection the sheet has pages and Preferences is on the application one.
+  const tab = await browser.find('#workspace-tools-tab-application', tools);
+  if (tab) await browser.click(tab);
   await browser.click(await until('Preferences tool', () => browser.find(element('button', 'Preferences'), tools, 'xpath')));
-  const preferences = await until('Preferences dialog', () => browser.find('[role="dialog"][aria-label="Preferences"]'));
+  return until('Preferences dialog', () => browser.find('[role="dialog"][aria-label="Preferences"]'));
+}
+
+/** Preferences, Appearance and the "Import and share theme" section; the app theme is `custom` only once a theme has been applied. */
+async function enterThemeImport(browser: WebDriver) {
+  const preferences = await openPreferences(browser);
   await browser.click(await until('Appearance category', () => browser.find('button[data-settings-target="appearance"]', preferences)));
   const page = await until('Appearance page', async () => {
     const found = await browser.find('[data-settings-page="appearance"]', preferences);
@@ -565,6 +572,93 @@ async function refusal(browser: WebDriver) {
   return browser.text(alert);
 }
 
+/** The connected host's terminal; a refused connection fails at once with what its dialog says. */
+const sshScreen = (browser: WebDriver) => until('SSH terminal', async () => {
+  const alert = await browser.find(connectionAlert);
+  if (alert) throw new Error(`SSH connection failed: ${(await browser.text(alert)).slice(0, 200)}`);
+  return browser.find(`.terminal-canvas[aria-label="Terminal for ${hostName}"] .xterm-screen`);
+}, 60_000);
+
+/** The Hooks panel, reached the way a user does: Preferences, the Agents page, "Agent hook setup". */
+async function openHooksPanel(browser: WebDriver) {
+  const preferences = await openPreferences(browser);
+  await browser.click(await until('Agents page', () => browser.find('button[data-settings-target="agents"]', preferences)));
+  const panel = await until('hooks panel', () => browser.find('details[aria-label="Agent hook setup"]', preferences));
+  await browser.click(await need(browser, 'summary', panel));
+  return panel;
+}
+
+/** Inspect, install and remove OpenCode's hooks in `profile`, each confirmed by the panel's status and by the plugin file on the host. */
+async function inspectInstallRemove(browser: WebDriver, panel: string, profile: string, companion: string) {
+  // Typing first scrolls the two fields into view; an option of a select below the fold cannot be clicked.
+  await browser.type(await need(browser, './/label[contains(., "Host profile directory")]/input', panel, 'xpath'), profile);
+  await browser.click(await need(browser, './/label[contains(., "Hook provider")]//option[@value="opencode"]', panel, 'xpath'));
+  const press = async (label: string) => browser.click(await until(label, async () => {
+    const found = await browser.find(button(label), panel, 'xpath');
+    return found && !await browser.property(found, 'disabled') ? found : undefined;
+  }));
+  const status = (text: string) => until(text, async () => {
+    const alert = await browser.find('[role="alert"]', panel);
+    if (alert) throw new Error(`Hooks panel: ${(await browser.text(alert)).slice(0, 300)}`);
+    return browser.find(element('p', text), panel, 'xpath');
+  }, 60_000);
+  const unconfigured = 'Hooks need setup or repair.', configured = 'Hooks configured. Live reporting has not been verified.';
+  const plugin = join(profile, 'plugins', 'lazysh.js');
+
+  await press('Inspect setup');
+  await status(unconfigured);
+  expect(await exists(plugin)).toBe(false);
+  await press('Install or update hooks');
+  await status(configured);
+  // The plugin starts the companion that wrote it, by its full path on the host.
+  expect((await readFile(plugin, 'utf8')).toLowerCase()).toContain(`[${JSON.stringify(companion)}, 'ingest', '--agent', 'opencode']`.toLowerCase());
+  await press('Remove lazysh hooks');
+  await status(unconfigured);
+  expect(await exists(plugin)).toBe(false);
+}
+
+/** Only the job user and SYSTEM hold access, the ACL the companion and the app admit (a data volume grants more by inheritance). */
+const restrict = (path: string) => powershell(String.raw`
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls.exe ${quote(path)} /inheritance:r /grant:r "*$($sid):(OI)(CI)F" /grant:r '*S-1-5-18:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE) { throw 'icacls failed' }`);
+
+actual('actual Windows installed GUI inspects, installs and removes a Windows profile root on an SSH host through the real companion', async () => {
+  let server: OwnedSshServer | undefined = await startOwnedSshServer();
+  // Below LOCALAPPDATA, which is a long path; TEMP on the hosted image is an 8.3 name.
+  const scratch = await mkdtemp(join(process.env.LOCALAPPDATA!, 'Temp', 'lazysh-hooks-'));
+  try {
+    await restrict(scratch);
+    const profile = join(scratch, 'opencode profile é');
+    await mkdir(profile);
+    await withInstalledGui('ssh-hooks', async ({ browser, app, installed, owned }) => {
+      // The host runs the companion this installer carries, from the managed place the app prefers over PATH. The
+      // whole %LOCALAPPDATA%\lazysh root was absent before this case and the uninstall removes it.
+      const managed = join(process.env.LOCALAPPDATA!, 'lazysh');
+      await mkdir(managed, { recursive: true });
+      await restrict(managed);
+      const companion = join(managed, 'companion', 'lazysh-agent.exe');
+      await mkdir(dirname(companion));
+      await copyFile(join(dirname(installed), 'lazysh-agent.exe'), companion);
+
+      await addOwnedSshHost(browser, server!);
+      await connectWithKey(browser, server!.privateKey);
+      await trustHostKey(browser, server!.fingerprint);
+      await sshScreen(browser);
+      await inspectInstallRemove(browser, await openHooksPanel(browser), profile, companion);
+      expect(server!.output()).toContain(`Accepted publickey for ${server!.username}`);
+      console.info(`Windows installed GUI hooks evidence: server=${server!.banner}; profile=${profile}; companion=${companion}; inspected, installed and removed OpenCode hooks over SSH`);
+      expect(await owned()).toEqual([app]);
+      // Ends whatever the host still runs from the companion, so the uninstall can remove it.
+      await server!.stop();
+      server = undefined;
+    });
+  } finally {
+    await server?.stop();
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+}, 900_000);
+
 actual('actual Windows installed GUI saves a host, trusts the exact host key of an owned Windows OpenSSH server and runs a typed command in its SSH terminal', async () => {
   const server = await startOwnedSshServer();
   try {
@@ -573,11 +667,7 @@ actual('actual Windows installed GUI saves a host, trusts the exact host key of 
       await connectWithKey(browser, server.privateKey);
       const shownFingerprint = await trustHostKey(browser, server.fingerprint);
 
-      const screen = await until('SSH terminal', async () => {
-        const alert = await browser.find(connectionAlert);
-        if (alert) throw new Error(`SSH connection failed: ${(await browser.text(alert)).slice(0, 200)}`);
-        return browser.find(`.terminal-canvas[aria-label="Terminal for ${hostName}"] .xterm-screen`);
-      }, 60_000);
+      const screen = await sshScreen(browser);
       const shown = async () => (await browser.text(screen)).replaceAll(/\s*\n\s*/g, ' ');
       await until('remote shell prompt', async () => (await shown()).toLowerCase().includes(`${server.username.toLowerCase()}>`) ? true : undefined, 30_000);
 
