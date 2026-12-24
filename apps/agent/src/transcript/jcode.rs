@@ -142,8 +142,11 @@ pub(super) fn read_page(path: &Path, offset: u64, limit: u8) -> Result<Transcrip
 
 fn normalize(message: &Value) -> Option<Value> {
     let role = message["role"].as_str()?;
-    if !matches!(role, "user" | "assistant") || message["display_role"].is_string() {
+    if message["display_role"].is_string() || role == "system" {
         return None;
+    }
+    if !matches!(role, "user" | "assistant") {
+        return super::events::labelled(&string(message, "id")?, role, "", &message["timestamp"]);
     }
     let mut blocks = Vec::new();
     for part in message["content"].as_array()? {
