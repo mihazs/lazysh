@@ -19,6 +19,18 @@ const SH = Bun.which('sh')!;
 const roots = gitFixtureRoots('lazysh-bootstrap-test-');
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 
+test('the host scripts a Windows release build embeds still run in a POSIX shell', async () => {
+  const { root } = await roots.create();
+  for (const name of ['bootstrap.sh', 'managed_herdr.sh']) {
+    const path = `apps/client/src-tauri/src/companion/install/${name}`;
+    // Check the file out as Git for Windows does by default; `include_str!` embeds exactly these bytes.
+    const checkout = Bun.spawnSync(['git', '-C', project, '-c', 'core.autocrlf=true', '-c', 'core.eol=crlf', 'checkout-index', `--prefix=${root}/`, '--', path]);
+    expect(checkout.stderr.toString()).toBe('');
+    const run = Bun.spawnSync([SH, join(root, path)]);
+    expect(run.stdout.toString()).toContain('"exitCode":2');
+  }
+});
+
 /** A stand-in companion that satisfies the self-test; `brokenAs` makes it fail from the named place only. */
 const companion = (version: string, extra = '') => `#!/bin/sh
 ${extra}

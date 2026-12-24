@@ -1336,21 +1336,39 @@ impl Wire for ProcessWire {
         })
     }
 }
-/// The command that runs a control client for session `name` on this device, with the
+/// The command that runs a control client for session `name` on this device, or inside `wsl`, with the
 /// environment host commands get; the caller may adjust it before `prepare_local` spawns it.
 /// It runs the server's own binary, so an rmux session never reaches a tmux server.
 #[cfg(desktop)]
 pub(crate) async fn local_control_command(
     name: &str,
     server: &crate::tmux_server::TmuxServer,
+    wsl: Option<&crate::local::Wsl>,
 ) -> tokio::process::Command {
-    let mut command = crate::host::local_command(server.binary().name()).await;
-    command.args(["-u", "-L", server.label(), "-C", "attach-session", "-f"]);
-    command.args([
-        "no-output,ignore-size",
-        "-t",
-        &crate::multiplexer::tmux_word(&format!("={name}")),
-    ]);
+    let target = crate::multiplexer::tmux_word(&format!("={name}"));
+    let mut argv = server.argv();
+    argv.extend(
+        [
+            "-C",
+            "attach-session",
+            "-f",
+            "no-output,ignore-size",
+            "-t",
+            &target,
+        ]
+        .map(str::to_owned),
+    );
+    let (mut command, args) = match wsl {
+        Some(wsl) => {
+            let argv = wsl.argv(&[], &argv);
+            (tokio::process::Command::new(&argv[0]), argv[1..].to_vec())
+        }
+        None => (
+            crate::host::local_command(server.binary().name()).await,
+            argv[1..].to_vec(),
+        ),
+    };
+    command.args(args);
     command
 }
 /// Starts `command` as the control client for the displayed client `identity`.
