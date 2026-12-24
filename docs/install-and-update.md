@@ -152,7 +152,9 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
    release stops before building on anything else.
 2. Optional rehearsal that publishes nothing: `gh workflow run release-artifacts.yml --ref main -f platform=android -f native-terminal=off`
    (the input beats the variable for that run). The android job builds both flavors and fails when an APK does not carry what its flavor and the
-   switch call for. For the Linux packages, use `-f platform=desktop`; the job then builds without the `native-terminal` feature.
+   switch call for. For the Linux packages, use `-f platform=desktop`; the job then builds without the `native-terminal` feature. For macOS, use
+   `-f platform=macos`: no macOS package is published, so this builds the release app, uploads nothing and fails when its executable does not
+   carry what the switch calls for.
 3. Release a version. A release is cut by the Changesets version pull request, so merge a user-facing fragment first, for example
    `fix(terminal): the native terminal engine is switched off in this release`. The release workflow reads the variable.
 4. Verify the published APKs before saying the rollback is done: download them with `SHA256SUMS`, check the sums, and for each run
@@ -162,6 +164,9 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
    disabled with that reason.
 5. To go back, delete the variable (`gh variable delete LAZYSH_NATIVE_TERMINAL --repo mihazs/lazysh`) and release another version; the next
    release builds the engine again, and the same check with `google on` confirms it.
+
+A macOS source build takes the same switch from the environment: `LAZYSH_NATIVE_TERMINAL=off bun run --cwd apps/client tauri build` (without
+`--features native-terminal`).
 
 The pull request job `native-android-release-core` builds the Google release APK with the switch on and off and runs the same check, so a change to the
 release build configuration cannot silently break either side. It is a rehearsal of the build, not of a device: no APK runs anywhere in it.

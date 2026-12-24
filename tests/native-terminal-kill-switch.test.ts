@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { document, interpolate } from './support/workflowGraph';
+import { document, evaluate, executedSteps, interpolate } from './support/workflowGraph';
 import { project, spawnText } from './support/gitFixture';
 
 const temporary: string[] = [];
@@ -32,7 +32,7 @@ test('every release build resolves the switch into the environment before its bu
   expect(workflow.on.workflow_dispatch.inputs['native-terminal'].options).toEqual(['default', 'on', 'off']);
   // GitHub validates a dispatched value against the options read as YAML 1.1, where a bare on or off is a boolean and `-f native-terminal=off` is refused (HTTP 422): the quotes are part of the contract.
   expect(await Bun.file(join(project, '.github/workflows/release-artifacts.yml')).text()).toContain('options: [default, "on", "off"]');
-  for (const [job, build] of [['desktop', 'tauri build'], ['android', 'tauri android build'], ['ios', 'tauri ios build']] as const) {
+  for (const [job, build] of [['desktop', 'tauri build'], ['android', 'tauri android build'], ['ios', 'tauri ios build'], ['macos', 'tauri build']] as const) {
     const steps = workflow.jobs[job].steps as any[];
     const resolve = steps.findIndex(step => step.name === 'Resolve the native terminal kill switch');
     expect(resolve, job).toBeGreaterThan(0);
@@ -77,6 +77,33 @@ test.each([
   const result = await check(await apk(library), flavor, killSwitch);
   expect(result.code, result.stdout + result.stderr).toBe(code);
   expect(result.stdout).toContain(`${library.includes(jni) ? 1 : 0} surface host entry points and ${(library.match(/wgpu/g) ?? []).length} wgpu strings`);
+});
+
+const surface = 'The native terminal web view is unavailable';
+test.each([
+  ['on', `${surface}\n${renderer}`, 0], ['on', 'other', 1], ['on', surface, 1], ['off', 'other', 0], ['off', `${surface}\n${renderer}`, 1], ['off', renderer, 1],
+] as const)('the macOS app executable built with the kill switch %s and contents %#: exit %i', async (killSwitch, contents, code) => {
+  const executable = join(await directory(), 'lazysh');
+  await writeFile(executable, contents);
+  const result = await check(executable, 'macos', killSwitch);
+  expect(result.code, result.stdout + result.stderr).toBe(code);
+  expect(result.stdout).toStartWith(`macOS app built with the kill switch ${killSwitch}:`);
+});
+
+test('the macOS rehearsal runs only when asked for and builds what the switch says', async () => {
+  const {jobs} = await document('.github/workflows/release-artifacts.yml');
+  for (const platform of ['', 'all', 'desktop']) expect(evaluate(jobs.macos.if, {inputs: {platform}})).toBe(false);
+  expect(evaluate(jobs.macos.if, {inputs: {platform: 'macos'}})).toBe(true);
+  for (const mode of ['on', 'off']) {
+    const entries = await executedSteps(jobs.macos.steps, {env: {LAZYSH_NATIVE_TERMINAL: mode}});
+    expect(entries.some(({step}) => step.uses === './.github/actions/ghostty-zig')).toBe(mode === 'on');
+    const build = entries.find(({step}) => step.name === 'Build the release app and hold it to the kill switch')!.step.run;
+    const run = await spawnText(project, ['bash', '-e', '-c', `sh() { shift; "$@"; }\nbun() { echo "$@"; }\n${build}`], {...process.env, LAZYSH_NATIVE_TERMINAL: mode});
+    expect(run.code, run.stderr).toBe(0);
+    const [built, checked] = run.stdout.trim().split('\n');
+    expect(built.includes('--features native-terminal')).toBe(mode === 'on');
+    expect(checked.endsWith(`macos ${mode}`)).toBe(true);
+  }
 });
 
 test('the verdict is added to the job summary', async () => {
