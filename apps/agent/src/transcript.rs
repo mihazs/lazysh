@@ -655,6 +655,21 @@ fn normalize_options(
         TranscriptAgent::Droid => return droid::normalize(record, offset),
         TranscriptAgent::Cursor => return cursor::normalize(record, offset),
         TranscriptAgent::GrokAcp => return grok_acp::normalize(record, offset),
+        TranscriptAgent::Pi
+        | TranscriptAgent::Omp
+        | TranscriptAgent::Omo
+        | TranscriptAgent::Senpi
+            if !event_adapters::pi_turn(record) =>
+        {
+            return event_adapters::pi_entry(record, offset)
+        }
+        // Qoder IDE writes Claude Code's record shape, so the same record types are bookkeeping.
+        TranscriptAgent::QoderIde
+            if !matches!(record["type"].as_str(), Some("system" | "session_meta"))
+                && events::fallback_candidate(record) =>
+        {
+            return event_adapters::unknown(record, record["type"].as_str()?, offset)
+        }
         _ => {}
     }
     let (role, mut blocks, id, usage) = match agent {
@@ -662,14 +677,8 @@ fn normalize_options(
         | TranscriptAgent::Omp
         | TranscriptAgent::Omo
         | TranscriptAgent::Senpi => {
-            if record["type"] != "message" {
-                return None;
-            }
             let message = record.get("message")?;
             let role = message["role"].as_str()?;
-            if !matches!(role, "user" | "assistant" | "toolResult") {
-                return None;
-            }
             let mut blocks = content(message.get("content")?);
             if role == "toolResult" {
                 blocks = vec![block(
