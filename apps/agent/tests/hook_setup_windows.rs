@@ -497,15 +497,20 @@ fn rendered_plugins_run_their_quoted_companion_through_the_bun_launcher() {
         fs::write(&plugin, render::owned_file(agent, &companion).unwrap()).unwrap();
         let state = directory.path().join("state é");
         plugin_cases::load(&runtime, script, &plugin, &state, false);
-        let report = json_output::decode(
-            Command::new(&companion)
-                .args(["snapshot", "--limit", "1"])
-                .env("LAZYSH_STATE_DIR", &state)
-                .output()
-                .unwrap(),
-        );
+        let report = snapshot(&companion, &state);
         plugin_cases::assert_working(&report, expected_agent, &expected_session);
     }
+}
+
+/// The newest session the companion reports from the events in `state`.
+fn snapshot(companion: &Path, state: &Path) -> Value {
+    json_output::decode(
+        Command::new(companion)
+            .args(["snapshot", "--limit", "1"])
+            .env("LAZYSH_STATE_DIR", state)
+            .output()
+            .unwrap(),
+    )
 }
 
 fn settings(fixture: &Fixture) -> Value {
@@ -597,13 +602,7 @@ fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launche
         &state,
         &serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"owned-exec","cwd":"C:\\owned\\project"}),
     );
-    let report = json_output::decode(
-        Command::new(&fixture.companion)
-            .args(["snapshot", "--limit", "1"])
-            .env("LAZYSH_STATE_DIR", &state)
-            .output()
-            .unwrap(),
-    );
+    let report = snapshot(&fixture.companion, &state);
     assert_eq!(report["sessions"][0]["sessionId"], "owned-exec");
     assert_eq!(report["sessions"][0]["state"], "working");
 }
@@ -805,6 +804,7 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         ("claude", "managed", "claude.exe"),
         ("codex", "managed", "codex.exe"),
         ("droid", "managed", "droid.exe"),
+        ("cursor", "managed", "cursor-agent.cmd"),
         ("aider", "healthOnly", "aider.exe"),
     ] {
         let row = row(agent);
