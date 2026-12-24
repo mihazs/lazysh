@@ -685,3 +685,13 @@ fn gemini_cli_without_a_tmux_pane_is_read_only_and_never_takes_an_effort() {
         );
     }
 }
+
+#[test]
+fn a_store_written_by_cline_3_0_77_reports_the_model_picked_in_its_settings() {
+    let store = include_str!("fixtures/model-change/cline-3.0.77-providers.json");
+    let listed = quota_host::json(&cline(Some(store)).1);
+    assert_eq!(
+        listed["current"],
+        json!({"model": "stand-in-b", "effort": "none"})
+    );
+}

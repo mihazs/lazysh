@@ -119,7 +119,10 @@ fn selected_in(model: &Value) -> Option<Selected> {
     Some(Selected {
         provider: provider_of(&model["providerID"])?.to_owned(),
         id: ident(&model["id"], MAX_ID)?.to_owned(),
-        variant: ident(&model["variant"], MAX_VARIANT).map(str::to_owned),
+        // The service stores `default` for a session switched without a variant.
+        variant: ident(&model["variant"], MAX_VARIANT)
+            .filter(|variant| *variant != "default")
+            .map(str::to_owned),
     })
 }
 

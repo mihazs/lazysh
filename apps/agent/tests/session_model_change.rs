@@ -1,6 +1,7 @@
 //! The model and effort the Agent view badge shows follow the newest signal of a session, also right after `/model` in the
-//! TUI. The fixtures are real sessions (Claude Code 2.1.326, Codex 0.174.0) with the conversation text, ids, paths and
-//! instructions removed; every prefix of one is what the companion reads at that moment of the session.
+//! TUI. The fixtures are real sessions (Claude Code 2.1.326, Codex 0.174.0, Gemini CLI 0.74.1) with the conversation
+//! text, ids, paths and instructions removed; every prefix of one is what the companion reads at that moment of the
+//! session. The Gemini CLI one ran against a loopback stand-in model.
 use lazysh_agent::transcript::{conversation, TranscriptAgent};
 use serde_json::{json, Value};
 use std::fs;
@@ -48,4 +49,13 @@ fn claude_follows_each_model_and_effort_change_of_the_tui_and_the_next_reply() {
     assert_eq!(claude(16), (json!("Fable 5.2"), json!("high")));
     // The model picker shortcut (Alt+P, to Haiku) writes no record: the next reply is the first one to show it.
     assert_eq!(claude(18), (json!("claude-haiku-5-5"), json!("medium")));
+}
+
+#[test]
+fn gemini_names_the_model_of_the_newest_reply_and_no_effort() {
+    let gemini = |lines| shown(TranscriptAgent::Gemini, "gemini-0.74.1.jsonl", lines);
+    assert_eq!(gemini(7), (json!("gemini-3.5-flash-lite"), Value::Null));
+    // `/model` to gemini-2.5-pro wrote nothing: the next prompt still reads the old name, its reply the new one.
+    assert_eq!(gemini(9), (json!("gemini-3.5-flash-lite"), Value::Null));
+    assert_eq!(gemini(11), (json!("gemini-2.5-pro"), Value::Null));
 }
