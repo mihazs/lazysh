@@ -41,6 +41,8 @@ type Summary = { p50: number; p95: number; n: number };
 export type Arm = {
   adapter: string; engine: string; host: string; gpu: unknown; page: unknown; notes: string;
   stream?: { cols: number; rows: number; fixtures: Partial<Record<string, string>> };
+  /** `powerTrace` of the run (androidPower.ts). */
+  power?: unknown;
 };
 export type EvidenceRecord = {
   schema: 1; kind: 'android-engine-comparison';
