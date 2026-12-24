@@ -88,7 +88,7 @@ On Android the same action also runs against a real tmux server. The case `owned
 
 ## Agents that keep their prompt in the terminal
 
-An agent whose hook cannot express an Allow keeps its prompt in the terminal, and lazysh does not offer a decision for it. Cursor CLI, Droid, Gemini CLI, Amp and Cline have not been checked against an installed CLI yet, so none of them is claimed either way ([#1797](https://github.com/mihazs/lazysh/issues/1797)).
+An agent whose hook cannot express an Allow keeps its prompt in the terminal, and lazysh does not offer a decision for it. Cursor CLI, Droid, Amp and Cline have not been checked against an installed CLI yet, so none of them is claimed either way ([#1797](https://github.com/mihazs/lazysh/issues/1797)).
 
 ### Kimi Code
 
@@ -100,3 +100,15 @@ Kimi Code 2.4.1 has no hook that can carry an Allow, so a Kimi prompt is answere
 Checked with the official 2.4.1 Linux x64 release (SHA-256 `f4a225fb...d738de`), in a network-less sandbox against a synthetic endpoint, in Kimi's manual permission mode ([the qualification harness](reference/kimi-code-qualification/README.md), scenarios `allow_printed` and `pretooluse_exit_2`): hooks on `PermissionRequest` and `PreToolUse` that printed an allow in each spelling the supported agents use (Claude Code's and Codex's nested `hookSpecificOutput.decision.behavior`, Copilot's top-level `behavior`, Kimi's own `permissionDecision`, and `decision: "approve"`) ran, and the prompt still waited: four seconds later no `PermissionResult` and no tool event had arrived, and the tool ran or failed only when the person answered. A `PreToolUse` hook that exited 2 stopped the tool with no prompt and no `PermissionRequest`.
 
 Not covered: release 2.6.2 (the harness does not run on it, see its README), a real provider or account, macOS and Windows. A later Kimi release that reads a decision from these hooks would need this check again before lazysh offered one.
+
+### Gemini CLI
+
+Gemini CLI 0.74.1 has no hook that can carry an Allow, so a Gemini prompt is answered at the terminal. The lifecycle hooks from `lazysh-agent gemini-config` (see [the agent hooks guide](agent-hooks.md#gemini-cli-droid-and-kimi-cli)) report the prompt as a notification with no buttons.
+
+- There is no permission-request event; [the hook events](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/core/src/hooks/types.ts#L43) are tool, agent, model, session, compression and notification events.
+- `BeforeTool` can block the call or force a prompt (`decision: "ask"`), and can rewrite the tool input, but [no allow is read](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/core/src/scheduler/hook-utils.ts#L76): the policy rules still decide whether Gemini asks. It also runs for every tool call, before that decision.
+- The `ToolPermission` notification is sent for the prompt, but [its output is discarded](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/core/src/scheduler/confirmation.ts#L218).
+
+Checked with the published `@google/gemini-cli` 0.74.1 package on Linux, its interactive UI in a private tmux in a network-less sandbox against a stand-in model: `BeforeTool` and `Notification` hooks that printed an allow (`decision`, `behavior`, `permissionDecision` and both `hookSpecificOutput` spellings at once) ran, and the shell command and file-write prompts still waited, with nothing run or written until **Allow once** was chosen at the terminal. A `BeforeTool` hook that exited 2 stopped the command with no prompt. Folder trust was off; a real Google account, macOS and Windows were not covered.
+
+Gemini has one other channel, read from the source and not run: with IDE mode on, a connected IDE companion can accept or reject the diff of [a file edit](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/core/src/tools/write-file.ts#L341). It carries no shell command or other tool, and lazysh does not act as an IDE companion.
