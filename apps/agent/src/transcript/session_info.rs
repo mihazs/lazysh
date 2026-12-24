@@ -291,6 +291,25 @@ impl Session {
         self.set("effort", effort.map(|m| json!(m)));
     }
 
+    /// The mode, approval policy and sandbox a settings change names, a turn before `turn_context` does (Shift+Tab,
+    /// `/permissions`). A record that names none of them keeps what the last turn said.
+    fn codex_permissions(&mut self, settings: &Value) {
+        if let Some(mode) = label(&settings["collaboration_mode"]["mode"]) {
+            self.set("mode", Some(json!(mode)));
+        }
+        let Some(approval) = label(&settings["approval_policy"]) else {
+            return;
+        };
+        self.set("approval", Some(json!(approval)));
+        let sandbox = match label(&settings["active_permission_profile"]["id"]) {
+            Some(":workspace") => Some("workspace-write"),
+            Some(":read-only") => Some("read-only"),
+            Some(":danger-full-access") => Some("danger-full-access"),
+            profile => profile.or_else(|| label(&settings["sandbox_policy"]["type"])),
+        };
+        self.set("sandbox", sandbox.map(|m| json!(m)));
+    }
+
     /// Feed every rollout record in order; later records replace earlier values.
     pub(super) fn codex(&mut self, record: &Value) {
         let payload = &record["payload"];
@@ -306,7 +325,11 @@ impl Session {
                 );
                 self.set("model", label(&payload["model"]).map(|m| json!(m)));
                 let mode = &payload["collaboration_mode"];
-                self.set("mode", label(&mode["mode"]).map(|m| json!(m)));
+                let turn_mode = label(&mode["mode"]).map(|m| json!(m));
+                // A default turn may name no mode (Codex 0.180): only a `default` the settings record named stays.
+                if turn_mode.is_some() || self.0.get("mode") != Some(&json!("default")) {
+                    self.set("mode", turn_mode);
+                }
                 self.set_effort(mode, &payload["effort"]);
                 self.set(
                     "approval",
@@ -324,6 +347,7 @@ impl Session {
                     &settings["collaboration_mode"],
                     &settings["reasoning_effort"],
                 );
+                self.codex_permissions(settings);
             }
             Some("event_msg") if payload["type"] == "thread_goal_updated" => {
                 let goal = &payload["goal"];
@@ -576,7 +600,7 @@ mod tests {
         // A model without reasoning levels, or a value that is no label, leaves nothing shown rather than the last one.
         session.codex(&applied(json!("x\u{1b}[31m"), Value::Null));
         assert!(session.0.get("model").is_none() && session.0.get("effort").is_none());
-        // The mode comes from the `turn_context` alone.
+        // A settings record that names no mode keeps the turn's.
         assert_eq!(session.0["mode"], "default");
     }
 }

@@ -133,6 +133,30 @@ fn copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_
 }
 
 #[test]
+fn copilot_header_facts_come_from_the_pane_agent_and_never_from_a_sub_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    records(
+        &path,
+        &[
+            json!({"type":"user.message","data":{"content":"go","agentMode":"interactive"}}),
+            json!({"type":"assistant.message","data":{"content":"done","model":"gpt-6"}}),
+            // The published schema names the permission mode `mode`; 1.0.129 writes `allowAllPermissionMode`.
+            json!({"type":"session.permissions_changed","data":{"previousMode":"manual","mode":"assisted"}}),
+            json!({"type":"assistant.turn_start","agentId":"child","data":{"agentMode":"autopilot"}}),
+            json!({"type":"assistant.message","data":{"content":"child","model":"other","parentToolCallId":"task1"}}),
+            json!({"type":"session.mode_changed","ephemeral":true,"data":{"newMode":"plan"}}),
+            json!({"type":"user.message","data":{"content":"!ls","agentMode":"shell"}}),
+        ],
+    );
+    let page = read_page(&path, TranscriptAgent::Copilot, 0, 50).unwrap();
+    assert_eq!(
+        serde_json::to_value(page).unwrap()["session"],
+        json!({"mode":"interactive","model":"gpt-6","approval":"assisted"})
+    );
+}
+
+#[test]
 fn qoder_ide_documented_message_and_tool_shapes_preserve_identity() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("qoder.jsonl");
