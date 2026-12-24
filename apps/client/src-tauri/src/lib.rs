@@ -522,6 +522,8 @@ pub fn run() {
                 companion_settings::update_host_browser_settings,
                 companion_notifications::get_notification_policy,
                 companion_notifications::update_notification_policy,
+                companion_notifications::get_account_quota_policy,
+                companion_notifications::update_account_quota_policy,
                 companion_settings::get_host_features,
                 companion_settings::update_host_features,
                 companion_settings::host_browser_clear_data,

@@ -229,6 +229,8 @@
     "allow-update-host-browser-settings",
     "allow-get-notification-policy",
     "allow-update-notification-policy",
+    "allow-get-account-quota-policy",
+    "allow-update-account-quota-policy",
     "allow-get-host-features",
     "allow-update-host-features",
     "allow-host-browser-clear-data",

@@ -59,4 +59,5 @@ export const idleHostSettings={
   get_companion_settings:{schemaVersion:1,revision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true},
   get_host_browser_settings:{schemaVersion:1,revision:0,hostBrowserEnabled:false},
   get_notification_policy:{schemaVersion:1,revision:0,nestedAgentSuppressionEnabled:false,suppressWhileDesktopUnlocked:false},
+  get_account_quota_policy:{schemaVersion:1,revision:0,accountQuotaEnabled:true,collectorEnabled:true,collectorIntervalMinutes:30},
 };
