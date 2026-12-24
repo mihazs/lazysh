@@ -2847,7 +2847,7 @@ jobs:
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$events" -- --list --ignored --exact | grep -Fx -- "$events: test"
           LAZYSH_TEST_AGENT_BIN="$GITHUB_WORKSPACE/target/debug/lazysh-agent" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$events" -- --ignored --exact
           # A renamed case must not turn the local attach cases into a zero-test pass.
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::attach_tests::runtime::real_ | grep -c ': test$' | grep -Fx 6
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::attach_tests::runtime::real_ | grep -c ': test$' | grep -Fx 7
           # A renamed case must not turn the local launcher cases into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::launch_tests::real_ | grep -c ': test$' | grep -Fx 3
           # A renamed case must not turn the local-session cases into a zero-test pass.

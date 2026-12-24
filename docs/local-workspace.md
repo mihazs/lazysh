@@ -176,7 +176,7 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Choose the shell or WSL distribution | login shell only | yes | yes | #1135 |
 | Files view and file reads | yes | yes (`C:\…`; WSL files via `\\wsl.localhost\<distro>\…`) | yes | #1130 |
 | Repository and diff review | yes (git) | yes (`git.exe`) | yes (git in the distro) | #1130 |
-| tmux discovery, attach, Jump To, navigation, create | yes | n/a: no native tmux; offered through a WSL target | yes (WSL target: discovery, attach and create inside the distribution; no Jump To yet, #1746) | #1131 |
+| tmux discovery, attach, Jump To, navigation, create | yes | n/a: no native tmux; offered through a WSL target | yes (WSL target: all of them run inside the distribution; see [local terminal](local-terminal.md#files-and-diff-inside-a-wsl-target)) | #1131 |
 | Herdr tree, navigation, workspaces, guarded input | yes | yes, Herdr ≥ 0.8.2 native (named pipe); the companion's `herdr-focus-pane` focuses a pane through that pipe | yes | #1131 |
 | Zellij discovery, attach, actions | yes | yes, Zellij ≥ 0.44 native | yes | #1131 |
 | Companion: Agents board, approvals, settings, transcripts, Chat, usage reports | yes | yes (`windows-agent-x64`); managed hook writes depend on [#490](https://github.com/mihazs/lazysh/issues/490), until then Herdr agent detection supplies state | yes (Linux companion) | #1132 |
@@ -214,7 +214,8 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
   own `~/.local/share/lazysh/companion`, then the app asks for the version again and reads the
   target's capabilities, so the Agents board appears. There is no update check and no upload through
   this device for a distribution. The host tests run the script against a fake `wsl.exe`; a real
-  distribution is unverified until a Windows machine with WSL runs it.
+  distribution ran it once, on a hosted Windows runner
+  ([evidence](local-terminal.md#files-and-diff-inside-a-wsl-target)).
 - **Restore.** A local intent saves `{ local: true, target, attached? }`, so restore
   reattaches the same local multiplexer session. The working directory is still not
   saved; the multiplexer session keeps its own.
