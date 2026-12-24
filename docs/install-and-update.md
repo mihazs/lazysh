@@ -166,6 +166,11 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
 The pull request job `native-android-release-core` builds the Google release APK with the switch on and off and runs the same check, so a change to the
 release build configuration cannot silently break either side. It is a rehearsal of the build, not of a device: no APK runs anywhere in it.
 
+The release job also holds the Linux binary it packages to the switch, and fails when it carries the wgpu renderer with the switch off or lacks it
+with the switch on. A deb and an AppImage built from main with the switch off (the release job's build command, run in an Ubuntu 24.04 container, not
+downloaded from a release; commit 40e9628b0, 2026-12-24) showed Native disabled with "the native engine is disabled in this build" and ran a local
+shell in xterm.js under Xvfb ([#2411](https://github.com/mihazs/lazysh/issues/2411)).
+
 ## Linux
 
 Use the Debian package with your package manager, or make the downloaded
