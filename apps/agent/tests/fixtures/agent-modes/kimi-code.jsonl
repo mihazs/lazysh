@@ -1,0 +1,17 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1798076254680,"min_protocol_version":"1.5"}
+{"type":"profile.bind","agentId":"main","modelAlias":"mock/mock-model","profileName":"agent","thinkingEffort":"off","time":1798076254738}
+{"type":"permission.set_mode","agentId":"main","mode":"manual","time":1798076254755}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"say done one"}],"toolCalls":[],"id":"8c323bad-0ff1-48b8-8ae1-77f2904bba55","origin":{"kind":"user"}},"time":1798076254785}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"6f756b5f-cb46-44ce-b430-dba232c31de1","turnId":"0","step":1,"stepUuid":"c006ec09-869c-4a6f-9597-56888ceba87c","block":0,"part":{"type":"text","text":"Done."},"startedAt":1798076254851,"durationMs":0},"time":1798076254867}
+{"type":"plan_mode.enter","agentId":"main","id":"power-girl-damage-firestorm","time":1798076260633}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"say done two"}],"toolCalls":[],"id":"c98d22a3-f9b3-4ae7-8624-e982e0b80b4a","origin":{"kind":"user"}},"time":1798076266643}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"d706be9a-7576-45f8-9f6a-09c4e05edb2f","turnId":"1","step":1,"stepUuid":"886794cb-d1e3-45d9-8a34-9d7bb4fd8a13","block":0,"part":{"type":"text","text":"Done."},"startedAt":1798076266659,"durationMs":0},"time":1798076266662}
+{"type":"plan_mode.cancel","agentId":"main","time":1798076272670}
+{"type":"permission.set_mode","agentId":"main","mode":"yolo","time":1798076281678}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"done three"}],"toolCalls":[],"id":"6722d9ac-4f21-416a-8e4e-76fa6535bb8d","origin":{"kind":"user"}},"time":1798076284684}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"792366b1-1fe5-4a3f-9f33-1ae89810ec80","turnId":"2","step":1,"stepUuid":"d358d1b2-b4b0-44b1-a5b9-534c3f2e1ea9","block":0,"part":{"type":"text","text":"Done."},"startedAt":1798076284703,"durationMs":0},"time":1798076284704}
+{"type":"permission.set_mode","agentId":"main","mode":"auto","time":1798076296699}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"done four"}],"toolCalls":[],"id":"c740b2fe-517a-420f-8aaf-5c5420d4d48c","origin":{"kind":"user"}},"time":1798076299703}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"823278ae-6a61-4a61-ae43-6d7de1e59f18","turnId":"3","step":1,"stepUuid":"6882382c-bbba-4cce-8d86-a09a0f64e4d3","block":0,"part":{"type":"text","text":"Done."},"startedAt":1798076299718,"durationMs":0},"time":1798076299720}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"/permissions"}],"toolCalls":[],"id":"c1cb15f9-a3a4-4688-8983-f8d203c322a3","origin":{"kind":"user"}},"time":1798076308715}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"52e73df2-dcea-4809-b08c-c5957f1e79ec","turnId":"4","step":1,"stepUuid":"6ab22597-bc74-44e8-bec0-42a1c0e71b62","block":0,"part":{"type":"text","text":"Done."},"startedAt":1798076308731,"durationMs":0},"time":1798076308733}

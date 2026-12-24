@@ -139,6 +139,44 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
     None
 }
 
+/// Session facts Copilot CLI's event log records (1.0.129): the agent mode (`interactive`, `plan`, `autopilot`) from
+/// `session.mode_changed` and each prompt and turn, the permission mode (`manual`, `assisted`, `allow-all`) from
+/// `session.permissions_changed`, and the model of the newest reply. Sub-agent events report nothing about the pane.
+pub(super) fn copilot_session(record: &Value, session: &mut serde_json::Map<String, Value>) {
+    let data = &record["data"];
+    if record["ephemeral"] == true
+        || !record["agentId"].is_null()
+        || data["parentToolCallId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    {
+        return;
+    }
+    let mut set = |name: &str, value: &Value| {
+        if let Some(value) = super::session_info::label(value) {
+            session.insert(name.to_owned(), json!(value));
+        }
+    };
+    let mode = |value: &Value| {
+        matches!(value.as_str(), Some("interactive" | "plan" | "autopilot"))
+            .then(|| value.clone())
+            .unwrap_or_default()
+    };
+    match record["type"].as_str() {
+        // The model that answered, as for the other agents.
+        Some("assistant.message") => set("model", &data["model"]),
+        Some("session.mode_changed") => set("mode", &data["newMode"]),
+        Some("user.message" | "assistant.turn_start") => set("mode", &mode(&data["agentMode"])),
+        // 1.0.129 writes `allowAllPermissionMode`; its published schema names the field `mode`.
+        Some("session.permissions_changed") => match data["allowAllPermissionMode"].as_str() {
+            Some("on") => set("approval", &json!("allow-all")),
+            Some("off") => set("approval", &json!("manual")),
+            _ => set("approval", &data["mode"]),
+        },
+        _ => {}
+    }
+}
+
 /// Session facts the main agent's durable journal records set: the permission mode (`manual`, `auto`, `yolo`)
 /// from `permission.set_mode`, and the model alias and thinking effort from `profile.bind`.
 pub(super) fn kimi_wire_session(record: &Value, session: &mut serde_json::Map<String, Value>) {

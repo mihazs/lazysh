@@ -1,0 +1,8 @@
+{"type":"user","seq":4,"data":{"time":{"created":1798076102568},"text":"say done one","files":[],"agents":[]}}
+{"type":"assistant","seq":7,"data":{"time":{"created":1798076102610,"firstToken":1798076102633,"streamed":1798076102640,"completed":1798076102642},"agent":"build","model":{"id":"mock-model","providerID":"mock","variant":"default"},"content":[{"type":"text","text":"Done."}],"finish":"stop"}}
+{"type":"agent-switched","seq":15,"data":{"time":{"created":1798076114476},"agent":"plan","previous":"build"}}
+{"type":"user","seq":19,"data":{"time":{"created":1798076114495},"text":"say done two","files":[],"agents":[]}}
+{"type":"assistant","seq":20,"data":{"time":{"created":1798076114505,"firstToken":1798076114510,"streamed":1798076114514,"completed":1798076114514},"agent":"plan","model":{"id":"mock-model","providerID":"mock","variant":"default"},"content":[{"type":"text","text":"Done."}],"finish":"stop"}}
+{"type":"agent-switched","seq":28,"data":{"time":{"created":1798076126487},"agent":"build","previous":"plan"}}
+{"type":"user","seq":32,"data":{"time":{"created":1798076126507},"text":"say done three","files":[],"agents":[]}}
+{"type":"assistant","seq":33,"data":{"time":{"created":1798076126514,"firstToken":1798076126519,"streamed":1798076126523,"completed":1798076126523},"agent":"build","model":{"id":"mock-model","providerID":"mock","variant":"default"},"content":[{"type":"text","text":"Done."}],"finish":"stop"}}
