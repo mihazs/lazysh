@@ -416,6 +416,42 @@ describe('the composer on a native session',()=>{
   });
 });
 
+it('shows and hides the Android keyboard from the toolbar key of a native session',async()=>{
+  const userAgent=vi.spyOn(navigator,'userAgent','get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
+  vi.stubGlobal('isTauri',true);
+  vi.stubGlobal('matchMedia',(query:string)=>({matches:query==='(pointer: coarse)',addEventListener(){},removeEventListener(){}}));
+  let visible=false;
+  // The surface takes the keyboard up with its focus, as the Android view does; the app asks for it to go.
+  mocks.invoke.mockImplementation(async(command,args)=>{
+    if(command==='native_terminal_surface_focus')visible=args.focused&&args.keyboard;
+    if(command!=='soft_keyboard')return {};
+    if(args.action==='hide')visible=false;
+    return args.action==='status'?visible:null;
+  });
+  savePreferences({...defaults,toolbar:['keyboard']});
+  const adapter=await openNativeTerminalAdapter(createHeadlessCore({rows:4,columns:20}));
+  try {
+    const view=render(<TerminalPane session={{id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession} active reportError={vi.fn()} />);
+    const key=screen.getByRole('button',{name:'Toggle keyboard'});
+    const press=()=>act(async()=>{fireEvent.click(key);});
+    // Android resizes the web view as its keyboard moves, which is when the pane reads its state again.
+    const settle=()=>act(async()=>{window.dispatchEvent(new Event('resize'));});
+    await act(async()=>{adapter.blur();});
+    await settle();
+    expect(key.getAttribute('aria-pressed')).toBe('false');
+    await press(); await settle();
+    expect(visible).toBe(true);
+    expect(key.getAttribute('aria-pressed')).toBe('true');
+    await press(); await settle();
+    expect(visible).toBe(false);
+    expect(key.getAttribute('aria-pressed')).toBe('false');
+    view.unmount();
+  } finally {
+    userAgent.mockRestore();
+    await adapter.dispose();
+  }
+});
+
 describe('a native session whose surface the shell cannot place',()=>{
   /** A pane on a native session over the stand-in core, in a container that has a box, with a shell that refuses every surface command. */
   async function refusedSurface() {
@@ -1813,6 +1849,22 @@ describe("terminal interactions", () => {
       {kind:'scroll_history',destination,x:10,y:5,lines:-1},
     ]);
     expect(wheels).toHaveLength(0);expect(mocks.write).not.toHaveBeenCalled();
+  });
+  it('sends a Herdr history swipe over a native pane to the owned display, with no mouse report or terminal input',async()=>{
+    const core=createHeadlessCore({rows:24,columns:80}),adapter=await openNativeTerminalAdapter(core);
+    // Herdr draws on the alternate screen and tracks the mouse, so a wheel would reach it as a report.
+    await adapter.write!(new TextEncoder().encode('\x1b[?1049h\x1b[?1000h'));
+    mocks.invoke.mockImplementation(async(_command,args)=>args?.action?.kind==='observe'?observedHerdr():args?.action?{kind:'scrolled'}:{});
+    render(<TerminalPane session={{id:'ssh',name:'Host',connected:true,attached:{kind:'herdr',name:'owned'},adapter} as unknown as LiveSession} active reportError={vi.fn()}/>);
+    const canvas=screen.getByLabelText('Terminal for Host');
+    canvas.getBoundingClientRect=()=>({left:0,top:0,width:800,height:480} as DOMRect);
+    const touch=(type:string,y:number)=>canvas.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[{identifier:1,clientX:100,clientY:y}] as Touch[]}));
+    await act(async()=>{touch('touchstart',100);touch('touchmove',60);touch('touchend',60);});
+    expect(mocks.invoke.mock.calls.flatMap(([,args])=>args?.action?[args.action]:[])).toEqual([
+      {kind:'observe'}, {kind:'scroll_history',destination:herdrDestination,x:10,y:5,lines:2},
+    ]);
+    expect(core.mice).toEqual([]);expect(core.inputs).toEqual([]);expect(mocks.write).not.toHaveBeenCalled();
+    await adapter.dispose();
   });
   it('coalesces queued Herdr scroll rows without changing their distance',async()=>{
     terminal.modes.mouseTrackingMode='vt200';
