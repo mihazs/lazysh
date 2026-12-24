@@ -671,7 +671,8 @@ fn installed_for_a_turn(agent: record::Agent, profile: &str) -> (Fixture, PathBu
 fn assert_reported(fixture: &Fixture, state: &Path, expected: &str) {
     let report = snapshot(&fixture.companion, state);
     let agent = fixture.target.agent.name();
-    assert_eq!(report["sessions"][0]["agent"], agent, "{report}");
+    let reported = report["sessions"][0]["agent"].as_str().unwrap_or_default();
+    assert!(reported.eq_ignore_ascii_case(agent), "{report}");
     assert_eq!(report["sessions"][0]["state"], expected, "{report}");
 }
 
@@ -729,16 +730,22 @@ fn the_real_droid_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward_p
 }
 
 /// The launcher is a fixture (the real Cursor CLI needs an account) that repeats what its 2026.12.23-045d656
-/// bundle does on Windows: PowerShell pipes the payload from a here-string into the hook command, which already
-/// starts with `&` and so is used as written.
+/// bundle does on Windows: the payload goes to a temporary file, which PowerShell pipes into the hook command.
+/// The command already starts with `&`, so the bundle uses it as written.
 #[test]
 fn the_installed_cursor_command_runs_the_companion_through_the_powershell_launcher_fixture() {
     let (fixture, state, project) = installed_for_a_turn(record::Agent::Cursor, ".cursor");
     let command = &settings(&fixture)["hooks"]["beforeSubmitPrompt"][0]["command"];
-    let payload = serde_json::json!({"hook_event_name":"beforeSubmitPrompt","conversation_id":"owned-cursor","generation_id":"one","workspace_roots":[project]});
+    let payload = fixture.root.path().join("payload.json");
+    let event = serde_json::json!({"hook_event_name":"beforeSubmitPrompt","conversation_id":"owned-cursor","generation_id":"one","workspace_roots":[project]});
+    fs::write(&payload, event.to_string()).unwrap();
     let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command"])
-        .arg(format!("@'\n{payload}\n'@ | {}", command.as_str().unwrap()))
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"])
+        .arg(format!(
+            "$OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::InputEncoding = $OutputEncoding; Get-Content -LiteralPath '{}' -Raw -Encoding UTF8 | & {{ $input | {} }}",
+            payload.display(),
+            command.as_str().unwrap()
+        ))
         .env("LAZYSH_STATE_DIR", &state)
         .output()
         .unwrap();

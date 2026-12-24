@@ -143,7 +143,7 @@ one starts:
 |---|---|---|---|---|
 | Codex | PowerShell `-NoProfile -Command` (`pwsh`, else Windows PowerShell; `cmd` only when neither exists, where this command does not run) | `& '<path>' ingest --agent codex` | `powershell` | Codex 0.180.0 source and the real CLI |
 | Droid | `cmd.exe /d /s /c` | `"<path>" ingest --agent droid` | `cmd` | the real Droid 1.41.0 CLI |
-| Cursor CLI | PowerShell, the payload piped from a here-string | `& '<path>' ingest --agent cursor` | `powershell` | the shipped 2026.12.23-045d656 bundle and a fixture launcher |
+| Cursor CLI | PowerShell, the payload piped from a temporary file | `& '<path>' ingest --agent cursor` | `powershell` | the shipped 2026.12.23-045d656 bundle and a fixture launcher |
 
 A PowerShell single-quoted string expands nothing; each quote character in the path is doubled.
 `cmd` expands `%NAME%` even inside double quotes and Droid names its project directory
