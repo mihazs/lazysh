@@ -135,7 +135,7 @@ tasks:
     options: *local
   test-android-ntfy:
     type: test
-    script: &ntfyScript cargo test -p lazysh-notifications --locked --lib --no-run && LAZYSH_ANDROID_NTFY=1 bun test ../../tests/android-ntfy.test.ts
+    script: &ntfyScript cargo build --locked -p lazysh-agent && cargo test -p lazysh-notifications --locked --lib --no-run && LAZYSH_ANDROID_NTFY=1 bun test ../../tests/android-ntfy.test.ts
     deps: [~:build-android-fdroid-emulator]
     options: *local
   # The Google job builds its own APK first. The FOSS dependency above would replace it at the same output path.
