@@ -132,6 +132,15 @@ the Google build of the Android app."
   the 4 vCPU runners are untimed). It runs on an x86_64 emulator only; the
   Android parity cell stays `implemented` until the job is green on `main`
   (#1815).
+- **arm64 execution.** The `android-arm64-parakeet` workflow cross-compiles the
+  runtime's ignored inference test with the same ONNX Runtime and sherpa-onnx pins
+  as the app and runs it on an `ubuntu-24.04-arm` runner, in the userland of a
+  pinned Android 13 image (bionic; nothing is booted). It requires a word error
+  rate of at most 0.10 on the LibriSpeech sample and ten identical transcriptions,
+  and writes load and inference times and process memory to the run summary. It
+  runs when the runtime changes. A local run of the same binary under
+  `qemu-aarch64` on 2026-12-23 had a word error rate of 0; emulated timings and
+  memory are not meaningful. It covers neither the app, its WebView path nor a phone.
 - **Not measured.** Peak and retained memory, latency, thermals and battery on a
   phone-class device, and the cost on a low-memory phone, where Android may end
   the app while the model is loaded. The emulator shares a 24-thread desktop CPU,
