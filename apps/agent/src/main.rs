@@ -310,6 +310,9 @@ enum Command {
         after: i64,
         #[arg(long)]
         journal_id: Option<String>,
+        /// Also report failed turns and host events, which an app older than them refuses.
+        #[arg(long)]
+        all_reasons: bool,
     },
     /// Print a configuration fragment; never changes agent settings.
     ClaudeConfig {
@@ -1423,17 +1426,17 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             limit,
             after,
             journal_id,
+            all_reasons,
         } => {
             let mut store = Store::open(&lazysh_agent::state_directory()?)?;
-            Some(
-                serde_json::to_value(store.event_journal(
-                    limit,
-                    after,
-                    journal_id.as_deref(),
-                    chrono::Utc::now(),
-                )?)
-                .map_err(|_| Error::InvalidEvent)?,
-            )
+            let page =
+                store.event_journal(limit, after, journal_id.as_deref(), chrono::Utc::now())?;
+            let page = if all_reasons {
+                page
+            } else {
+                page.for_older_apps()
+            };
+            Some(serde_json::to_value(page).map_err(|_| Error::InvalidEvent)?)
         }
         Command::Snapshot { limit } => {
             let directory = lazysh_agent::state_directory()?;

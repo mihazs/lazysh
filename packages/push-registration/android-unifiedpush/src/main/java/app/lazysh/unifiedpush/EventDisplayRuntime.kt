@@ -57,6 +57,13 @@ internal const val REMOTE_RECEIPT_EXTRA="app.lazysh.push.RECEIPT"
 const val REMOTE_OPEN_ACTION="app.lazysh.push.OPEN"
 private const val REMOTE_TAP_ACTIVITY="app.lazysh.push.TAP_ACTIVITY"
 
+/** Generic on purpose: no alias, project or prompt reaches the notification shade. */
+internal fun remoteNotificationText(kind:String)=when(kind) {
+    "host_restarted"->"A host restarted. Open lazysh to reconnect."
+    "multiplexer_failed"->"A terminal multiplexer stopped unexpectedly. Open lazysh to inspect your sessions."
+    else->"A remote agent event is available. Open lazysh to inspect your sessions."
+}
+
 internal class AndroidDisplayNotifications(context:Context):DisplayNotifications {
     private val app=context.applicationContext
     private val manager=app.getSystemService(NotificationManager::class.java)
@@ -86,7 +93,7 @@ internal class AndroidDisplayNotifications(context:Context):DisplayNotifications
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val generic=NotificationCompat.Builder(app,REMOTE_NOTIFICATION_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("lazysh")
-            .setContentText("A remote agent event is available. Open lazysh to inspect your sessions.")
+            .setContentText(remoteNotificationText(kind))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setLocalOnly(true).setAutoCancel(true)
             .setContentIntent(pending).build()
         manager.notify(REMOTE_NOTIFICATION_TAG,REMOTE_NOTIFICATION_ID,generic)

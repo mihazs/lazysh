@@ -32,7 +32,7 @@ private fun validateDisplayState(state:DisplayState) {
     for (receipt in state.receipts) {
         require(canonicalUuid(receipt.receiptId) && receipt.expiresAt>0 && receipt.expiresAt<=state.highWater+300)
         receipt.target?.let { require(canonicalUuid(it.eventId) && canonicalUuid(it.accountId) &&
-            canonicalUuid(it.sourceId) && it.kind in setOf("needs_attention","done")) }
+            canonicalUuid(it.sourceId) && it.kind in TARGET_KINDS) }
     }
 }
 internal fun encodeDisplayState(state:DisplayState):JSONObject {

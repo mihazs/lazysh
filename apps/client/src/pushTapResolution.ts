@@ -1,7 +1,9 @@
 import {parseReports} from './agentReports';
 import {attachedPaneServer,herdrPaneOf,validPaneIdentity,zellijPane} from './agentPaneIdentity';
 
-export type PushTap = {eventId:string;accountId:string;sourceId:string;kind:'needs_attention'|'done'};
+const hostKinds = ['host_restarted','multiplexer_failed'] as const;
+const tapKinds = ['needs_attention','done',...hostKinds] as const;
+export type PushTap = {eventId:string;accountId:string;sourceId:string;kind:typeof tapKinds[number]};
 export type PushTapSession = {id:string;hostId:string;connected:boolean;attached?:{kind:string;name?:string;tmuxServer?:string}};
 export type PushTapOpen = {sessionId:string;paneId:string|null;paneServer:string|null;waiting:boolean;openTerminal:true;fallback?:true};
 type Owner = {agent:string;sessionId:string;paneId:string|null;paneServer:string|null};
@@ -14,7 +16,7 @@ export function parsePushTap(value:unknown):PushTap|undefined {
   if(!value || typeof value!=='object')return;
   const row=value as Record<string,unknown>;
   if(Object.keys(row).sort().join(',')!=='accountId,eventId,kind,sourceId' || typeof row.eventId!=='string' || !uuid.test(row.eventId) || typeof row.accountId!=='string' || !uuid.test(row.accountId)
-    || typeof row.sourceId!=='string' || !uuid.test(row.sourceId) || !['needs_attention','done'].includes(String(row.kind)))return;
+    || typeof row.sourceId!=='string' || !uuid.test(row.sourceId) || !(tapKinds as readonly unknown[]).includes(row.kind))return;
   return {eventId:row.eventId,accountId:row.accountId,sourceId:row.sourceId,kind:row.kind as PushTap['kind']};
 }
 function owner(value:unknown):Owner|undefined {
@@ -54,7 +56,8 @@ export async function resolvePushTap(tap:PushTap,sessions:readonly PushTapSessio
   const record=owner(found[0].value);
   if(!record)return;
   const group=found[0].group;
-  const fallback=():PushTapOpen|undefined=>group.length===1 ? {sessionId:group[0].id,paneId:null,paneServer:null,waiting:false,openTerminal:true,fallback:true} : undefined;
+  // A host event names no pane, so any of that host's open connections will do.
+  const fallback=():PushTapOpen|undefined=>group.length===1 || (hostKinds as readonly string[]).includes(tap.kind) ? {sessionId:group[0].id,paneId:null,paneServer:null,waiting:false,openTerminal:true,fallback:true} : undefined;
   const candidates=group.filter(session=>matchesPane(session,record));
   if(candidates.length!==1)return fallback();
   const session=candidates[0];

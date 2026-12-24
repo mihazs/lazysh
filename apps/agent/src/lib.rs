@@ -1104,6 +1104,10 @@ fn write_event(
             && prior
                 .as_ref()
                 .is_some_and(|(_, summary)| summary != "Turn interrupted"))
+        || (event_journal::failed(event.state.as_str(), &event.summary)
+            && prior
+                .as_ref()
+                .is_some_and(|(state, summary)| !event_journal::failed(state, summary)))
         || (event.state == SessionState::NeedsAttention
             && previous_waiting.is_some_and(|previous| previous != Waiting::Unknown)
             && waiting.is_some_and(|current| current != Waiting::Unknown)

@@ -4194,24 +4194,30 @@ fn multiplexer_failure_command(event_id: &str) -> Result<String> {
 
 /// Reports a lost tmux server through the SSH connection that outlives it. The companion deduplicates by
 /// `event_id`, so a retry after an unanswered attempt cannot notify twice; it does nothing while relay delivery is off.
-fn report_multiplexer_failure(
-    parent: &Arc<Session>,
+pub(crate) fn report_multiplexer_failure(
+    handle: Arc<SshHandle>,
     lease: AccessLease,
 ) -> crate::tmux_jump::ServerLossReport {
-    let parent = Arc::downgrade(parent);
+    // A command-only view of the connection: the report must not depend on the tab that opened the display.
+    let (input, _) = mpsc::channel(1);
+    let (cancel, _) = watch::channel(false);
+    let commands = Arc::new(Session::new(
+        handle,
+        input,
+        cancel,
+        lease.clone(),
+        check_size,
+    ));
     Box::new(move |event_id| {
         Box::pin(async move {
             for attempt in 0..3 {
                 if attempt > 0 {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
-                let Some(parent) = parent.upgrade() else {
-                    return;
-                };
                 let Ok(command) = multiplexer_failure_command(&event_id) else {
                     return;
                 };
-                if crate::host::Host::Remote(parent)
+                if crate::host::Host::Remote(commands.clone())
                     .companion(&lease, command)
                     .await
                     .is_ok()
@@ -4615,7 +4621,7 @@ async fn attach_family_inner(
     let control_events = control.as_ref().map(|_| events.clone());
     // Only tmux's own `%exit` wording is understood; rmux speaks its own protocol.
     let report = (binary == crate::tmux_server::Binary::Tmux)
-        .then(|| report_multiplexer_failure(&parent, creation.clone()));
+        .then(|| report_multiplexer_failure(parent.handle.clone(), creation.clone()));
     let connected = spawn_terminal(
         state,
         creation,
@@ -7030,7 +7036,7 @@ mod tests {
         let id = "f4583e32-ccf0-46cb-9015-1bf5f5eb900d".to_owned();
         timeout(
             Duration::from_secs(10),
-            report_multiplexer_failure(&fixture.session, lease)(id.clone()),
+            report_multiplexer_failure(fixture.session.handle.clone(), lease)(id.clone()),
         )
         .await
         .expect("the report finishes");

@@ -2056,7 +2056,7 @@ printf '%s' '{"schemaVersion":1,"observedAt":"2026-11-14T12:05:00Z","policyRevis
                     r#"#!/bin/sh
 printf '%s\n' "$*" >> "$HOME/arguments"
 case "$*" in
-  "event-journal --limit 50") printf '%s' '{{"schemaVersion":1,"journalId":"{JOURNAL}","events":[{{"cursor":"1","id":"0a3c6b3e-2f6e-4b7e-9c1a-6a1b6f1d9e11","agent":"Codex","sessionId":"s","project":"/work","paneId":"%1","paneServer":"tmux:x","reason":"question","occurredAt":"2026-12-07T10:00:00.000000Z"}}],"nextAfter":"1","hasMore":false,"prunedThrough":"0","gap":false}}' ;;
+  "event-journal --limit 50 --all-reasons") printf '%s' '{{"schemaVersion":1,"journalId":"{JOURNAL}","events":[{{"cursor":"1","id":"0a3c6b3e-2f6e-4b7e-9c1a-6a1b6f1d9e11","agent":"Codex","sessionId":"s","project":"/work","paneId":"%1","paneServer":"tmux:x","reason":"question","occurredAt":"2026-12-07T10:00:00.000000Z"}}],"nextAfter":"1","hasMore":false,"prunedThrough":"0","gap":false}}' ;;
   *) echo 'lazysh-agent: InvalidArgument: operation failed' >&2; exit 1 ;;
 esac
 "#
@@ -2085,8 +2085,23 @@ esac
             assert_eq!(stale, serde_json::json!({"reset": true}));
             assert_eq!(
                 fs::read_to_string(temp.path().join("arguments")).unwrap(),
-                format!("event-journal --limit 50\nevent-journal --limit 50 --after 1 --journal-id {JOURNAL}\n")
+                format!("event-journal --limit 50 --all-reasons\nevent-journal --limit 50 --after 1 --journal-id {JOURNAL} --all-reasons\n")
             );
+            // A companion with the journal but not the newer reasons is asked again without the flag.
+            managed_agent(
+                &app,
+                temp.path(),
+                &format!(
+                    r#"#!/bin/sh
+case "$*" in
+  *--all-reasons) echo "error: unexpected argument '--all-reasons' found" >&2; exit 2 ;;
+  *) printf '%s' '{{"schemaVersion":1,"journalId":"{JOURNAL}","events":[],"nextAfter":"7","hasMore":false,"prunedThrough":"0","gap":false}}' ;;
+esac
+"#
+                ),
+            );
+            let without = serde_json::to_value(read(None, None).await).unwrap();
+            assert_eq!(without["nextAfter"], "7");
             // A companion that predates the command: clap exits 2, which answers the marker, not an error.
             managed_agent(
                 &app,

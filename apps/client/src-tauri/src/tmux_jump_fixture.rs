@@ -1872,8 +1872,7 @@ async fn missing_mosh_executable_is_safe_for_auto_before_any_target_creation() {
     let f = Fixture::with_mosh_mode(None, true).await;
     let (app, state) = herdr_native_app(&f);
     let (_authority, lease) = unlocked_authority();
-    let (source, _) = herdr_echo_source(&f, &state, &lease).await;
-    let parent = state.session(&source.session_id).await.unwrap();
+    let (source, parent) = echo_source_and_session(&f, &state, &lease).await;
     let options = serde_json::from_value(
         serde_json::json!({"serverPath":"/lazysh-owned-no-such-mosh-executable"}),
     )
@@ -6019,15 +6018,18 @@ async fn real_ssh_discovery_reports_multiplexer_versions_and_support() {
     }
 }
 
-#[tokio::test]
-#[ignore = "requires owned local OpenSSH sshd and tmux 3.4+; unexpected server exit report acceptance"]
-async fn real_tmux_jump_reports_only_a_killed_server_over_the_surviving_ssh_connection() {
-    timeout(Duration::from_secs(30), server_loss_probe())
-        .await
-        .expect("bounded server loss fixture");
+async fn echo_source_and_session(
+    f: &Fixture,
+    state: &AppState,
+    lease: &AccessLease,
+) -> (Connected, std::sync::Arc<Session>) {
+    let (source, _) = herdr_echo_source(f, state, lease).await;
+    let session = state.session(&source.session_id).await.unwrap();
+    (source, session)
 }
-async fn server_loss_probe() {
-    // A stand-in companion on the owned sshd's remote PATH records the arguments it is called with.
+
+/// A stand-in companion on the owned sshd's remote PATH records the arguments it is called with.
+async fn recording_companion(mosh: bool) -> (Fixture, tempfile::TempDir, std::path::PathBuf) {
     let bin = tempfile::tempdir().unwrap();
     let calls = bin.path().join("calls");
     let companion = bin.path().join("lazysh-agent");
@@ -6040,19 +6042,84 @@ async fn server_loss_probe() {
     )
     .unwrap();
     fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
-    let f = Fixture::with_environment(
+    let fixture = Fixture::with_environment(
         None,
-        false,
+        mosh,
         false,
         vec![("PATH", format!("{}:/usr/bin:/bin", bin.path().display()))],
     )
     .await;
-    let state = AppState::new(f.dir.path().join("loss-config")).unwrap();
-    let (_access, lease) = unlocked_authority();
-    let parent = state
-        .session(&f.neutral(&state, &lease).await.session_id)
+    (fixture, bin, calls)
+}
+
+/// Waits for the report of a killed server and returns everything the companion was asked.
+async fn companion_calls(calls: &std::path::Path, expected: bool) -> String {
+    let started = std::time::Instant::now();
+    while expected && !calls.exists() && started.elapsed() < BOUND {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    fs::read_to_string(calls).unwrap_or_default()
+}
+
+fn assert_one_loss_report(seen: &str) {
+    assert_eq!(seen.lines().count(), 1, "{seen:?}");
+    let id = seen
+        .trim()
+        .strip_prefix("relay report-multiplexer-failure --event-id ")
+        .unwrap_or_else(|| panic!("unexpected companion call {seen:?}"));
+    assert!(uuid::Uuid::parse_str(id).is_ok());
+}
+
+#[tokio::test]
+#[ignore = "requires OpenSSH, tmux and an owned Mosh server (LAZYSH_NATIVE_MOSH_SERVER)"]
+async fn real_mosh_tmux_reports_a_killed_server_over_the_surviving_ssh_connection() {
+    let (f, _bin, calls) = recording_companion(true).await;
+    fs::write(f.dir.path().join(".zshrc"), "").unwrap();
+    let (app, state) = herdr_native_app(&f);
+    let (_authority, lease) = unlocked_authority();
+    let (source, parent) = echo_source_and_session(&f, &state, &lease).await;
+    parent.handle.host_probe.assume_path_companion();
+    let entry = crate::multiplexer::Entry {
+        kind: crate::multiplexer::MultiplexerKind::Tmux,
+        name: "alpha".into(),
+        tmux_server: Some("lost".into()),
+        create_if_missing: true,
+        backend: None,
+    };
+    let (child, _receiver) = mosh_entry_child(&app, &lease, &source, entry).await;
+    retire_bootstrap(&state, &source, &parent).await;
+    drop(parent);
+    let native = state.session(&child.session_id).await.unwrap();
+    // The owned sshd may run in its own PID namespace, so the server is killed from the host's side.
+    crate::ssh::exec_for_access(
+        &native,
+        "kill -9 $(tmux -L lost display-message -p '#{pid}')".into(),
+        &lease,
+    )
+    .await
+    .unwrap();
+    assert_one_loss_report(&companion_calls(&calls, true).await);
+    disconnect_inner(&state, child.session_id.clone())
         .await
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires owned local OpenSSH sshd and tmux 3.4+; unexpected server exit report acceptance"]
+async fn real_tmux_jump_reports_only_a_killed_server_over_the_surviving_ssh_connection() {
+    timeout(Duration::from_secs(30), server_loss_probe())
+        .await
+        .expect("bounded server loss fixture");
+}
+async fn server_loss_probe() {
+    let (f, _bin, calls) = recording_companion(false).await;
+    let state = AppState::new(f.dir.path().join("loss-config")).unwrap();
+    let (_access, lease) = unlocked_authority();
+    let source = f.neutral(&state, &lease).await.session_id;
+    let handle = state.session(&source).await.unwrap().handle.clone();
+    // Closing the tab that opened the display must not silence the report.
+    disconnect_inner(&state, source).await.unwrap();
     for crash in [false, true] {
         f.local(&["new-session", "-d", "-s", "alpha"]);
         let (_channel, _initial, identity, _marker) = attach_alpha(&f, "").await;
@@ -6070,7 +6137,8 @@ async fn server_loss_probe() {
         .unwrap();
         let (_cancel, cancellation) = watch::channel(false);
         let binding = crate::tmux_jump::start(
-            control.with_server_loss_report(report_multiplexer_failure(&parent, lease.clone())),
+            control
+                .with_server_loss_report(report_multiplexer_failure(handle.clone(), lease.clone())),
             cancellation,
         );
         if crash {
@@ -6084,23 +6152,11 @@ async fn server_loss_probe() {
         timeout(BOUND * 2, binding.retired())
             .await
             .expect("the control actor retires with its server");
-        let started = std::time::Instant::now();
-        while crash && !calls.exists() && started.elapsed() < BOUND {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let seen = fs::read_to_string(&calls).unwrap_or_default();
-        assert_eq!(
-            seen.lines().count(),
-            usize::from(crash),
-            "crash={crash}: {seen:?}"
-        );
+        let seen = companion_calls(&calls, crash).await;
         if crash {
-            let id = seen
-                .trim()
-                .strip_prefix("relay report-multiplexer-failure --event-id ")
-                .unwrap_or_else(|| panic!("unexpected companion call {seen:?}"));
-            assert!(uuid::Uuid::parse_str(id).is_ok());
+            assert_one_loss_report(&seen);
+        } else {
+            assert_eq!(seen, "", "a clean shutdown is not a loss");
         }
     }
 }

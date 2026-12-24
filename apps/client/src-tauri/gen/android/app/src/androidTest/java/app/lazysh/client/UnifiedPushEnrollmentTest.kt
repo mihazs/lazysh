@@ -50,6 +50,17 @@ class UnifiedPushEnrollmentTest {
         for (value in malformed) assertNull("Malformed challenge must remain inert",parse(value.toByteArray(Charsets.UTF_8)))
         println("lazysh native enrollment parser: boundedEncryptedChallengeOnly=true malformedInert=true")
     }
+    @Test fun nativeEventParserAdmitsTheRelaysHostEvents() {
+        val codec=nativeClass("EventDisplayKt").getDeclaredMethod("parseDisplayEvent",ByteArray::class.java,
+            checkNotNull(Boolean::class.javaPrimitiveType))
+        fun parse(kind:String)=codec.invoke(null,JSONObject().put("schemaVersion",3).put("deviceId",UUID(1,1).toString())
+            .put("generation",7).put("receiptId",UUID(2,2).toString()).put("eventId",UUID(3,3).toString())
+            .put("kind",kind).put("alias","public").put("issuedAt",1000).put("expiresAt",1300)
+            .put("accountId",UUID(4,4).toString()).put("sourceId",UUID(5,5).toString())
+            .toString().toByteArray(Charsets.UTF_8),true)
+        for (kind in listOf("host_restarted","multiplexer_failed","needs_attention")) assertNotNull(kind,parse(kind))
+        assertNull(parse("session_failed"))
+    }
     @Test fun privateEnrollmentUsesRealKeystoreCiphertextAndRejectsCorruptionWithoutFallback() {
         val type=nativeClass("PrivateEnrollmentStore")
         val stateType=nativeClass("EnrollmentState")

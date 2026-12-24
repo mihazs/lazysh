@@ -22,6 +22,12 @@ mod transfer;
 #[derive(Default)]
 pub(crate) struct HostProbe(tokio::sync::OnceCell<Option<resolve::Host>>);
 impl HostProbe {
+    /// An owned sshd in a user namespace shows root's directories as nobody's, which the managed
+    /// companion check refuses; such a fixture reaches its stand-in companion through PATH.
+    #[cfg(all(test, unix))]
+    pub(crate) fn assume_path_companion(&self) {
+        self.0.set(None).expect("the host was not probed yet");
+    }
     /// Runs `probe` unless this connection already has an answer. Concurrent first callers share one probe.
     async fn resolve<F, Fut>(&self, probe: F) -> Result<Option<resolve::Host>>
     where
