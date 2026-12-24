@@ -1212,7 +1212,9 @@ transcript, so it works for dialogs no hook or transcript record describes.
 - **Choosing is what a person presses.** The card reads the screen again, checks the bound pane is still the one the agent's report names,
   then sends the guarded `pick` input: arrow keys that move the highlight to the chosen option. It reads the screen back and presses Enter
   (a second `pick`) only once the dialog shows the chosen option highlighted. Nothing is sent when the screen no longer shows the dialog
-  that was tapped, and a dialog that does not move gets no Enter. **Cancel the dialog** sends Escape. On a desktop keyboard the digits 1 to 9 choose.
+  that was tapped, and a dialog that does not move gets no Enter. A read-back whose text above the options changed (another command or
+  folder) gets no Enter either, though a scrolling list may show other options. A replacement that looks identical cannot be told apart from
+  the screen ([#3050](https://github.com/mihazs/lazysh/issues/3050)). **Cancel the dialog** sends Escape. On a desktop keyboard the digits 1 to 9 choose.
 - **The host captures the pane again before each key.** Reading the app's copy of the screen is not enough for a key that cannot be recalled,
   so each `pick` carries the rows of the dialog it was read from (the tap's read for the move, the read-back for the Enter) and the tmux
   connection captures the pane right before pressing it ([Confirmed terminal input](chat-terminal-input.md)). It sends nothing unless those rows

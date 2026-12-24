@@ -537,7 +537,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     let confirmed = tapped ?? before;
     let replaced = false;
     const highlightsChosen = () => {const now = readLift(screen, agent); const row = now.kind === 'dialog' ? now.dialog.options[now.dialog.highlighted] : undefined;
-      if (requireSameDialog && now.kind === 'dialog' && now.dialog.signature !== before.signature) replaced = true;
+      // The body is what the prompt asks about (command, folder): another body is another prompt. A scrolling list only changes its options, a status tab its body.
+      if (now.kind === 'dialog' && (requireSameDialog ? now.dialog.signature !== before.signature : !before.statusTabs && JSON.stringify(now.dialog.body) !== JSON.stringify(before.body))) replaced = true;
       const same = now.kind === 'dialog' && now.dialog.title === before.title &&
         !replaced &&
         row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
