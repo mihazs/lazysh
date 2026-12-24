@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import os from 'node:os';
-import { androidDevice, androidFocused, androidSerial, benchUrl, cost, git, read, require, setUpBenchSpec, snapshot, test, writeBenchResult } from './fixtures/benchEnvironment';
+import { androidDevice, androidFocused, androidSerial, benchUrl, cost, devicePower, git, read, require, setUpBenchSpec, snapshot, test, writeBenchResult } from './fixtures/benchEnvironment';
 import { programWorkloads } from '../bench/programWorkloads';
 
 // W5 to W8 and W11 of docs/architecture/terminal-benchmarks.md on the xterm.js pipeline: recorded vim, tmux, Zellij, Mosh and agent
@@ -18,6 +18,8 @@ const workloads = programWorkloads({ agentTokens: full ? 300 : 60 });
 const launchArgs = setUpBenchSpec(full);
 
 const results: Array<Record<string, unknown>> = [];
+let power: ReturnType<typeof devicePower>;
+test.beforeAll(() => { power = devicePower(); });
 
 for (const workload of workloads)
   test(`${workload.id} ${workload.title}: ${workload.variant}`, async ({ page, baseURL }) => {
@@ -50,7 +52,8 @@ test.afterAll(async ({ browser }, info) => {
     toolchain: { node: process.versions.node, chromium: androidSerial ? null : browser.version(), androidSerial, device: androidDevice(), xterm: JSON.parse(read(require.resolve('@xterm/xterm/package.json')) ?? '{}').version },
     source: { commit: git('rev-parse', 'HEAD'), dirty: (git('status', '--porcelain') ?? '').length > 0 },
     launchArgs,
-    limits: `${androidSerial ? 'The Android System WebView of the device with that adb serial, in a fresh process per workload; no per-process CPU (the WebView has no process list).' : 'Headless Chromium on a desktop host: not an Android WebView.'} Each repetition is a fresh session at the recorded geometry; its creation is not timed. Timestamps have 0.1 ms resolution. The recorded sessions are short first-run and scripted screens, not signed-in agent turns, and Neovim was not recorded. No battery or thermal counters.`,
+    power: power.finish(),
+    limits: `${androidSerial ? 'The Android System WebView of the device with that adb serial, in a fresh process per workload; no per-process CPU (the WebView has no process list).' : 'Headless Chromium on a desktop host: not an Android WebView.'} Each repetition is a fresh session at the recorded geometry; its creation is not timed. Timestamps have 0.1 ms resolution. The recorded sessions are short first-run and scripted screens, not signed-in agent turns, and Neovim was not recorded.`,
     results,
   });
 });
