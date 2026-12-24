@@ -1,0 +1,10 @@
+[
+{"type":"user","data":{"time":{"created":1798088371792},"text":"say hi"}},
+{"type":"assistant","data":{"time":{"created":1798088371824,"firstToken":1798088371852,"streamed":1798088371858,"completed":1798088371860},"agent":"build","model":{"id":"stand-in-a","providerID":"standin","variant":"default"},"content":[],"finish":"stop","rawFinish":"stop","cost":0,"tokens":{"input":100,"output":3,"reasoning":0,"cache":{"read":0,"write":0}}}},
+{"type":"model-switched","data":{"time":{"created":1798088373667},"model":{"id":"stand-in-a","providerID":"standin","variant":"high"},"previous":{"id":"stand-in-a","providerID":"standin","variant":"default"}}},
+{"type":"user","data":{"time":{"created":1798088374141},"text":"say hi"}},
+{"type":"assistant","data":{"time":{"created":1798088374164,"firstToken":1798088374198,"streamed":1798088374207,"completed":1798088374208},"agent":"build","model":{"id":"stand-in-a","providerID":"standin","variant":"high"},"content":[],"finish":"stop","rawFinish":"stop","cost":0,"tokens":{"input":100,"output":3,"reasoning":0,"cache":{"read":0,"write":0}}}},
+{"type":"model-switched","data":{"time":{"created":1798088376001},"model":{"id":"stand-in-b","providerID":"standin"},"previous":{"id":"stand-in-a","providerID":"standin","variant":"high"}}},
+{"type":"user","data":{"time":{"created":1798088376430},"text":"say hi"}},
+{"type":"assistant","data":{"time":{"created":1798088376452,"firstToken":1798088376480,"streamed":1798088376488,"completed":1798088376489},"agent":"build","model":{"id":"stand-in-b","providerID":"standin","variant":"default"},"content":[],"finish":"stop","rawFinish":"stop","cost":0,"tokens":{"input":100,"output":3,"reasoning":0,"cache":{"read":0,"write":0}}}}
+]

@@ -226,7 +226,11 @@ impl Session {
         let newest = newest_first.iter().find_map(|data| {
             label(&data["model"]["id"])
                 .or_else(|| label(&data["modelID"]))
-                .map(|model| (model, label(&data["model"]["variant"])))
+                // OpenCode 2.6 writes `default` for a reply that ran without a variant.
+                .map(|model| {
+                    let variant = label(&data["model"]["variant"]);
+                    (model, variant.filter(|variant| *variant != "default"))
+                })
         });
         session.set("model", newest.as_ref().map(|(model, _)| json!(model)));
         session.set(

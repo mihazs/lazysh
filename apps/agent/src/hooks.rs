@@ -155,7 +155,20 @@ pub fn antigravity_config() -> Value {
 }
 
 pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<Option<Event>> {
-    let (state, summary) = match payload.get("hookEventName").and_then(Value::as_str) {
+    // `agy` 1.4.7 names neither the event nor a `cwd`: the event shows in its own fields, the folder in `workspacePaths`.
+    let kind = payload
+        .get("hookEventName")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            [
+                ("fullyIdle", "Stop"),
+                ("toolCall", "PostToolUse"),
+                ("invocationNum", "PreInvocation"),
+            ]
+            .into_iter()
+            .find_map(|(key, kind)| payload.get(key).map(|_| kind))
+        });
+    let (state, summary) = match kind {
         Some("PreInvocation" | "PostToolUse") => (SessionState::Working, "Working on your prompt"),
         Some("Stop") => match (
             payload.get("fullyIdle").and_then(Value::as_bool),
@@ -169,10 +182,11 @@ pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<O
         },
         _ => return Ok(None),
     };
+    let cwd = payload.get("cwd").unwrap_or(&payload["workspacePaths"][0]);
     Ok(Some(Event {
         session_id: field(payload, "conversationId", 256)?,
         agent: "Antigravity".into(),
-        project: field(payload, "cwd", 4096)?,
+        project: field(&json!({ "cwd": cwd }), "cwd", 4096)?,
         state,
         summary: summary.into(),
         pane_id: pane.map(str::to_owned),

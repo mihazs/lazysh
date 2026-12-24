@@ -373,6 +373,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
   | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of that record (`off` shown as recorded) | A later `profile.bind` record |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
+  | GitHub Copilot CLI, Kimi CLI, Droid, Cursor CLI, Amp, Pi, OMP, Hermes, Qwen Code and every other agent | not reported | not reported | n/a |
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
@@ -386,6 +387,23 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   companion cannot tell which session a pick belongs to and does not read it. The composer footer on screen does show
   the new display name at once (`Build · Iceman Free OpenCode`, provider name dimmed); the companion does not read it
   yet ([#4137](https://github.com/mihazs/lazysh/issues/4137)). The effort variant was not switched in this run.
+
+  Recorded runs behind the table, each the real CLI, with the redacted recording in
+  `apps/agent/tests/fixtures/`. The model was a loopback stand-in except for Claude Code and Codex.
+
+  - Claude Code 2.1.326 and Codex 0.174.0: `model-change/claude-2.1.326.jsonl`, `model-change/codex-0.174.0.jsonl`.
+  - Gemini CLI 0.74.1: `model-change/gemini-0.74.1.jsonl`. A `/model` pick wrote nothing to the chat file or
+    `settings.json` ("Remember model for future sessions" off); the next reply named the new model. No record
+    carries an effort.
+  - OpenCode 2.6.7: `model-change/opencode-2.6.7.json`. A run without a variant records `"variant":"default"`,
+    which is reported as no effort; `#high` records `high`.
+  - Antigravity (`agy`) 1.4.7: `model-change/antigravity-1.4.7-hooks.jsonl`. Every hook payload carries
+    `modelName`, none carries an effort, and none names its event or a `cwd`. A `/model` pick ran no hook: the
+    next prompt's `PreInvocation` had the new name.
+  - Cline 3.0.77: `model-change/cline-3.0.77-providers.json`. A model picked under `/settings` is written to
+    `providers.json` at once, and so is the model of a `-m` run; `--thinking high` was not written.
+  - Kimi Code 2.6.3: `kimi-code-undo.jsonl` holds its `profile.bind`.
+  - Grok Build and the other agents: the companion reads no model or effort for them.
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.
