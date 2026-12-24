@@ -1,5 +1,10 @@
 // One metadata-only publisher for OpenCode's v1 callbacks and v2 event stream.
 const lifecycle = ['session.created', 'session.updated', 'session.status', 'permission.asked', 'question.asked', 'session.deleted', 'session.error'];
+// OpenCode 2.6 sends no `session.status`; its execution and step events carry the turn state instead.
+const turnStates = {
+  'session.execution.started': 'busy', 'session.step.started': 'busy',
+  'session.execution.succeeded': 'idle', 'session.execution.interrupted': 'idle',
+};
 
 function publisher(directory) {
   const pending = [];
@@ -92,7 +97,7 @@ export default {
       if (owned.size >= 256) owned.delete(owned.keys().next().value);
       owned.set(id, directory);
     };
-    const types = ['session.created', 'session.moved', 'session.updated', 'session.status', 'permission.asked', 'form.created', 'session.deleted', 'session.execution.failed'];
+    const types = ['session.created', 'session.moved', 'session.updated', 'session.status', 'permission.asked', 'form.created', 'session.deleted', 'session.execution.failed', 'session.renamed', ...Object.keys(turnStates)];
     const running = (async () => {
       try {
         for await (const incoming of event.subscribe({ types, signal: controller.signal })) {
@@ -116,9 +121,13 @@ export default {
           if (incoming.type === 'session.deleted') owned.delete(id);
           else if (incoming.location?.directory !== undefined) remember(id, incoming.location.directory);
           if (directory !== location.directory) continue;
-          const type = incoming.type === 'form.created' ? 'question.asked'
-            : incoming.type === 'session.execution.failed' ? 'session.error' : incoming.type;
-          void output.event({ event: { type, properties } });
+          const status = turnStates[incoming.type];
+          let report = { type: incoming.type, properties };
+          if (status) report = { type: 'session.status', properties: { sessionID: id, status: { type: status } } };
+          else if (incoming.type === 'form.created') report.type = 'question.asked';
+          else if (incoming.type === 'session.execution.failed') report.type = 'session.error';
+          else if (incoming.type === 'session.renamed') report = { type: 'session.updated', properties: { sessionID: id, info: { title: properties.title } } };
+          void output.event({ event: report });
         }
       } catch { /* Unload or an unavailable stream must not interrupt OpenCode. */ }
     })();
