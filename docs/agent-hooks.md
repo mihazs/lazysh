@@ -794,9 +794,10 @@ the status keeps `reporting:notChecked` and `trust:notChecked`. The qualificatio
 is the companion's own behavior: the generated command, run through `sh -c` with
 an empty `PATH` against a binary whose path holds a quote and a dollar sign,
 reports the pane and the session log, and the Agent view reads them (see
-[Grok Build in the Agent view](companion.md#grok-build-in-the-agent-view)). No
-Grok Build binary or account was available, so a run against a real agent is still
-open on [#1842](https://github.com/mihazs/lazysh/issues/1842). Remove owned hooks
+[Grok Build in the Agent view](companion.md#grok-build-in-the-agent-view)). Grok
+Build 1.0.116 ran the printed fragment in a recorded run without an account; loading
+the managed file and a signed-in account are still open on
+[#1842](https://github.com/mihazs/lazysh/issues/1842). Remove owned hooks
 with the current companion before downgrading to one that does not understand the
 Grok ownership record.
 
@@ -900,7 +901,7 @@ Remaining work is tracked in [#1527](https://github.com/mihazs/lazysh/issues/152
 | Cursor CLI | Nothing: fixture and documented-contract coverage only | Authenticated execution and neutral-output acceptance | A Cursor account |
 | Droid | 1.1.0, accountless `exec` with a custom loopback model: `Stop` then `SessionEnd`, one `done` row | Prompt-start and `working` delivery; the interactive UI stops at the Factory login | A Factory account |
 | Amp | Nothing: the plugin runs against the generated API types and documented shapes only | Native plugin loading, ordering, and root and child attribution | An Amp account |
-| Grok Build | Nothing: the pinned source and synthetic hook input only; the generated managed command run through `sh -c` binds a pane and a session log | A real Grok Build loading the managed file; `allow_managed_hooks_only` on a real machine | A Grok Build binary and an xAI account ([#1842](https://github.com/mihazs/lazysh/issues/1842)) |
+| Grok Build | Grok Build 1.0.116, without an account, ran the printed fragment (not the managed file); the generated managed command run through `sh -c` binds a pane and a session log | Grok Build loading the managed file; `allow_managed_hooks_only` on a real machine | A Grok Build binary and an xAI account ([#1842](https://github.com/mihazs/lazysh/issues/1842)) |
 | GitHub Copilot CLI | 1.0.105 on Linux, manual and managed hooks: root `working` then `done`, an unanswered elicitation as `needs_attention`, a no-tools child | Other child configurations; a real provider | A GitHub Copilot account for a real provider |
 | Cline CLI | 3.0.74 on Linux: two root turns, a managed binding, a disabled plugin | Child directory binding; a real provider | A Cline provider account |
 | Aider | 0.86.0: the notification callback was counted once, with no session row | Anything beyond callback health, by design | Not applicable |

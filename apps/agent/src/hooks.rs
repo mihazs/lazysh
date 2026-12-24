@@ -99,17 +99,21 @@ pub(crate) fn grok_event(payload: &Value, pane: Option<&str>) -> Result<Option<E
         "StopCancelled" => (SessionState::Done, "Turn interrupted", None),
         "StopFailure" => (SessionState::NeedsAttention, "Turn failed", None),
         "SessionEnd" => (SessionState::Done, "Session ended", None),
-        // `idle_prompt` follows every finished turn, so only a permission prompt means the agent waits.
-        "Notification"
-            if payload.get("notificationType").and_then(Value::as_str)
-                == Some("permission_prompt") =>
-        {
-            (
+        // `idle_prompt` follows every finished turn, so only a permission prompt or a question means the agent waits.
+        "Notification" => match payload.get("notificationType").and_then(Value::as_str) {
+            Some("permission_prompt") => (
                 SessionState::NeedsAttention,
                 "Permission requested",
                 Some(Waiting::Approval),
-            )
-        }
+            ),
+            // The question card of `ask_user_question` takes typed digits as answers, so the draft must be held.
+            Some("elicitation_dialog") => (
+                SessionState::NeedsAttention,
+                "Answer requested",
+                Some(Waiting::Question),
+            ),
+            _ => return Ok(None),
+        },
         _ => return Ok(None),
     };
     Ok(Some(crate::lifecycle_event(
