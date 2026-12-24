@@ -522,7 +522,8 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
             return Ok(sub_agent_line(item, id, timestamp))
         }
         // Compaction has its own record, which draws the line.
-        "ContextCompaction" => return Ok(None),
+        // Compaction and the review mode markers draw nothing of their own, so they never move a turn.
+        "ContextCompaction" | "EnteredReviewMode" | "ExitedReviewMode" => return Ok(None),
         // Another item type is a label alone: its payload stays private and gains no approval/stop authority.
         other => return Ok(events::labelled(id, other, "", timestamp)),
     };
