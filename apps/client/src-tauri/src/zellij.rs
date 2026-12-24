@@ -560,7 +560,8 @@ mod tests {
         }
     }
     /// Retries `probe` for five seconds: Zellij applies actions asynchronously. On a timeout the panic carries `state`,
-    /// the session as Zellij reports it then, because a hosted runner failure cannot be reproduced locally (#2252).
+    /// the session as Zellij reports it then. Zellij before 0.46.0 reuses client ids and can disconnect a client that
+    /// took one, so CI runs these cases on 0.46.1 (#2252).
     #[cfg(unix)]
     async fn until<T, F: std::future::Future<Output = Option<T>>>(
         what: &str,
@@ -871,7 +872,8 @@ mod tests {
         let config = temp.path().join("config.kdl");
         std::fs::write(
             &config,
-            "show_release_notes false\nshow_startup_tips false\n",
+            // Zellij 0.46 floats a setup wizard over a first run, which blocks a split.
+            "show_release_notes false\nshow_startup_tips false\nshow_setup_screen false\n",
         )
         .unwrap();
         let (pty, mut builder) = zellij_client();
