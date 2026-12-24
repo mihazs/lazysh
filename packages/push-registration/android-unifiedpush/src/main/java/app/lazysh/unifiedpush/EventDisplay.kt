@@ -2,6 +2,11 @@ package app.lazysh.unifiedpush
 
 import java.util.UUID
 
+/** The host's own events, which only the bound host route publishes. */
+private val HOST_KINDS=setOf("host_restarted","multiplexer_failed")
+/** The kinds whose tap can be resolved to its owner: a `working` one opens the app only. */
+internal val TARGET_KINDS=setOf("needs_attention","done")+HOST_KINDS
+
 internal class DisplayEvent(val deviceId:String, val generation:Long, val receiptId:String,
     val eventId:String, val kind:String, val issuedAt:Long, val expiresAt:Long,
     val accountId:String?=null, val sourceId:String?=null) {
@@ -27,7 +32,7 @@ internal fun parseDisplayEvent(content:ByteArray, decrypted:Boolean):DisplayEven
         val issued=fields.number("issuedAt")
         val expires=fields.number("expiresAt")
         require(canonicalUuid(device) && canonicalUuid(receipt) &&
-            (if(identified==null) UUID.fromString(event).toString()==event else canonicalUuid(event)) && kind in setOf("working","needs_attention","done") &&
+            (if(identified==null) UUID.fromString(event).toString()==event else canonicalUuid(event)) && (kind=="working" || kind in TARGET_KINDS) &&
             alias.length in 1..64 && alias.all { it in ' '..'~' } && expires>issued && expires-issued<=300)
         DisplayEvent(device,fields.number("generation"),receipt,event,kind,issued,expires,account,source)
     }
@@ -101,7 +106,7 @@ internal class EventDisplayController(private val store:DisplayStore,
         if (retained.any { it.receiptId==event.receiptId }) return
         // Never evict a live receipt to make room for a replay.
         if (retained.size>=128) return
-        val target=if(event.accountId!=null && event.sourceId!=null && event.kind in setOf("needs_attention","done")) DisplayTarget(event.eventId,event.accountId,event.sourceId,event.kind) else null
+        val target=if(event.accountId!=null && event.sourceId!=null && event.kind in TARGET_KINDS) DisplayTarget(event.eventId,event.accountId,event.sourceId,event.kind) else null
         storage { store.value=previous.copy(highWater=at,receipts=retained+DisplayReceipt(event.receiptId,event.expiresAt,target)) }
         notifications.post(event.kind,event.receiptId)
     }

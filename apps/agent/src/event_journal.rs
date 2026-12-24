@@ -62,6 +62,19 @@ pub(crate) fn unrecorded(tx: &Transaction<'_>, event: &Event, request: &str) -> 
     )?)
 }
 
+/// The summaries the hooks give a turn or session that ended in a provider error.
+pub(crate) fn failed(state: &str, summary: &str) -> bool {
+    state == SessionState::NeedsAttention.as_str()
+        && matches!(summary, "Turn failed" | "Session error")
+}
+
+/// A host's own event (`host_restarted`, `multiplexer_failed`): it belongs to no agent session.
+pub(crate) fn record_host(tx: &Transaction<'_>, id: &str, reason: &str, now: f64) -> Result<()> {
+    tx.execute("INSERT OR IGNORE INTO agent_event_journal(id,agent,session_id,project,reason,occurred_at) VALUES (?1,'Host',?1,'',?2,?3)",
+        params![id, reason, now])?;
+    prune(tx, now)
+}
+
 pub(crate) fn record(
     tx: &Transaction<'_>,
     event: &Event,
@@ -71,6 +84,9 @@ pub(crate) fn record(
 ) -> Result<()> {
     let reason = match event.state {
         SessionState::Working => None,
+        SessionState::NeedsAttention if failed(event.state.as_str(), &event.summary) => {
+            Some("failed")
+        }
         SessionState::NeedsAttention => Some(match waiting {
             Some(Waiting::Question) => "question",
             Some(Waiting::Approval) => "approval",
@@ -124,6 +140,21 @@ pub struct JournalPage {
     has_more: bool,
     pruned_through: String,
     gap: bool,
+}
+
+impl JournalPage {
+    /// An app from before these reasons refuses a whole page that names one: a failed turn reads as plain attention
+    /// there, and host events are left out.
+    pub fn for_older_apps(mut self) -> Self {
+        self.events
+            .retain(|event| !matches!(&*event.reason, "host_restarted" | "multiplexer_failed"));
+        for event in &mut self.events {
+            if event.reason == "failed" {
+                event.reason = "attention".into();
+            }
+        }
+        self
+    }
 }
 
 impl Store {
@@ -231,6 +262,45 @@ mod tests {
 
     fn ingest_at(store: &mut Store, state: SessionState, summary: &str, at: DateTime<Utc>) {
         store.ingest(&report(state, None, summary), at).unwrap();
+    }
+
+    #[test]
+    fn a_failed_turn_is_its_own_reason_once_even_after_a_blocker() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let mut store = Store::open(dir.path()).unwrap();
+        store
+            .ingest(
+                &report(
+                    SessionState::NeedsAttention,
+                    Some(Waiting::Approval),
+                    "Permission requested",
+                ),
+                now,
+            )
+            .unwrap();
+        ingest_at(
+            &mut store,
+            SessionState::NeedsAttention,
+            "Session error",
+            now + Duration::seconds(1),
+        );
+        ingest_at(
+            &mut store,
+            SessionState::NeedsAttention,
+            "Session error",
+            now + Duration::seconds(2),
+        );
+        let reasons = |page: JournalPage| -> Vec<String> {
+            page.events.into_iter().map(|e| e.reason).collect()
+        };
+        let page = store.event_journal(10, 0, None, now).unwrap();
+        assert_eq!(reasons(page), ["approval", "failed"]);
+        let older = store
+            .event_journal(10, 0, None, now)
+            .unwrap()
+            .for_older_apps();
+        assert_eq!(reasons(older), ["approval", "attention"]);
     }
 
     #[test]

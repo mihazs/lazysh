@@ -48,6 +48,16 @@ describe('remote notification tap',()=>{
       else expect(result).toMatchObject({sessionId:'one',paneId:null,waiting:false,fallback:true});
     }
   });
+  it('opens any open connection of the host a restart or a lost multiplexer came from',async()=>{
+    const other={...first,id:'other',attached:undefined};
+    const placeholder={agent:'Host',sessionId:tap.eventId,paneId:null,paneServer:null};
+    for(const kind of ['host_restarted','multiplexer_failed'] as const) {
+      const event=parsePushTap({...tap,kind});
+      expect(event).toEqual({...tap,kind});
+      const invoke=vi.fn(async(_command:string,args:Record<string,unknown>)=>args.sessionId==='two'?null:placeholder);
+      expect(await resolvePushTap(event!,[first,other,second],invoke,()=>true)).toEqual({sessionId:'one',paneId:null,paneServer:null,waiting:false,openTerminal:true,fallback:true});
+    }
+  });
   it('tries another authenticated session for a host when the first transport lacks host tools',async()=>{
     const secondConnection={...first,id:'ssh-fallback',attached:undefined};
     const invoke=vi.fn(async(command:string,args:Record<string,unknown>)=>{

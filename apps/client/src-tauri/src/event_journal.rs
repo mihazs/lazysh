@@ -13,7 +13,7 @@ use tauri::State;
 /// What a missing or too old companion answers instead of a page (see `Host::companion_required`).
 const COMPANION_REQUIRED: &str = "lazysh-event-journal-companion-required";
 const LIMIT: usize = 1 << 20;
-const REASONS: [&str; 7] = [
+const REASONS: [&str; 10] = [
     "question",
     "approval",
     "plan",
@@ -21,6 +21,9 @@ const REASONS: [&str; 7] = [
     "attention",
     "interrupted",
     "completion",
+    "failed",
+    "host_restarted",
+    "multiplexer_failed",
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -144,10 +147,21 @@ async fn run(
 ) -> Result<Journal> {
     let command = command(after, journal_id, limit)?;
     let host = Host::resolve(state, local, session_id, access).await?;
-    match host
-        .companion_required(access, command, COMPANION_REQUIRED)
-        .await
-    {
+    // A companion older than `--all-reasons` answers it as if the journal were missing (clap exits 2), so it is
+    // asked once more without it. shortcut: one extra exec per poll against such a companion until it updates.
+    let mut answer = host
+        .companion_required(
+            access,
+            format!("{command} --all-reasons"),
+            COMPANION_REQUIRED,
+        )
+        .await;
+    if matches!(&answer, Ok(raw) if raw.trim() == COMPANION_REQUIRED) {
+        answer = host
+            .companion_required(access, command, COMPANION_REQUIRED)
+            .await;
+    }
+    match answer {
         Ok(raw) => parse(&raw),
         Err(error) if refused_cursor(&error, after) => Ok(Journal::Reset { reset: true }),
         Err(error) => Err(error),
@@ -235,7 +249,14 @@ mod tests {
             panic!("a page");
         };
         assert_eq!(read.events.len(), 2);
-        assert!(parse(&page(json!([entry("interrupted")]))).is_ok());
+        for reason in [
+            "interrupted",
+            "failed",
+            "host_restarted",
+            "multiplexer_failed",
+        ] {
+            assert!(parse(&page(json!([entry(reason)]))).is_ok(), "{reason}");
+        }
         for broken in [
             page(json!([entry("surprise")])),
             page(json!([{"cursor":"1","id":"not-a-uuid"}])),

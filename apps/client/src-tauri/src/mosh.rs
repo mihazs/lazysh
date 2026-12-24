@@ -389,6 +389,10 @@ impl EntryStartup {
                     *child.bindings.tmux.lock().map_err(|_| entry_failed())? =
                         Some(crate::tmux_jump::start(
                             control
+                                .with_server_loss_report(crate::ssh::report_multiplexer_failure(
+                                    parent.handle.clone(),
+                                    lease.clone(),
+                                ))
                                 .with_focus_changes(crate::ssh::tmux_focus_events(child, events)),
                             child.cancel.subscribe(),
                         ));
