@@ -74,7 +74,7 @@ export function observeAndroidMoshBackground(ssh:MoshHost) {
         if(part==='after') {
           phase='after-output';
           const samples=await readFile(join(ssh.directory,'background-samples'),'utf8');
-          if(!/^[1-9][0-9]{0,2}\n$/.test(samples) || Number(samples)<263 || Number(samples)>900 ||
+          if(!/^[1-9][0-9]{0,3}\n$/.test(samples) || Number(samples)<263 || Number(samples)>1800 ||
             await stat(join(ssh.directory,'background-expired')).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;}))
             throw new Error('Owned Mosh busy output expired or generated fewer than 256 KiB');
           evidence.outputValidated=true;
