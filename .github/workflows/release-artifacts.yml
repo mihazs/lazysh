@@ -65,15 +65,11 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      # Release jobs restore main-saved dependency downloads only; nothing is saved and no
-      # build output (target/, Gradle build/) is cached, so every binary compiles from source.
+      # No build output (target/, Gradle build/) is cached, so every binary compiles from source.
+      # Release jobs restore only main-saved download caches and never save one.
       - &bun
         uses: ./.github/actions/setup-bun
-        with:
-          restore-only: 'true'
       - uses: dtolnay/rust-toolchain@stable
-      - &cargo-registry
-        uses: ./.github/actions/cargo-registry
       # The Linux client links the pinned prebuilt static ORT; restore-only, verified every time.
       - if: matrix.target == 'linux-x64'
         uses: ./.github/actions/parakeet-onnxruntime
@@ -161,7 +157,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - *cargo-registry
       # Both release flavors build libghostty-vt from pinned source when the engine is included.
       - uses: ./.github/actions/ghostty-zig
         if: env.LAZYSH_NATIVE_TERMINAL == 'on'
@@ -287,6 +282,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+          no-cache: true
       - uses: ./.github/actions/release-aggregate
       - uses: actions/upload-artifact@v4
         with:

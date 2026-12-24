@@ -47,6 +47,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+          no-cache: true
       - uses: android-actions/setup-android@v4
       - run: bun install --frozen-lockfile
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'

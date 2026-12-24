@@ -311,15 +311,15 @@ The release uses as few hosted runners as its acceptance checks allow:
 
 ## Release caches
 
-Release jobs restore dependency downloads that main saved. They never save a cache
+Release jobs restore only download caches that main saved. They never save a cache
 and never restore build outputs, so every released binary compiles from source.
 
-* Bun: `.github/actions/setup-bun` with `restore-only: 'true'`. Install checks each
-  package against `bun.lock` integrity hashes.
-* Cargo: `.github/actions/cargo-registry` restores downloaded `.crate` archives,
-  the sparse index and git databases. It never restores `target/` or unpacked
-  sources. Main companion candidate jobs in `checks.yml` seed this cache for each
-  runner OS and architecture after `cargo fetch --locked`, and only on an exact miss.
+* Bun packages and Cargo crates are not cached: they come from the registries, and
+  `bun install --frozen-lockfile` and `cargo build --locked` check them against the
+  lock file hashes. A restored entry was no faster than the download
+  ([build caching](architecture/build-caching.md)).
+* Zig packages (`.github/actions/ghostty-zig`) and the ONNX Runtime and Eigen archives
+  (`.github/actions/parakeet-onnxruntime`) are checked against pinned hashes.
 * Gradle: `.github/actions/android-toolchains` restores dependency jars and wrapper
   distributions. `checks.yml` saves them from main.
 
