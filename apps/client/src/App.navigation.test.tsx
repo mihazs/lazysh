@@ -425,6 +425,9 @@ it('uses the existing guarded dialog shell for long mobile tasks and keeps choic
   expect(within(dialog).queryByRole('region',{name:'Default multiplexer'})).toBeNull();
   await user.click(connections);
   expect(within(dialog).getByRole('region',{name:'Default multiplexer'})).toBeTruthy();
+  // #2535: the device-wide Data saver needs no session here.
+  await user.click(within(dialog).getByRole('checkbox',{name:'Data saver'}));
+  expect(localStorage.setItem).toHaveBeenCalledWith('lazysh.hostBrowserDataSaver.v1','true');
   await user.click(within(dialog).getByRole('button',{name:'Back'}));
   const security=within(dialog).getByRole('button',{name:'Security and app lock'});
   expect(within(dialog).queryByRole('region',{name:'App lock settings'})).toBeNull();
