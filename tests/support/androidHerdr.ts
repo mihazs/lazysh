@@ -34,6 +34,8 @@ export const agentsFixture={
   prompt:'Owned conversation prompt',reply:'Owned conversation reply',codexTab:'E2E_CODEX',claudeTab:'E2E_CLAUDE',receiver:'composer',
   blockedSession:'33333333-3333-4333-8333-333333333333',blockedTab:'E2E_BLOCKED',shellTab:'E2E_SHELL',blockedReceiver:'blocked',
   // The host default is a third account, so a bar that shows Claude or Codex followed the pane and not the default.
+  /** The Claude agent's conversation holds one running dynamic workflow of this name, with one agent. */
+  workflow:'owned-review',workflowAgent:'Owned planner',
   usage:()=>({schema_version:1,primary:'copilot',entries:[['anthropic','Claude','cld',100],['openai','Codex','gpt',35],['copilot','GitHub Copilot','ghc',7]].map(([id,name,short,used])=>({id,display_name:name,short_name:short,plan:'Pro',status:'ready',stale:false,
     fetched_at:'@NOW@',sections:[{type:'metric',label:'Weekly',value:`${used}%`,percent:used,headline:'percent',reading:'used'}]}))}),
 };
@@ -301,6 +303,17 @@ export class HerdrFixture {
     }
     await this.expectNavigationBytes();
   }
+  /** A Claude Code session under HOME with a running `Workflow` call and the progress files Claude Code keeps beside it. */
+  private async writeClaudeWorkflow() {
+    const {claudeSession:id,workflow,workflowAgent}=agentsFixture,project=join(this.ssh.directory,'.claude','projects','owned'),run=join(project,id,'workflows');
+    await mkdir(run,{recursive:true,mode:0o700});
+    const at=new Date().toISOString(),record=(uuid:string,parentUuid:string|null,type:'user'|'assistant',content:unknown)=>JSON.stringify({type,uuid,parentUuid,sessionId:id,timestamp:at,message:{role:type,content}});
+    await writeFile(join(project,`${id}.jsonl`),[record('w0',null,'user','Run the owned review'),
+      record('w1','w0','assistant',[{type:'tool_use',id:'flow',name:'Workflow',input:{name:workflow}}]),
+      record('w2','w1','user',[{type:'tool_result',tool_use_id:'flow',content:'Transcript dir: /owned/workflows/wf_owned'}])].join('\n')+'\n',{mode:0o600});
+    await writeFile(join(run,'wf_owned.json'),JSON.stringify({workflowName:workflow,status:'running',phases:[{title:'Plan'}],
+      workflowProgress:[{type:'workflow_agent',agentId:'wa1',label:workflowAgent,state:'progress',phaseTitle:'Plan',tokens:1200,toolCalls:3}]}),{mode:0o600});
+  }
   /**
    * What the Agent view and the usage item need on a stock Herdr: a Claude agent in one tab, and in the focused tab a Codex agent
    * with a conversation (a session file under HOME) whose pane records what it is sent (the receiver run under the name `codex`).
@@ -314,6 +327,7 @@ export class HerdrFixture {
       const records=[{type:'session_meta',payload:{id,history_mode:'legacy'}},{type:'event_msg',payload:{type:'user_message',message:agentsFixture.prompt}},{type:'event_msg',payload:{type:'agent_message',message:agentsFixture.reply}}];
       await writeFile(join(sessions,`rollout-2026-11-10T00-00-00-${id}.jsonl`),records.map(row=>JSON.stringify(row)).join('\n')+'\n',{mode:0o600});
     }
+    await this.writeClaudeWorkflow();
     await symlink('/bin/sleep',join(bin,'claude'));
     const startPane=async(agent:'codex'|'claude',session:string,tab:string,focus:boolean,start:(pane:string)=>Promise<unknown>,status?:string)=>{
       const pane=JSON.parse(await this.run(['tab','create','--workspace',workspaceId,'--cwd',ssh.directory,'--label',tab,focus?'--focus':'--no-focus'])).result.root_pane.pane_id as string;

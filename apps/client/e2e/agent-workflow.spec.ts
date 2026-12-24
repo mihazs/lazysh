@@ -1,8 +1,9 @@
 import {expect,test,type Page} from '@playwright/test';
-import {openAgentWork} from './fixtures/agentWorkPage';
+import {openAgentWork,sentStops,standInTaskInput} from './fixtures/agentWorkPage';
 import {readFileSync} from 'node:fs';
 import {failedRun,largeRun} from '../src/test/workflowRuns';
 
+const recordedLarge=JSON.parse(readFileSync(new URL('../../agent/tests/fixtures/claude-killed-159-agents-projection.json',import.meta.url),'utf8'));
 const stoppedRun=JSON.parse(readFileSync(new URL('../../agent/tests/fixtures/claude-stopped-projection.json',import.meta.url),'utf8'));
 
 const messages=[
@@ -131,4 +132,27 @@ test('a run of 120 agents stays lazy and still shows its failed agent',async({pa
   await page.getByRole('button',{name:'Failed'}).click();
   await expect(page.getByText('report:#77')).toBeVisible();
   await expect(page.getByText('timeout')).toBeVisible();
+});
+
+test('a recorded stopped run of 159 agents shows its totals and failed agents inside the viewport',async({page})=>{
+  await explore(page,recordedLarge,'stopped');
+  await expect(page.locator('.agent-workflow-totals')).toContainText('159 agents · 20 tool calls · 196,772 tokens');
+  await page.getByRole('button',{name:'Failed'}).click();
+  await expect(page.getByText('redacted agent error').first()).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
+test('a running workflow is stopped from its explorer by a confirmed request to the agent',async({page})=>{
+  await openAgentWork(page,messages,{work:[{...work('running')[0],taskId:'wflow1'}]});
+  await standInTaskInput(page);
+  await badge(page).click();
+  await page.getByRole('region',{name:'Background work'}).getByRole('button',{name:/review-fix/}).click();
+  await page.getByRole('button',{name:'Stop review-fix'}).click();
+  const confirm=page.getByRole('button',{name:'Ask the agent to stop it'});
+  const box=(await confirm.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await confirm.click();
+  await expect(page.getByRole('status').filter({hasText:'Asked the agent to stop it'})).toBeVisible();
+  expect(await sentStops(page)).toEqual(['Stop background task wflow1 with the TaskStop tool, then reply only "stopped".']);
 });

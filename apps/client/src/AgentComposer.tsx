@@ -80,10 +80,10 @@ export default function AgentComposer(props:ComponentProps<typeof ReadyAgentComp
   </p>;
 }
 
-function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,covered=false,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
-  hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
+  hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;/** Out of sight while the workflow explorer is open; it stays bound, so the explorer's Stop can send. */covered?:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
   /** Preserve the editor while the Agent view rechecks a previously bound conversation. */
   rechecking?:boolean;
@@ -554,7 +554,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // A history conversation has no live composer.
   if(!labels && !stage && !heldStream)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
-  return <section ref={box} className="agent-composer" hidden={!shown || docked || undefined} data-expanded={editor.expanded || undefined} role={editor.expanded?'dialog':undefined} aria-modal={editor.expanded || undefined} onKeyDown={editor.onKeyDown} data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
+  return <section ref={box} className="agent-composer" hidden={!shown || covered || docked || undefined} data-expanded={editor.expanded || undefined} role={editor.expanded?'dialog':undefined} aria-modal={editor.expanded || undefined} onKeyDown={editor.onKeyDown} data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
     onDragOver={event=>{if(dropping(event))event.preventDefault();}} onDrop={event=>{if(!dropping(event))return;event.preventDefault();void attach.upload([...event.dataTransfer.files]);}}>
     {access.current() && ['file','photo'].map(kind=><input key={kind} ref={kind==='file'?fileInput:photoInput} className="agent-composer-file" type="file" tabIndex={-1} aria-label={t(kind==='file'?'attachmentChooseLabel':'attachmentPhotoLabel')} {...(kind==='file'?{multiple:true}:{accept:'image/*',capture:'environment'})} disabled={attach.busy || clipboardBusy}
       onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files);}}/>)}

@@ -778,6 +778,17 @@ fn recorded_run(directory: &std::path::Path, status: Option<&str>) -> std::path:
     parent
 }
 
+/// Saves a conversation that launched one workflow, `w1`, with this launch result.
+fn launched(directory: &std::path::Path, input: Value, result: &str) -> std::path::PathBuf {
+    let parent = directory.join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Run"));
+    log.call(1, "w1", "Workflow", input);
+    log.result(1, "w1", result, false);
+    log.save(&parent);
+    parent
+}
+
 fn workflow_row(parent: &std::path::Path) -> Value {
     read_work(parent)
         .into_iter()
@@ -965,17 +976,11 @@ fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file(
 fn a_finished_workflow_carries_each_agents_prompt_result_error_and_the_run_arguments_and_return_value(
 ) {
     let directory = tempfile::tempdir().unwrap();
-    let parent = directory.path().join("sess.jsonl");
-    let mut log = Log(Vec::new());
-    log.push("user", 0, json!("Run"));
-    log.call(
-        1,
-        "w1",
-        "Workflow",
+    let parent = launched(
+        directory.path(),
         json!({"script":"export const meta = { name: \"review-fix\" }"}),
+        "Workflow launched in background. Task ID: wtask1\nTranscript dir: /x/sess/subagents/workflows/wf_detail-1",
     );
-    log.result(1, "w1", "Workflow launched in background. Task ID: wtask1\nTranscript dir: /x/sess/subagents/workflows/wf_detail-1", false);
-    log.save(&parent);
     let session = directory.path().join("sess");
     fs::create_dir_all(session.join("workflows")).unwrap();
     let long = "p".repeat(5000);
@@ -1253,4 +1258,85 @@ fn work_launched_before_the_newest_part_of_a_long_conversation_is_still_listed()
     assert_eq!(row(&work, "w1")["title"], "ship-release");
     assert_eq!(row(&work, "w1")["runId"], "wf_ship-1");
     assert_eq!(row(&work, "w1")["startedAt"], "2026-11-11T10:02:00Z");
+}
+
+#[test]
+fn a_task_stop_on_a_running_workflow_ends_it_by_its_launch_task_id() {
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Go"));
+    log.call(
+        1,
+        "w1",
+        "Workflow",
+        json!({"script":"export const meta = { name: 'sweep' }"}),
+    );
+    log.result(
+        1,
+        "w1",
+        "Workflow launched in background. Task ID: wtask1\nSummary: Sweep",
+        false,
+    );
+    assert_eq!(
+        (
+            row(&log.work(), "w1")["state"].clone(),
+            row(&log.work(), "w1")["taskId"].clone()
+        ),
+        (json!("running"), json!("wtask1"))
+    );
+    log.call(2, "s1", "TaskStop", json!({"task_id":"wtask1"}));
+    // The result Claude Code writes for a stopped workflow.
+    log.result(2, "s1", r#"{"message":"Successfully stopped task: wtask1 (Sweep)","task_id":"wtask1","task_type":"local_workflow"}"#, false);
+    assert_eq!(row(&log.work(), "w1")["state"], "stopped");
+}
+
+// Redacted from a real run that was stopped with 156 failed agents of 159; only states, counts and structure are kept.
+#[test]
+fn a_recorded_stopped_workflow_of_159_agents_keeps_every_agent_and_its_outcome() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = launched(
+        directory.path(),
+        json!({"name":"redacted"}),
+        "Transcript dir: /owned/workflows/wf_large",
+    );
+    let summary = parent.with_extension("").join("workflows/wf_large.json");
+    fs::create_dir_all(summary.parent().unwrap()).unwrap();
+    fs::write(
+        &summary,
+        include_str!("fixtures/claude-killed-159-agents-summary.json"),
+    )
+    .unwrap();
+    let row = workflow_row(&parent);
+    assert_eq!(row["state"], "stopped");
+    assert_eq!(row["workflow"]["totals"]["agents"], 159);
+    assert_eq!(count_agents(&row, "failed"), 156);
+    assert_eq!(count_agents(&row, "done"), 2);
+    assert_eq!(count_agents(&row, "unknown"), 1);
+    let expected: Value = serde_json::from_str(include_str!(
+        "fixtures/claude-killed-159-agents-projection.json"
+    ))
+    .unwrap();
+    assert_eq!(row["workflow"], expected);
+}
+
+#[test]
+fn a_workflow_past_the_agent_cap_still_totals_every_agent_of_the_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = launched(
+        directory.path(),
+        json!({"name":"sweep"}),
+        "Transcript dir: /owned/workflows/wf_huge",
+    );
+    let summary = parent.with_extension("").join("workflows/wf_huge.json");
+    fs::create_dir_all(summary.parent().unwrap()).unwrap();
+    let agents: Vec<Value> = (0..205)
+        .map(|n| json!({"type":"workflow_agent","agentId":format!("a{n}"),"state":"done"}))
+        .collect();
+    fs::write(
+        &summary,
+        json!({"status":"completed","agentCount":1000,"workflowProgress":agents}).to_string(),
+    )
+    .unwrap();
+    let row = workflow_row(&parent);
+    assert_eq!(row["workflow"]["agents"].as_array().unwrap().len(), 200);
+    assert_eq!(row["workflow"]["totals"]["agents"], 1000);
 }

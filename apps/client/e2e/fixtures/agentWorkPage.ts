@@ -23,3 +23,15 @@ export async function openWorkList(page: Page) {
   await panel.getByRole('button', {name: '1 running'}).click();
   return panel;
 }
+
+/** The composer publishes its bound input and the view vouches for the pane; here both are stood in for, and `sentStops` reads what a Stop sent. */
+export async function standInTaskInput(page: Page) {
+  await page.evaluate(async () => {
+    const {publishComposerControl, publishTaskGuard} = await import('/src/agentDialogAnswer.ts');
+    const sent: string[] = [];
+    (window as unknown as {sent: string[]}).sent = sent;
+    publishComposerControl('fixture-host', {ready: true, busy: false, failed: false, send() {}, stop() {}, retry() {}, cycleMode: async () => undefined, answer: async answer => {if (answer.kind === 'send') sent.push(answer.text); return true;}});
+    publishTaskGuard('fixture-host', async () => true);
+  });
+}
+export const sentStops = (page: Page) => page.evaluate(() => (window as unknown as {sent: string[]}).sent);
