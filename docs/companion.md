@@ -201,7 +201,7 @@ lookup with a `reference` in place of the `path`: a UUID the companion issued fo
 report and keeps in its state directory (table `reported_history_references`). A report
 keeps its reference until the path it names changes, then gets a new one; a reference
 ages out and is deleted with its report. The Agent view uses only this lookup for a
-bound Claude Code, Codex, Gemini CLI or Grok Build conversation, so the app never receives or sends the host
+bound Claude Code, Codex, Gemini CLI or Grok Build conversation and for Antigravity's records, so the app never receives or sends the host
 transcript path for it (OpenCode and the records-only adapters are read from their own discovery). The manual **Choose transcript** picker and the Agents
 **Use reported history** shortcut keep their explicit paths.
 
@@ -219,7 +219,9 @@ and refuses, with a usage or invalid-argument error and no output, a reference i
 issued, one altered in any way, one issued for another agent, one whose report now names
 another file, has become ambiguous or has aged out, and any reference sent together with
 `--path`, `--session-id`, a non-zero offset, a checkpoint or any view but `conversation`. A
-refused reference reads no file.
+refused reference reads no file. Antigravity has no conversation view: its reference is read with
+`--agent antigravity-jsonl` as records, paged by `--offset` and `--checkpoint` as
+[explicit step records](#antigravity-explicit-step-records) are.
 
 Compatibility: this needs the updated host companion. A companion without
 `reported-history --reference` rejects it as a usage error; the Agent view then shows
@@ -1243,7 +1245,8 @@ The shim models a queue of flushes, not NTFS itself. Windows coverage is the com
 lazysh-agent transcript --agent antigravity-jsonl --path /absolute/path/transcript.jsonl --limit 50
 ```
 
-Native SSH Chat offers **Antigravity step records (explicit file)**. Discovery and
+Native SSH Chat offers **Antigravity step records (explicit file)**; the Agent view reads the
+log an [opted-in hook](agent-hooks.md#antigravity-cli) reported, by reference. Discovery and
 conversation mode are rejected. Nothing launches Antigravity, reads sibling full
 transcripts, executes tool arguments or follows media URIs. Existing adapter
 choices/defaults and cursors remain unchanged.

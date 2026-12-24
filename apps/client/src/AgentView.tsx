@@ -422,7 +422,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
   // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.
-  const reportedRow = !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
+  // Antigravity's records carry no model, so its hook's badge stays beside them.
+  const reportedRow = !selected && binding.kind === 'partial' && (!binding.records || reportedModelAgent(binding.row.agent)) ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
   const reportedPicker = useAgentModelPicker({turnRunning: false, session: {model: reportedRow?.model}, invoke,
     target: shown && tmux && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: paneServer, agentSessionId: reportedRow.sessionId} : undefined});

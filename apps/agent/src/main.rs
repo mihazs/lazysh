@@ -344,7 +344,10 @@ enum Command {
         reported_history: bool,
     },
     /// Print an Antigravity observation hook block; never changes settings.
-    AntigravityConfig,
+    AntigravityConfig {
+        #[arg(long)]
+        reported_history: bool,
+    },
     /// Print a standalone Droid hooks.json fragment; never changes settings.
     DroidConfig,
     /// Print Kimi TOML hooks; never changes settings. The default is legacy Kimi CLI 1.52; `--dialect kimi-code-2.4`
@@ -432,7 +435,8 @@ enum Command {
             required_unless_present = "reference"
         )]
         path: Option<std::path::PathBuf>,
-        /// The conversation a `reported-history --reference` lookup named, read as `--view conversation`.
+        /// The conversation a `reported-history --reference` lookup named, read as `--view conversation`;
+        /// `antigravity-jsonl` has no conversation and is read as records.
         #[arg(long)]
         reference: Option<String>,
         #[arg(long, requires_all=["reference","startup_tmux_server_pid","startup_tmux_pane"])]
@@ -1014,7 +1018,11 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             lazysh_agent::hooks::grok_config()
         }),
         Command::QwenConfig => Some(lazysh_agent::hooks::qwen_config()),
-        Command::AntigravityConfig => Some(lazysh_agent::hooks::antigravity_config()),
+        Command::AntigravityConfig { reported_history } => Some(if reported_history {
+            lazysh_agent::reported_history::antigravity_config()
+        } else {
+            lazysh_agent::hooks::antigravity_config()
+        }),
         Command::DroidConfig => Some(lazysh_agent::hooks::droid_config()),
         Command::KimiConfig { dialect } => Some(match dialect {
             KimiDialect::Legacy => lazysh_agent::hooks::kimi_config(),
@@ -1131,11 +1139,17 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             let reported = reference.is_some();
             let path = match (path, reference) {
                 (Some(path), None) => path,
-                // The Agent view's own read: the conversation view of the report a reference names.
+                // The Agent view's own read: the conversation view of the report a reference names, or the
+                // checkpointed records of the adapter that has none.
                 (None, Some(reference))
-                    if matches!(view, lazysh_agent::transcript::TranscriptView::Conversation)
+                    if (matches!(view, lazysh_agent::transcript::TranscriptView::Conversation)
                         && offset == 0
                         && checkpoint.is_none()
+                        || matches!(view, lazysh_agent::transcript::TranscriptView::Records)
+                            && matches!(
+                                agent,
+                                lazysh_agent::transcript::TranscriptAgent::AntigravityJsonl
+                            ))
                         && !checkpointed
                         && session_id.is_none() =>
                 {

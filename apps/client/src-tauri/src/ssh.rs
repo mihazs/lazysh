@@ -3652,6 +3652,16 @@ fn transcript_command(
         "lazysh-agent transcript --agent {agent} --path {} --offset {offset} --limit 50",
         quote(path)
     );
+    push_checkpoint(&mut command, agent, offset, checkpoint)?;
+    Ok(command)
+}
+
+fn push_checkpoint(
+    command: &mut String,
+    agent: &str,
+    offset: u64,
+    checkpoint: Option<&str>,
+) -> Result<()> {
     if agent == "antigravity-jsonl" && offset > 0 && checkpoint.is_none() {
         return Err(SshError::new(
             "invalid_input",
@@ -3672,7 +3682,7 @@ fn transcript_command(
         }
         command.push_str(&format!(" --checkpoint={}", quote(checkpoint)));
     }
-    Ok(command)
+    Ok(())
 }
 
 fn transcript_view_command(
@@ -4060,10 +4070,13 @@ fn reported_conversation_command(
     inline_images: bool,
     allow_large_history: bool,
     window: &TranscriptWindow,
+    cursor: (u64, Option<&str>),
 ) -> Result<String> {
     check_reference(reference)?;
-    if !matches!(agent, "claude" | "codex" | "gemini" | "grok-acp")
-        || (allow_large_history && agent != "codex")
+    if !matches!(
+        agent,
+        "claude" | "codex" | "gemini" | "grok-acp" | "antigravity-jsonl"
+    ) || (allow_large_history && agent != "codex")
         || (inline_images && !matches!(agent, "claude" | "codex"))
     {
         return Err(SshError::new(
@@ -4071,8 +4084,18 @@ fn reported_conversation_command(
             "Invalid reported conversation agent",
         ));
     }
-    Ok(format!(
-        "lazysh-agent transcript --agent {agent} --reference={} --view conversation --limit 50{}{}{}",
+    // Antigravity has no conversation view: its records are read on from the checkpointed cursor.
+    let (offset, checkpoint) = cursor;
+    let records = agent == "antigravity-jsonl";
+    if !records && (offset > 0 || checkpoint.is_some()) {
+        return Err(SshError::new(
+            "invalid_input",
+            "Invalid reported conversation cursor",
+        ));
+    }
+    let view = if records { "records" } else { "conversation" };
+    let mut command = format!(
+        "lazysh-agent transcript --agent {agent} --reference={} --view {view} --limit 50{}{}{}",
         quote(reference),
         if inline_images {
             " --inline-images"
@@ -4085,7 +4108,12 @@ fn reported_conversation_command(
             ""
         },
         window.flags()?
-    ))
+    );
+    if records {
+        command.push_str(&format!(" --offset {offset}"));
+        push_checkpoint(&mut command, agent, offset, checkpoint)?;
+    }
+    Ok(command)
 }
 
 /// Reads the conversation a reference names, newest messages unless a window says otherwise.
@@ -4102,6 +4130,8 @@ pub async fn agent_reported_conversation(
     allow_large_history: Option<bool>,
     window: Option<TranscriptWindow>,
     startup: Option<bool>,
+    offset: Option<u64>,
+    checkpoint: Option<String>,
 ) -> AccessResult<serde_json::Value> {
     lease
         .run(async {
@@ -4111,6 +4141,7 @@ pub async fn agent_reported_conversation(
                 inline_images.unwrap_or(false),
                 allow_large_history.unwrap_or(false),
                 &window.unwrap_or_default(),
+                (offset.unwrap_or(0), checkpoint.as_deref()),
             )?;
             if startup.unwrap_or(false) {
                 if agent != "claude" {
@@ -5325,7 +5356,7 @@ mod tests {
         let id = "4e0da3cb-f6d1-468c-89fb-52d2602bd310";
         let tail = TranscriptWindow::default();
         assert_eq!(
-            reported_conversation_command("codex", id, false, false, &tail).unwrap(),
+            reported_conversation_command("codex", id, false, false, &tail, (0, None)).unwrap(),
             format!("lazysh-agent transcript --agent codex --reference='{id}' --view conversation --limit 50")
         );
         let before = TranscriptWindow {
@@ -5333,25 +5364,61 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            reported_conversation_command("claude", id, true, false, &before).unwrap(),
+            reported_conversation_command("claude", id, true, false, &before, (0, None)).unwrap(),
             format!("lazysh-agent transcript --agent claude --reference='{id}' --view conversation --limit 50 --inline-images --before='m'\\''1'")
         );
         // Large history and previews are the readers' own: Codex alone has the first, Claude Code and Codex the second.
         assert_eq!(
-            reported_conversation_command("codex", id, false, true, &tail).unwrap(),
+            reported_conversation_command("codex", id, false, true, &tail, (0, None)).unwrap(),
             format!("lazysh-agent transcript --agent codex --reference='{id}' --view conversation --limit 50 --allow-large-history")
         );
-        assert!(reported_conversation_command("gemini", id, false, false, &tail).is_ok());
-        assert!(reported_conversation_command("grok-acp", id, false, false, &tail).is_ok());
-        assert!(reported_conversation_command("claude", id, false, true, &tail).is_err());
-        assert!(reported_conversation_command("gemini", id, true, false, &tail).is_err());
+        assert!(
+            reported_conversation_command("gemini", id, false, false, &tail, (0, None)).is_ok()
+        );
+        assert!(
+            reported_conversation_command("grok-acp", id, false, false, &tail, (0, None)).is_ok()
+        );
+        assert!(
+            reported_conversation_command("claude", id, false, true, &tail, (0, None)).is_err()
+        );
+        assert!(
+            reported_conversation_command("gemini", id, true, false, &tail, (0, None)).is_err()
+        );
+        // Antigravity alone reads records, on from a checkpoint; a conversation has no cursor.
+        let records = format!("lazysh-agent transcript --agent antigravity-jsonl --reference='{id}' --view records --limit 50");
+        let reported =
+            |agent, cursor| reported_conversation_command(agent, id, false, false, &tail, cursor);
+        assert_eq!(
+            reported("antigravity-jsonl", (0, None)).unwrap(),
+            format!("{records} --offset 0")
+        );
+        assert_eq!(
+            reported("antigravity-jsonl", (880, Some("v1:880:ab"))).unwrap(),
+            format!("{records} --offset 880 --checkpoint='v1:880:ab'")
+        );
+        for (agent, cursor) in [
+            ("antigravity-jsonl", (880, None)),
+            ("antigravity-jsonl", (880, Some("v1;id"))),
+            ("claude", (880, None)),
+            ("claude", (0, Some("v1:880:ab"))),
+        ] {
+            assert!(reported(agent, cursor).is_err());
+        }
         for (agent, reference) in [
             ("claude; touch bad", id),
             ("opencode", id),
             ("claude", "/home/owner/session.jsonl"),
             ("claude", "4E0DA3CB-F6D1-468C-89FB-52D2602BD310"),
         ] {
-            assert!(reported_conversation_command(agent, reference, false, false, &tail).is_err());
+            assert!(reported_conversation_command(
+                agent,
+                reference,
+                false,
+                false,
+                &tail,
+                (0, None)
+            )
+            .is_err());
         }
     }
 
