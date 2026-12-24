@@ -641,7 +641,7 @@ bun bench/androidEngineBench.ts --out "$LAZYSH_LANE_OUT/xterm-record.json" \
 
 The xterm runner starts on the measured native grid and verifies the actual grid and all three fixture hashes before it writes the evidence record. The native receipt's measurements remain available for diagnosis.
 
-**The native arm** starts with W0 in `androidNativeBench.ts`, using the placed terminal and the same guest probes as the baseline. The remaining native workloads are tracked in [#2407](https://github.com/mihazs/lazysh/issues/2407). For a valid comparison, the native arm produces a record with the same run id and guest, the adapter `native-wgpu`, the wgpu adapter and backend in `arms[].gpu`, the same workload and variant ids and the same metric ids, folded with `perRun` and `perRunSummaries` from `androidEvidence.ts` (so p50 and p95 mean the same thing); the workloads' bytes from `bench/workloads.ts` (same seeds, sizes and 16 KiB chunks) and the same end-screen checks, with `correct` false when the screen differs; the instruments above read from the guest, not from the engine's own counters (`GpuStats` may explain a result, it decides nothing). A latency is the key or burst to the frame the renderer submitted for it. It runs in the real app, so its total PSS includes the app's own page: the compare script then compares growth over one session, unless the xterm.js arm also ran in the real app (the engine chosen in Settings), in which case the arms name the same host and the totals are compared too.
+**The native arm** starts with W0 in `androidNativeBench.ts`, using the placed terminal and the same guest probes as the baseline. The pairs still missing from the recorded runs are listed under [Verdicts on the recorded slices](#verdicts-on-the-recorded-slices). For a valid comparison, the native arm produces a record with the same run id and guest, the adapter `native-wgpu`, the wgpu adapter and backend in `arms[].gpu`, the same workload and variant ids and the same metric ids, folded with `perRun` and `perRunSummaries` from `androidEvidence.ts` (so p50 and p95 mean the same thing); the workloads' bytes from `bench/workloads.ts` (same seeds, sizes and 16 KiB chunks) and the same end-screen checks, with `correct` false when the screen differs; the instruments above read from the guest, not from the engine's own counters (`GpuStats` may explain a result, it decides nothing). A latency is the key or burst to the frame the renderer submitted for it. It runs in the real app, so its total PSS includes the app's own page: the compare script then compares growth over one session, unless the xterm.js arm also ran in the real app (the engine chosen in Settings), in which case the arms name the same host and the totals are compared too.
 
 For the opt-in native W13 mechanics, install the native-enabled app and its Android test APK on an owned target, then run `LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <new-output.json> --check-thermal` from `apps/client`. It repeats the seeded 4 MiB plain workload over one owned SSH session for 30 minutes, resetting and checking the native core screen after each stream, and emits bounded roughly 30-second windows with payload byte totals. The output must not already exist. `LAZYSH_BENCH_THERMAL_MS` may shorten the run to 1,000–1,800,000 ms for mechanics checks; a short run is not a W13 thermal measurement. The result records the fixture hash, grid, APK digests, GPU and environment. It includes SSH transport, device-side screen verification and acknowledgements, unlike the xterm benchmark page; the numbers are not directly comparable without accounting for those differences. No temperature, battery or energy is collected, and emulator or shared-host results are not physical-device performance evidence.
 
@@ -724,6 +724,26 @@ With five sessions open, each engine captured 1,000 foreground echoes at 79 × 5
 The Android default still requires the full performance matrix and acceptance on the release candidate. [Rollout issue #2094](https://github.com/mihazs/lazysh/issues/2094)
 
 In the earlier November 22 exploratory runs, with five background sessions streaming at full rate, the WebView's main thread is so busy that a key typed through the DevTools protocol took about 1.8 s to reach the page (about 0.55 keys/s), against about 20 ms in desktop Chromium, so the Android run types 40 keys per W9 run instead of 200 (`sessionKeys` in `e2e/terminal-bench.spec.ts`); the rest of the full-scale run (W0 to W4, W10, W12) took about 8 minutes. The guest's display runs at 240 Hz, so a focused xterm.js terminal with the cursor blinking presents frames at close to the display rate (31 frames in 0.32 s in the smoke run).
+
+#### Verdicts on the recorded slices
+
+`androidSliceVerdicts.ts` applies the rules above, unchanged, to the [measurement record](benchmarks/android-native-waydroid-20261126.json). Run `bun bench/androidSliceVerdicts.ts ../../docs/architecture/benchmarks/android-native-waydroid-20261126.json` from `apps/client`; it exits 1 when a target is not met. Each slice was its own lane run with both engines, so each is judged alone. None is merged into a single run, and every slice reads `incomplete`.
+
+| Slice | Judged | Outcome |
+| --- | --- | --- |
+| W1 shell output | p50 and p95 output latency | G14 no material regression and 25 % key improvement met |
+| W2 to W4 display endpoint | throughput | G14 no material regression met |
+| W2 to W4 counters | CPU per MiB | G14 no material regression and 25 % key improvement met |
+| W12 during output | p50 and p95 input latency | G14 no regression under heavy output and 25 % key improvement met |
+| W9, five sessions | p50 and p95 input latency | G14 no regression under heavy output and 25 % key improvement met |
+| W9 memory | PSS and growth at five and ten sessions, churn drift | G15 met |
+| W0 idle | CPU, wakeups and frames, cursor blinking and steady | G16 idle met |
+
+No judged pair is worse than xterm.js beyond the tolerance. The record was measured on build `dd8397c8` (side-by-side x86_64 debug). The full matrix is still missing:
+
+- W12 input latency with idle keys, auto-repeat and IME composition.
+- W9 input latency with ten sessions.
+- The jank rate during W12 output and with five and ten sessions. The native layers reported no jank counters, so until they do, a complete run cannot read `targets met`.
 
 ## Results
 
