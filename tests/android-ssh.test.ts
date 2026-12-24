@@ -2779,7 +2779,7 @@ test('paired D-pad native observation preserves shared dispatch and original bud
   const source=await readFile(join(base,'NativeWorkspaceTest.kt'),'utf8'),helper=await readFile(join(base,'OwnedDpadViewportObservation.kt'),'utf8');
   const body=source.split('private fun verifySshDpadPan(')[1].split('private inner class OwnedRawSshInput(')[0];
   expect(body).toContain('val holdStarted = System.nanoTime()');
-  expect(body).toContain('val deadline = holdStarted+TimeUnit.SECONDS.toNanos(5)');
+  expect(body).toContain('val deadline = holdStarted+TimeUnit.SECONDS.toNanos(10)');
   expect(body).toContain('fun timeLeftMs() = TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())');
   expect(body).toContain('OwnedDpadViewportObservation(target,web,epoch)');
   expect(body.indexOf('viewportObserver?.close()')).toBeLessThan(body.indexOf('observer?.restore(activity.window)'));
