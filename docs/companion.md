@@ -1743,9 +1743,14 @@ self-contained. Aggregate capture is capped at 16 MiB, 10,000 records/directory
 entries per lookup, 16 rollout sources and three date-directory levels. The latest
 100 messages and existing page-size limit apply; truncation is explicit.
 
-Unknown history modes, compressed-only dependencies and attached-child projection
-are unsupported and fail closed. A declared subagent history boundary excludes
-inherited model context from that child's conversation. An incomplete trailing
+Unknown history modes and compressed-only dependencies are unsupported and fail
+closed. A declared subagent history boundary excludes inherited model context from
+that child's conversation. A `/side` chat (`attached_thread`, Codex 0.174.0) shows
+only its own turns, from `forked_from_ordinal_exclusive` on, without reading its
+parent; an attached thread that records no such boundary fails closed. `/review`
+runs on its own thread but records into the parent rollout (Codex 0.180.0): between
+the `EnteredReviewMode` and `ExitedReviewMode` items those records are shown, except
+the review prompt, and a foreign thread's record outside them still fails closed. An incomplete trailing
 JSONL record waits for its newline; append-only growth does not silently splice a
 new source into the captured page. These are offline reader checks, not proof of
 an actual Codex/provider lifecycle or native Android/desktop acceptance.

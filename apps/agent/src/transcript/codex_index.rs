@@ -1,8 +1,8 @@
 //! Bounded turn and item locations for an exact Codex conversation projection.
 use super::super::{Error, Result, TranscriptAgent};
 use super::{
-    canonical_event, collab_line, legacy, legacy_suppressed_item, pending_question, required,
-    unmapped_record, Projection,
+    admits_item, canonical_event, collab_line, legacy, legacy_suppressed_item, pending_question,
+    required, unmapped_record, Projection,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -75,6 +75,7 @@ pub(crate) struct Index {
     activity: Option<&'static str>,
     asked: HashSet<String>,
     asked_bytes: usize,
+    reviewing: bool,
     task_bytes: usize,
     session: super::super::session_info::Session,
     agents: super::super::work::CodexAgents,
@@ -359,8 +360,8 @@ impl Index {
                 return Ok(());
             }
             required(event, "turn_id")?;
-            if required(event, "thread_id")? != thread {
-                return Err(Error::InvalidEvent);
+            if !admits_item(event, thread, &mut self.reviewing)? {
+                return Ok(());
             }
             (
                 canonical_event(event, &value["timestamp"], images)?,
