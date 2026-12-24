@@ -97,14 +97,20 @@ async function measure(page:Page) {
   return {rows,cols,share:Math.round(grid.height/height*100),text:`terminal ${cols}x${rows}, ${Math.round(grid.height)} of ${height} px (${Math.round(grid.height/height*100)}%)`};
 }
 
-async function connect(page:Page) {
+/** A stored credential connects from the host row; a host with something running then offers it in a sheet. */
+async function connect(page:Page,health:Health) {
   await page.goto('/');
   await (await onScreen(page,page.getByRole('button',{name:'Open saved connection Build box'}),'the saved host on the start screen')).tap();
-  const confirm=await onScreen(page,page.getByRole('button',{name:'Connect',exact:true}),'Connect, without scrolling past the options');
-  // A stored credential leaves nothing to type, so no field may raise the keyboard.
-  expect(await page.evaluate(()=>document.activeElement?.matches('input,textarea'))).toBe(false);
-  await confirm.tap();
   await expect(page.getByLabel('Terminal keys',{exact:true})).toBeVisible();
+  if(health==='healthy') {
+    const sheet=page.getByRole('dialog',{name:'Open on this host',exact:true});
+    await onScreen(page,sheet.getByRole('button',{name:/^main/}),'the session the host offers');
+    const skip=await onScreen(page,sheet.getByRole('button',{name:'Skip',exact:true}),'Skip, without scrolling past the offers');
+    // A stored credential leaves nothing to type, so no field may raise the keyboard.
+    expect(await page.evaluate(()=>document.activeElement?.matches('input,textarea'))).toBe(false);
+    await skip.tap();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(()=>page.evaluate(()=>window.taskPaths.rows)).toBeGreaterThan(0);
 }
 
@@ -125,9 +131,9 @@ for(const [label,width,height] of screens)test.describe(label,()=>{
     test.setTimeout(120_000);
     const map=recorder(page,testInfo);
     await install(page,'healthy');
-    await connect(page);
+    await connect(page,'healthy');
     const full=await measure(page);
-    map.add('start screen → saved host → Connect → terminal',2,full.text);
+    map.add('start screen → saved host → Skip → terminal',2,full.text);
     expect(full.share).toBeGreaterThanOrEqual(70);
     const screen=await terminal(page).elementHandle();
 
@@ -219,7 +225,8 @@ for(const [label,width,height] of screens)test.describe(label,()=>{
   test('failing host: the agents and activity errors are on screen with the terminal one step away',async({page},testInfo)=>{
     const map=recorder(page,testInfo);
     await install(page,'error');
-    await connect(page);
+    await connect(page,'error');
+    map.add('start screen → saved host → terminal',1);
     await openMenu(page);
     await onScreen(page,sidebar(page).getByText('Herdr discovery is unavailable.'),'why no agent is listed');
     await onScreen(page,sidebar(page).getByRole('button',{name:'Refresh Herdr tree'}),'the retry');
