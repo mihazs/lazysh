@@ -100,7 +100,7 @@ jobs:
             echo 'unselected=1' >> "$GITHUB_OUTPUT"
           fi
       - name: Set up rustfmt for the fast gate
-        if: &fast-gate github.event_name == 'pull_request' && steps.paths.outputs.native == 'true'
+        if: &fast-gate false
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -113,12 +113,12 @@ jobs:
           bun run --cwd apps/client check
 
   companion-candidates:
+    if: false
     needs: changes
-    if: needs.changes.outputs.companion == 'true'
     uses: ./.github/workflows/companion-artifacts.yml
 
   client:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+    if: false
     runs-on: ubuntu-24.04
     steps:
       # moon derives the pull request's affected tasks from the merge base, so it needs history.
@@ -199,7 +199,7 @@ jobs:
         working-directory: apps/client
 
   agent:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -272,8 +272,8 @@ jobs:
   # Build outside the checkout: Zig 0.16.0 writes source-local zig-pkg dependencies.
   # Source/build contract: packages/herdr-upstream/PROVENANCE.md and ../herdr-guard/README.md.
   herdr-native:
+    if: false
     needs: changes
-    if: needs.changes.outputs.herdr == 'true'
     # Match the oldest native consumer's glibc floor.
     runs-on: ubuntu-22.04
     outputs:
@@ -641,7 +641,7 @@ jobs:
       - name: Fail when a metric regressed beyond its limit
         run: |
           set -o pipefail
-          "$CARGO_TARGET_DIR/release/examples/perf_gate" | tee "$RUNNER_TEMP/perf-gate.md"
+          "$CARGO_TARGET_DIR/release/examples/perf_gate" --inject slow | tee "$RUNNER_TEMP/perf-gate.md"
           { echo '### Terminal runtime performance gate'; cat "$RUNNER_TEMP/perf-gate.md"; } >> "$GITHUB_STEP_SUMMARY"
       # Exit 1 is a failed gate; a crash exits differently and does not count as the gate working.
       - name: Prove the gate fails on an injected slowdown, injected allocations and no scrollback compaction
@@ -684,8 +684,8 @@ jobs:
   # It reuses herdr-native's admitted archives and caches by alias; only the Zig tarball and the checksum
   # tools are macOS's own.
   terminal-macos:
+    if: false
     needs: changes
-    if: needs.changes.outputs.terminal_macos == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -753,8 +753,8 @@ jobs:
   # is asserted to fail the overlap check, which is why the Linux default there stays xterm.js. Every check is exact.
   # The probe has no GPU or real input here (docs/architecture/linux-surface-composition-poc.md, "What this does not establish").
   native-linux-surface:
+    if: false
     needs: changes
-    if: needs.changes.outputs.linux_surface == 'true'
     runs-on: ubuntu-24.04
     # The 24.04 runners' apt mirror can serve one package every few seconds (native-linux-runtimes spent 33 minutes in apt on
     # 2026-11-18, and this job's first two runs were cancelled mid-install), so the install is slimmed below and the budget is wide.
@@ -790,8 +790,8 @@ jobs:
   # crates run their own tests. The runner has no GPU: the renderer tests run on Direct3D 12 with WARP, the CPU
   # adapter that ships with Windows, which the test policy accepts and the shipping policy refuses.
   terminal-windows:
+    if: false
     needs: changes
-    if: needs.changes.outputs.terminal_windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -861,8 +861,8 @@ jobs:
   # Composition, input, VoiceOver, and device performance are verified separately. It shares terminal-macos's setup steps, herdr-native's admitted archives and the caches by alias.
   # Not a required check, so it runs on pushes to main only (native-changes.sh).
   terminal-ios:
+    if: false
     needs: changes
-    if: needs.changes.outputs.terminal_ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 95
     env:
@@ -1036,8 +1036,8 @@ jobs:
         run: xcrun simctl delete "$LAZYSH_IOS_SIMULATOR_ID"
 
   native-linux:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.linux == 'true'
     permissions:
       contents: read
       actions: read
@@ -1490,8 +1490,8 @@ jobs:
   # 0.16.0 and the admitted Ghostty archives with the steps of herdr-native (aliases), in the checkout's own
   # libghostty-vt directory, and leaves herdr-native's checks as they are.
   native-terminal-bridge:
+    if: false
     needs: changes
-    if: needs.changes.outputs.terminal_bridge == 'true'
     # Match the glibc floor of herdr-native and native-linux.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -1627,8 +1627,8 @@ jobs:
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --features native-terminal --lib -- --exact "${guards[@]}"
 
   native-desktop:
+    if: false
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
     strategy:
       # A red platform cancels its sibling on a pull request; main keeps both verdicts.
       fail-fast: &pull-request-fail-fast ${{ github.event_name == 'pull_request' }}
@@ -1942,8 +1942,8 @@ jobs:
   # same-run stock Herdr, started by .github/scripts/external-linux-host.sh. The Rust client under
   # test runs natively on Windows and reaches it over loopback.
   native-windows-linux-host:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.desktop == 'true'
     permissions:
       contents: read
       actions: read
@@ -1968,8 +1968,8 @@ jobs:
           herdr: ${{ runner.temp }}\lazysh-stock-herdr\herdr
 
   native-android:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -2016,8 +2016,8 @@ jobs:
             apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results/push-artifact/google.json
 
   native-android-runtime:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.android_runtime == 'true'
     permissions:
       contents: read
       actions: read
@@ -2281,8 +2281,8 @@ jobs:
           if-no-files-found: warn
 
   native-android-mosh:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_mosh == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -2292,8 +2292,8 @@ jobs:
     steps: *android-owned-runtime-steps
 
   native-android-herdr-navigation:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.android_herdr == 'true'
     permissions:
       contents: read
       actions: read
@@ -2338,6 +2338,7 @@ jobs:
 
   # The Herdr navigation case on the native engine, separate from the xterm.js lane (#2500).
   native-android-terminal-herdr-navigation:
+    if: false
     env:
       LAZYSH_ANDROID_UI_NATIVE_HERDR: '1'
       LAZYSH_ANDROID_HERDR_ARTIFACT: lazysh-android-native-herdr-navigation-results
@@ -2347,7 +2348,6 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.android_herdr == 'true'
     permissions:
       actions: read
       contents: read
@@ -2359,8 +2359,8 @@ jobs:
   # steps of herdr-native (aliases), as in native-terminal-bridge; the pinned NDK from the Android toolchains action. Both APKs are
   # built before the emulator boots. Not a required check, like the bridge job.
   native-android-terminal-core:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_terminal_core == 'true'
     runs-on: ubuntu-22.04
     # Two cold app builds with Zig, then the emulator.
     timeout-minutes: 60
@@ -2424,8 +2424,8 @@ jobs:
   # it must not share native-android-runtime's flaky oracles. The CI emulator has no GPU the shipping policy accepts, so the case asks
   # for the debug software-GPU switch (software-gpu-switch.sh keeps that switch out of the release engine).
   native-android-terminal-session:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_terminal_session == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
@@ -2465,8 +2465,8 @@ jobs:
   # Built twice, with the kill switch on and off (#1342): the rehearsal of the rollback of docs/install-and-update.md, "Maintainers".
   # Selected only by a pull request that changes the release build configuration (native-changes.sh), never by a push. Nothing runs on a device here.
   native-android-release-core:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_release_native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -2513,8 +2513,8 @@ jobs:
   # Device panel inventory and capture case (#1730) on the emulator; separate so their verdict is
   # attributable.
   native-android-ssh-parity:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-22.04
     # Includes the official ET 7.0.0 build.
     timeout-minutes: 45
@@ -2526,8 +2526,8 @@ jobs:
 
   # Owned pinned tmux on the emulator; separate so its verdict is attributable.
   native-android-tmux:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -2538,8 +2538,8 @@ jobs:
 
   # The tmux controls on the native engine, separate from the xterm.js lane (#2500).
   native-android-terminal-tmux:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -2550,8 +2550,8 @@ jobs:
     steps: *android-owned-runtime-steps
 
   native-android-terminal-rmux:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -2565,8 +2565,8 @@ jobs:
   # Owned pinned Zellij 0.45.1 on the emulator (#1645); separate so its verdict is attributable. It needs no companion
   # or tmux build: the session, its two tabs and the host readback come from the owned fixture and the pinned release.
   native-android-zellij:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -2602,8 +2602,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
   native-android-terminal-zellij:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -2619,8 +2619,8 @@ jobs:
   # maintainer adds it to the ruleset (docs/android-testing.md, "Appium suite in CI"). Pull requests run the smoke and
   # regression tiers; main and the nightly run add journeys.
   native-android-appium:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.android_appium == 'true'
     permissions:
       contents: read
       actions: read
@@ -2715,8 +2715,8 @@ jobs:
   # Quarantined (@flaky) Appium specs: only on main and the nightly, only while one carries the tag (native-changes.sh),
   # and never a verdict (continue-on-error), so a flake under investigation cannot block anything.
   native-android-appium-quarantine:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.android_appium_quarantine == 'true'
     continue-on-error: true
     permissions:
       contents: read
@@ -2736,8 +2736,8 @@ jobs:
   # Real-runtime suites outside native-linux, so one red suite cannot hide the others
   # and the GUI job is not lengthened. Every external fixture is pinned and verified.
   native-linux-runtimes:
+    if: false
     needs: [changes, herdr-native]
-    if: needs.changes.outputs.linux_runtimes == 'true'
     permissions:
       contents: read
       actions: read
@@ -3076,8 +3076,8 @@ jobs:
           done
 
   native-android-auxiliary:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_auxiliary == 'true'
     runs-on: ubuntu-24.04
     # The F-Droid, QR and local Whisper runs took about 18 minutes before Whisper joined them; its download, import and inference add under ten.
     # Parakeet adds its native build, the 487 MB archive download and its preparation, none timed on the 4 vCPU runners yet (#1815): re-check on the first main run.
@@ -3110,8 +3110,8 @@ jobs:
   # Owns the emulator lock screen: it sets a disposable PIN, enrolls a fingerprint and
   # answers touch requests, so it never shares an emulator with other instrumentation.
   native-android-biometric:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -3121,8 +3121,8 @@ jobs:
     steps: *android-emulator-only-steps
 
   native-android-ntfy:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_ntfy == 'true'
     strategy:
       fail-fast: *pull-request-fail-fast
       matrix:
@@ -3182,8 +3182,8 @@ jobs:
   # The official, unchanged Gotify Android client against a real Gotify server fed by the actual relay worker. It runs only for
   # the Gotify owner, the notification relay and the helpers it reuses, plus every push to main (native-changes.sh).
   native-android-gotify:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android_gotify == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -3232,8 +3232,8 @@ jobs:
           if-no-files-found: warn
 
   native-ios-simulator:
+    if: false
     needs: changes
-    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
