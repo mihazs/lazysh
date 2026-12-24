@@ -13,6 +13,18 @@ import {coreKeyInput, keyboardPlatform, type CoreKeyInput} from './terminalPlatf
 const silentKeys = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'Super', 'Hyper', 'OS', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'Dead', 'Process', 'Unidentified']);
 const typesCharacter = (key: string) => [...key].length === 1;
 
+/** A press xterm.js never sends to the program, on every native editor: true when it was scrolled here or is the host's. */
+export function hostKey(adapter: NativeTerminalAdapter, event: KeyboardEvent): boolean {
+  if (event.shiftKey && (event.key === 'PageUp' || event.key === 'PageDown')) {
+    // xterm.js scrolls its history on these and sends nothing; the core would encode them (divergence shift-pageup-handled-by-host).
+    event.preventDefault();
+    adapter.scroll({kind: 'pages', delta: event.key === 'PageUp' ? -1 : 1});
+    return true;
+  }
+  // Left to the browser, as xterm.js leaves them: Shift+Insert pastes, Ctrl+Insert copies, and a letter with Cmd is the app's (copy, paste, search).
+  return (event.key === 'Insert' && (event.shiftKey || event.ctrlKey)) || (event.metaKey && typesCharacter(event.key));
+}
+
 export type NativeInputOptions = {
   /** The pane's key interceptor: false keeps the event from the terminal. */
   intercepts(event: KeyboardEvent): boolean;
@@ -73,14 +85,7 @@ export class NativeInputCapture implements Disposable {
     if (event.defaultPrevented || this.options.intercepts(event)) return;
     // A composition owns its keys; its commit arrives as text, once.
     if (event.isComposing || event.keyCode === 229 || silentKeys.has(event.key)) return;
-    if (event.shiftKey && (event.key === 'PageUp' || event.key === 'PageDown')) {
-      // xterm.js scrolls its history on these and sends nothing; the core would encode them (divergence shift-pageup-handled-by-host).
-      event.preventDefault();
-      this.adapter.scroll({kind: 'pages', delta: event.key === 'PageUp' ? -1 : 1});
-      return;
-    }
-    // Left to the browser, as xterm.js leaves them: Shift+Insert pastes, Ctrl+Insert copies, and a letter with Cmd is the app's (copy, paste, search).
-    if ((event.key === 'Insert' && (event.shiftKey || event.ctrlKey)) || (event.metaKey && typesCharacter(event.key))) return;
+    if (hostKey(this.adapter, event)) return;
     event.preventDefault();
     const input = this.key(event);
     this.pressed.set(event.code, input);

@@ -5,8 +5,10 @@ import {openNativeTerminalAdapter} from './nativeTerminalAdapter';
 import {SurfaceInput} from './nativeSurfaceInput';
 import type {SurfaceInputEvent} from './terminalSurfaceAnchor';
 
-const key = (code: string, k: string, release = false): SurfaceInputEvent =>
-  ({type: 'key', code, key: k, mods: {shift: false, ctrl: false, alt: false, meta: false}, repeat: false, release, composing: false});
+const key = (code: string, k: string, release = false, mods: Partial<Record<'shift' | 'ctrl' | 'alt' | 'meta', boolean>> = {}): SurfaceInputEvent =>
+  ({type: 'key', code, key: k, mods: {shift: false, ctrl: false, alt: false, meta: false, ...mods}, repeat: false, release, composing: false});
+/** A chord's press and release, as the shell delivers them. */
+const chord = (code: string, k: string, mods: Parameters<typeof key>[3]) => [key(code, k, false, mods), key(code, k, true, mods)];
 
 /** A shell whose batches the test hands out one wait at a time, as the Kotlin relay does. */
 function shell() {
@@ -33,8 +35,9 @@ async function setup() {
   const anchor = document.createElement('div');
   document.body.append(anchor);
   const fake = shell();
-  const input = new SurfaceInput(adapter, 's1', anchor, () => undefined, fake.api as never);
-  return {core, adapter, anchor, input, ...fake};
+  const intercepts = vi.fn((_event: KeyboardEvent) => false);
+  const input = new SurfaceInput(adapter, 's1', anchor, {intercepts, preferences: () => undefined}, fake.api as never);
+  return {core, adapter, anchor, input, intercepts, ...fake};
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
@@ -47,6 +50,42 @@ describe('Android surface input', () => {
     await settle();
     expect(core.inputs).toEqual([{data: 'ls', origin: 'ime'}, {data: '\x7f', origin: 'ime'}]);
     expect(core.keys.map(k => [k.key, k.release])).toEqual([['Enter', false], ['Enter', true]]);
+    input.dispose();
+  });
+
+  it('raises a hardware chord to the app first, as a key pressed in xterm.js would, and sends the core only what nobody took', async () => {
+    const {core, adapter, push, input} = await setup();
+    const scroll = vi.spyOn(adapter, 'scroll'), captured: string[] = [], bubbled: string[] = [];
+    const capture = (event: KeyboardEvent) => { if (event.ctrlKey && event.shiftKey && event.key === 'A') { captured.push(event.key); event.preventDefault(); event.stopPropagation(); } };
+    const bubble = (event: KeyboardEvent) => { bubbled.push(event.code); if (event.code === 'Digit2') event.preventDefault(); };
+    window.addEventListener('keydown', capture, true); window.addEventListener('keydown', bubble);
+    push([
+      ...chord('KeyA', 'A', {ctrl: true, shift: true}), ...chord('Digit2', '2', {ctrl: true}), ...chord('KeyK', 'k', {ctrl: true}),
+      ...chord('PageUp', 'PageUp', {shift: true}), ...chord('KeyV', 'v', {meta: true}),
+    ]);
+    await settle();
+    window.removeEventListener('keydown', capture, true); window.removeEventListener('keydown', bubble);
+    expect(captured).toEqual(['A']);
+    // The shell keeps Ctrl+K: only what xterm.js lets through reaches the page's bubbling shortcuts.
+    expect(bubbled).toEqual(['Digit2', 'KeyV']);
+    expect(scroll.mock.calls).toEqual([[{kind: 'pages', delta: -1}]]);
+    expect(core.keys.map(k => [k.code, k.release])).toEqual([['KeyK', false], ['KeyK', true]]);
+    input.dispose();
+  });
+
+  it('keeps a key the pane took from the core and writes what it raised before the rest of the batch', async () => {
+    const {core, adapter, intercepts, api, push, input} = await setup();
+    intercepts.mockImplementation(event => {
+      if (event.key !== 'c') return false;
+      input.afterInput(async () => { adapter.sendInput('\x03', 'keyboard'); });
+      event.preventDefault();
+      return true;
+    });
+    push([...chord('KeyC', 'c', {}), {type: 'text', text: 'ls'}]);
+    await settle();
+    expect(core.keys).toEqual([]);
+    expect(core.inputs.map(({data}) => data)).toEqual(['\x03', 'ls']);
+    expect(api.markInput).not.toHaveBeenCalled();
     input.dispose();
   });
 
