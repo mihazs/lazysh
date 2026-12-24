@@ -351,7 +351,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/lazysh-pinned-downloads
-          key: lazysh-pinned-downloads-${{ github.job }}-v2-zig70e49664-tmux551ab8de-tmux38e79c699c-mosh872e4b13-et3065d282-zellij40bcc2e0-agent1280d8f0bab9-agent1334b37f2b67
+          key: lazysh-pinned-downloads-${{ github.job }}-v2-zig70e49664-tmux551ab8de-tmux38e79c699c-mosh872e4b13-et3065d282-zellij40bcc2e0-zellij16332113-agent1280d8f0bab9-agent1334b37f2b67
       - &ghostty-zig
         uses: ./.github/actions/ghostty-zig
       - name: Exercise real local archive rejection controls
@@ -2846,7 +2846,18 @@ jobs:
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::launch_tests::real_ | grep -c ': test$' | grep -Fx 3
           # A renamed case must not turn the local-session cases into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored multiplexer::tests::real_local_ zellij::tests::real_local_ herdr::tests::real_local_ | grep -c ': test$' | grep -Fx 4
-          LAZYSH_TEST_AGENT_BIN="$GITHUB_WORKSPACE/target/debug/lazysh-agent" bun run test:multiplexers
+          LAZYSH_TEST_AGENT_BIN="$GITHUB_WORKSPACE/target/debug/lazysh-agent" bunx moon run client-native:test-multiplexers -- --skip zellij::tests::real_
+          # The two Zellij attach and lifecycle cases run on 0.46.1 (#2252). Zellij 0.45.1 gives a departed client's id to
+          # the next one and then removes that id a second time, which disconnects the new client: an attach, a session probe
+          # or a CLI action. 0.46.0 stopped reusing ids. Every other step keeps the job's pinned 0.45.1.
+          zellij_root=$(mktemp -d "$RUNNER_TEMP/lazysh-zellij-0.46.1-XXXXXX")
+          sh .github/scripts/pinned-download.sh 1633211357c236053b51d1ae6415c23f7ff71aaae8e087315e499ceca1b17fa4 "$zellij_root/zellij.tar.gz" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize 36852971 https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-x86_64-unknown-linux-musl.tar.gz
+          printf '%s  %s\n' '1633211357c236053b51d1ae6415c23f7ff71aaae8e087315e499ceca1b17fa4' "$zellij_root/zellij.tar.gz" | sha256sum --check --strict
+          tar --extract --gzip --file "$zellij_root/zellij.tar.gz" --directory "$zellij_root" --no-same-owner --no-same-permissions zellij
+          test "$("$zellij_root/zellij" --version)" = 'zellij 0.46.1'
+          # A renamed case must not turn this into a zero-test pass.
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib zellij::tests::real_ -- --list --ignored | grep -c ': test$' | grep -Fx 2
+          PATH="$zellij_root:$PATH" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib zellij::tests::real_ -- --ignored
       # Pinned tmux (apt 3.4), rmux 0.10.0, Zellij 0.45.1 and the same-run stock Herdr drive a browser against lazysh's real terminal pane.
       - *playwright-chromium
       - name: Exercise tmux, Zellij and Herdr copies reaching the device clipboard through OSC 52 consent
