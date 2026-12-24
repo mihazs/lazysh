@@ -1294,27 +1294,23 @@ fn contention_cases_keep_their_budget_beside_slow_shared_flushes() {
             .env_remove("LAZYSH_TEST_FLUSH_GATE_PATH");
         command
     };
-    // An unrelated gate holder could hide an escaped flush. Verify the two
-    // writer-lock fixtures alone, before starting the parallel contention run.
-    let held_writers = nested()
-        .args([
-            "--test-threads=1",
-            "--exact",
-            "opening_another_store_preserves_an_existing_sqlite_writer_lock",
-            "storage_trace::child_observations_keep_unknown_sql_phase_and_redact_output",
-            "sustained_storage_contention_is_bounded_and_reports_only_the_sqlite_code",
-        ])
+    // A parallel case holding the gate would hide another case's escaped flush,
+    // and one ungated case is enough to starve a burst past its budget (#3267).
+    // Run every case alone first, without the delay: only the gate is checked.
+    let serial = nested()
+        .arg("--test-threads=1")
+        .env_remove("LAZYSH_TEST_SLOW_FLUSH_MS")
         .env(
             "LAZYSH_TEST_FLUSH_GATE_PATH",
             directory.path().join("lazysh-agent-test-volume.lock"),
         )
         .output()
         .unwrap();
-    let held_writers_report = String::from_utf8_lossy(&held_writers.stdout);
     assert!(
-        held_writers.status.success() && held_writers_report.contains("3 passed; 0 failed"),
-        "{held_writers_report}\n{}",
-        String::from_utf8_lossy(&held_writers.stderr)
+        serial.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&serial.stdout),
+        String::from_utf8_lossy(&serial.stderr)
     );
     let copy = || nested().arg("--test-threads=4").output().unwrap();
     let outputs = std::thread::scope(|scope| {
