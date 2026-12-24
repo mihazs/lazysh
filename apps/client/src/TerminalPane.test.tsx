@@ -1210,16 +1210,21 @@ describe("terminal interactions", () => {
     expect(mocks.writeSequence).toHaveBeenCalledExactlyOnceWith('ssh',['edited in the terminal','\r']);
     expect(readDraft(stored)).toBeUndefined();
   }
+  const tmuxReport=(paneId:string,sessionId:string)=>({sessionId,agent:'Claude Code',project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId,eventCount:2});
+  /** A connected terminal of host-a, attached to `attached`, whose pastes reach the input owner. */
+  function mountAttached(attached:{kind:string;name:string}) {
+    const owner=mountInputOwner();terminal.paste.mockImplementation(text=>owner.emit(text));
+    const session={...owner.session,hostId:'host-a',attached} as unknown as LiveSession;
+    owner.view.rerender(<TerminalPane session={session} active reportError={owner.reportError} />);
+    fireEvent.click(screen.getByRole('button',{name:'Compose'}));
+  }
   it('shares its draft with the Agent composer of the tmux pane it is verified for, and sends nothing while that pane is unverified',async()=>{
     const windowFocus=vi.spyOn(document,'hasFocus').mockReturnValue(true);
     const stored=draftKey('host-a','claude','s1');
     try {
       saveDraft(stored,{text:'started in the Agent view'});
-      mocks.invoke.mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[{sessionId:'s1',agent:'Claude Code',project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId:'%3',eventCount:2}]}:command==='tmux_chat'?tmuxChatSnapshot:undefined);
-      const owner=mountInputOwner();terminal.paste.mockImplementation(text=>owner.emit(text));
-      const session={...owner.session,hostId:'host-a',attached:{kind:'tmux',name:'work'}} as unknown as LiveSession;
-      owner.view.rerender(<TerminalPane session={session} active reportError={owner.reportError} />);
-      fireEvent.click(screen.getByRole('button',{name:'Compose'}));
+      mocks.invoke.mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[tmuxReport('%3','s1')]}:command==='tmux_chat'?tmuxChatSnapshot:undefined);
+      mountAttached({kind:'tmux',name:'work'});
       const send=screen.getByRole('button',{name:'Send'});
       fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'x'}});
       expect(send).toHaveProperty('disabled',true);
@@ -1227,6 +1232,22 @@ describe("terminal interactions", () => {
       fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'edited in the terminal'}});
       expect(readDraft(stored)?.text).toBe('edited in the terminal');
       await sendEditedDraft(send,stored);
+    } finally {windowFocus.mockRestore();}
+  });
+  it('sends nothing from the shared draft when the tmux pane was switched without a focus event',async()=>{
+    const windowFocus=vi.spyOn(document,'hasFocus').mockReturnValue(true);
+    const stored=draftKey('host-a','claude','s1');
+    let snapshot=tmuxChatSnapshot;
+    try {
+      saveDraft(stored,{text:'for the first pane'});
+      mocks.invoke.mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[tmuxReport('%3','s1'),tmuxReport('%9','s9')]}:command==='tmux_chat'?snapshot:undefined);
+      mountAttached({kind:'tmux',name:'work'});
+      await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value','for the first pane'));
+      snapshot={...tmuxChatSnapshot,destination:{...tmuxChatSnapshot.destination,paneId:'%9'}};
+      fireEvent.click(screen.getByRole('button',{name:'Send'}));
+      await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value',''));
+      expect(terminal.paste).not.toHaveBeenCalled();expect(mocks.writeSequence).not.toHaveBeenCalled();
+      expect(readDraft(stored)?.text).toBe('for the first pane');
     } finally {windowFocus.mockRestore();}
   });
   it('shares its draft with the Agent composer of the Herdr pane it is verified for, and sends nothing once the pane moved on',async()=>{
@@ -1239,10 +1260,7 @@ describe("terminal interactions", () => {
       saveDraft(stored,{text:'started in the Agent view'});
       mocks.invoke.mockImplementation(async(command,args)=>command==='herdr_tree'?{workspaces:[],tabs:[],panes:[{workspace_id:'w1',tab_id:'w1:t1',pane_id:pane,terminal_id:'terminal-1',focused:true,agent_status:'idle'}],agents:[row(pane,pane==='w1:p1'?'s1':'s2')]}
         :command==='herdr_chat'&&(args as {action:{kind:string}}).action.kind==='observe'?{kind:'observed',server:'default',destination:{...destination,pane}}:undefined);
-      const owner=mountInputOwner();terminal.paste.mockImplementation(text=>owner.emit(text));
-      const session={...owner.session,hostId:'host-a',attached:{kind:'herdr',name:'default'}} as unknown as LiveSession;
-      owner.view.rerender(<TerminalPane session={session} active reportError={owner.reportError} />);
-      fireEvent.click(screen.getByRole('button',{name:'Compose'}));
+      mountAttached({kind:'herdr',name:'default'});
       await waitFor(()=>expect(screen.getByLabelText('Compose text')).toHaveProperty('value','started in the Agent view'));
       fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'edited in the terminal'}});
       expect(readDraft(stored)?.text).toBe('edited in the terminal');

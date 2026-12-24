@@ -129,3 +129,24 @@ it('names the Agent composer draft of the one conversation Herdr reports for the
   tree=herdrTree();await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
   tree=new Error('old Herdr');await vi.advanceTimersByTimeAsync(5000);await settle();expect(text()).toBe('none');
 });
+
+it('names the draft of the one report naming the focused Zellij pane, only while this terminal is the one client attached',async()=>{
+  let jump={clients:1,pane:3},sessions=[report('Claude Code','zellij:work:3','s1'),report('Codex','zellij:work:4','s2'),report('Codex','zellij:other:5','s3')];
+  vi.mocked(invoke).mockImplementation(async command=>command==='zellij_jump_tabs'?{tabs:[],...jump}:command==='agent_snapshot'?{schemaVersion:1,sessions}:undefined);
+  render(<Owner kind="zellij" name="work"/>);expect(text()).toBe('unknown');
+  await settle();expect(text()).toBe(draftKey('host-a','claude','s1'));
+  // A tab or pane action lazysh runs is followed at once.
+  jump={clients:1,pane:4};await act(()=>protectedInvoke('zellij_action',{sessionId:'ssh1',name:'work',action:{type:'nextPane'}}));
+  await settle();expect(text()).toBe(draftKey('host-a','codex','s2'));
+  jump={clients:2,pane:4};focus();await settle();expect(text()).toBe('none');
+  jump={clients:1,pane:5};focus();await settle();expect(text()).toBe('none');
+  sessions=[report('Codex','zellij:work:5','s3'),report('Claude Code','zellij:work:5','s4')];focus();await settle();expect(text()).toBe('none');
+});
+it('names the draft of the conversation in an RMUX pane and in a terminal New agent launched',async()=>{
+  let sessions=[report('Codex','%3','s1','rmux:default')];
+  vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions}:command==='tmux_chat'?at('%3'):undefined);
+  render(<Owner kind="rmux"/>);await settle();expect(text()).toBe(draftKey('host-a','codex','s1'));
+  cleanup();const terminal='0123456789abcdef0123456789abcdef';
+  sessions=[report('Claude Code',`lazysh:${terminal}`,'s2'),report('Codex','lazysh:ffffffffffffffffffffffffffffffff','s3')];
+  render(<Owner kind="lazysh" name={terminal}/>);await settle();expect(text()).toBe(draftKey('host-a','claude','s2'));
+});

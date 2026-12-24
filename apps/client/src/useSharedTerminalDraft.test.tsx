@@ -39,6 +39,16 @@ it('takes an edit the Agent composer made while the terminal was away, with its 
   view.rerender(<Composer owner={claude}/>);
   expect(box().value).toBe('edited in agent [File #1]');expect(screen.getByRole('status').textContent).toBe('a.txt');
 });
+it('keeps the preview of an attached image for the other composer while a draft refers to it',()=>{
+  const preview=new Blob(['png']),image={kind:'image',number:1,name:'a.png',path:'/tmp/a.png'} as const;
+  saveDraft(claude,{text:'[Image #1]',attachments:[{...image,preview} as ComposerAttachment]});flushDrafts();
+  expect((readDraft(claude)?.attachments[0] as ComposerAttachment).preview).toBe(preview);
+  saveDraft(claude,{text:'[Image #1] more'});
+  expect((readDraft(claude)?.attachments[0] as ComposerAttachment).preview).toBe(preview);
+  clearDraft(claude);
+  saveDraft(claude,{text:'[Image #1]',attachments:[image]});
+  expect(readDraft(claude)?.attachments[0]).toEqual(image);
+});
 it('clears the stored draft once on a send and keeps it when delivery fails',()=>{
   const view=render(<Composer owner={claude} deliver={false}/>);type('keep me');
   fireEvent.click(screen.getByText('send'));
