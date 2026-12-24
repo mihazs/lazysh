@@ -82,6 +82,12 @@ impl Pane for Box<dyn Pane + '_> {
     fn key(&mut self, key: Key) -> Result<()> {
         (**self).key(key)
     }
+    fn styled(&mut self) -> Result<Vec<String>> {
+        (**self).styled()
+    }
+    fn type_line(&mut self, line: &str) -> Result<()> {
+        (**self).type_line(line)
+    }
 }
 
 /// What one key is on the wire: fixed text typed as characters, or a key a person presses, which the multiplexer encodes for the
@@ -134,15 +140,21 @@ impl ZellijPane {
         }))
     }
 }
-impl Pane for ZellijPane {
-    fn screen(&mut self) -> Result<Vec<String>> {
+impl ZellijPane {
+    fn dump(&self, style: &[&str]) -> Result<Vec<String>> {
         let mut command = self.action();
         let pane = format!("terminal_{}", self.pane);
-        Ok(rows(&run(command.args([
-            "dump-screen",
-            "--pane-id",
-            &pane,
-        ]))?))
+        Ok(rows(&run(command
+            .args(["dump-screen", "--pane-id", &pane])
+            .args(style))?))
+    }
+}
+impl Pane for ZellijPane {
+    fn screen(&mut self) -> Result<Vec<String>> {
+        self.dump(&[])
+    }
+    fn styled(&mut self) -> Result<Vec<String>> {
+        self.dump(&["--ansi"])
     }
     fn key(&mut self, key: Key) -> Result<()> {
         let pane = format!("terminal_{}", self.pane);
@@ -152,6 +164,11 @@ impl Pane for ZellijPane {
             Input::Named(name) => command.args(["send-keys", "--pane-id", &pane, name]),
         };
         run(&mut command).map(drop)
+    }
+    fn type_line(&mut self, line: &str) -> Result<()> {
+        let pane = format!("terminal_{}", self.pane);
+        let mut command = self.action();
+        run(command.args(["write-chars", "--pane-id", &pane, "--", line])).map(drop)
     }
 }
 
@@ -165,12 +182,20 @@ impl HerdrPane<'_> {
         run(Command::new("herdr").arg(&self.session).args(args))
     }
 }
-impl Pane for HerdrPane<'_> {
-    fn screen(&mut self) -> Result<Vec<String>> {
+impl HerdrPane<'_> {
+    fn read(&self, format: &str) -> Result<Vec<String>> {
         let args = [
-            "pane", "read", self.pane, "--source", "visible", "--format", "text",
+            "pane", "read", self.pane, "--source", "visible", "--format", format,
         ];
         Ok(rows(&self.herdr(&args)?))
+    }
+}
+impl Pane for HerdrPane<'_> {
+    fn screen(&mut self) -> Result<Vec<String>> {
+        self.read("text")
+    }
+    fn styled(&mut self) -> Result<Vec<String>> {
+        self.read("ansi")
     }
     fn key(&mut self, key: Key) -> Result<()> {
         let pane = self.pane;
@@ -179,6 +204,10 @@ impl Pane for HerdrPane<'_> {
             Input::Named(name) => self.herdr(&["pane", "send-keys", pane, name]),
         }
         .map(drop)
+    }
+    fn type_line(&mut self, line: &str) -> Result<()> {
+        self.herdr(&["pane", "send-text", self.pane, line])
+            .map(drop)
     }
 }
 

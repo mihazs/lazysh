@@ -141,7 +141,7 @@ enum Command {
         #[command(flatten)]
         target: ModelTarget,
     },
-    /// Switch the model and/or effort of one session, for that session only. The ids come from `models`; the answer is
+    /// Switch the model and/or effort of one session (Grok Build also saves it as its default). Ids come from `models`; the answer is
     /// `applied`, `queued` or `refused` with a fixed reason, and `applied` is only said after reading the value back.
     SetModel {
         #[arg(long, value_enum)]

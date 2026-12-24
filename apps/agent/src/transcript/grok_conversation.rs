@@ -253,6 +253,14 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
             if let Some(goal) = goals.last().and_then(|(_, goal)| goal.as_ref()) {
                 session.insert("goal".into(), goal.clone());
             }
+            if let Some((model, effort)) =
+                super::session_info::grok_summary(&path.with_file_name("summary.json"))
+            {
+                session.insert("model".into(), json!(model));
+                if let Some(effort) = effort {
+                    session.insert("effort".into(), json!(effort));
+                }
+            }
             (!session.is_empty()).then_some(Value::Object(session))
         },
     })

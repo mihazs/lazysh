@@ -53,6 +53,7 @@ pub use opencode_conversation::{
 mod mutation_observer;
 pub mod page_stream;
 mod session_info;
+pub(crate) use session_info::grok_summary;
 mod session_roster;
 mod snapshot;
 mod source_snapshot;
