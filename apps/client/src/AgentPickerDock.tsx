@@ -12,6 +12,7 @@ import {publishDialogOpen, useComposerControl, useDockedCard, useQuestionCard, u
 import {t} from './i18n/core';
 import ClaudeRewindDock from './ClaudeRewindDock';
 import {rule as claudeRule} from './agentDialogLift';
+import {askBlock} from './agentQuestionPage';
 import {isConfigSwitch, type ClaudeConfig} from './claudeSettingsScreen';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
@@ -91,6 +92,8 @@ function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agen
 
 /** Display only a recognized question's current screen, without inferring how to answer it. */
 function questionScreen(agent: string, rows: readonly string[]): string {
+  const ask = agent === 'Claude Code' ? askBlock(rows) : undefined;
+  if (ask) return ask.join('\n').trim();
   const lastIndex = (items: readonly string[], matches: (row: string) => boolean) => {
     for (let index = items.length - 1; index >= 0; index--) if (matches(items[index])) return index;
     return -1;
@@ -129,7 +132,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const {lift: screenLift, rows: screenRows, readFailed} = useScreenLift(terminal, shown, agent, sessionId);
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
   const blockingScreen=shown&&agent==='Codex'?readCodexBlockingNotes(screenRows):undefined;
-  const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion)) ? none : screenLift;
+  // While the report says working, only a question is shown: Codex's asynchronous one, or a Claude Code one as it is drawn.
+  const drawn = screenLift.kind === 'unliftable' && agent === 'Claude Code' && !!questionScreen(agent, screenRows);
+  const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion) && !drawn) ? none : screenLift;
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
   // records do not have it yet, or are not read) is still shown here, as drawn, without guessing its keys.
   const questionCard = useQuestionCard(sessionId);
@@ -146,7 +151,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
   const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
   // A queue is an asynchronous prompt, not a dialog consuming the main composer.
-  const claudeRewind=shown&&agent==='Claude Code'&&showsClaudeRewind(screenRows);
+  const claudeRewind=shown&&!asyncOnly&&agent==='Claude Code'&&showsClaudeRewind(screenRows);
   const [rewindResult,setRewindResult]=useState<{source:ScreenSource;note:'different'|'unread'}>();
   const open = shown && (lift.kind !== 'none' || !!blockingScreen || claudeRewind) && asyncForm?.kind !== 'queue';
   useEffect(() => {publishDialogOpen(sessionId, open); return () => publishDialogOpen(sessionId, false);}, [sessionId, open]);
@@ -728,7 +733,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     </section>,
   }}/>;
   // A check list or a text box of the typed model is a form of its own; a box that takes a secret says so and sends nothing.
-  const form = shown && !ownCard && !incompleteTrust && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
+  const form = shown && !asyncOnly && !ownCard && !incompleteTrust && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
   if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): show its native read-only state.
