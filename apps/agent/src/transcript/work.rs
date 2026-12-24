@@ -493,16 +493,31 @@ pub(super) fn sidecar_fingerprint(transcript: &Path, work: Option<&[Value]>) -> 
     let journals = directory.join("workflows");
     stamp(&mut hash, &workflows);
     stamp(&mut hash, &journals);
-    for run in work
-        .into_iter()
-        .flatten()
-        .filter_map(|item| item["runId"].as_str())
-        .filter(|id| valid_id(id) && id.starts_with("wf_"))
-    {
+    for item in work.into_iter().flatten() {
+        let Some(run) = item["runId"]
+            .as_str()
+            .filter(|id| valid_id(id) && id.starts_with("wf_"))
+        else {
+            continue;
+        };
         stamp(&mut hash, &workflows.join(format!("{run}.json")));
         let folder = journals.join(run);
         stamp(&mut hash, &folder);
         stamp(&mut hash, &folder.join("journal.jsonl"));
+        // A running agent's tokens grow in its own file, which changes nothing else.
+        if item["state"] == "running" {
+            let mut agents = fs::read_dir(&folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .take(MAX_CHILDREN * 2)
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>();
+            agents.sort();
+            for agent in agents {
+                stamp(&mut hash, &agent);
+            }
+        }
     }
     hash.finish()
 }
