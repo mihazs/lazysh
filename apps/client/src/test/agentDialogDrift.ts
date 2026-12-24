@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {homedir, tmpdir, userInfo} from 'node:os';
 import {basename, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,16 +10,30 @@ import {liftCodexDialog} from '../agentDialogLiftCodex';
  * pane the way the Agent view does and says which ones the dialog card can still lift. `bun apps/client/src/test/agentDialogDrift.ts` (see docs/agent-view.md). */
 export type Expect = 'dialog' | 'unliftable' | 'visible';
 export type AgentSpec = Readonly<{name: string; bin: string; lift: (screen: readonly string[]) => Lift;
+  /** Seeds the empty home of an isolated run past onboarding, with a throwaway key aimed at a closed port: even a command that lands in the composer reaches no model. */
+  seed?: (home: string, cwd: string) => NodeJS.ProcessEnv;
   /** A dialog a person can open without a model call. `visible`: the card lifts it or says it waits in the terminal (it depends on the account). `none` is never right. */
   dialogs: readonly Readonly<{command: string; expect: Expect}>[]}>;
+const nowhere = 'http://127.0.0.1:9';
+const throwaway = 'lazysh-drift-throwaway';
+const seedClaude = (home: string, cwd: string): NodeJS.ProcessEnv => {
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({hasCompletedOnboarding: true, theme: 'dark', projects: {[cwd]: {hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true}}}));
+  return {ANTHROPIC_AUTH_TOKEN: throwaway, ANTHROPIC_BASE_URL: nowhere, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1'};
+};
+const seedCodex = (home: string): NodeJS.ProcessEnv => {
+  mkdirSync(join(home, '.codex'), {recursive: true});
+  writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({auth_mode: 'apikey', OPENAI_API_KEY: throwaway}));
+  writeFileSync(join(home, '.codex', 'config.toml'), `check_for_update_on_startup = false\nopenai_base_url = "${nowhere}/v1"\n[tui]\nanimations = false\n[features]\ndaemon_auto_start = false\ndaemon_updates = false\n`);
+  return {};
+};
 export const agents: readonly AgentSpec[] = [
-  {name: 'Claude Code', bin: 'claude', lift: liftDialog, dialogs: [{command: '/model', expect: 'dialog'}, {command: '/theme', expect: 'dialog'}, {command: '/resume', expect: 'visible'},
-    {command: '/config', expect: 'unliftable'}, {command: '/permissions', expect: 'unliftable'}, {command: '/status', expect: 'unliftable'}, {command: '/help', expect: 'unliftable'}]},
-  {name: 'Codex', bin: 'codex', lift: liftCodexDialog, dialogs: [{command: '/model', expect: 'dialog'}, {command: '/permissions', expect: 'dialog'}, {command: '/review', expect: 'dialog'},
+  {name: 'Claude Code', bin: 'claude', lift: liftDialog, seed: seedClaude, dialogs: [{command: '/model', expect: 'dialog'}, {command: '/theme', expect: 'dialog'}, {command: '/resume', expect: 'visible'},
+    {command: '/config', expect: 'unliftable'}, {command: '/permissions', expect: 'unliftable'}, {command: '/status', expect: 'visible'}, {command: '/help', expect: 'unliftable'}]},
+  {name: 'Codex', bin: 'codex', lift: liftCodexDialog, seed: seedCodex, dialogs: [{command: '/model', expect: 'dialog'}, {command: '/permissions', expect: 'dialog'}, {command: '/review', expect: 'dialog'},
     {command: '/resume', expect: 'unliftable'}]},
 ];
 
-export type Result = Readonly<{command: string; expect: Expect; found: Lift['kind']; ok: boolean; screen: readonly string[]; reason?: 'missing-escape' | 'dialog-still-open'}>;
+export type Result = Readonly<{command: string; expect: Expect; found: Lift['kind']; ok: boolean; screen: readonly string[]; reason?: 'missing-escape' | 'dialog-still-open' | 'startup-dialog'}>;
 export type Report = Readonly<{agent: string; version: string; /** The working directory of the pane, which the screens may name. */ cwd: string; results: readonly Result[]}>;
 export type Options = Readonly<{cwd?: string; cols?: number; rows?: number; interval?: number; maxWait?: number; env?: NodeJS.ProcessEnv}>;
 
@@ -57,7 +71,7 @@ export async function checkAgent(spec: AgentSpec, options: Options = {}): Promis
     }
     return read();
   };
-  const version = (() => {try {return /\d+(?:\.\d+)+/.exec(execFileSync(spec.bin, ['--version'], {encoding: 'utf8', env: {...process.env, ...env}}))?.[0] ?? 'unknown';} catch {return 'unknown';}})();
+  const version = (() => {try {return /\d+(?:\.\d+)+/.exec(execFileSync(spec.bin, ['--version'], {encoding: 'utf8', env: {...process.env, ...env}, stdio: ['ignore', 'pipe', 'ignore']}))?.[0] ?? 'unknown';} catch {return 'unknown';}})();
   const results: Result[] = [];
   let socketPath = '';
   try {
@@ -71,7 +85,10 @@ export async function checkAgent(spec: AgentSpec, options: Options = {}): Promis
       const keys = yes < 0 ? [] : [...Array(Math.abs(yes - first.dialog.highlighted)).fill(yes > first.dialog.highlighted ? 'Down' : 'Up'), 'Enter'];
       if (keys.length) {run('send-keys', '-t', 'drift', ...keys); screen = await settled();}
     }
-    for (const {command, expect} of spec.dialogs) {
+    // Enter would take the highlighted option of a dialog that is still open (an unread trust prompt highlights "No, exit"): type nothing into it.
+    const blocked = offersEscape(screen);
+    if (blocked) results.push({command: 'start', expect: 'visible', found: spec.lift(screen).kind, ok: false, screen, reason: 'startup-dialog'});
+    for (const {command, expect} of blocked ? [] : spec.dialogs) {
       run('send-keys', '-t', 'drift', '-l', command);
       await pause(interval);
       run('send-keys', '-t', 'drift', 'Enter');
@@ -101,12 +118,12 @@ export async function checkAgent(spec: AgentSpec, options: Options = {}): Promis
 
 /** One line per dialog and a verdict: what a person reads in the terminal or in a log. */
 export function formatReport(report: Report): string {
-  return [`${report.agent} ${report.version}`, ...report.results.map(result => `  ${result.ok ? 'ok  ' : 'FAIL'} ${result.command} ${result.found}${result.reason === 'missing-escape' ? ' (no Escape footer)' : result.reason === 'dialog-still-open' ? ' (dialog still open)' : result.ok ? '' : ` (expected ${result.expect})`}`)].join('\n');
+  return [`${report.agent} ${report.version}`, ...report.results.map(result => `  ${result.ok ? 'ok  ' : 'FAIL'} ${result.command} ${result.found}${result.reason === 'missing-escape' ? ' (no Escape footer)' : result.reason === 'dialog-still-open' ? ' (dialog still open)' : result.reason === 'startup-dialog' ? ' (a dialog is open before the first command)' : result.ok ? '' : ` (expected ${result.expect})`}`)].join('\n');
 }
 export const failed = (reports: readonly Report[]) => reports.some(report => report.results.some(result => !result.ok));
 
 /** `--agent claude|codex` (default: every agent whose program is installed), `--record DIR` writes each screen, sanitized, as `AGENT-VERSION-COMMAND.txt`. Exit status 1 when a dialog is not as expected.
- * Agents run with an empty home directory and no credentials, so a scheduled run cannot spend an account; `--authenticated` is the operator's explicit opt-in to the ambient home and environment.
+ * Agents run with a temporary home and no operator credentials, so a scheduled run cannot spend an account; `--authenticated` is the operator's explicit opt-in to the ambient home and environment.
  * `extraEnv` is added to the isolated environment. */
 export async function main(argv: readonly string[], specs: readonly AgentSpec[] = agents, write: (text: string) => void = text => process.stdout.write(`${text}\n`), extraEnv: NodeJS.ProcessEnv = {}): Promise<number> {
   const option = (name: string) => argv[argv.indexOf(name) + 1];
@@ -114,12 +131,19 @@ export async function main(argv: readonly string[], specs: readonly AgentSpec[] 
   const chosen = specs.filter(spec => !only || spec.bin === only || spec.name.toLowerCase().startsWith(only.toLowerCase()));
   if (!chosen.length) {write(`no agent matches ${only}`); return 1;}
   const reports: Report[] = [];
+  let crashed = false;
   const authenticated = argv.includes('--authenticated');
-  const home = authenticated ? homedir() : mkdtempSync(join(tmpdir(), 'lazysh-drift-home-'));
+  // Resolved, so the folder the agent is told to trust is spelled as the agent sees it.
+  const home = authenticated ? homedir() : realpathSync(mkdtempSync(join(tmpdir(), 'lazysh-drift-home-')));
   try {
     for (const spec of chosen) {
       try {execFileSync(spec.bin, ['--version'], {stdio: 'ignore'});} catch {write(`${spec.name}: ${spec.bin} is not installed, skipped`); continue;}
-      const report = await checkAgent(spec, authenticated ? {env: extraEnv} : {env: isolatedEnv(home, process.env, extraEnv)});
+      const cwd = authenticated ? undefined : join(home, `work-${basename(spec.bin)}`);
+      if (cwd) mkdirSync(cwd, {recursive: true});
+      const env = cwd ? isolatedEnv(home, process.env, {...spec.seed?.(home, cwd), ...extraEnv}) : extraEnv;
+      let report: Report;
+      // An agent that exits takes the private tmux server with it: say so and go on to the next one.
+      try {report = await checkAgent(spec, {env, cwd});} catch {write(`${spec.name}\n  FAIL the program did not stay running`); crashed = true; continue;}
       reports.push(report);
       write(formatReport(report));
       const record = argv.includes('--record') ? option('--record') : undefined;
@@ -129,7 +153,7 @@ export async function main(argv: readonly string[], specs: readonly AgentSpec[] 
       }
     }
   } finally {if (!authenticated) rmSync(home, {recursive: true, force: true});}
-  return failed(reports) ? 1 : 0;
+  return crashed || failed(reports) ? 1 : 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) void main(process.argv.slice(2)).then(code => {process.exitCode = code;});
