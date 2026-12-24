@@ -110,7 +110,7 @@ check. A companion reached through a symbolic link is refused, and on macOS
 `/tmp`, `/var` and `/etc` are symbolic links (the first hosted run failed on
 exactly this with a temporary directory); install the companion under a
 physical path such as your home directory or `/usr/local/bin`.
-On a Windows host only Claude Code and the OpenCode, Cline and Amp plugins are managed (see
+On a Windows host only Claude Code, Codex, Droid, Cursor CLI and the OpenCode, Cline and Amp plugins are managed (see
 below); every other agent's writes remain unsupported and its preview returns the
 existing unbound print-only templates, without an executable binding, and does
 not quote a Windows executable as a POSIX command. Preview labels POSIX shell,
@@ -119,28 +119,42 @@ print-only configuration commands below.
 
 ### Windows hosts
 
-On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage four providers:
+On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage seven providers:
 three whose hook is a JavaScript plugin that spawns the companion as an argument vector
-(OpenCode, Cline and Amp) and Claude Code. The plugin holds the absolute `lazysh-agent.exe`
+(OpenCode, Cline and Amp), Claude Code, Codex, Droid and Cursor CLI. The plugin holds the absolute `lazysh-agent.exe`
 path as a JSON string literal, so no shell dialect quotes it, and `hooks preview` reports
-`binaryBinding: currentExecutable` for these four.
+`binaryBinding: currentExecutable` for these seven.
 
 Claude Code runs a hook `command` string through Git Bash on Windows, or PowerShell when Git
 Bash is not installed, and no single quoting is true for both. Lazysh therefore writes the
 exec form Claude Code documents: `command` is the absolute `lazysh-agent.exe` path as a JSON
 string and `args` is `["ingest", "--agent", "claude"]`, which Claude Code spawns directly with
 no shell, so `'`, `%`, `!`, `^`, `&`, `$` and spaces need no quoting. Preview labels the
-dialect `shell-free-exec`, and the persisted record carries template version 2 (POSIX hosts
-and every other provider keep version 1, and a record of one version is refused by the other
+dialect `shell-free-exec`, and the persisted record carries template version 2 (also used by
+the three command lines below; POSIX hosts keep version 1, and a record of one version is refused by the other
 version's entries). The minimum Claude Code version that honours `args` is not documented;
 an older release would ignore `args` and run the bare path as a shell command, so keep Claude
 Code current on a Windows host.
 
-Every other provider (Codex, Droid, Gemini CLI, Cursor CLI, GitHub Copilot CLI) keeps the
+Codex, Droid and Cursor CLI take only a command string, so Lazysh writes it for the shell each
+one starts:
+
+| Provider | Windows launcher | Installed command | Preview dialect | Evidence |
+|---|---|---|---|---|
+| Codex | PowerShell `-NoProfile -Command` (`pwsh`, else Windows PowerShell; `cmd` only when neither exists, where this command does not run) | `& '<path>' ingest --agent codex` | `powershell` | Codex 0.180.0 source and the real CLI |
+| Droid | `cmd.exe /d /s /c` | `"<path>" ingest --agent droid` | `cmd` | the real Droid 1.41.0 CLI |
+| Cursor CLI | PowerShell, the payload piped from a temporary file | `& '<path>' ingest --agent cursor` | `powershell` | the shipped 2026.12.23-045d656 bundle and a fixture launcher |
+
+A PowerShell single-quoted string expands nothing; each quote character in the path is doubled.
+`cmd` expands `%NAME%` even inside double quotes and Droid names its project directory
+`$FACTORY_PROJECT_DIR`, so Droid setup refuses (`HooksInvalidBinary`) a companion path with two
+or more `%` or with `_PROJECT_DIR`. Codex still asks you to review and trust the new hooks.
+
+The other providers (Gemini CLI, GitHub Copilot CLI) keep the
 unbound print-only template (`binaryBinding: unboundTemplate`, `managedSetupSupported: false`),
 `hooks status` answers `HooksAclUnsupported` and `install` and `remove` refuse: a Windows path
-is never quoted as a POSIX command, and no launcher of those providers has been shown to run a
-path with spaces yet (tracked in #1959 and #1960). The additive `readiness` of `hooks status` reports its
+is never quoted as a POSIX command, and those providers are not yet qualified to run a
+path with spaces (tracked in #1959 and #1960). The additive `readiness` of `hooks status` reports its
 local-event fact as `notChecked` on Windows: the event store has no owner or link-count
 admission there, so it is not read.
 
@@ -172,7 +186,14 @@ symbolic-link and profile-grant refusals on it, and run the installed handler th
 fixture launcher that spawns `command` with `args` and no shell, with a companion path holding
 spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the companion
 receives the lifecycle event. That launcher is a fixture: the real Claude Code needs an
-account, so its own spawn, Git Bash and PowerShell are not exercised. Not exercised: the real OpenCode, Cline
+account, so its own spawn, Git Bash and PowerShell are not exercised. The Codex, Droid and
+Cursor CLI cases install, reuse, update and remove their commands in a `hooks.json` holding
+foreign values; CI also installs the pinned Codex 0.180.0 and Droid 1.41.0 CLIs, without an
+account and against a scripted loopback model, and each runs the installed hooks of a
+companion under that path until the session reads `done` (Codex with its hook trust bypassed
+for that one turn). The Cursor CLI launcher is a fixture that repeats its bundle's PowerShell
+line, because a Cursor turn needs an account. Not exercised: Codex and Droid interactive
+interfaces, their tool, permission and child events, the Cursor application, the real OpenCode, Cline
 and Amp CLIs on Windows (Bun stands for the plugin host), a non-elevated user, ReFS, FAT, a
 network drive, 32-bit and ARM64 Windows, and the Hooks panel against a real Windows companion (#1961). A directory handle has no durability barrier on
 Windows, so the same no-atomic-compare-and-swap and no power-loss limits below apply.
@@ -191,7 +212,7 @@ and at most 16 `PATHEXT` extensions), and never runs an executable or reads a pr
   listed above). A path must be a drive path or a UNC share with no `.` or `..` segment, no device namespace
   (`\\?\`, `\\.\`) and no stream name; anything else is `invalid`. `%APPDATA%` and `%LOCALAPPDATA%` are not
   searched because none of the managed providers keeps its profile there.
-- `agents[].setup` is `managed` only for a provider this host qualifies (Claude Code, OpenCode, Cline and Amp); the others
+- `agents[].setup` is `managed` only for a provider this host qualifies (Claude Code, Codex, Droid, Cursor CLI, OpenCode, Cline and Amp); the others
   are `manual`, and Aider stays `healthOnly`. `managedSetupSupported` is true while at least one provider is
   qualified, so a client reads the per-agent value to decide what to offer.
 
