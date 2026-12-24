@@ -441,6 +441,23 @@ async fn tls_observer_distinguishes_trusted_http_from_rejected_handshake() {
     );
 }
 
+/// Waits, bounded, for the production worker to have the push service accept this receipt.
+async fn push_accepted(service: &Service, source: Uuid, receipt: &str) -> Option<crate::Receipt> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while std::time::Instant::now() < deadline {
+        let id = receipt.to_string();
+        let current = service
+            .db(move |store| store.receipt(source, &id))
+            .await
+            .unwrap();
+        if current.state == "accepted" {
+            return Some(current);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    None
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires the owned real ntfy/Android acceptance task"]
 async fn real_ntfy_android_encrypted_challenge() {
@@ -576,57 +593,83 @@ async fn real_ntfy_android_encrypted_challenge() {
                         let clock_before = FixtureClock::sample();
                         enable(&service).await;
                         let receipt = enqueue(&service, SOURCE, &event()).await;
-                        let deadline = std::time::Instant::now() + Duration::from_secs(8);
-                        while std::time::Instant::now() < deadline {
-                            let id = receipt.receipt_id.clone();
-                            let current = service
-                                .db(move |store| store.receipt(source_id, &id))
-                                .await
-                                .unwrap();
-                            if current.state == "accepted" {
-                                let id = receipt.receipt_id.clone();
-                                let snapshot: String = service
-                                    .db(move |store| {
-                                        Ok(store.connection.query_row(
-                                            "SELECT subscription FROM event_push WHERE receipt=?1",
-                                            [&id],
-                                            |row| row.get(0),
-                                        )?)
-                                    })
-                                    .await
-                                    .unwrap();
-                                let config = service.0.config.push().unwrap();
-                                let wire = crate::push_event::encrypted(
-                                    &config,
-                                    &snapshot,
-                                    &receipt,
-                                    crate::store::now(),
-                                    None,
-                                )
-                                .unwrap()
-                                .unwrap();
-                                let encoded = serde_json::to_string(&wire).unwrap();
-                                assert!(encoded.len() <= 16384, "Bounded owned event replay");
-                                *replay.lock().unwrap() = Some(Zeroizing::new(encoded));
-                                accepted.store(true, Ordering::SeqCst);
-                                return (
-                                    StatusCode::NO_CONTENT,
-                                    event_window_headers(
-                                        &snapshot,
-                                        clock_before,
-                                        FixtureClock::sample(),
-                                    )
-                                    .expect("Exact frozen event window required"),
-                                )
-                                    .into_response();
-                            }
-                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        if push_accepted(&service, source_id, &receipt.receipt_id)
+                            .await
+                            .is_none()
+                        {
+                            return StatusCode::GATEWAY_TIMEOUT.into_response();
                         }
-                        StatusCode::GATEWAY_TIMEOUT.into_response()
+                        let id = receipt.receipt_id.clone();
+                        let snapshot: String = service
+                            .db(move |store| {
+                                Ok(store.connection.query_row(
+                                    "SELECT subscription FROM event_push WHERE receipt=?1",
+                                    [&id],
+                                    |row| row.get(0),
+                                )?)
+                            })
+                            .await
+                            .unwrap();
+                        let config = service.0.config.push().unwrap();
+                        let wire = crate::push_event::encrypted(
+                            &config,
+                            &snapshot,
+                            &receipt,
+                            crate::store::now(),
+                            None,
+                        )
+                        .unwrap()
+                        .unwrap();
+                        let encoded = serde_json::to_string(&wire).unwrap();
+                        assert!(encoded.len() <= 16384, "Bounded owned event replay");
+                        *replay.lock().unwrap() = Some(Zeroizing::new(encoded));
+                        accepted.store(true, Ordering::SeqCst);
+                        (
+                            StatusCode::NO_CONTENT,
+                            event_window_headers(&snapshot, clock_before, FixtureClock::sample())
+                                .expect("Exact frozen event window required"),
+                        )
+                            .into_response()
                     }
                 }
             }),
         );
+    // Requested by the host once the app process is gone, after the first bound event.
+    let dead_accepted = Arc::new(AtomicBool::new(false));
+    let control = control.route(
+        "/__fixture/dead-event",
+        post({
+            let nonce = nonce.clone();
+            let service = service.clone();
+            let first = event_accepted.clone();
+            let requested = Arc::new(AtomicBool::new(false));
+            let accepted = dead_accepted.clone();
+            move |headers: HeaderMap| {
+                let nonce = nonce.clone();
+                let service = service.clone();
+                let first = first.clone();
+                let requested = requested.clone();
+                let accepted = accepted.clone();
+                async move {
+                    if !fixture_authorized(&headers, &nonce) {
+                        return StatusCode::UNAUTHORIZED;
+                    }
+                    if !first.load(Ordering::SeqCst) || requested.swap(true, Ordering::SeqCst) {
+                        return StatusCode::CONFLICT;
+                    }
+                    let receipt = enqueue(&service, SOURCE, &event()).await;
+                    if push_accepted(&service, source_id, &receipt.receipt_id)
+                        .await
+                        .is_none()
+                    {
+                        return StatusCode::GATEWAY_TIMEOUT;
+                    }
+                    accepted.store(true, Ordering::SeqCst);
+                    StatusCode::NO_CONTENT
+                }
+            }
+        }),
+    );
     let confirms = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let router=service.router().layer(axum::middleware::from_fn({
         let background=background.clone();let confirmed=confirmed.clone();let confirms=confirms.clone();let service=service.clone();let replay=replay.clone();let traffic=challenge_traffic.clone();
@@ -718,6 +761,10 @@ async fn real_ntfy_android_encrypted_challenge() {
         event_accepted.load(Ordering::SeqCst),
         "Production worker must obtain actual ntfy event acceptance"
     );
+    assert!(
+        dead_accepted.load(Ordering::SeqCst),
+        "Second event for the dead app must be accepted"
+    );
     assert_eq!(
         event_replays.load(Ordering::SeqCst),
         2,
@@ -767,5 +814,5 @@ async fn real_ntfy_android_encrypted_challenge() {
         matches!(service.db(|store|store.status()).await,Ok(status) if !status.enabled),
         "Owned destination disabled after event proof"
     );
-    println!("lazysh real ntfy relay: actualServerConfirmed=true oneConfirmation=true backgroundBeforeChallenge=true authenticatedRevocation=true boundEventAccepted=true eventReplayPublished=true eventDestinationDisabled=true");
+    println!("lazysh real ntfy relay: actualServerConfirmed=true oneConfirmation=true backgroundBeforeChallenge=true authenticatedRevocation=true boundEventAccepted=true eventReplayPublished=true deadProcessEventAccepted=true eventDestinationDisabled=true");
 }

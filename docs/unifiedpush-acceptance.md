@@ -3,8 +3,9 @@
 This opt-in native fixture targets the enrollment and bound-event display
 interoperability left unverified by the parser/Keystore tests. It enrolls through
 real ntfy, then delivers one finite owned event to one private generic
-notification. It does not establish physical-device, vendor, signed-release or
-process-death delivery. Source preparation and compilation alone are not a passing
+notification, and a second one while the app has no process and the device is in
+deep Doze. It does not establish physical-device, vendor, signed-release or
+reboot delivery. Source preparation and compilation alone are not a passing
 runtime receipt; observed results must identify their exact checkout and artifacts.
 
 The separate `native-android-ntfy` job owns a fresh API36 emulator and its own
@@ -111,8 +112,8 @@ a `bound-v2` destination and an owned source capability, sends one finite event
 through real ntfy while the Activity is backgrounded. The app must post exactly one
 private generic notification on its owned channel, with an immutable own-app intent
 and no remote actions, and keep one durable receipt. A replayed event wire must
-reach bound admission without replacing that notification or receipt. The app then
-pauses through protected IPC, and native cleanup, removal of its own notification,
+reach bound admission without replacing that notification or receipt. After the follow-up
+below, the app pauses through protected IPC, and native cleanup, removal of its own notification,
 retired display consent and authenticated server revocation must complete.
 
 Distributor first launch retains the original combined six-second permission/menu
@@ -139,10 +140,29 @@ The original encrypted wire is replayed through real ntfy while confirmed and
 after pause. The bounded observation requires only one server confirmation and
 no restored native authority. Transport acceptance of a replay is not proof that
 every replay callback ran, nor a universal exactly-once guarantee. The Activity
-background case is not Doze, process death, battery-optimization or physical-device
-background-delivery acceptance. After a pause, replayed challenge and event wires
+background case alone is not Doze or process-death acceptance. After a pause, replayed challenge and event wires
 must restore neither enrollment nor the notification; the fixture then disables its
 relay destination.
+
+## Delivery without an app process, in Doze (#344)
+
+The first instrumentation removes its own notification and ends with enrollment
+and display consent in place, which also ends the app process. The host then
+checks that no process and no lazysh notification exist, forces deep Doze
+(`dumpsys deviceidle force-idle deep`; AOSP emulator images ship with deep Doze
+disabled, so the fixture enables it and restores the original setting), asks the
+relay for one more event and waits up to 15 seconds for the notification in
+`cmd notification list`. A second instrumentation, in a new process, then checks
+that the enrollment survived, that exactly two receipts were admitted, and runs
+the authenticated pause and the paused replays described above.
+
+Android ends the instrumented process without setting the package's force-stopped
+state, so this stands for a process the system reclaimed, not for **Force stop**
+in Settings: Android delivers nothing to a force-stopped app until the user opens
+it. Forced Doze on an emulator exercises Android's platform rules only, not a
+phone vendor's battery manager, and reboot is not covered. The first recorded
+runs passed on 2026-12-23 with the FOSS debug build on an owned API 36 x86_64
+emulator, ntfy server 2.34.0 and distributor 1.25.2.
 
 When the original 15-second challenge confirmation fails, the same failure also
 retains the closed `challengeDelivery` receipt field. The app counts, in memory

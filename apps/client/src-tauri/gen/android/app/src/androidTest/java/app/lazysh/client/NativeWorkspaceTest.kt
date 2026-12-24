@@ -9041,15 +9041,8 @@ class NativeWorkspaceTest {
         assertTrue(!original.suppressed.single().message.orEmpty().contains("private"))
     }
 
-    @Test(timeout = 120_000) fun ownedNtfyEncryptedChallengeUsesNativeDialogAndBackgroundCallback() {
-        val arguments=InstrumentationRegistry.getArguments()
-        org.junit.Assume.assumeTrue("Owned ntfy acceptance only",arguments.getString("lazyshNtfyAcceptance")=="true")
-        val nonce=arguments.getString("lazyshNtfyNonce") ?: error("Owned ntfy nonce required")
-        assertTrue("Invalid owned nonce",nonce.matches(Regex("[a-f0-9]{32}")))
-        val context=InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue("Explicit fixture-only debug trust required before private input",
-            (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 &&
-                context.resources.getIdentifier("lazysh_unifiedpush_test_ca","raw",context.packageName)!=0)
+    /** The owned fixture input: written by the host into the app's private files, read once and removed. */
+    private fun ntfyFixtureInput(context: Context, nonce: String): JSONObject {
         val input=File(context.filesDir,".lazysh-ntfy-$nonce.json")
         val descriptor=Os.open(input.path,OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK,0)
         val bytes=java.io.FileInputStream(descriptor).use { stream ->
@@ -9062,6 +9055,89 @@ class NativeWorkspaceTest {
         val data=try { JSONObject(Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
             .decode(java.nio.ByteBuffer.wrap(bytes)).toString()) } finally { bytes.fill(0) }
         assertTrue("Owned fixture nonce binding",data.getString("nonce")==nonce)
+        return data
+    }
+
+    private fun ntfyControl(data: JSONObject, nonce: String, name: String, readTimeout: Int = 2000): javax.net.ssl.HttpsURLConnection {
+        assertTrue("Fixed fixture control",name in listOf("background","replay","complete","event","event-replay"))
+        val connection=java.net.URL(data.getString("relayOrigin")+"/__fixture/"+name).openConnection(java.net.Proxy.NO_PROXY) as javax.net.ssl.HttpsURLConnection
+        connection.connectTimeout=2000
+        connection.readTimeout=readTimeout
+        connection.instanceFollowRedirects=false
+        connection.requestMethod="POST";connection.setRequestProperty("X-Lazysh-Fixture",nonce)
+        return connection
+    }
+
+    private fun ntfyCommand(scenario: ActivityScenario<MainActivity>, name: String) {
+        assertTrue("Fixed native fixture command",name in listOf("push_registration_enroll","push_registration_disable","push_registration_display"))
+        evaluate(scenario,"""(() => {
+          window.__lazyshNtfyControl=undefined;
+          (async()=>{
+            const access=await window.__TAURI_INTERNALS__.invoke('app_lock_status',{});
+            await window.__TAURI_INTERNALS__.invoke('$name',{},
+              {headers:access.nonce?{'X-Lazysh-Access':access.nonce}:{}});
+            window.__lazyshNtfyControl=true;
+          })().catch(()=>{window.__lazyshNtfyControl=false;});return true;
+        })()""")
+    }
+
+    /**
+     * Second half of the owned ntfy case (#344). The first half left a confirmed, consented enrollment and ended with the app
+     * process; the host then sent one bound event through the relay while the device was in Doze and saw the notification.
+     */
+    @Test(timeout = 120_000) fun ownedNtfyEventWithoutAProcessIsAdmittedOnceAndPauseRetiresIt() {
+        val arguments=InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue("Owned ntfy dead-process follow-up only",arguments.getString("lazyshNtfyDeadProcess")=="true")
+        val nonce=arguments.getString("lazyshNtfyNonce") ?: error("Owned ntfy nonce required")
+        assertTrue("Invalid owned nonce",nonce.matches(Regex("[a-f0-9]{32}")))
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val data=ntfyFixtureInput(context,nonce)
+        fun native(name:String)=Class.forName("app.lazysh.unifiedpush.$name",true,context.classLoader)
+        fun controller(owner:String)=native(owner).getDeclaredMethod("controller",Context::class.java)
+            .invoke(native(owner).getDeclaredField("INSTANCE").get(null),context)
+        val enrollment=controller("PushEnrollment")
+        fun state()=native("EnrollmentController").getDeclaredMethod("state").invoke(enrollment)
+        assertTrue("Private enrollment survives process death",
+            state()?.let {it.javaClass.getDeclaredMethod("getPhase").invoke(it)?.toString()}=="CONFIRMED")
+        val display=controller("PushDisplay")
+        val store=native("EventDisplayController").getDeclaredField("store").apply {isAccessible=true}.get(display)
+        fun displayState()=checkNotNull(native("DisplayStore").getDeclaredMethod("getValue").invoke(store))
+        fun displayValue(name:String)=native("DisplayState").getDeclaredMethod(name).invoke(displayState())
+        assertEquals("The event sent to the dead app was admitted exactly once",2,(displayValue("getReceipts") as List<*>).size)
+        val notifications=context.getSystemService(android.app.NotificationManager::class.java)
+        fun ownedNotification()=notifications.activeNotifications.singleOrNull {it.tag=="lazysh-unifiedpush-event" && it.id==4201}
+        val scenario=NativeActivityFixture.scenario
+        awaitUnlockedWorkspace(scenario,"Original workspace after delivery without a process")
+        ntfyCommand(scenario,"push_registration_disable")
+        awaitDocument(scenario,"Explicit authenticated native pause","window.__lazyshNtfyControl===true", requireResumedWindow = false)
+        val pauseDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(12)
+        while(state()!=null && System.nanoTime()<pauseDeadline)Thread.sleep(20)
+        assertTrue("Authenticated relay cleanup must remove private enrollment",state()==null)
+        assertTrue("Explicit pause removes only owned remote notification",ownedNotification()==null)
+        assertTrue("Explicit pause durably retires display consent",displayValue("getEnabled")==false)
+        fun signal(name:String) {
+            val connection=ntfyControl(data,nonce,name)
+            try {assertTrue("Owned fixture control acknowledged",connection.responseCode==204)}
+            finally {connection.disconnect()}
+        }
+        signal("replay")
+        signal("event-replay")
+        assertTrue("Paused state cannot regain enrollment from the old encrypted message",state()==null)
+        assertTrue("Paused replay cannot immediately restore owned notification",ownedNotification()==null)
+        signal("complete")
+        println("lazysh real ntfy native follow-up: enrollmentSurvivedProcessDeath=true deadProcessReceipt=true authenticatedPause=true pausedDisplayOff=true")
+    }
+
+    @Test(timeout = 120_000) fun ownedNtfyEncryptedChallengeUsesNativeDialogAndBackgroundCallback() {
+        val arguments=InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue("Owned ntfy acceptance only",arguments.getString("lazyshNtfyAcceptance")=="true")
+        val nonce=arguments.getString("lazyshNtfyNonce") ?: error("Owned ntfy nonce required")
+        assertTrue("Invalid owned nonce",nonce.matches(Regex("[a-f0-9]{32}")))
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue("Explicit fixture-only debug trust required before private input",
+            (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 &&
+                context.resources.getIdentifier("lazysh_unifiedpush_test_ca","raw",context.packageName)!=0)
+        val data=ntfyFixtureInput(context,nonce)
         for(name in listOf("relayOrigin","ntfyOrigin","untrustedOrigin")) {
             val value=data.getString(name)
             assertTrue("Only owned loopback TLS fixture origins",value.matches(Regex("https://localhost:[1-9][0-9]{0,4}"))
@@ -9207,18 +9283,7 @@ class NativeWorkspaceTest {
         })()""")
         node(By.res("com.android.permissioncontroller","permission_allow_button"),"Explicit notification permission").click()
         awaitDocument(scenario,"Native notification permission","window.__lazyshNtfyPermission==='granted'")
-        fun command(name:String) {
-            assertTrue("Fixed native fixture command",name in listOf("push_registration_enroll","push_registration_disable","push_registration_display"))
-            evaluate(scenario,"""(() => {
-              window.__lazyshNtfyControl=undefined;
-              (async()=>{
-                const access=await window.__TAURI_INTERNALS__.invoke('app_lock_status',{});
-                await window.__TAURI_INTERNALS__.invoke('$name',{},
-                  {headers:access.nonce?{'X-Lazysh-Access':access.nonce}:{}});
-                window.__lazyshNtfyControl=true;
-              })().catch(()=>{window.__lazyshNtfyControl=false;});return true;
-            })()""")
-        }
+        fun command(name:String)=ntfyCommand(scenario,name)
         fun recreateForPushDialog(stage: String) {
             lateinit var previous: MainActivity
             scenario.onActivity { previous = it }
@@ -9269,15 +9334,10 @@ class NativeWorkspaceTest {
         scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         var eventPost:NtfyPostClock?=null
         fun signal(name:String):Pair<Long,Long>? {
-            assertTrue("Fixed fixture control",name in listOf("background","replay","complete","event","event-replay"))
-            val connection=java.net.URL(data.getString("relayOrigin")+"/__fixture/"+name).openConnection(java.net.Proxy.NO_PROXY) as javax.net.ssl.HttpsURLConnection
+            // New event stage waits for the existing worker's bounded 8s
+            // receipt; all original challenge/control deadlines remain 2s.
+            val connection=ntfyControl(data,nonce,name,if(name=="event")10000 else 2000)
             try {
-                connection.connectTimeout=2000
-                // New event stage waits for the existing worker's bounded 8s
-                // receipt; all original challenge/control deadlines remain 2s.
-                connection.readTimeout=if(name=="event")10000 else 2000
-                connection.instanceFollowRedirects=false
-                connection.requestMethod="POST";connection.setRequestProperty("X-Lazysh-Fixture",nonce)
                 val clockBefore=if(name=="event")NtfyClockPoint.sample() else null
                 assertTrue("Owned fixture control acknowledged",connection.responseCode==204)
                 if(name!="event")return null
@@ -9481,20 +9541,9 @@ class NativeWorkspaceTest {
             System.nanoTime()+TimeUnit.SECONDS.toNanos(12), requireResumedWindow = false)
         val inboxClose = "button[aria-label='Close Notification inbox']"
         evaluate(scenario, "document.querySelector(${JSONObject.quote(inboxClose)}).click()")
-        command("push_registration_disable")
-        awaitDocument(scenario,"Explicit authenticated native pause","window.__lazyshNtfyControl===true", requireResumedWindow = false)
-        val pauseDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(12)
-        while(state()!=null && System.nanoTime()<pauseDeadline)Thread.sleep(20)
-        assertTrue("Authenticated relay cleanup must remove private enrollment",state()==null)
-        assertTrue("Explicit pause removes only owned remote notification",ownedNotification()==null)
-        val paused=displayState()
-        assertTrue("Explicit pause durably retires display consent",displayStateType.getDeclaredMethod("getEnabled").invoke(paused)==false)
-        signal("replay")
-        signal("event-replay")
-        assertTrue("Paused state cannot regain enrollment from the old encrypted message",state()==null)
-        assertTrue("Paused replay cannot immediately restore owned notification",ownedNotification()==null)
-        signal("complete")
-        println("lazysh real ntfy native: nativeDialog=true unknownCaRejected=true sdkEncryptedChallengeConfirmed=true exactDeviceGeneration=true activityBackground=true authenticatedPause=true notificationDelivery=true immutableAppIntent=true replayCallbackObserved=true replayPostUnchanged=true pausedDisplayOff=true")
+        // The follow-up starts from no notification, so the one the host sees there was posted without this process.
+        notifications.cancel("lazysh-unifiedpush-event",4201)
+        println("lazysh real ntfy native: nativeDialog=true unknownCaRejected=true sdkEncryptedChallengeConfirmed=true exactDeviceGeneration=true activityBackground=true notificationDelivery=true immutableAppIntent=true replayCallbackObserved=true replayPostUnchanged=true")
     }
 
     @Test fun pushRegistrationMatchesPackagedNativeProvider() {
