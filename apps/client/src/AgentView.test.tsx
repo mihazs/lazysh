@@ -11,6 +11,7 @@ import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrC
 import {dialogScreen,fakeTerminal,modelScreen,onTmux} from './test/agentDialogScreens';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
+import copilotGoals from '../../agent/tests/fixtures/copilot-goal-projection.json';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
 import {draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
@@ -802,6 +803,21 @@ it('shows the recorded Kimi Code goal from the end of its records, follows chang
   expect(screen.getByText('12 / 100 tokens')).toBeTruthy();
   await advance(5000);
   expect(screen.getByText('Goal · Paused · Release')).toBeTruthy();
+  await advance(5000);
+  expect(screen.queryByText(/Goal ·/)).toBeNull();
+});
+
+it('shows the Copilot objective through set, update, pause, achieve and clear',async()=>{
+  const page=copilotRecords.page as {nextOffset:number};
+  const {set,updated,paused,achieved}=copilotGoals;
+  discoveryHost([{...row('GitHub Copilot CLI','%3','needs_attention'),sessionId:copilotRecords.session}],copilotRecords.discovery,
+    [set,updated,paused,achieved,null].map((goal,step)=>({...page,nextOffset:page.nextOffset+step,...(step?{messages:[]}:{}),session:goal?{goal}:undefined})));
+  await mountTmux();
+  expect(screen.getByText('Goal · Active · Make the parser tests pass')).toBeTruthy();
+  for (const summary of ['Goal · Active · Make the lexer tests pass','Goal · Paused · Make the parser tests pass','Goal · Complete · Make the docs build pass']) {
+    await advance(5000);
+    expect(screen.getByText(summary)).toBeTruthy();
+  }
   await advance(5000);
   expect(screen.queryByText(/Goal ·/)).toBeNull();
 });
