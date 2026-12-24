@@ -309,6 +309,24 @@ An older companion may omit it. The client admits only valid metadata in the
 corresponding user-message/queue context and keeps receipt evidence from the newest
 verified window separate from cached or older display pages.
 
+On Linux and macOS a Codex stream also shows the running reply as it grows, when the terminal that
+runs the thread uses the Codex app-server daemon (the terminal UI does when the daemon is already
+running and it was not started with `--no-daemon`). While the rollout records a running turn, the
+companion connects to `app-server-control/app-server-control.sock` in the Codex home that holds the
+rollout, only when this user owns that socket, and adds the reply under way as the last entry, under
+the id the rollout later records it with, so the record takes its place. A preview is at most the
+two newest replies of 32 KiB each; a longer reply stops growing there until Codex records it. An
+interrupted reply that Codex does not record leaves with a new snapshot.
+
+The connection only reads. It never answers an approval or a question, and it leaves when the turn
+ends. It joins a thread only when `thread/loaded/list` names it, and resumes it with a model provider
+no configuration has: a thread that is running ignores the override, and one that is not fails to
+load, so no thread is ever started from disk. It identifies itself as
+`codex_app_server_daemon`, the name the daemon keeps out of the client identity it sends with model
+requests. Without a daemon, with a thread the daemon does not run, with a rollout that is not in
+`paginated` history mode or with any answer it does not expect, the stream is the one the rollout
+gives. Checked with Codex 0.180.0 (terminal UI, daemon and a local mock model provider).
+
 Every 250 ms (`--interval-ms`) it opens the file and compares identity, length and
 modification time. Only a change re-projects the conversation with the same bounded readers
 as the paged commands (the last `--limit` messages of the recorded branch, at most 512 KiB, a
