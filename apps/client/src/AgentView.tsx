@@ -34,7 +34,7 @@ import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents, startupConversationSource} from './agentConversationSource';
-import {parseHerdrObserved, parseTerminalSnapshot, type TerminalInputLabels, type ZellijTarget} from './ChatTerminalInput';
+import {parseHerdrObserved, parseTerminalSnapshot, type PermissionMode, type TerminalInputLabels, type ZellijTarget} from './ChatTerminalInput';
 import {herdrPaneIdentity,onServer,zellijPane} from './agentPaneIdentity';
 import {StatusRing, herdrTones, reportedTones} from './AgentStatus';
 import {herdrStatusKeys, useHerdrNavigation, type LiveAgent} from './useHerdrNavigation';
@@ -379,6 +379,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const held=manual ?? linkedKept;
   const kept=held?.conversation ?? retained.current?.conversation;
   const digestOwner=JSON.stringify([sessionId,kept?.agent,kept?.path,kept?.reference,kept?.transcriptSessionId,kept?.report?.sessionId,kept?.report?.paneId,kept?.herdr]);
+  // Claude Code records a mode change only with the next prompt: until then the header shows what the mode button read
+  // back from the terminal, and nothing when it could not read it.
+  const [readMode,setReadMode]=useState<PermissionMode>();
+  useEffect(()=>setReadMode(undefined),[info?.mode,digestOwner]);
+  useEffect(()=>{if(turnWorking)setReadMode(undefined);},[turnWorking]);
+  const headerInfo=readMode && info ? {...info,mode:readMode==='unconfirmed'?undefined:readMode} : info;
   const trackPrompts = useCallback((next:string[],queued:string[],digests:PromptDigests)=>{
     setPrompts(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
     setQueuedPrompts(previous=>JSON.stringify(previous)===JSON.stringify(queued)?previous:queued);
@@ -630,7 +636,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {where && <span className="agent-view-where">{where}</span>}
           {state && <span className="agent-view-state" data-tone={state.tone} title={row && !selected?.status ? t('agentViewLastReportedState', {state: state.name}) : undefined}>{state.name}{waiting && waited && <> · <time dateTime={waited.waitingSince ?? waited.updatedAt}>{formatRelativeTime(waited.waitingSince ?? waited.updatedAt, now)}</time></>}</span>}
           {unlinked && <span className="agent-view-other">{t('agentViewOtherPane')}</span>}
-          {(reader || records) && <AgentHeaderPills session={info}/>}
+          {(reader || records) && <AgentHeaderPills session={headerInfo}/>}
         </AgentHeaderRegion>
       </div>
       <button ref={trigger} type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
@@ -661,7 +667,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {reader && info?.info && <AgentMenuItem icon={Info} aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</AgentMenuItem>}
       {rewind.available && <AgentMenuItem icon={Undo2} disabled={!rewindSource || rewindFor===rewindSource} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
       {modelFallback && <AgentMenuItem icon={Cpu} disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</AgentMenuItem>}
-      {reader && <AgentSessionDetails session={info}/>}
+      {reader && <AgentSessionDetails session={headerInfo}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
     {launching && launchProps && <AgentLaunchFlow {...launchProps} close={()=>setLaunching(false)}/>}
@@ -752,7 +758,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
-      onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
+      onSubmitted={()=>setSubmission(value=>value+1)} onModeRead={setReadMode} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
       cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={rmuxFamily ? undefined : onShowTerminal}
       quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking || startup ? undefined : paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}

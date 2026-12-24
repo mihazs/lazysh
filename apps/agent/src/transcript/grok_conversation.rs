@@ -6,7 +6,7 @@ use super::{
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    io::{BufReader, Read},
+    io::{BufReader, Read, Seek, SeekFrom},
     path::Path,
 };
 
@@ -248,12 +248,41 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
             if let Some(mode) = modes.last().and_then(|(_, mode)| *mode) {
                 session.insert("mode".into(), json!(mode));
             }
+            if always_approve(path) {
+                session.insert("approval".into(), json!("always-approve"));
+            }
             if let Some(goal) = goals.last().and_then(|(_, goal)| goal.as_ref()) {
                 session.insert("goal".into(), goal.clone());
             }
             (!session.is_empty()).then_some(Value::Object(session))
         },
     })
+}
+
+/// shortcut: only the end of `events.jsonl` is read; every turn repeats the setting, so raise this only if one turn outgrows it.
+const EVENTS_TAIL: u64 = 1024 * 1024;
+
+/// Whether Grok Build runs tools without asking (Shift+Tab or `/yolo`, 1.0.116). It is not in `updates.jsonl`: the
+/// sibling `events.jsonl` records it at once (`yolo_toggled`) and on every `turn_started`. Unreadable or unrecorded
+/// reports nothing, never "asks".
+fn always_approve(path: &Path) -> bool {
+    let read = || -> Option<bool> {
+        let mut file = open_transcript(&path.with_file_name("events.jsonl")).ok()?;
+        let length = file.metadata().ok()?.len();
+        file.seek(SeekFrom::Start(length.saturating_sub(EVENTS_TAIL)))
+            .ok()?;
+        let mut tail = Vec::new();
+        file.take(EVENTS_TAIL).read_to_end(&mut tail).ok()?;
+        tail.split(|byte| *byte == b'\n').rev().find_map(|line| {
+            let event: Value = serde_json::from_slice(line).ok()?;
+            match event["type"].as_str()? {
+                "yolo_toggled" => event["enabled"].as_bool(),
+                "turn_started" => event["yolo_mode"].as_bool(),
+                _ => None,
+            }
+        })
+    };
+    read() == Some(true)
 }
 
 fn grok_goal(update: &Value, timestamp: &str) -> Option<Value> {
