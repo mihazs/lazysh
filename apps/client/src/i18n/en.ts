@@ -3082,6 +3082,7 @@ export const english = {
   agentModelEffortSection: "Effort",
   agentModelMore: "More models",
   agentModelEffortHint: "Applies to your next message.",
+  agentModelSavesDefault: "{{agent}} also saves this choice as its default for new sessions.",
   agentModelListFailed: "Could not load the models.",
   agentModelRetry: "Retry",
   agentModelNoteApplying: "Switching to {{model}}…",

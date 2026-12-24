@@ -1,0 +1,11 @@
+
+
+  ──────────────────────────────────────1─
+    ❯ Low Quick
+  ────────────────────────────────────────
+  ╭──────────────────────────────────────╮
+  │ ❯ /model fixture-endpoint-reason low │
+  │                                      │
+  ╰─ Fixture Alpha (low) · always-appro…─╯
+
+  Enter:send  │  Alt+Enter:newline

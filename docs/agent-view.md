@@ -370,13 +370,13 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Gemini CLI | newest message's model | not reported | Next message |
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message. A `/models` pick in the TUI is not in the session before that (observed 2.6.7, below) |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
-  | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
+  | Grok Build | `current_model_id` of the session's `summary.json`, beside `updates.jsonl` (observed 1.0.116) | `reasoning_effort` of that file (absent for a model without one) | Grok rewrites the file as soon as `/model` or `/effort` changes it; the view reads it with the next conversation page, and before the first message there is no conversation yet |
   | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of that record (`off` shown as recorded) | A later `profile.bind` record |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
-  back to the value the session had before the app switched) replaces it for good. Gemini CLI, Grok Build,
+  back to the value the session had before the app switched) replaces it for good. Gemini CLI,
   Cline and Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
   above stay as recorded.
 
@@ -1048,11 +1048,11 @@ by running Grok Build 1.0.116 and Gemini CLI 0.74.1 in a private tmux with a scr
 endpoint: each fired the companion's hooks, bound its pane, and its turns, shell tool call, state and (in a second run) rewind read
 back. A signed-in account and the vendor's own models were not part of that run ([#1842](https://github.com/mihazs/lazysh/issues/1842)).
 
-The model badge of a Grok Build session is always shown, because the badge is the way to see why the model cannot be
-changed: it reads "Unknown model" and, tapped, says "Grok Build can't change model from here." Nothing is typed into the pane
-and no model is guessed. Listing and switching stay read-only until a run on a real Grok Build records the `/model` picker,
-`/effort`, `grok models` and where a model change is logged ([#3930](https://github.com/mihazs/lazysh/issues/3930),
-per-agent row in [the picker spec](ux/agent-model-effort-picker.md#per-agent-capability-table)).
+The model badge of a Grok Build session opens the same picker as the other agents, with each model's own effort levels
+([#3930](https://github.com/mihazs/lazysh/issues/3930), per-agent row in
+[the picker spec](ux/agent-model-effort-picker.md#per-agent-capability-table)). Grok Build has no session-only switch: the
+choice also becomes its default for new sessions, and the picker says so. This was run on Grok Build 1.0.116 under tmux,
+Zellij and Herdr with a local stand-in model; no signed-in account or xAI model took part.
 
 ### Long titles and chips in the header
 
