@@ -229,7 +229,7 @@ read in the normal, auto-accept and YOLO modes, between its `▄` and `▀` rows
 `workspace (/directory)` footer directly below. The slash and `@` lists, shell mode, a
 `[Pasted Text: N lines]` token, a wrapped row filled to the last column and a hidden footer are not
 read. Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
-endpoint (#4108); other versions were not captured. Grok Build and Cline have no profile yet.
+endpoint (#4108); other versions were not captured. Grok Build and Cline have no input box profile yet.
 
 **Checked against real agents.** The runs below were made on 2026-12-08 in a private tmux server
 (`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in
@@ -1023,7 +1023,7 @@ evidence. [Agent view parity](reference/agent-view-parity.md) has the element-by
 | Codex | Timeline, live stream, hook state, header from the transcript, send and Stop, the approval prompt and list dialogs answered through keys read back from the screen ([#1490](https://github.com/mihazs/lazysh/pull/1490)), permission requests answered through the `PermissionRequest` hook decision in the dock on tmux ([#1796](https://github.com/mihazs/lazysh/issues/1796)), sub-agents in the work panel ([#1480](https://github.com/mihazs/lazysh/pull/1480)) and their start, messages, follow-ups, readable answers, waits with their result, status listings, completion and interrupt as lines of the turn in the conversation, named by nickname and role when the sub-agent's rollout is found ([#4155](https://github.com/mihazs/lazysh/issues/4155), [#4358](https://github.com/mihazs/lazysh/issues/4358)), sub-agent rows with nickname and role, an interrupted one as Stopped, and **Open conversation** on a row whose own rollout the companion found, read-only with **Back to the conversation**. An unlinked row reports that the conversation is unavailable and keeps the reader in Agent view ([#4585](https://github.com/mihazs/lazysh/pull/4585)); live child input is tracked in [#4583](https://github.com/mihazs/lazysh/issues/4583), a question Codex asks answered from its conversation card by the option's digit, which Codex takes as select and submit, one question after the other (checked on Codex 0.172.0 in a real tmux pane; not yet run end to end against the app) | The notes box of a Codex question (free text), the Codex app-server daemon |
 | OpenCode | Timeline from its database, header (model, context in use, cost), send and Stop on tmux ([#1491](https://github.com/mihazs/lazysh/pull/1491)), sub-agents ([#1480](https://github.com/mihazs/lazysh/pull/1480)), and, when the OpenCode 2.x background service runs on the host, its permission requests (allow once, always allow behind a confirmation, reject with a message), question forms and Stop answered through that service ([#1656](https://github.com/mihazs/lazysh/issues/1656), [the contract and its limits](opencode-service.md)) | Every dialog the service does not hold: OpenCode marks the highlighted choice by colour only, which a read of the screen's text cannot see, so `/models` and the other lists are read from the cell colours on tmux ([OpenCode modals](#opencode-modals)) and stay in the terminal elsewhere; a permission request or question form with a field the app cannot show; every prompt when no OpenCode 2.x service is usable (OpenCode 1.x has none); Herdr and Zellij panes (Herdr's session reference is not a transcript the view can read) |
 | Gemini CLI | Timeline, hook state, header model and tokens, plan, sub-agent and background-shell cards, send on tmux ([#1568](https://github.com/mihazs/lazysh/pull/1568)) | Questions, approvals and dialogs |
-| Grok Build | Timeline from its session log (turns, tool calls with their output, thinking), the plan card, hook state, send on tmux. The pane is bound by a hook report that names it, so it needs the opted-in hook file (installed from the Agents hook setup, or printed by `lazysh-agent grok-config --reported-history`), or the Claude Code hooks (Grok Build runs those too) | Questions, approvals (the view says the agent waits in the terminal and holds the draft), dialogs, Stop, header pills (the log records no model or usage), sub-agents and background work |
+| Grok Build | Timeline from its session log (turns, tool calls with their output, thinking), the plan card, hook state, send on tmux. The pane is bound by a hook report that names it, so it needs the opted-in hook file (installed from the Agents hook setup, or printed by `lazysh-agent grok-config --reported-history`), or the Claude Code hooks (Grok Build runs those too) | Questions other than the single-select panel read on tmux ([Grok Build question panel](#grok-build-question-panel)), approvals (the view says the agent waits in the terminal and holds the draft), other dialogs, Stop, header pills (the log records no model or usage), sub-agents and background work |
 | GitHub Copilot CLI, Kimi CLI, Droid | The records of the reported session, read-only in the timeline under a partial label, with the hook state in the header, native read-only status and no composer ([#1658](https://github.com/mihazs/lazysh/issues/1658)). Found by the session id the adapter's discovery names: Copilot's and Kimi's session directory, Droid's UUID file name | Everything else: sending, dialogs, approvals and Stop. Not run against a real Copilot CLI, Kimi CLI or Droid: the format cases use records written to each adapter's documented layout, so that each agent's hook `session_id` equals the id in its record path is documented behaviour, not observed here |
 | The other records-only adapters (Pi, OMP, Hermes, Cursor, Amp and others) | The agent's name and last reported hook state, labelled as state only, with native read-only status and no composer (Pi, OMP and Hermes have no hook setup, Cursor's records are the IDE's export and Amp's an explicit JSON export, and neither names the CLI's reported session). Their records stay in the Chat tool view | Everything else |
 
@@ -1129,8 +1129,8 @@ timeline, and the card is where it is answered:
   on another page gets nothing, and the card moves to the page it shows and says so. After an arrow the card waits for the page to
   change, and stops with a message when it did not. The review page lists the answers it reads from the screen (`question → answer`),
   so an answer given or changed in the terminal shows too. Cancel on a proved single Claude question sends one guarded Escape, disables all answer controls and never sends Stop.
-  Codex has no tabs and no review page, so it shows none of the three. Gemini CLI and Grok Build have no recorded question dialog yet; no
-  unverified navigation keys are offered (tracked in #4119). Claude Code 2.1.326 was run in a private real tmux with local fixture responses:
+  Codex has no tabs and no review page, so it shows none of the three. Gemini CLI has no recorded question dialog yet, and Grok Build's
+  question is answered from its screen (**Grok Build question panel**); no unverified navigation keys are offered (tracked in #4119). Claude Code 2.1.326 was run in a private real tmux with local fixture responses:
   the three-question Color/Size/Finish review listed Red/Large/Matte, Left returned to the earlier page, and Escape declined the questions.
   The one-question Escape was also verified at 100 and 42 columns, where its exact footer wraps. The three-page and review captures are under `src/test/agentDialogs/claude-2.1.326-question-3-*`.
   The host refuses `back` and `next` for a pane with no transcript (a first-run dialog), as it does
@@ -1176,7 +1176,7 @@ and does not touch the view or the message box. Dialogs that share an `id` repla
 
 | Dialog | Claude Code | Codex | OpenCode | Gemini CLI | Grok Build |
 | --- | --- | --- | --- | --- | --- |
-| Question (`AskUserQuestion`, `request_user_input`), all pages and the review page | In the dock; free text; checked on recorded screens | In the dock; digits select and submit, no free text | Read-only card in the dock with its recorded answers | No dialog recorded: the terminal | No dialog recorded: the terminal |
+| Question (`AskUserQuestion`, `request_user_input`), all pages and the review page | In the dock; free text; checked on recorded screens | In the dock; digits select and submit, no free text | Read-only card in the dock with its recorded answers | No dialog recorded: the terminal | In the dock, single-select, from the screen on tmux ([Grok Build question panel](#grok-build-question-panel)) |
 | Permission request (Allow once, Always, Deny) | In the dock (hook decision) | In the dock (hook decision) | In the dock (OpenCode service) | The terminal | The terminal |
 | List dialogs (`/model`, trust, plan approval, resume) | In the dock | In the dock | The terminal | The terminal | The terminal |
 
@@ -1219,8 +1219,8 @@ transcript, so it works for dialogs no hook or transcript record describes.
   there is no listed record to expire: a card is read again at each tap, and the Enter is sent to a read-back that is at most the 3 second
   read-back window old. The result is the card's note and the pane itself; nothing is stored.
   The capture is tmux's check: a pane followed through Herdr or Zellij gets the same keys after that backend's own destination check, without it.
-- **Which agents.** Exactly those with a recorded profile below: Claude Code, Codex and, for the modals listed under **OpenCode modals**, OpenCode. An agent with no profile has no reader,
-  so its prompt is not answered from here and stays in the terminal: Grok Build, Gemini CLI and the records-only agents wait for a captured corpus from a real session. OpenCode's permission
+- **Which agents.** Exactly those with a recorded profile below: Claude Code, Codex, for the modals listed under **OpenCode modals** OpenCode, and for its question panel Grok Build. An agent with no profile has no reader,
+  so its prompt is not answered from here and stays in the terminal: Gemini CLI and the records-only agents wait for a captured corpus from a real session. OpenCode's permission
   requests and question forms keep their own channel ([#1656](https://github.com/mihazs/lazysh/issues/1656)).
 - **Authority.** Terminal output never grants authority: `pick` has no key path other than Up, Down and Enter (Left and Right for options side by side, `across`, which only tmux sends: the Herdr guard and Zellij refuse it), at most 30 rows, on tmux and on a
   guarded Herdr pane. The Herdr guard takes `select`, `submit`, `pick` and `dismiss` as a closed set: the host writes the digit, the arrows and Enter
@@ -1247,7 +1247,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   way, so it is answered from the card with the arrows and Enter whatever the transcript or hook says: Enter takes the highlighted option and Codex
   goes on to the next question, which is its own card. Esc interrupts Codex's turn there, so that card offers no **Cancel the dialog**. The notes box
   (Tab) is a text field that no guarded input opens, so a question that has its notes open, Codex's `/resume` table and any other footer fall
-  back to the banner. Grok and Gemini have no captured corpus yet and fall back to the banner. An option that keeps a permission
+  back to the banner. Gemini has no captured corpus yet and falls back to the banner. An option that keeps a permission
   rule (Codex's **Yes, and don't ask again for commands that start with …**) is never one tap: the card first shows the option's exact text
   and what it keeps, and **Back** sends nothing.
 - **Codex asynchronous follow-ups** (`request_user_input_async`, Codex 0.175): while the agent works, the separate queued-question card shows the count and leaves the main composer available. **Answer questions** opens the live queue with Shift+Left, without sending a new prompt. The expanded screen can answer choices and a short empty text field on tmux and the updated managed Herdr; text is read back before Enter. The question stays in Agent View, even if the companion still reports the agent working or the input binding is busy: its native Answer questions, choice and text controls remain mounted, disabled until the exact guarded connection is ready. A lost binding can be reconnected without sending any draft or key. Expanded questions also expose **Previous question**, **Next question** (when advertised), **Back to main prompt**, and **Skip question** as native actions verified against the exact live screen. A blank **Other** choice also offers a custom answer field: it moves the highlight, verifies the faint placeholder and raw caret, types a bounded single-line value, and submits only after the exact normal-style echoed value and caret are verified. The literal answer Other is distinguished from the identical-looking but faint placeholder even at the start of the line. A previously typed, single-line free-text answer can be submitted as-is or cleared in place before writing its replacement. On tmux and an updated managed Herdr guard, a complete, unambiguous single-line ASCII **Other** draft is also native: the bound host checks the visible editor caret on the selected final row, moves to the exact end if necessary, reads it back, and only then clears or submits. The same guarded dispatch additionally checks the live caret and viewport. Unknown caret or styling and wrapped/truncated values remain read-only; stock Herdr and Zellij remain tracked in #4499 and #4500 (with remaining value shapes in #4501). No terminal switch is required by this card. On managed Herdr the running guard must positively advertise the question actions; older guards retain their ordinary input without receiving unsupported modified keys. Custom-choice editing requires the new style-proof capability; older guards keep ordinary choices and free-text questions. The queue is read from the live screen rather than treating the asynchronous tool result as a blocking question. After a focused typed answer, the composer gets keyboard focus back when the last question closes. Focus stays on another control if you moved it while waiting.
@@ -1406,6 +1406,18 @@ one background colour and weight (`TerminalAdapter.readStyledRows`, next to `rea
 - **Recorded.** `opencode-2.3.2-*.ansi.txt` (tmux `capture-pane -e`, 100 columns) are replayed into xterm.js by the tests, with the highlight on the first row and moved, and the plain `.txt` screens are the
   unstyled read. Not recorded: a Select model list with several providers and the other versions of OpenCode (1.x has none of these modals). The MCP servers list is recorded with two configured servers (a row each, `Disabled ○` as its detail) and empty.
 
+### Grok Build question panel
+
+Grok Build 1.0.116 draws `ask_user_question` as a panel behind a `┃` gutter: the question, the numbered rows, **Type your answer here** and a footer that says what Enter does
+(`Enter:submit`, or `Enter:select` before the last of several questions). The row the arrows are on has another background and the same text, so `liftGrokDialog(rows, styled)` reads
+both, like the OpenCode modals.
+
+- **Answering.** tmux only: Up and Down to the chosen row, the highlight read back from the colors, then Enter. The host compares the pane's text with the panel before each key. The text does not say which row is highlighted, so that part rests on the read-back alone.
+- **Read-only.** Check boxes, an option preview, a focused typed answer, a clipped question, a list taller than its window (a scrollbar), a panel without keyboard focus and a backend without cell styles are `unliftable`.
+- **Not offered.** The typed answer row, moving between several questions with Left and Right, and dismissing (Shift+X). Esc only moves the keyboard to the scrollback, so the card has no Cancel.
+- **Permission prompt.** Not read: its footer (`1/5:select | Tab:next option | ...`) does not say what Enter does.
+- **Recorded.** `grok-1.0.116-*.ansi.txt` (tmux `capture-pane -e`) and the plain `grok-1.0.116-question.txt` for the host fixture, from the real CLI in a network-isolated tmux with an empty home and a stand-in model endpoint. No xAI account or model was used.
+
 ### Dialog model and registry
 
 Every reader returns one typed `AgentDialog` (`agentDialogModel.ts`, `readDialog(agent, screen)`): `kind` (`choice`, `multi`, `input` or `unknown`), `id` (`folder-trust`,
@@ -1450,10 +1462,12 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |
-| Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
+| Grok Build 1.0.116 | `ask_user_question`, single-select (one or several questions) | choice, styled read | none | yes, tmux; terminal without styles |
+| Grok Build 1.0.116 | Question with check boxes, preview, typed answer or a scrolled list | unknown | none | terminal text |
+| Gemini CLI, Cline; other Grok Build dialogs | not recorded | none | none | terminal |
 
 Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (only the npm wording was recorded), any
-permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI, Grok Build and Cline. The epic is
+permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI and Cline and Grok Build's screens other than its question panel. The epic is
 [#4111](https://github.com/mihazs/lazysh/issues/4111).
 
 ## Schedule the dialog drift check on a development host

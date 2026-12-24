@@ -1,0 +1,40 @@
+
+  /g/work                                                                1.4k / 200k │ [Dashboard]
+
+
+     ❯ SCN-ask                                                                           1:09 AM
+
+
+     ◆ Ask Which colour should the marker be?
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ◆ Waiting for answers: Which colour should the marker be?…                  0.1s ⇣1.38k [stop]
+
+  ┃
+  ┃  Which colour should the marker be?
+  ┃
+  ┃
+  ┃  1 (○) Red    A red marker
+  ┃  2 (○) Green  A green marker
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  ↑/↓ navigate · y copy                                                        Enter:submit
+  ┃
+
+  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss
+

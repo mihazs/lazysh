@@ -9,8 +9,8 @@ import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScr
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
 /** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
 export type UnreadAgent = 'Gemini CLI';
-/** The styled screens of OpenCode (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
-export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => entry.agent === 'OpenCode' && entry.file.endsWith('.ansi');
+/** The styled screens of OpenCode and Grok Build (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
+export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => (entry.agent === 'OpenCode' || entry.agent === 'Grok Build') && entry.file.endsWith('.ansi');
 export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
   | {kind: 'choice' | 'multi' | 'tabs'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
@@ -222,6 +222,19 @@ export const fixtures: readonly Fixture[] = [
   choice('rewind-list', 'Claude Code', 'unrecorded', 'rewind', 'none', 2, 1),
   choice('theme', 'Claude Code', 'unrecorded', 'theme', 'none', 8, 1),
   choice('trust', 'Claude Code', 'unrecorded', 'folder-trust', 'caution', 2, 0),
+  choice('grok-1.0.116-question.ansi', 'Grok Build', '1.0.116', 'list', 'none', 2, 0),
+  choice('grok-1.0.116-question-moved.ansi', 'Grok Build', '1.0.116', 'list', 'none', 2, 1),
+  choice('grok-1.0.116-question-narrow.ansi', 'Grok Build', '1.0.116', 'list', 'none', 2, 0),
+  choice('grok-1.0.116-question-long.ansi', 'Grok Build', '1.0.116', 'list', 'none', 3, 0),
+  choice('grok-1.0.116-question-tabs.ansi', 'Grok Build', '1.0.116', 'list', 'none', 2, 0),
+  unknown('grok-1.0.116-question-tabs-multiselect.ansi', 'Grok Build', '1.0.116'),
+  unknown('grok-1.0.116-question-preview.ansi', 'Grok Build', '1.0.116'),
+  unknown('grok-1.0.116-question-window.ansi', 'Grok Build', '1.0.116'),
+  unknown('grok-1.0.116-question-typing.ansi', 'Grok Build', '1.0.116'),
+  unknown('grok-1.0.116-question-unfocused.ansi', 'Grok Build', '1.0.116'),
+  none('grok-1.0.116-question-closed.ansi', 'Grok Build', '1.0.116', 'the question was answered'),
+  none('grok-1.0.116-permission.ansi', 'Grok Build', '1.0.116', 'the permission prompt: its footer does not say what Enter does'),
+  unknown('grok-1.0.116-question', 'Grok Build', '1.0.116'),
 ];
 
 /** The files of the corpus that no entry names, and the entries whose file is missing: both mean the registry and the recorded screens no longer agree. */
