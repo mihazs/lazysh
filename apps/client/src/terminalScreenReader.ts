@@ -14,6 +14,10 @@ export type ScreenReaderTuning = {
   settleMs: number;
   /** The least time between two announcements. */
   minIntervalMs: number;
+  /** The next announcement also waits this long for each character of the last one, so a slow speaker does not fall behind. */
+  msPerChar: number;
+  /** The longest that wait grows. */
+  maxSpeechMs: number;
   /** More new lines than this in one announcement are replaced by a count. */
   maxLines: number;
   /** A selection longer than this is cut when spoken. */
@@ -22,7 +26,7 @@ export type ScreenReaderTuning = {
   logSize: number;
 };
 
-export const defaultScreenReaderTuning: ScreenReaderTuning = {settleMs: 150, minIntervalMs: 1000, maxLines: 8, maxSelectionChars: 200, logSize: 20};
+export const defaultScreenReaderTuning: ScreenReaderTuning = {settleMs: 150, minIntervalMs: 1000, msPerChar: 60, maxSpeechMs: 15_000, maxLines: 8, maxSelectionChars: 200, logSize: 20};
 
 /** The mirror is for adapters a screen reader cannot read by itself and that can read their rows. */
 export function needsScreenReaderMirror(adapter: Pick<TerminalAdapter, 'capabilities'>) {
@@ -74,7 +78,7 @@ export function mountScreenReaderMirror(adapter: TerminalAdapter, host: HTMLElem
   const declared = adapter.screenReaderMirrored?.();
 
   let before: string[] = [], cursorRow = -1, selection: string | undefined;
-  let pending: string[] = [], lastAnnounced = Number.NEGATIVE_INFINITY;
+  let pending: string[] = [], nextAnnouncement = 0;
   let settleTimer: ReturnType<typeof setTimeout> | undefined, announceTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
@@ -83,17 +87,17 @@ export function mountScreenReaderMirror(adapter: TerminalAdapter, host: HTMLElem
     const messages = [...(adapter.viewport().following ? pending : []), ...(selection ? [t('terminalA11ySelected', {text: selection})] : [])];
     pending = []; selection = undefined;
     if (!messages.length) return;
-    lastAnnounced = Date.now();
-    for (const message of messages) {
-      const entry = doc.createElement('div');
-      entry.textContent = message;
-      log.append(entry);
-    }
+    // One entry per announcement: TalkBack reads entries added together last to first (#1329).
+    const entry = doc.createElement('div');
+    entry.textContent = messages.join('\n');
+    log.append(entry);
+    // shortcut: the pace of TalkBack at its default speech rate (measured); a faster listener skips more old lines than needed until the rate can be read.
+    nextAnnouncement = Date.now() + Math.max(limits.minIntervalMs, Math.min(limits.maxSpeechMs, entry.textContent.length * limits.msPerChar));
     while (log.childElementCount > limits.logSize) log.firstElementChild!.remove();
   };
   const scheduleAnnouncement = () => {
     if (announceTimer || (!pending.length && !selection)) return;
-    const wait = lastAnnounced + limits.minIntervalMs - Date.now();
+    const wait = nextAnnouncement - Date.now();
     if (wait > 0) announceTimer = setTimeout(announce, wait); else announce();
   };
 
