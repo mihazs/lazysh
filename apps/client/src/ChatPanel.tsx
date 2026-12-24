@@ -299,7 +299,7 @@ export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: R
 
 /** `shown` false keeps an opened reader, its position and the unsent draft while another session view is in front.
  * `bound` opens and follows that conversation without the picker; `timeline` groups messages by turn. */
-export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,onChildOpen,childReader=false,rewindPicker,rewindRecovery=false }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:(reason:'changed'|'unavailable')=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** The top-level reader holds its parent input while a child or workflow is visible. */onChildOpen?:(open:boolean)=>void;childReader?:boolean;rewindPicker?:{close:()=>void;draftKey:string};rewindRecovery?:boolean }) {
+export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,onChildOpen,childReader=false,rewindPicker,rewindRecovery=false }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:(reason:'changed'|'unavailable')=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** The top-level reader holds its parent input while a child conversation is visible, and hides it under a workflow. */onChildOpen?:(view?:'conversation'|'workflow')=>void;childReader?:boolean;rewindPicker?:{close:()=>void;draftKey:string};rewindRecovery?:boolean }) {
   useUi();
   const [access]=useState(()=>reportedHistory?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(access),[access]);
@@ -394,7 +394,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // A workflow opens its explorer the same way (by id, so it follows the live list); an agent opened from it returns to it.
   const [explorer, setExplorer] = useState<string>();
   const childOpen=!!child||!!explorer;
-  useLayoutEffect(()=>{onChildOpen?.(childOpen);return ()=>onChildOpen?.(false);},[childOpen,onChildOpen]);
+  const childView=child?'conversation' as const:explorer?'workflow' as const:undefined;
+  useLayoutEffect(()=>{onChildOpen?.(childView);return ()=>onChildOpen?.(undefined);},[childView,onChildOpen]);
   const nativeInput=!childReader&&!childOpen;
   const [closedQuestions,setClosedQuestions]=useState<{source:string;ids:ReadonlySet<string>}>();
   const closedLocally=closedQuestions?.source===cacheKey?closedQuestions?.ids:undefined;
@@ -1071,9 +1072,11 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     <button ref={attachmentButton} type="button" className="icon-button" disabled={!access.current()} aria-expanded={attachmentOpen} aria-label={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} title={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} onClick={()=>toggleAttachment(!attachmentOpen)}>{attachmentOpen?<X size={18} aria-hidden="true"/>:<Paperclip size={18} aria-hidden="true"/>}</button>
     {allowStage && <button type="button" className="icon-button" aria-expanded={draftHelpOpen} aria-controls={draftHelpId} aria-label={t('chatDraftHelp')} title={t('chatDraftHelp')} onClick={()=>setDraftHelpOpen(value=>!value)}><Info size={18} aria-hidden="true"/></button>}
   </div>;
+  // A workflow's explorer is a view of this conversation, so its Stop keeps the input binding; a child conversation does not.
+  const taskStop = !childReader && !child && !olderWatchUnavailable && agent === 'claude' ? stopper : undefined;
   // The status block sits under the message field when AgentView offers a slot for it.
   const status = <>
-  {timeline && bound && <AgentStatusPanel messages={messages} work={work ?? (history.newer ? NO_WORK : undefined)} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={nativeInput && !olderWatchUnavailable && agent === 'claude' ? stopper : undefined}
+  {timeline && bound && <AgentStatusPanel messages={messages} work={work ?? (history.newer ? NO_WORK : undefined)} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={taskStop}
     modelChip={sourceMatches && !isRecordsAgent(bound.agent) && (session || bound.agent === 'grok-acp') && <AgentModelChip session={session ?? {}} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
   {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
@@ -1081,7 +1084,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   return (
     <section ref={chatRoot} className="tool-panel chat-panel" hidden={!shown} data-bound={bound ? "" : undefined} data-stale={stale || undefined} data-watch={watchTarget && following ? watch.state : undefined} data-attachment-open={attachmentOpen || undefined} data-child-open={childOpen ? "" : undefined} aria-label={t("chatTitle")}>
       {childReader && <p role="note" className="chat-watch-note">{t('agentStatusChildReadOnly')}</p>}
-      {explorer && <AgentWorkflowExplorer work={work ?? []} id={explorer} hidden={!!child} onBack={() => setExplorer(undefined)} onOpen={openChild} />}
+      {explorer && <AgentWorkflowExplorer work={work ?? []} id={explorer} hidden={!!child} onBack={() => setExplorer(undefined)} onOpen={openChild} stop={taskStop} />}
       {child && <div className="agent-child">
         <header><button type="button" className="subtle-button" onClick={() => setChild(undefined)}><ArrowLeft size={18} aria-hidden="true"/>{t(explorer ? 'agentWorkflowBack' : 'agentStatusBack')}</button><strong title={child.title}>{child.title}</strong></header>
         <ChatPanel sessionId={sessionId} bound={{agent: child.agent, path: child.path}} timeline childReader allowStage={false} folder={folder} />

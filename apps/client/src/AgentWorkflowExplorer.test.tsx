@@ -4,6 +4,7 @@ import {afterEach, expect, it, vi} from 'vitest';
 import AgentWorkflowExplorer from './AgentWorkflowExplorer';
 import {parseWork, type WorkItem, type WorkflowAgent} from './agentWork';
 import recorded from '../../agent/tests/fixtures/claude-stopped-projection.json';
+import recordedLarge from '../../agent/tests/fixtures/claude-killed-159-agents-projection.json';
 import {failedRun, largeRun} from './test/workflowRuns';
 import {formatDate} from './i18n/core';
 
@@ -129,6 +130,14 @@ it('renders the recorded stopped run with its phases, totals and stopped agents'
   expect(screen.getByText(/^Stopped · /)).toBeTruthy();
   expect(screen.getAllByRole('button', {name: /^phase0\d/})).toHaveLength(recorded.phases.length);
   expect(screen.getByText(new RegExp(`${recorded.totals.agents} agents`))).toBeTruthy();
+});
+
+it('renders the recorded stopped run of 159 agents, its failed agents in view with their errors', () => {
+  open(recordedLarge as WorkItem['workflow'], 'stopped');
+  expect(screen.getByText(/159 agents · 20 tool calls · 196,772 tokens/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Failed'}));
+  // Failed agents are never folded behind Show more.
+  expect(screen.getAllByText('redacted agent error')).toHaveLength(156);
 });
 
 it('renders a run of 120 agents lazily and keeps its failed agent and totals in view', () => {

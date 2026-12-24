@@ -24,10 +24,13 @@ now_ms() { printf '%s' "$((${EPOCHREALTIME/./} / 1000))"; }
 escape() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\t'/\\t}; printf '%s' "$s"; }
 note() { printf '%s\n' "$1" >> "$log"; }
 # One transcript record: the chain of parentUuid is what makes the reader follow a branch.
+# `stamp`, when the caller sets it, is the record's time instead of the fixed one.
 record() {
   count=$((count + 1))
-  printf '{"parentUuid":%s,"isSidechain":false,"cwd":"/work/fixture","sessionId":"5f0c1d2e-0000-4000-8000-0000000000aa","version":"2.1.317","type":"%s","uuid":"r%s","timestamp":"2026-11-04T10:%02d:%02d.000Z","message":%s}\n' \
-    "$parent" "$1" "$count" "$((count / 60))" "$((count % 60))" "$2" >> "$transcript"
+  local at=${stamp:-}
+  [[ -n $at ]] || printf -v at '2026-11-04T10:%02d:%02d.000Z' "$((count / 60))" "$((count % 60))"
+  printf '{"parentUuid":%s,"isSidechain":false,"cwd":"/work/fixture","sessionId":"5f0c1d2e-0000-4000-8000-0000000000aa","version":"2.1.317","type":"%s","uuid":"r%s","timestamp":"%s","message":%s}\n' \
+    "$parent" "$1" "$count" "$at" "$2" >> "$transcript"
   parent="\"r$count\""
 }
 # One OpenCode message row, in the order of its `seq`; the session's `time_updated` follows it, as the discovery lists it.
@@ -87,10 +90,14 @@ subagent() {
   printf '%s' '{"toolUseId":"toolu_sub","agentType":"Explore","finished":false}' > "$session/subagents/agent-sub1.meta.json"
 }
 subagent_ended() { printf '%s' '{"toolUseId":"toolu_sub","agentType":"Explore","finished":true}' > "$session/subagents/agent-sub1.meta.json"; }
-# A dynamic workflow: its progress file and journal live next to the session, outside the conversation.
+# A dynamic workflow: its progress file and journal live next to the session, outside the conversation. A `hold` one carries
+# the task id of its launch and runs until the Agent view's stop request makes the agent call `TaskStop` on it.
 workflow() {
+  # A held run is timed now: a launch hours old is shown as not confirmed and offers no Stop.
+  local task='' stamp=''
+  [[ $1 == *hold* ]] && task=' Task ID: wfix1' stamp=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
   record assistant '{"id":"msg_flow","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_flow","name":"Workflow","input":{"script":"export const meta = { name: '"'"'review-flow'"'"' }"}}]}'
-  record user "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_flow\",\"content\":[{\"type\":\"text\",\"text\":\"Workflow started. Progress: $session/workflows/wf_fix1.json\"}],\"is_error\":false}]}"
+  record user "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_flow\",\"content\":[{\"type\":\"text\",\"text\":\"Workflow started. Progress: $session/workflows/wf_fix1.json$task\"}],\"is_error\":false}]}"
   mkdir -p "$session/workflows" "$session/subagents/workflows/wf_fix1"
   printf '%s' '{"workflowName":"review-flow","status":"running","phases":[{"title":"Plan"}],"workflowProgress":[{"type":"workflow_agent","agentId":"wa1","label":"Planner","state":"progress","phaseTitle":"Plan","tokens":1200,"toolCalls":3}]}' > "$session/workflows/wf_fix1.json"
   printf '%s\n' '{"type":"launched"}' '{"type":"started","agentId":"wa1","label":"Planner","phase":"Plan"}' > "$session/subagents/workflows/wf_fix1/journal.jsonl"
@@ -98,6 +105,12 @@ workflow() {
 workflow_ended() {
   printf '%s' '{"workflowName":"review-flow","status":"completed","phases":[{"title":"Plan"}],"workflowProgress":[{"type":"workflow_agent","agentId":"wa1","label":"Planner","state":"done","phaseTitle":"Plan","tokens":2400,"toolCalls":5}]}' > "$session/workflows/wf_fix1.json"
   printf '%s\n' '{"type":"result","agentId":"wa1"}' >> "$session/subagents/workflows/wf_fix1/journal.jsonl"
+}
+# The agent's own `TaskStop` of the workflow: the call, its result and the summary Claude Code writes with status `killed`.
+workflow_stopped() {
+  record assistant '{"id":"msg_stop","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_stop","name":"TaskStop","input":{"task_id":"wfix1"}}]}'
+  record user '{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_stop","content":[{"type":"text","text":"{\"message\":\"Successfully stopped task: wfix1\",\"task_id\":\"wfix1\",\"task_type\":\"local_workflow\"}"}],"is_error":false}]}'
+  printf '%s' '{"workflowName":"review-flow","status":"killed","phases":[{"title":"Plan"}],"workflowProgress":[{"type":"workflow_agent","agentId":"wa1","label":"Planner","state":"progress","phaseTitle":"Plan","tokens":1200,"toolCalls":3}]}' > "$session/workflows/wf_fix1.json"
 }
 # The PermissionRequest hook Claude Code runs before a tool: it blocks until someone decides, and prints the decision.
 permission() {
@@ -188,7 +201,8 @@ submit() {
       esac
       hook Stop '' ;;
     subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)); [[ $buf == *"until next"* ]] && { sub_due=$((1 << 62)); next_sub_due=1; } ;;
-    workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
+    workflow*) note WORKFLOW; workflow "$buf"; [[ $buf == *hold* ]] || flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
+    'Stop background task wfix1 '*) note WORKFLOW_STOPPED; workflow_stopped; text 'stopped'; hook Stop '' ;;
     background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)); [[ $buf == *"until next"* ]] && { due=$((1 << 62)); next_due=1; } ;;
     *) tool; text "Answered: ${buf:0:40}"; hook Stop '' ;;
   esac
