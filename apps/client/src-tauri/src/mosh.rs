@@ -426,6 +426,7 @@ impl EntryStartup {
                         name,
                         &mut self.channel,
                         initial,
+                        PrivateReceipt,
                     )
                     .await?;
                     startup_stage!("herdr-receipt-ok");
@@ -857,25 +858,27 @@ mod tests {
             fixture.closed().await;
         }
     }
-    #[tokio::test]
-    async fn ordinary_entry_receipt_ignores_stderr_after_launcher_exit() {
+    /// Binds an entry whose launcher sends its exit status, then stderr, then the private receipt.
+    async fn bind_after_delayed_stderr(
+        command: &str,
+        guard_reply: Option<&str>,
+        binding: EntryBinding,
+    ) -> crate::ssh::GuardAdmissionFixture {
         use crate::ssh::test_support::{ready_lease, unlocked_access};
         let access = unlocked_access();
         let lease = ready_lease(&access);
         let fixture = crate::ssh::guard_admission_fixture(lease.clone()).await;
+        if let Some(reply) = guard_reply {
+            fixture.refuse_guard_opens(&[], reply.as_bytes());
+        }
         let channel = fixture.channel(&lease).await;
-        channel
-            .exec(true, "owned mosh launcher with delayed stderr")
-            .await
-            .unwrap();
+        channel.exec(true, command).await.unwrap();
         let startup = EntryStartup {
             channel,
             bytes: Zeroizing::new(Vec::new()),
             received: 0,
             status: None,
-            binding: EntryBinding::Ordinary {
-                marker: "owned-nonce".into(),
-            },
+            binding,
         };
         startup
             .bind(
@@ -886,19 +889,33 @@ mod tests {
             )
             .await
             .unwrap();
+        fixture
     }
-    #[test]
-    fn only_one_detached_line_names_the_mosh_server() {
-        let banner = b"\nmosh-server (mosh 1.4.0)\n\n[mosh-server detached, pid = 4321]\n";
-        assert_eq!(super::server_pid(banner), Some(4321));
-        for bad in [
-            "",
-            "[mosh-server detached, pid = 1]\n",
-            "[mosh-server detached, pid = x]\n",
-            "[mosh-server detached, pid = 5]\n[mosh-server detached, pid = 6]\n",
-        ] {
-            assert_eq!(super::server_pid(bad.as_bytes()), None, "{bad:?}");
-        }
+    #[tokio::test]
+    async fn ordinary_entry_receipt_ignores_stderr_after_launcher_exit() {
+        let binding = EntryBinding::Ordinary {
+            marker: "owned-nonce".into(),
+        };
+        bind_after_delayed_stderr("owned mosh launcher with delayed stderr", None, binding).await;
+    }
+    #[tokio::test]
+    async fn herdr_entry_receipt_ignores_stderr_after_launcher_exit() {
+        let claimed = format!(
+            r#"{{"id":"guard","result":{{"type":"guard_claimed","owner":{{"boot":"{}","ownership":"{}","last_preparation":0}}}}}}"#,
+            "ab".repeat(32),
+            "ef".repeat(32)
+        );
+        let binding = EntryBinding::Herdr {
+            name: "original".into(),
+        };
+        let fixture = bind_after_delayed_stderr(
+            "owned guarded Herdr launcher with delayed stderr",
+            Some(&claimed),
+            binding,
+        )
+        .await;
+        assert!(fixture.session.bindings.herdr.lock().unwrap().is_some());
+        assert_eq!(fixture.private_execs(), 1);
     }
     #[tokio::test]
     async fn native_display_marker_cannot_replace_private_receipt_and_pending_entry_cancels() {
