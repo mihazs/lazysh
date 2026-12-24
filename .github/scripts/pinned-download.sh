@@ -36,9 +36,19 @@ else
   status=$?
   case "$status" in
     18|28|56)
-      if [ "${LAZYSH_RESUME_PINNED_DOWNLOAD:-0}" != 1 ] || [ ! -s "$output" ]; then exit "$status"; fi
-      printf 'resuming interrupted pinned download\n'
-      curl --continue-at - "$@" -o "$output"
+      [ "${LAZYSH_RESUME_PINNED_DOWNLOAD:-0}" = 1 ] && [ -s "$output" ] || exit "$status"
+      # A slow host can outlast several time limits: keep resuming while each attempt adds bytes.
+      for resume in 1 2 3 4; do
+        size=$(wc -c < "$output")
+        printf 'resuming interrupted pinned download\n'
+        status=0
+        curl --continue-at - "$@" -o "$output" || status=$?
+        case "$status" in
+          0) break ;;
+          18|28|56) [ "$resume" -lt 4 ] && [ "$(wc -c < "$output")" -gt "$size" ] || exit "$status" ;;
+          *) exit "$status" ;;
+        esac
+      done
       ;;
     *) exit "$status" ;;
   esac
