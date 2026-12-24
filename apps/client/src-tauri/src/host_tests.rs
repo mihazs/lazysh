@@ -1875,6 +1875,28 @@ exec "$@"
             }
             assert_eq!(output, b"managed:watch:stream value\n");
             stream.close().await;
+
+            // The usage collector page reads this session's companion, and an old one asks for an update.
+            let status = || async {
+                let answer = Box::pin(crate::usage_collector::usage_collector_status(
+                    app.state(),
+                    app.state(),
+                    id.clone(),
+                    lease(),
+                ));
+                serde_json::to_value(ok(answer).await).unwrap()
+            };
+            managed_agent(
+                &app,
+                temp.path(),
+                r#"#!/bin/sh
+[ "$*" = 'usage-collector status --limit 24' ] || exit 1
+printf '%s' '{"schemaVersion":1,"observedAt":"2026-11-14T12:05:00Z","policyRevision":2,"accountQuotaEnabled":true,"collector":{"enabled":false,"intervalMinutes":30,"timer":{"state":"absent","linger":null}},"lastRun":null,"samples":{"state":"ok","count":0,"oldest":null,"newest":null,"bytes":0},"recent":[]}'
+"#,
+            );
+            assert_eq!(status().await["state"], "ready");
+            managed_agent(&app, temp.path(), "#!/bin/sh\nexit 2\n");
+            assert_eq!(status().await["state"], "companion_required");
         }
 
         #[tokio::test]

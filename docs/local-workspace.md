@@ -184,13 +184,21 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Inbox and OS notifications | yes | yes | yes | #1132 |
 | Apple status | n/a: macOS hosts only (works on a macOS local target) | n/a | n/a | #1132 |
 | Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules) | yes (guarded Herdr; others Stage in terminal) | yes | #1133 |
-| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | not yet: the plan is POSIX, a Windows `.exe` and `.cmd` launch is open in #1133 | not yet (refused with a message) | #1133 |
+| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim starts with no arguments) | not yet (refused with a message), #1746 | #1133 |
 | Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | yes (`/tmp` in the distro) | #1134 |
 | Copy to host clipboard | n/a: the host is this device; uses the device clipboard | n/a, same | n/a, same | #1134 |
 | Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (WSL forwards localhost) | #1134 |
 | Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | yes for Android | #1134 |
 | Workspace restore, crash reattach, `--dir` with `--mux` | yes | yes | yes | #1134 |
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
+| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | not yet, #1746 | #1129 |
+| Background usage collector status | yes | yes | yes | #1129 |
+| Managed Herdr install offer | not yet, #5315; install Herdr with its own installer | not yet, #5315 | not yet, #5315 | #1129 |
+| Uploading a file from the Files view | n/a: the file is already on this device | n/a, same | n/a, same (Windows drives are under `/mnt`) | — |
+| Host browser | n/a: the host is this device, so open the page in its own browser | n/a, same | n/a, same (Windows reaches the distribution's `localhost`) | — |
+| Sign-in links and localhost callback tunnel | n/a: the browser and the callback listener are both on this device | n/a, same | n/a: WSL forwards `localhost` | — |
+| First-connect host setup card and companion update offer | n/a: the companion ships with the app and updates with it; hooks install from the companion settings | n/a, same | n/a: **Install in WSL** covers the distribution | — |
+| Gesture tour | n/a: a phone layout; local terminals are desktop only | n/a | n/a | — |
 
 ## UX
 

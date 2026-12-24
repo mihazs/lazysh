@@ -5,7 +5,7 @@ import {useTmuxPane} from './useTerminalPaneIdentity';
 
 /** The agent running in the pane the user is looking at: its name, null when none is detected or the pane cannot be read, undefined until the first read.
  * Herdr: the focused pane of the attached server, resolved by the Agent view's `focusedPane`. tmux: the companion's hook report for the attached pane.
- * A plain shell, Zellij or a local terminal has no pane identity, so no agent is detected there. Reads happen only while `enabled` (the usage item is on screen and follows the agent). */
+ * A plain shell or Zellij has no pane identity, so no agent is detected there; a local tmux or Herdr terminal reads the same way as a remote one. Reads happen only while `enabled` (the usage item is on screen and follows the agent). */
 export function useCurrentPaneAgent(sessionId:string|null,attached:{kind:string;name:string;tmuxServer?:string}|undefined,enabled:boolean):string|null|undefined {
   const herdrSession=attached?.kind==='herdr'?attached.name:undefined;
   const herdr=useHerdrNavigation({sessionId:sessionId??'',herdrSession,visible:enabled&&sessionId!==null&&herdrSession!==undefined});
