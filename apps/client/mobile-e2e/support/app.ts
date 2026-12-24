@@ -33,6 +33,12 @@ export const stopForeignApps = (packages: Iterable<string>) => Promise.all([...p
 /** Marks the first-run gesture tour as seen (same key and version as `gestureTourModel.ts`), so it never covers a session a test drives. */
 export const markGestureTourSeen = () => inWebView(() => browser.execute(() => localStorage.setItem('lazysh.gestureTour.v1', '999')));
 
+/** Turns on "Show the action bar on phones" (same key and event as `sideMenuMode.ts`), as the Preferences checkbox does. */
+export const showActionBar = () => inWebView(() => browser.execute(() => {
+  localStorage.setItem('lazysh.show-action-bar.v1', 'true');
+  window.dispatchEvent(new Event('lazysh-show-action-bar'));
+}));
+
 /** Runtime permissions change through device.ts, which restores the baseline afterwards. Revoking stops the app. */
 export const grantPermission = (permission: string) => setPermission(adbFor(serial()), permission, true);
 export const revokePermission = (permission: string) => setPermission(adbFor(serial()), permission, false);

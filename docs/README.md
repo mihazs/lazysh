@@ -70,6 +70,7 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | Agent view parity: every agent screen element, reference apps, status and open gaps | [Agent view parity](reference/agent-view-parity.md) |
 | Agent view parity matrix: agent by TUI element, each cell linking its test or open issue | [Agent view parity matrix](reference/agent-view-matrix.md) |
 | Which signals prove an agent still has work in the background, per agent, and how the session status uses them | [Background work and session status](reference/agent-background-work.md) |
+| Phone gestures without drawn lines: why, how they are discovered, and before and after screenshots | [Gesture design](reference/gesture-design.md) |
 | Agent view design: the brief, the rules and the type, spacing and colour scale of the Agent view | [Agent view design](reference/agent-view-design.md) |
 | Planned local-session parity: host context, per-platform capabilities and slices | [Local workspace](local-workspace.md) |
 | Planned tmux, Zellij, Herdr and rmux capability checklist, versions and platforms | [Multiplexer compatibility](multiplexer-compatibility.md) |
