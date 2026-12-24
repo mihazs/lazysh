@@ -1233,6 +1233,10 @@ cargo test --locked --package lazysh-agent --test cli contention_cases_keep_thei
 
 Every test that opens a store or runs the companion holds the gate (shared), not only the bursts: an ungated cold `Store::open` is about seven durable flushes, about 0.33 s of the shared volume at 50 ms each, and it queues in front of a running sixteen-writer burst. With the real companion, a sixteen-writer burst took 2.1 s alone, 2.7 s beside two such opens, 3.5 s beside six and failed writers (`sqlite_code=5` after the three-second wait) beside twelve or more (issue [#2976](https://github.com/mihazs/lazysh/issues/2976)). When the meta case fails, its message now carries the inner failure details, not only the summary lines.
 
+Before the two parallel copies start, the same meta case runs every other CLI case alone, without the delay, and the shim ends the process at the first flush made while no test holds the gate. A case that forgets the gate therefore fails by name instead of starving a burst at random.
+
+Issue [#3267](https://github.com/mihazs/lazysh/issues/3267) was that starvation. In the hosted runs for #4637 and #4864 the successful writers finished about 102 ms apart (one commit, two delayed flushes), then none finished for about 1.9 s, and the writers still waiting reached the three-second budget. A flush audit of the tested `main` commit (`be7234a12`) found 17 flushes per copy outside the gate, from the two writer-lock fixtures and the storage trace fixture, so 34 across both copies, about 1.7 s of the shared queue. Running `concurrent_ingest_recovers_after_a_transient_database_lock` under the shim beside a process that issues 34 such flushes during the burst reproduced `sqlite_code=5` in the `ingest` stage three times out of three; with 0 or 17 it passed three times out of three. The hosted runs recorded writer timings, not flushes, so the attribution rests on that match. #4927 gated those fixtures, and production storage and its budget are unchanged.
+
 The shim models a queue of flushes, not NTFS itself. Windows coverage is the companion candidate job, which runs the same gated cases natively.
 
 ## Antigravity explicit step records
