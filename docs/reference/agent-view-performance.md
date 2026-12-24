@@ -1,6 +1,6 @@
 # Agent view load performance
 
-Status: **baseline measured on one desktop host; nothing is measured on a phone yet.** Tracked by
+Status: **the budgets are met on the recorded fixture in desktop Chromium; nothing is measured on a phone yet.** Tracked by
 [#1459](https://github.com/mihazs/lazysh/issues/1459). This page records the method, the fixture, the baseline and, after each
 fix, the new numbers. It never states a number that was not measured: a missing measurement says so.
 
@@ -10,12 +10,14 @@ The question it answers: how long from tapping the Agent view to the latest mess
 
 | Budget | Where it is measured | Status |
 | --- | --- | --- |
-| First meaningful content (the latest messages) under 1 s on a LAN link after tapping the Agent view | Modelled SSH link, production bundle (below) | see [Results](#results) |
-| Last-known content shown instantly (under 100 ms) while the refresh runs | Production bundle | met for tmux, Zellij and Herdr on desktop with the modelled link (62 ms, 93 ms); not met with a 4x CPU throttle (320 ms); no phone number |
-| No main-thread task above 50 ms during load | Chromium long tasks; 4x CPU throttle as a phone proxy (under 200 ms) | see [Results](#results) |
-| 60 fps scrolling | Chromium frame intervals | see [Results](#results) |
-| A streaming update costs O(changed rows) | React render counts | see [Results](#results) |
-| Host read of a long session is O(window), not O(file) | Companion timings on the fixtures | not yet |
+| First meaningful content (the latest messages) under 1 s on a LAN link after tapping the Agent view | Modelled SSH link, production bundle (below) | met: about 0.5 s, also with a 61 MB session |
+| Last-known content shown instantly (under 100 ms) while the refresh runs | Production bundle | met: 43-74 ms, also with a 4x CPU throttle |
+| No main-thread task above 50 ms during load | Chromium long tasks; 4x CPU throttle as a phone proxy (under 200 ms) | met at desktop speed (none); at 4x CPU the proxy is met, tasks of 56-182 ms remain |
+| 60 fps scrolling | Chromium frame intervals | met: p95 16.7 ms |
+| A streaming update costs O(changed rows) | React render counts | met: see [Client](#client) |
+| Host read of a long session is O(window), not O(file) | Companion timings on the fixtures | met: 61 MB read in 102 ms with 50 MiB of memory |
+
+See [Budgets on the recorded fixture](#budgets-on-the-recorded-fixture) for the runs.
 
 A real phone number is **still needed**: the WebView, the radio and the CPU of the device are not represented by a desktop Chromium
 with a CPU throttle.
@@ -230,6 +232,34 @@ Chromium with a 4x CPU throttle, the `typical` 100-message page unless noted, me
 
 The longest task is still above 50 ms at a 4x throttle: one React commit of the message list. A time-sliced render of the newest turns
 first would split it; not done. The Agent view's own search (`AgentSearch`) matches on the messages, and the folds that hold a match draw their rows (`reveal`), so it still finds and opens text inside a fold; the browser's find in page does not see text in a fold that was never opened.
+
+### Budgets on the recorded fixture
+
+The older turns of a staged open (and of a cached revisit) now mount in a React transition, so React yields between them instead of
+holding the main thread for one commit. A host answer can commit ahead of that transition, so the view keeps its place until the older
+turns are in (`ChatPanel.cache.test.tsx`, "stays at the latest message when the host answers while the older turns are still mounting").
+
+2026-12-23, AMD Ryzen 9 5900X, Linux 7.3.9, production bundle, modelled SSH link, phone viewport (390 x 844, still desktop Chromium),
+five runs, medians. Other work ran on the host (load average 5-38), so single runs spread widely. Before is `e23797840`.
+
+| Scenario | First content before / after | Longest load task before / after |
+| --- | ---: | ---: |
+| tmux, LAN | 536 / 493 ms | 0 / 0 ms |
+| tmux, mobile | 1,053 / 1,006 ms | 51 / 0 ms |
+| tmux, LAN, 4x CPU | 641 / 665 ms | 219 / 182 ms |
+| tmux, mobile, 4x CPU | 1,090 / 1,072 ms | 204 / 74 ms |
+| tmux, LAN, 4x CPU, heavy page | 704 / 606 ms | 142 / 56 ms |
+| Herdr, mobile, 4x CPU | 1,086 / 1,045 ms | 204 / 73 ms |
+| Herdr revisit, mobile, 4x CPU | 208 / 74 ms | 155 / 117 ms |
+
+In the desktop viewport the unthrottled tmux and Herdr opens (LAN and mobile) had no long task in any of five runs.
+
+The 50 MB acceptance uses the 61 MB `huge` fixture (28,712 records). Its newest 100 messages: `lazysh-agent` 2.60.1 reads them in
+102 ms with 50 MiB peak RSS (`medium`, 11 MB: 106 ms, 59 MiB; the 21 MB and 61 MB files failed at the baseline), a 225 KB page.
+The client bench with that page in place of `typical`: first content 508 ms on the tmux LAN model, 71 ms or less on revisits, scroll
+frame p95 16.7 ms.
+
+A 4x throttle still shows tasks above 50 ms, mostly on the first run of a page (cold script). A real phone number is still needed.
 
 ### All-hosts polling on loopback
 

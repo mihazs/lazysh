@@ -16,6 +16,8 @@ const children={'/fixture/sess/subagents/agent-a1b2.jsonl':[
 test('a finished sub-agent opens its conversation and Back keeps the parent where it was',async({page})=>{
   await openAgentWork(page,messages,{work},children);
   await expect(page.getByText('Final answer')).toBeVisible();
+  // Older turns mount after the newest one; scrolling before they do would not move the list.
+  await expect(page.getByText('Question 0',{exact:true})).toBeAttached();
   const list=page.locator('.chat-messages').first();
   await list.evaluate(element=>{element.scrollTop=element.scrollHeight/2;});
   const before=await list.evaluate(element=>element.scrollTop);
