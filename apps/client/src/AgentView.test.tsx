@@ -691,6 +691,32 @@ it.each([['GitHub Copilot CLI','copilot','GitHub Copilot'],['Kimi CLI','kimi','K
   expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:kind}]);
 });
 
+// Antigravity's records come by the reference of the file its hook reported, never by discovery. The page is what the companion prints for the `agy` 1.6.4 log in `apps/agent/tests/fixtures/antigravity-hooks`, cut to two records.
+it('shows a reported Antigravity session its records by reference, reads on from the checkpoint and keeps the model badge',async()=>{
+  const record=(id:string,type:string,text:string)=>({id,role:'record',record:{source:type==='USER_INPUT'?'USER_EXPLICIT':'MODEL',type,status:'DONE',truncatedFields:[]},blocks:[{type:'text',text}]});
+  const page=(nextOffset:number,messages:unknown[])=>({schemaVersion:1,agent:'antigravity-jsonl',view:'record_stream',hasMore:false,truncated:false,nextOffset,checkpoint:`v1:${nextOffset}:${'a'.repeat(64)}`,messages});
+  host('antigravity-jsonl',[{...row('Antigravity','%3','done'),model:'stand-in-a'}],'available',[
+    [page(880,[record('antigravity-record-0','USER_INPUT','delegate now')])],
+  ]);
+  const base=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_reported_conversation'
+    ? (args as {offset?:number}).offset===undefined?page(880,[record('antigravity-record-0','USER_INPUT','delegate now')]):page(1000,[record('antigravity-record-880','PLANNER_RESPONSE','Recorded reply.')])
+    : base(command,args));
+  await mountTmux();
+  await openFolds();
+  expect(screen.getByText('delegate now')).toBeTruthy();
+  expect(screen.getByRole('button',{name:/Antigravity can't change model|stand-in-a/})).toBeTruthy();
+  expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+  await advance(5000);
+  await openFolds();
+  expect(screen.getByText('Recorded reply.')).toBeTruthy();
+  expect(calls('agent_transcripts')).toEqual([]);
+  expect(calls('agent_reported_conversation').slice(0,2)).toEqual([
+    {sessionId:'ssh',agent:'antigravity-jsonl',reference},
+    {sessionId:'ssh',agent:'antigravity-jsonl',reference,offset:880,checkpoint:`v1:880:${'a'.repeat(64)}`},
+  ]);
+});
+
 const kimiCodeRecords={...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}};
 describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent pane (records-only)',records=>{
   const reported=(id=records.session)=>({...row(records.agent,'%3','needs_attention'),sessionId:id});

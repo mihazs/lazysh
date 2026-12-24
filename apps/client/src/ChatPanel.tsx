@@ -752,6 +752,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       const legacyPage=()=>bound?.herdr ? invoke("agent_herdr_conversation", {sessionId,target:{agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{}),...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {})}}) : bound?.reference ? invoke("agent_reported_conversation", {
           sessionId, agent:bound.agent, reference:bound.path,
           ...(bound.startup?{startup:true}:{}),
+          ...(!replace && source.agent === 'antigravity-jsonl' ? {offset: cursor, checkpoint} : {}),
           ...(source.inlineImages ? {inlineImages:true} : {}),
           ...(source.agent==='codex' && source.view==='conversation'?{allowLargeHistory:true}:{}),
           ...(slice && windowArguments(slice) ? {window: windowArguments(slice)} : {}),

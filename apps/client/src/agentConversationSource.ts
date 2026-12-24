@@ -13,11 +13,13 @@ export type ConversationSource = Readonly<{path: string; transcriptSessionId?: s
 /** The agents whose conversation the Agent view reads, by the name their hook reports use. Grok Build's session log is the `grok-acp` reader. */
 export const conversationAgents = {'Claude Code': 'claude', Codex: 'codex', OpenCode: 'opencode', 'Gemini CLI': 'gemini', 'Grok Build': 'grok-acp'} as const;
 export type ConversationAgent = (typeof conversationAgents)[keyof typeof conversationAgents];
-/** Records-only adapters whose records name the session (the session's directory or its UUID file name), by the name their hook reports use.
+/** Records-only adapters whose records name the session (the session's directory or its UUID file name), or whose hook reports the file
+ * itself (Antigravity), by the name their hook reports use.
  * Their records are shown read-only and labelled partial. A records-only adapter missing here has no id to tie a report to its records. */
-export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi-code', Droid: 'droid'} as const;
+export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi-code', Droid: 'droid', Antigravity: 'antigravity-jsonl'} as const;
 export type RecordsAgent = (typeof recordsAgents)[keyof typeof recordsAgents];
-const discoveredAgents: readonly string[] = ['opencode', ...Object.values(recordsAgents)];
+// Antigravity has no discovery: its records come by the reference of the file its hook reported.
+const discoveredAgents: readonly string[] = ['opencode', ...Object.values(recordsAgents).filter(agent => agent !== 'antigravity-jsonl')];
 export const isRecordsAgent = (agent: string): agent is RecordsAgent => (Object.values(recordsAgents) as string[]).includes(agent);
 
 /** A pane-scoped Claude SessionStart witness. An unavailable startup is never a fleet session. */

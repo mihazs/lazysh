@@ -154,7 +154,17 @@ pub fn antigravity_config() -> Value {
     }})
 }
 
+/// A sub-agent's hooks name its own conversation and, since `agy` 1.6, the root one it works for.
+pub(crate) fn antigravity_subagent(payload: &Value) -> bool {
+    payload["rootConversationId"]
+        .as_str()
+        .is_some_and(|root| payload["conversationId"].as_str() != Some(root))
+}
+
 pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<Option<Event>> {
+    if antigravity_subagent(payload) {
+        return Ok(None);
+    }
     let (state, summary) = match payload.get("hookEventName").and_then(Value::as_str) {
         Some("PreInvocation" | "PostToolUse") => (SessionState::Working, "Working on your prompt"),
         Some("Stop") => match (
