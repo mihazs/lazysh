@@ -421,7 +421,7 @@ fn a_version_2_record_binds_the_exec_form_and_no_other_agent_or_version_confuses
     let shell = render::entries_in(Agent::Claude, &binary.path, 1).unwrap();
     let valid = record(Agent::Claude, 2, exec.clone());
     assert_eq!(Record::decode(&valid.encode().unwrap()).unwrap(), valid);
-    // Each version accepts only its own entries, and version 2 exists for Claude Code alone.
+    // Each version accepts only its own entries, and version 2 exists only for providers with a Windows form.
     assert_eq!(
         record(Agent::Claude, 1, exec).encode(),
         Err("HooksInvalidRecord")
@@ -430,13 +430,55 @@ fn a_version_2_record_binds_the_exec_form_and_no_other_agent_or_version_confuses
         record(Agent::Claude, 2, shell).encode(),
         Err("HooksInvalidRecord")
     );
-    assert!(render::entries_in(Agent::Codex, &binary.path, 2).is_err());
+    assert!(render::entries_in(Agent::KimiCode, &binary.path, 2).is_err());
     assert!(render::entries_in(Agent::Claude, &binary.path, 3).is_err());
     assert_eq!(
         render::template_version(Agent::Claude),
         1,
         "a POSIX host keeps the shell form"
     );
+}
+
+#[test]
+fn the_windows_command_lines_quote_the_path_for_the_shell_each_provider_starts() {
+    use record::Agent;
+    let binary = std::env::temp_dir().join("Companion's \u{2019} 100% ! ^ & $HOME é.exe");
+    let path = binary.to_str().unwrap();
+    let literal = path
+        .replace('\'', "''")
+        .replace('\u{2019}', "\u{2019}\u{2019}");
+    for (agent, pointer, expected) in [
+        (
+            Agent::Codex,
+            "/hooks/0/command",
+            format!("& '{literal}' ingest --agent codex"),
+        ),
+        (
+            Agent::Cursor,
+            "/command",
+            format!("& '{literal}' ingest --agent cursor"),
+        ),
+        (
+            Agent::Droid,
+            "/hooks/0/command",
+            format!("\"{path}\" ingest --agent droid"),
+        ),
+    ] {
+        let entries = render::entries_in(agent, &binary, 2).unwrap();
+        assert!(!entries.is_empty());
+        for entry in entries {
+            assert_eq!(entry.group.pointer(pointer).unwrap(), &expected);
+        }
+    }
+    // `cmd` would expand a variable named between two `%`, and Droid would rewrite its project placeholder.
+    for name in ["%TEMP% companion.exe", "$FACTORY_PROJECT_DIR.exe"] {
+        let refused = std::env::temp_dir().join(name);
+        assert_eq!(
+            render::entries_in(Agent::Droid, &refused, 2).unwrap_err(),
+            "HooksInvalidBinary"
+        );
+        assert!(render::entries_in(Agent::Codex, &refused, 2).is_ok());
+    }
 }
 
 #[cfg(unix)]

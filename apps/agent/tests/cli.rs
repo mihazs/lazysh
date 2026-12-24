@@ -1636,12 +1636,16 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
         assert!(output.status.success());
         let preview: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(preview["agent"], agent);
-        // A Windows host runs Claude Code's hook in the exec form (template version 2), not a POSIX line.
-        let windows_exec = cfg!(windows) && agent == "claude";
+        // A Windows host renders the Windows form (template version 2), not a POSIX line.
+        let windows_dialect = match agent {
+            "claude" => "shell-free-exec",
+            "codex" | "cursor" => "powershell",
+            _ => dialect,
+        };
         assert_eq!(
             preview["dialect"],
-            if windows_exec {
-                "shell-free-exec"
+            if cfg!(windows) {
+                windows_dialect
             } else {
                 dialect
             }
@@ -1656,10 +1660,11 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
                 5000
             );
         }
-        // A Windows host binds only the providers `qualified` in hook_setup/mod.rs (Claude Code, OpenCode,
-        // Cline, Amp); every other provider stays a print-only template there.
+        // A Windows host binds only the providers `qualified` in hook_setup/mod.rs (Claude Code, Codex, Droid,
+        // Cursor CLI, OpenCode, Cline, Amp); every other provider stays a print-only template there.
         let bound = cfg!(any(target_os = "linux", target_os = "macos"))
-            || (cfg!(windows) && matches!(agent, "claude" | "opencode" | "amp"));
+            || (cfg!(windows)
+                && matches!(agent, "claude" | "codex" | "cursor" | "opencode" | "amp"));
         if bound {
             assert_eq!(preview["binaryBinding"], "currentExecutable");
             assert!(Path::new(preview["binary"].as_str().unwrap()).is_absolute());

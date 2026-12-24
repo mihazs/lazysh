@@ -128,7 +128,7 @@ export default function CompanionHooksPanel({sessionId,visible,reveal}:{sessionI
   const antigravitySupported=discovery?.schemaVersion===6&&discovery.supported&&discovery.managedSetupSupported;
   const grokSupported=!!discovery&&discovery.schemaVersion>=5&&discovery.supported&&discovery.managedSetupSupported;
   const providerCapable=agent==='antigravity'?antigravitySupported:agent==='grok'?grokSupported:agent==='amp'?ampSupported:agent==='kimi-code'?kimiSupported:agent!=='copilot'||copilotSupported;
-  // A host qualifies providers one by one: a Windows host manages only Claude Code and the plugin providers and lists the rest as manual.
+  // A host qualifies providers one by one: a Windows host manages only some providers (see the companion's `qualified`) and lists the rest as manual.
   const hostManual=!!agent&&providerCapable&&discovery?.agents.find(candidate=>managedAgent(candidate.agent)===agent)?.setup==='manual';
   const providerAllowed=providerCapable&&!hostManual;
   async function run(action:'status'|'install'|'remove') {

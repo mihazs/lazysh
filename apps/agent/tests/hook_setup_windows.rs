@@ -32,6 +32,8 @@ mod binary;
 mod exec_hook;
 #[path = "support/json_output.rs"]
 mod json_output;
+#[path = "support/loopback_model.rs"]
+mod loopback_model;
 #[path = "support/plugin_cases.rs"]
 mod plugin_cases;
 
@@ -45,6 +47,25 @@ const PLUGIN_AGENTS: [record::Agent; 3] = [
 const COMPANION: &str = "Companion's 100% ! ^ & $ path é ✓.exe";
 /// The JSON providers of this suite: Claude Code runs the executable itself (exec form), no shell involved.
 const JSON_AGENT: record::Agent = record::Agent::Claude;
+/// The providers that run a command line through a shell, each with a hooks file it does not own alone and the
+/// dialect its preview names.
+const SHELL_AGENTS: [(record::Agent, &str, &str); 3] = [
+    (
+        record::Agent::Codex,
+        r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"notify done"}]}]}}"#,
+        "powershell",
+    ),
+    (
+        record::Agent::Droid,
+        r#"{"Stop":[{"hooks":[{"type":"command","command":"notify done"}]}]}"#,
+        "cmd",
+    ),
+    (
+        record::Agent::Cursor,
+        r#"{"version":1,"hooks":{"stop":[{"command":"notify done"}]}}"#,
+        "powershell",
+    ),
+];
 /// A settings file with values lazysh does not own, one of them an event lazysh also hooks.
 const FOREIGN: &str = "{ \"model\": \"opus\", \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"notify done\"}]}]} }\n";
 
@@ -376,7 +397,7 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
         fs::metadata(&companion).unwrap().len() <= 64 * 1024 * 1024,
         "the companion is over the 64 MiB bound hook setup binds"
     );
-    for agent in ["codex", "droid", "gemini", "cursor", "copilot"] {
+    for agent in ["gemini", "copilot"] {
         let preview = cli(&companion, "preview", agent, None, None);
         assert_eq!(preview["binaryBinding"], "unboundTemplate", "{agent}");
         assert_eq!(preview["managedSetupSupported"], false, "{agent}");
@@ -391,7 +412,9 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
             .unwrap();
         assert!(!refused.status.success(), "{agent}");
     }
-    for agent in ["claude", "opencode", "cline", "amp"] {
+    for agent in [
+        "claude", "codex", "droid", "cursor", "opencode", "cline", "amp",
+    ] {
         let profile = root.path().join(format!("{agent} profile é"));
         fs::create_dir(&profile).unwrap();
         let preview = cli(&companion, "preview", agent, None, None);
@@ -410,6 +433,14 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
                 );
             }
             fs::write(profile.join("settings.json"), FOREIGN).unwrap();
+        } else if let Some((_, foreign, dialect)) =
+            SHELL_AGENTS.iter().find(|(name, ..)| name.name() == agent)
+        {
+            assert_eq!(preview["dialect"], *dialect, "{agent}");
+            let asset = preview["asset"].to_string();
+            let call = format!(" ingest --agent {agent}");
+            assert!(asset.contains(&call), "{agent}: {asset}");
+            fs::write(profile.join("hooks.json"), foreign).unwrap();
         } else {
             assert!(
                 preview["asset"]
@@ -577,6 +608,148 @@ fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launche
     assert_eq!(report["sessions"][0]["state"], "working");
 }
 
+/// Every command in `value`, wherever the provider's format keeps it.
+fn commands(value: &Value) -> Vec<String> {
+    match value {
+        Value::Array(items) => items.iter().flat_map(commands).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .flat_map(|(key, value)| match value.as_str() {
+                Some(command) if key == "command" => vec![command.to_owned()],
+                _ => commands(value),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn shell_provider_hooks_install_reuse_update_and_remove_keep_foreign_values_and_the_files_acl() {
+    for (agent, foreign, _) in SHELL_AGENTS {
+        let fixture = Fixture::new(agent);
+        fs::write(fixture.provider(), foreign).unwrap();
+        let second = fixture.install_reuse_and_update(|companion| {
+            let installed = commands(&settings(&fixture));
+            assert!(
+                installed.contains(&"notify done".to_owned()),
+                "{installed:?}"
+            );
+            let expected = render::entries(agent, companion).unwrap();
+            let expected = commands(&expected[0].group);
+            let owned = installed.iter().filter(|c| **c != "notify done");
+            assert!(owned.clone().count() > 1, "{installed:?}");
+            for command in owned {
+                assert_eq!(command, &expected[0]);
+            }
+        });
+        assert_eq!(fixture.apply_for(&second, Action::Remove).status, "removed");
+        assert_eq!(commands(&settings(&fixture)), ["notify done"]);
+    }
+}
+
+/// A fixture whose profile holds only lazysh's hooks, installed for the real companion under the awkward name.
+fn installed_for_a_turn(agent: record::Agent, profile: &str) -> (Fixture, PathBuf, PathBuf) {
+    let mut fixture = Fixture::new(agent);
+    fixture.target.profile = fixture.root.path().join(profile);
+    fs::create_dir(&fixture.target.profile).unwrap();
+    fs::write(
+        fixture.provider(),
+        if agent == record::Agent::Cursor {
+            r#"{"version":1}"#
+        } else {
+            "{}"
+        },
+    )
+    .unwrap();
+    fs::copy(binary::path(), &fixture.companion).unwrap();
+    assert_eq!(fixture.apply_current(Action::Install).status, "configured");
+    let state = fixture.root.path().join("state é");
+    let project = fixture.root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    (fixture, state, project)
+}
+
+fn assert_reported(fixture: &Fixture, state: &Path, expected: &str) {
+    let report = snapshot(&fixture.companion, state);
+    let agent = fixture.target.agent.name();
+    assert_eq!(report["sessions"][0]["agent"], agent, "{report}");
+    assert_eq!(report["sessions"][0]["state"], expected, "{report}");
+}
+
+/// The real Codex CLI, without an account: CI installs the pinned release and names it in
+/// `LAZYSH_TEST_CODEX_CLI`. Its own launcher runs the installed command line; hook trust is bypassed for this
+/// one turn, since trusting is the user's review in the interactive interface.
+#[test]
+#[ignore = "needs a real Codex CLI"]
+fn the_real_codex_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward_path() {
+    let cli = std::env::var_os("LAZYSH_TEST_CODEX_CLI").unwrap();
+    let (fixture, state, project) = installed_for_a_turn(record::Agent::Codex, "codex home é");
+    let config = format!(
+        "model = \"scripted\"\nmodel_provider = \"loopback\"\n[model_providers.loopback]\nname = \"loopback\"\nbase_url = \"{}\"\nwire_api = \"responses\"\n",
+        loopback_model::serve()
+    );
+    fs::write(fixture.target.profile.join("config.toml"), config).unwrap();
+    loopback_model::finish(
+        Command::new(cli)
+            .args([
+                "exec",
+                "--skip-git-repo-check",
+                "--dangerously-bypass-hook-trust",
+                "say ok",
+            ])
+            .current_dir(&project)
+            .env("CODEX_HOME", &fixture.target.profile)
+            .env("LAZYSH_STATE_DIR", &state),
+    );
+    assert_reported(&fixture, &state, "done");
+}
+
+/// The real Droid CLI, without an account, named in `LAZYSH_TEST_DROID_CLI`: `droid exec` with a custom
+/// loopback model sends the prompt, stop and session-end hooks through its own `cmd` launcher.
+#[test]
+#[ignore = "needs a real Droid CLI"]
+fn the_real_droid_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward_path() {
+    let cli = std::env::var_os("LAZYSH_TEST_DROID_CLI").unwrap();
+    let (fixture, state, project) = installed_for_a_turn(record::Agent::Droid, ".factory");
+    let settings = serde_json::json!({"customModels":[{"model":"scripted","baseUrl":loopback_model::serve(),"apiKey":"unused","provider":"generic-chat-completion-api"}]});
+    fs::write(
+        fixture.target.profile.join("settings.json"),
+        settings.to_string(),
+    )
+    .unwrap();
+    loopback_model::finish(
+        Command::new(cli)
+            .args(["exec", "-m", "custom:scripted-0", "say ok"])
+            .current_dir(&project)
+            .env("USERPROFILE", fixture.root.path())
+            .env("HOME", fixture.root.path())
+            .env("LAZYSH_STATE_DIR", &state)
+            .env_remove("FACTORY_API_KEY"),
+    );
+    assert_reported(&fixture, &state, "done");
+}
+
+/// The launcher is a fixture (the real Cursor CLI needs an account) that repeats what its 2026.12.23-045d656
+/// bundle does on Windows: PowerShell pipes the payload from a here-string into the hook command, which already
+/// starts with `&` and so is used as written.
+#[test]
+fn the_installed_cursor_command_runs_the_companion_through_the_powershell_launcher_fixture() {
+    let (fixture, state, project) = installed_for_a_turn(record::Agent::Cursor, ".cursor");
+    let command = &settings(&fixture)["hooks"]["beforeSubmitPrompt"][0]["command"];
+    let payload = serde_json::json!({"hook_event_name":"beforeSubmitPrompt","conversation_id":"owned-cursor","generation_id":"one","workspace_roots":[project]});
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command"])
+        .arg(format!("@'\n{payload}\n'@ | {}", command.as_str().unwrap()))
+        .env("LAZYSH_STATE_DIR", &state)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    assert_reported(&fixture, &state, "working");
+}
+
 #[test]
 fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only_for_qualified_providers(
 ) {
@@ -590,6 +763,8 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         "amp.EXE",
         "claude.exe",
         "codex.exe",
+        "droid.exe",
+        "cursor-agent.cmd",
         "aider.exe",
         // Not in PATHEXT, so not something Windows would run by this name.
         "cline",
@@ -628,7 +803,8 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         ("opencode", "managed", "opencode.cmd"),
         ("amp", "managed", "amp.exe"),
         ("claude", "managed", "claude.exe"),
-        ("codex", "manual", "codex.exe"),
+        ("codex", "managed", "codex.exe"),
+        ("droid", "managed", "droid.exe"),
         ("aider", "healthOnly", "aider.exe"),
     ] {
         let row = row(agent);
@@ -669,16 +845,7 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
             .unwrap()["setup"],
         "manual"
     );
-    for agent in [
-        "codex",
-        "droid",
-        "gemini",
-        "cursor",
-        "copilot",
-        "kimi",
-        "grok",
-        "antigravity",
-    ] {
+    for agent in ["gemini", "copilot", "kimi", "grok", "antigravity"] {
         assert!(
             result["agents"]
                 .as_array()
