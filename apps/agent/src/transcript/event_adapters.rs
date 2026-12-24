@@ -126,14 +126,41 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
             return (!blocks.is_empty())
                 .then(|| json!({"id":format!("record-{offset}"),"role":"user","blocks":blocks}));
         }
-        if record["type"] == "context.append_loop_event"
-            && record["event"]["type"] == "content.part"
-            && record["event"]["part"]["type"] == "text"
-        {
-            let text = string(&record["event"]["part"], "text")?;
-            return Some(
-                json!({"id":format!("record-{offset}"),"role":"assistant","blocks":[block("text", text, None, None)]}),
-            );
+        if record["type"] == "context.append_loop_event" {
+            let event = &record["event"];
+            let (role, block) = match event["type"].as_str()? {
+                "content.part" if event["part"]["type"] == "text" => (
+                    "assistant",
+                    block("text", string(&event["part"], "text")?, None, None),
+                ),
+                "tool.call" => (
+                    "assistant",
+                    block(
+                        "tool_use",
+                        event["args"].to_string(),
+                        string(event, "toolCallId"),
+                        string(event, "name"),
+                    ),
+                ),
+                "tool.result" => {
+                    // A string, or content parts (a tool that returns an image).
+                    let output = content(&event["result"]["output"])
+                        .iter()
+                        .filter_map(|part| part["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let mut result =
+                        block("tool_result", output, string(event, "toolCallId"), None);
+                    if event["result"]["isError"] == true {
+                        result["isError"] = json!(true);
+                    }
+                    ("tool", result)
+                }
+                _ => return None,
+            };
+            let mut message = json!({"id":format!("record-{offset}"),"role":role,"blocks":[block]});
+            super::window::fit(&mut message);
+            return Some(message);
         }
     }
     None
