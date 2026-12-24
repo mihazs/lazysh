@@ -25,7 +25,9 @@ esac`,
   systemctl: `[ ! -f "$STUB/container-down" ]`,
   adb: `echo "adb $*" >> "$STUB/calls"
 [ "$1" != -s ] || shift 2
+if [ -f "$STUB/unauthorized" ]; then case "$1" in get-state | shell) echo 'error: device unauthorized.' >&2; exit 1 ;; esac; fi
 case "$1" in
+  get-state) echo device ;;
   version) echo 'Android Debug Bridge version 1.0.41' ;;
   devices) echo 'List of devices attached'; [ ! -f "$STUB/listed" ] || printf '%s\\tdevice\\n' "$STUB_SERIAL" ;;
   connect) touch "$STUB/listed"; echo "connected to $2" ;;
@@ -110,6 +112,7 @@ describe('refuses to run without what it needs, and says what is missing', () =>
     ['the Wayland socket is gone', { env: { WAYLAND_DISPLAY: 'wayland-gone' } }, 5, /WAYLAND_DISPLAY=wayland-gone has no socket/],
     ['the session cannot start', { files: { 'start-fails': 'waydroid-net.sh start failed\n' } }, 7, /session start failed: waydroid-net.sh start failed/],
     ['the guest never finishes booting', { files: { 'not-booted': '' }, env: { LAZYSH_WAYDROID_BOOT_WAIT_S: '1' } }, 7, /did not finish booting/],
+    ['the guest has not authorised this adb key', { files: { unauthorized: '' }, env: { LAZYSH_WAYDROID_BOOT_WAIT_S: '1' } }, 7, /has not authorised this adb key.*Allow USB debugging/],
   ] as [string, Options, number, RegExp][])('%s', async (_name, options, code, message) => {
     const result = await lane(['--apk', await apk()], options);
     expect({ code: result.code, evidence: result.evidence, lockReleased: !existsSync(result.lock) }).toEqual({ code, evidence: undefined, lockReleased: true });
