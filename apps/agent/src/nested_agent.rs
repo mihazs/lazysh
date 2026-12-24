@@ -7,11 +7,12 @@ use std::collections::HashSet;
 /// A launcher that starts an agent on purpose sets this to its own session id, on any platform.
 pub const PARENT_SESSION_VARIABLE: &str = "LAZYSH_PARENT_SESSION_ID";
 const MAX_DEPTH: usize = 64;
-const AGENTS: [(&str, Agent); 10] = [
+const AGENTS: [(&str, Agent); 11] = [
     ("claude", Agent::Claude),
     ("codex", Agent::Codex),
     ("opencode", Agent::Opencode),
     ("gemini", Agent::Gemini),
+    ("qwen", Agent::Qwen),
     ("droid", Agent::Droid),
     ("kimi", Agent::Kimi),
     ("copilot", Agent::Copilot),

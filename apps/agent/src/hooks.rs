@@ -43,6 +43,25 @@ pub fn gemini_config() -> Value {
     )
 }
 
+/// Qwen Code reads a timeout of 1000 or more as milliseconds, as releases that only knew milliseconds do.
+/// No PreToolUse: it can block a tool call, and observing does not need it.
+pub fn qwen_config() -> Value {
+    command_config(
+        "qwen",
+        &[
+            "UserPromptSubmit",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "PermissionRequest",
+            "Notification",
+            "Stop",
+            "StopFailure",
+            "SessionEnd",
+        ],
+        5000,
+    )
+}
+
 pub fn grok_config() -> Value {
     // No PreToolUse: it is the one event that can block a tool call, and the hook adds nothing PostToolUse does not.
     command_config(

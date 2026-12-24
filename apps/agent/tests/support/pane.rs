@@ -16,3 +16,15 @@ pub fn run(directory: &Path, args: &[&str], input: &Value) -> Output {
         &serde_json::to_vec(input).unwrap(),
     )
 }
+
+/// The stdout of a run that must succeed.
+#[allow(dead_code)]
+pub fn stdout(directory: &Path, args: &[&str], input: &Value) -> Vec<u8> {
+    let output = run(directory, args, input);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
