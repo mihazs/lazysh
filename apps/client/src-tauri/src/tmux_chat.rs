@@ -545,8 +545,8 @@ pub enum Input {
     Type {
         text: String,
     },
-    /// One line into the secret field (a boxed API key, or the sign-in code prompt) of a Claude Code dialog, then Enter, only while the pane still shows
-    /// that field once. The line is the secret itself: it is sent as keys and never kept, logged or echoed in an error.
+    /// One line into the boxed secret field (an API key or a login code) of a Claude Code dialog or Codex's first-run sign-in, then Enter,
+    /// only while the pane still shows that field once. The line is the secret itself: it is sent as keys and never kept, logged or echoed in an error.
     TypeSecret {
         text: String,
         seen: Vec<String>,
@@ -1297,7 +1297,11 @@ impl Input {
             }
         }
         // A first-run page has no conversation yet, so the dialog view also takes the guarded secret line.
-        if matches!(self, Self::TypeSecret { .. }) && source.agent != Agent::Claude {
+        // Codex only there: its API key box was checked to take this text and Enter.
+        if matches!(self, Self::TypeSecret { .. })
+            && source.agent != Agent::Claude
+            && !(source.agent == Agent::Codex && source.view == View::Dialog)
+        {
             return Err(invalid());
         }
         if source.view == View::Dialog
@@ -4154,9 +4158,10 @@ mod tests {
         assert!(serde_json::from_value::<Source>(wire).unwrap() == dialog_source(Agent::Claude));
     }
 
-    /// The secret line is typed only into Claude Code's boxed key or code field the card read, in a conversation or a first-run page.
+    /// The secret line is typed only into the boxed key or code field the card read: Claude Code's in a conversation or a first-run page,
+    /// Codex's on a first-run page.
     #[test]
-    fn a_secret_line_goes_only_into_a_boxed_secret_field_of_claude_code() {
+    fn a_secret_line_goes_only_into_a_boxed_secret_field() {
         let rows = |rows: &[&str]| rows.iter().map(|row| row.to_string()).collect::<Vec<_>>();
         let field = rows(&[
             "Paste your API key",
@@ -4175,15 +4180,22 @@ mod tests {
             " >",
             " esc to go back",
         ]);
-        for source in [dialog_source(Agent::Claude), ordinary_source()] {
+        for source in [
+            dialog_source(Agent::Claude),
+            dialog_source(Agent::Codex),
+            ordinary_source(),
+        ] {
             assert!(secret("k", field.clone()).validate_for(&source).is_ok());
             assert!(secret("k", code.clone()).validate_for(&source).is_ok());
         }
         for (name, input, source) in [
             (
-                "Codex",
+                "a Codex conversation",
                 secret("k", field.clone()),
-                dialog_source(Agent::Codex),
+                Source {
+                    view: View::Conversation,
+                    ..ordinary_source_for(Agent::Codex)
+                },
             ),
             (
                 "empty",
