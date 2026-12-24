@@ -108,13 +108,27 @@ active exact-generation subscription.
 The test then recreates the Activity again and opens the separate secure native
 display-consent dialog on the live window. It accepts it; consent alone must not
 post a notification. The production relay worker, with
-a `bound-v2` destination and an owned source capability, sends one finite event
+a `bound-v3` destination and an owned source capability, sends one finite event
 through real ntfy while the Activity is backgrounded. The app must post exactly one
 private generic notification on its owned channel, with an immutable own-app intent
 and no remote actions, and keep one durable receipt. A replayed event wire must
 reach bound admission without replacing that notification or receipt. After the follow-up
 below, the app pauses through protected IPC, and native cleanup, removal of its own notification,
 retired display consent and authenticated server revocation must complete.
+
+## The tap reaches the originating pane (#2666)
+
+After the inbox tap, the same instrumentation adds an owned OpenSSH host and attaches
+its owned tmux session through the real UI. A command typed in that pane runs the
+current `lazysh-agent`: it pins a second relay source, reports an agent in its own
+pane, flushes the outbox and opens another tmux window. The relay sends that event
+through real ntfy. Tapping the posted notification must resolve the owner through the
+companion over SSH and select the first pane again, without opening the inbox. The
+host needs `sshd`, `tmux` and `bwrap`; the task builds `lazysh-agent`.
+
+The first recorded runs passed on 2026-12-24 with the FOSS and Google debug builds on
+an owned API 36 x86_64 emulator. The notification's intent is sent by the
+instrumentation, not by a finger on the shade, and no physical phone took part.
 
 Distributor first launch retains the original combined six-second permission/menu
 budget. It permits one explicit Allow attempt only on the system controller's
@@ -153,7 +167,7 @@ checks that no process and no lazysh notification exist, forces deep Doze
 disabled, so the fixture enables it and restores the original setting), asks the
 relay for one more event and waits up to 15 seconds for the notification in
 `cmd notification list`. A second instrumentation, in a new process, then checks
-that the enrollment survived, that exactly two receipts were admitted, and runs
+that the enrollment survived, that exactly three receipts were admitted, and runs
 the authenticated pause and the paused replays described above.
 
 Android ends the instrumented process without setting the package's force-stopped

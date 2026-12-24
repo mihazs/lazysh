@@ -9141,7 +9141,8 @@ class NativeWorkspaceTest {
         val store=native("EventDisplayController").getDeclaredField("store").apply {isAccessible=true}.get(display)
         fun displayState()=checkNotNull(native("DisplayStore").getDeclaredMethod("getValue").invoke(store))
         fun displayValue(name:String)=native("DisplayState").getDeclaredMethod(name).invoke(displayState())
-        assertEquals("The event sent to the dead app was admitted exactly once",2,(displayValue("getReceipts") as List<*>).size)
+        // The relay event, the companion event behind the pane tap and the one sent to the dead app.
+        assertEquals("The event sent to the dead app was admitted exactly once",3,(displayValue("getReceipts") as List<*>).size)
         val notifications=context.getSystemService(android.app.NotificationManager::class.java)
         fun ownedNotification()=notifications.activeNotifications.singleOrNull {it.tag=="lazysh-unifiedpush-event" && it.id==4201}
         val scenario=NativeActivityFixture.scenario
@@ -9166,7 +9167,7 @@ class NativeWorkspaceTest {
         println("lazysh real ntfy native follow-up: enrollmentSurvivedProcessDeath=true deadProcessReceipt=true authenticatedPause=true pausedDisplayOff=true")
     }
 
-    @Test(timeout = 120_000) fun ownedNtfyEncryptedChallengeUsesNativeDialogAndBackgroundCallback() {
+    @Test(timeout = 240_000) fun ownedNtfyEncryptedChallengeUsesNativeDialogAndBackgroundCallback() {
         val arguments=InstrumentationRegistry.getArguments()
         org.junit.Assume.assumeTrue("Owned ntfy acceptance only",arguments.getString("lazyshNtfyAcceptance")=="true")
         val nonce=arguments.getString("lazyshNtfyNonce") ?: error("Owned ntfy nonce required")
@@ -9523,6 +9524,7 @@ class NativeWorkspaceTest {
             result
         }
         lateinit var notificationTap: android.app.PendingIntent
+        var tappedPostTime = 0L
         withOwnedRestoration("Original owned store observer restoration failed",{storeField.set(display,originalStore)}) {
           withOwnedRestoration("Original owned clock observer restoration failed",{clockField.set(display,originalNow)}) {
             // Test-only read observer; every operation delegates unchanged to the
@@ -9568,6 +9570,7 @@ class NativeWorkspaceTest {
             assertTrue("Replay retains exact durable receipt state",displayState()==admitted)
             assertTrue("Replay cannot replace actual notification",ownedNotification()?.postTime==delivered.postTime)
             notificationTap=checkNotNull(notification.contentIntent)
+            tappedPostTime=delivered.postTime
           }
         }
         scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
@@ -9579,9 +9582,44 @@ class NativeWorkspaceTest {
             System.nanoTime()+TimeUnit.SECONDS.toNanos(12), requireResumedWindow = false)
         val inboxClose = "button[aria-label='Close Notification inbox']"
         evaluate(scenario, "document.querySelector(${JSONObject.quote(inboxClose)}).click()")
+        verifyBoundTapOpensOwnerPane(scenario, data.getJSONObject("owner"), nonce) {
+            ownedNotification()?.takeIf { it.postTime != tappedPostTime }?.notification?.contentIntent
+        }
         // The follow-up starts from no notification, so the one the host sees there was posted without this process.
         notifications.cancel("lazysh-unifiedpush-event",4201)
         println("lazysh real ntfy native: nativeDialog=true unknownCaRejected=true sdkEncryptedChallengeConfirmed=true exactDeviceGeneration=true activityBackground=true notificationDelivery=true immutableAppIntent=true replayCallbackObserved=true replayPostUnchanged=true")
+    }
+
+    /** A real bound-v3 event, published by the host companion from a tmux pane, leads its tap back to that pane. */
+    private fun verifyBoundTapOpensOwnerPane(scenario: ActivityScenario<MainActivity>, owner: JSONObject, nonce: String,
+        posted: () -> android.app.PendingIntent?) {
+        val name = "Owned tap host"
+        val port = owner.getInt("port")
+        addOwnedHost(scenario, name, "127.0.0.1", owner.getString("username"), port) {
+            chooseOwnedSshTransport(scenario, nonce)
+            selectNativeOption(scenario, nonce, "[role=dialog] select:has(option[value='herdr'])", "tmux")
+            typeInto(scenario, "[role=dialog] input[maxlength='200']", "owned-tmux")
+        }
+        openOwnedConnect(scenario, name)
+        chooseOwnedPrivateKey(scenario, owner.getString("privateKey"), "owned tap")
+        submitOwnedConnect(scenario)
+        trustOwnedHostKey(scenario, owner.getString("fingerprint"), "127.0.0.1:$port")
+        awaitDocument(scenario, "owned tap pane attached", terminalScreenContains("OWNED_TAP_READY"))
+        sendOwnedCommand(scenario, "owned-notify", "owned tap")
+        awaitDocument(scenario, "display moved off the owner pane",
+            terminalScreenContains("OWNED_TAP_AWAY") + " && !(" + terminalScreenContains("OWNED_TAP_SENT") + ")")
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (posted() == null && System.nanoTime() < deadline) Thread.sleep(50)
+        checkNotNull(posted()) { "Companion event notification required" }.send()
+        awaitDocument(scenario, "tap opened the owner pane", terminalScreenContains("OWNED_TAP_SENT"),
+            System.nanoTime() + TimeUnit.SECONDS.toNanos(20), requireResumedWindow = false)
+        assertEquals("A resolved tap must not fall back to the inbox", "false",
+            evaluate(scenario, present("[role='dialog'][aria-label='Notification inbox']")))
+        // The process-death follow-up must not inherit a session to restore; the harness uninstalls the saved host with the app.
+        val disconnect = "button[aria-label='Disconnect $name / owned-tmux']"
+        evaluate(scenario, "document.querySelector(${JSONObject.quote(disconnect)}).click()")
+        awaitDocument(scenario, "owned tap connection ended", "!" + present(disconnect))
+        println("lazysh real ntfy native: boundV3TapOpenedOwnerPane=true")
     }
 
     @Test fun pushRegistrationMatchesPackagedNativeProvider() {

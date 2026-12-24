@@ -166,7 +166,7 @@ fn event_window_headers(
     let value: serde_json::Value = serde_json::from_str(snapshot).ok()?;
     let issued = value.get("issuedAt")?.as_i64()?;
     let expires = value.get("expiresAt")?.as_i64()?;
-    if value.get("schemaVersion")?.as_u64()? != 2
+    if value.get("schemaVersion")?.as_u64()? != 3
         || issued < 0
         || expires <= issued
         || expires.checked_sub(issued)? > 300
@@ -210,7 +210,7 @@ fn event_window_response_preserves_frozen_bounds_and_rejects_invalid_metadata() 
         after: before.after + Duration::from_secs(1),
     };
     let headers = event_window_headers(
-        r#"{"schemaVersion":2,"issuedAt":1000,"expiresAt":1300,"subscription":"private"}"#,
+        r#"{"schemaVersion":3,"issuedAt":1000,"expiresAt":1300,"subscription":"private"}"#,
         FixtureClock {
             wall: 1000,
             ..before
@@ -262,7 +262,7 @@ fn event_window_response_preserves_frozen_bounds_and_rejects_invalid_metadata() 
     );
     assert_eq!(after.progress(before), "unavailable");
     let outside = event_window_headers(
-        r#"{"schemaVersion":2,"issuedAt":1000,"expiresAt":1300}"#,
+        r#"{"schemaVersion":3,"issuedAt":1000,"expiresAt":1300}"#,
         FixtureClock {
             wall: 1001,
             ..before
@@ -276,18 +276,18 @@ fn event_window_response_preserves_frozen_bounds_and_rejects_invalid_metadata() 
     assert_eq!(outside["x-lazysh-fixture-issued-in-handler"], "outside");
     for input in [
         "{}",
-        r#"{"schemaVersion":1,"issuedAt":1000,"expiresAt":1300}"#,
-        r#"{"schemaVersion":2,"issuedAt":-1,"expiresAt":200}"#,
-        r#"{"schemaVersion":2,"issuedAt":1000,"expiresAt":1000}"#,
-        r#"{"schemaVersion":2,"issuedAt":1000,"expiresAt":1301}"#,
-        r#"{"schemaVersion":2,"issuedAt":"1000","expiresAt":1300}"#,
-        r#"{"schemaVersion":2,"issuedAt":1000.5,"expiresAt":1300}"#,
-        r#"{"schemaVersion":2,"issuedAt":9223372036854775807,"expiresAt":9223372036854775808}"#,
+        r#"{"schemaVersion":2,"issuedAt":1000,"expiresAt":1300}"#,
+        r#"{"schemaVersion":3,"issuedAt":-1,"expiresAt":200}"#,
+        r#"{"schemaVersion":3,"issuedAt":1000,"expiresAt":1000}"#,
+        r#"{"schemaVersion":3,"issuedAt":1000,"expiresAt":1301}"#,
+        r#"{"schemaVersion":3,"issuedAt":"1000","expiresAt":1300}"#,
+        r#"{"schemaVersion":3,"issuedAt":1000.5,"expiresAt":1300}"#,
+        r#"{"schemaVersion":3,"issuedAt":9223372036854775807,"expiresAt":9223372036854775808}"#,
     ] {
         assert!(event_window_headers(input, before, after).is_none());
     }
     assert!(event_window_headers(
-        r#"{"schemaVersion":2,"issuedAt":0,"expiresAt":1}"#,
+        r#"{"schemaVersion":3,"issuedAt":0,"expiresAt":1}"#,
         before,
         after
     )
@@ -496,7 +496,7 @@ async fn real_ntfy_android_encrypted_challenge() {
         ntfy_origin.clone(),
         vec!["127.0.0.1".parse().unwrap()],
         "mailto:test@example.invalid".into(),
-        push::EventFormat::BoundV2,
+        push::EventFormat::BoundV3,
     )
     .unwrap()
     .with_test_root(ca);
@@ -611,12 +611,14 @@ async fn real_ntfy_android_encrypted_challenge() {
                             .await
                             .unwrap();
                         let config = service.0.config.push().unwrap();
+                        let account = service.db(|s| s.status()).await.unwrap().account_id;
+                        let account_id = Uuid::parse_str(&account).unwrap();
                         let wire = crate::push_event::encrypted(
                             &config,
                             &snapshot,
                             &receipt,
                             crate::store::now(),
-                            None,
+                            Some((account_id, source_id)),
                         )
                         .unwrap()
                         .unwrap();
@@ -701,6 +703,16 @@ async fn real_ntfy_android_encrypted_challenge() {
         }
     })).merge(control);
     let tls = support::Server::with_identity(router, identity).await;
+    // The host companion publishes as its own source, so a tap has an owner to resolve.
+    client::create_source(
+        &client::transport(Some(&directory.join("ca.pem"))).unwrap(),
+        &tls.origin,
+        ADMIN,
+        "owned host",
+        &directory.join("source.capability"),
+    )
+    .await
+    .unwrap();
     let untrusted_requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let untrusted_rejections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut untrusted_identity = support::identity();

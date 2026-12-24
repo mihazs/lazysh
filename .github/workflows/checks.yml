@@ -3141,6 +3141,12 @@ jobs:
       - *android-cache-identity
       - *android-owned-cache
       - run: bun install --frozen-lockfile
+      - name: Install the owned SSH and tmux host for the notification tap
+        run: sudo sh .github/scripts/apt-install.sh openssh-server openssh-client tmux bubblewrap
+      - name: Verify the owned SSH host namespace prerequisites
+        env:
+          LAZYSH_NATIVE_NAMESPACE_NETWORK: shared
+        run: *native-fixture-namespace
       - name: Reclaim unused host toolchains for Google ntfy
         if: matrix.push-variant == 'google'
         run: |
