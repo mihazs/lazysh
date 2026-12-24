@@ -203,6 +203,44 @@ fn discovery_actions_and_attach_find_the_same_native_program() {
     assert_eq!(start(false, &path, None, "herdr"), OsStr::new("herdr"));
 }
 
+/// Jumps the terminal's tmux client to the session `beta` through the app's navigation, and has tmux confirm
+/// that the displayed client, not the control client, moved.
+#[cfg(any(windows, target_os = "linux"))]
+async fn jump_to_beta(
+    state: &super::LocalState,
+    id: &str,
+    lease: &crate::app_lock::AccessLease,
+    app: &crate::ssh::AppState,
+    tmux: impl Fn(&[&str]) -> String,
+) {
+    use crate::tmux_jump::{request, Target};
+    let snapshot = |target| request(lease, app, state, id, target);
+    let before = serde_json::to_value(snapshot(None).await.unwrap()).unwrap();
+    let beta = before["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "beta")
+        .unwrap();
+    let text = |value: &serde_json::Value| value.as_str().unwrap().to_owned();
+    snapshot(Some(Target::new(
+        text(&before["generation"]),
+        text(&beta["id"]),
+        text(&beta["windows"][0]["id"]),
+        None,
+    )))
+    .await
+    .unwrap();
+    let displayed = tmux(&[
+        "list-clients",
+        "-f",
+        "#{==:#{client_control_mode},0}",
+        "-F",
+        "#{session_name}",
+    ]);
+    assert_eq!(displayed, "beta");
+}
+
 /// Real multiplexers on a local PTY: ConPTY on Windows, a Unix PTY elsewhere. The cases share
 /// one body per platform-neutral step, so a Windows run exercises what the Linux run does.
 #[cfg(any(unix, windows))]
@@ -514,6 +552,98 @@ mod real {
         .err()
         .expect("a tmux attach is refused on native Windows");
         assert!(refused.contains("WSL"), "{refused}");
+    }
+
+    /// The whole WSL target on a real distribution: Install in WSL, a hook of an agent in a tmux pane, the
+    /// attach, Jump To, and the report matched to the attached server.
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "needs a WSL distribution with tmux and curl; downloads the latest companion release"]
+    async fn real_wsl_target_installs_the_companion_jumps_in_tmux_and_matches_its_reports() {
+        use crate::tmux_jump::chat;
+        let found = super::super::targets::detect(true)
+            .await
+            .into_iter()
+            .find(|found| found.is_wsl())
+            .expect("no WSL distribution is installed");
+        let wsl = found.wsl().unwrap();
+        let state = LocalState::default();
+        let lease = access_lease();
+        let (_open, cancel) = tokio::sync::watch::channel(false);
+        let host = crate::host::Host::device(&state, cancel, Some(wsl.clone()));
+        let installed = crate::companion::install::wsl::run(
+            &host,
+            &lease,
+            tauri::ipc::Channel::new(|_| Ok(())),
+        )
+        .await
+        .map_err(|_| "the install failed")
+        .unwrap();
+        println!("{}", serde_json::to_value(installed).unwrap());
+        assert!(
+            wsl.tools().await.companion,
+            "no companion after the install"
+        );
+
+        let server = unique("lazysh-wsl-");
+        let tmux = |args: &[&str]| {
+            let argv = ["tmux", "-L", &server]
+                .iter()
+                .chain(args)
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>();
+            let argv = wsl.argv(&[], &argv);
+            let output = std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        let agent = host.wsl_unix(&lease).await.unwrap().managed();
+        let hook = format!(
+            r#"printf %s '{{"hook_event_name":"UserPromptSubmit","session_id":"real","cwd":"/tmp","prompt":"x"}}' | '{agent}' ingest --agent claude; sleep 600"#
+        );
+        tmux(&["new-session", "-d", "-s", "alpha", &hook]);
+        tmux(&["new-session", "-d", "-s", "beta"]);
+
+        let (channel, mut rx) = events();
+        let id = desktop::connect(
+            &state,
+            lease.clone(),
+            None,
+            Some(entry(json!({"kind":"tmux","name":"alpha","tmuxServer":server})).unwrap()),
+            Some(found.id()),
+            80,
+            24,
+            channel,
+        )
+        .await
+        .unwrap()
+        .session_id;
+        desktop::adopt(&state, &id, &lease).unwrap();
+        // tmux's status line names the attached session.
+        until_within(&mut rx, "alpha", Duration::from_secs(30)).await;
+        let directory = tempfile::tempdir().unwrap();
+        let app = crate::ssh::AppState::new(directory.path().into()).unwrap();
+        super::jump_to_beta(&state, &id, &lease, &app, &tmux).await;
+
+        let reports = host
+            .companion(&lease, "lazysh-agent snapshot --limit 50".into())
+            .await
+            .unwrap();
+        let mut reports: serde_json::Value = serde_json::from_str(&reports).unwrap();
+        println!("{reports}");
+        chat::retain_attached_server(&mut reports, &id, &lease, &app, &state)
+            .await
+            .unwrap();
+        let kept = reports["sessions"].as_array().unwrap();
+        assert!(
+            kept.iter().any(|row| row["sessionId"] == "real"),
+            "{kept:?}"
+        );
+        desktop::disconnect(&state, &id);
+        tmux(&["kill-server"]);
     }
 }
 
@@ -915,6 +1045,66 @@ mod runtime {
             "{refused}"
         );
         assert_eq!(sessions(), name, "the missing session was created");
+        desktop::disconnect(&state, &id);
+        home.stop_tmux(&server);
+    }
+
+    /// The distribution is this device, reached through the argv shape `wsl.exe` takes.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires tmux on PATH; runs an isolated tmux server and a local PTY"]
+    async fn real_a_wsl_tmux_terminal_jumps_and_identifies_its_server_inside_its_distribution() {
+        let home = Isolated::new();
+        let program = home.temp.path().join("wsl.exe");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\n[ \"$1 $2 $3 $4 $5\" = '-d Ubuntu --cd ~ -e' ] || exit 2\nshift 5\nunset TMUX TMUX_PANE\nexport TMUX_TMPDIR='{}'\nexec \"$@\"\n",
+                home.temp.path().join("tmux").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let wsl = super::super::Wsl::with_root(program, "Ubuntu", "/".into());
+        let server = unique("lazysh-wsl-");
+        let tmux = |args: &[&str]| text(home.command("tmux").args(["-L", &server]).args(args));
+        for name in ["al pha", "beta"] {
+            tmux(&["new-session", "-d", "-x", "80", "-y", "24", "-s", name]);
+        }
+        let state = home.state();
+        let lease = access_lease();
+        let (channel, mut rx) = events();
+        let id = desktop::attach_session(
+            &state,
+            lease.clone(),
+            entry(json!({"kind":"tmux","name":"al pha","tmuxServer":server})).unwrap(),
+            Some(wsl),
+            80,
+            24,
+            channel,
+        )
+        .await
+        .unwrap()
+        .session_id;
+        desktop::adopt(&state, &id, &lease).unwrap();
+        until(&mut rx, "\u{1b}[?1049h").await;
+        let (_directory, app) = app_state();
+        super::jump_to_beta(&state, &id, &lease, &app, &tmux).await;
+
+        // The identity read through `wsl.exe` is the one a hook beside that server records.
+        let row = tmux(&["display-message", "-p", "#{pid}|#{socket_path}"]);
+        let (pid, socket) = row.split_once('|').unwrap();
+        let live = lazysh_common::tmux_server_instance::identify(
+            pid.parse().unwrap(),
+            std::path::Path::new(socket),
+        )
+        .unwrap();
+        let report = |instance: &str| json!({"sessionId":"s","paneId":"%0","paneServer":"tmux:default","paneServerInstance":instance});
+        let mut reports = json!({"sessions":[report(&live), report(&"0".repeat(64))]});
+        crate::tmux_jump::chat::retain_attached_server(&mut reports, &id, &lease, &app, &state)
+            .await
+            .unwrap();
+        assert_eq!(reports["sessions"], json!([report(&live)]));
         desktop::disconnect(&state, &id);
         home.stop_tmux(&server);
     }
@@ -1680,8 +1870,13 @@ mod wsl {
         let (_, bound) = crate::local::host_session(&state, &connected.session_id, &lease).unwrap();
         assert!(bound.is_some());
         let logged = std::fs::read_to_string(&log).unwrap();
+        let (_, after) = logged
+            .split_once("-d\nUbuntu\n--cd\n~\n-e\nenv\nTERM=xterm-256color\nLAZYSH_TMUX_CLIENT=")
+            .unwrap_or_else(|| panic!("{logged}"));
+        let (mark, command) = after.split_once('\n').unwrap();
+        assert_eq!(mark.len(), 32, "{logged}");
         assert!(
-            logged.contains("-d\nUbuntu\n--cd\n~\n-e\nenv\nTERM=xterm-256color\ntmux\n-u\n-L\ndefault\nattach-session\n-t\n=work\n"),
+            command.starts_with("tmux\n-u\n-L\ndefault\nattach-session\n-t\n=work\n"),
             "{logged}"
         );
         desktop::disconnect(&state, &connected.session_id);

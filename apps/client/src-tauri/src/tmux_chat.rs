@@ -3639,13 +3639,17 @@ pub(crate) async fn retain_attached_server(
     local: &crate::local::LocalState,
 ) -> Result<()> {
     #[cfg(desktop)]
-    if session_id.starts_with("local:")
-        && crate::local::tmux_server(local, session_id, lease)
-            .map_err(|_| unavailable())?
-            .is_some()
-    {
-        let live = server_instance(session_id, lease, state, local).await?;
-        retain_instance(snapshot, live.as_deref());
+    if session_id.starts_with("local:") {
+        let server = crate::local::tmux_server(local, session_id, lease);
+        if let Some(server) = server.map_err(|_| unavailable())? {
+            let wsl = crate::local::host_session(local, session_id, lease);
+            // A distribution's server is a Linux process this device cannot read: it is identified inside.
+            let live = match wsl.map_err(|_| unavailable())?.1 {
+                Some(wsl) => wsl.tmux_server_instance(server.label()).await,
+                None => server_instance(session_id, lease, state, local).await?,
+            };
+            retain_instance(snapshot, live.as_deref());
+        }
     }
     let _ = (snapshot, session_id, lease, state, local);
     Ok(())
