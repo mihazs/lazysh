@@ -1,0 +1,107 @@
+# Agent view parity matrix: agent by TUI element
+
+The checklist of [#2090](https://github.com/mihazs/lazysh/issues/2090). The epic closes when no cell holds an issue number:
+every cell is then implemented and tested, or recorded as not exposed by that agent. Per-element behaviour, sources and
+limits are in [Agent view parity](agent-view-parity.md); the reader evidence is in the
+[surface inventory](agent-surface-inventory.md).
+
+A pull request that ships or finds a gap updates its cell.
+
+| Cell | Meaning |
+| --- | --- |
+| `yes` | Works for this agent; the link is a test of it, and hovering it names the case |
+| `part` | A tested slice works; the issue beside it holds the rest |
+| `#N` | Missing, or not verified for this agent; tracked in that issue |
+| `none` | The agent does not expose it; the link gives the evidence |
+
+A test link proves the recorded or scripted shape it runs, not a live provider session or every agent version. Some client
+cases are shared by agents and run one of them; a live run per agent is part of the issues linked above.
+
+## Agents with a conversation view
+
+| Element | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| --- | --- | --- | --- | --- | --- |
+| Conversation and tool calls | [yes](../../apps/agent/tests/conversation.rs "latest_main_leaf_selects_one_branch_ignoring_progress_sidechains_and_old_forks") | [yes](../../apps/agent/tests/conversation.rs "codex_paginated_upserts_canonical_items_and_ignores_compatibility_copies") | [yes](../../apps/agent/tests/opencode_conversation.rs "v2_parts_replace_legacy_inline_and_export_only_public_fields") | [yes](../../apps/agent/tests/grok_conversation.rs "streamed_chunks_and_tool_replacements_form_one_recorded_timeline") | [yes](../../apps/agent/tests/gemini_conversation.rs "a_recorded_session_replays_replacements_patches_and_rewinds_like_the_cli") |
+| Thinking | [yes](../../apps/client/e2e/agent-thinking.spec.ts "a turn folds its thinking into one timed row that expands to Markdown") | [yes](../../apps/agent/tests/conversation.rs "codex_recorded_commands_and_public_summaries_do_not_publish_raw_reasoning_or_media_urls") | [yes](../../apps/agent/tests/opencode_conversation.rs "v2_parts_replace_legacy_inline_and_export_only_public_fields") | [#1125](https://github.com/mihazs/lazysh/issues/1125) | [yes](../../apps/agent/tests/gemini_conversation.rs "a_recorded_session_replays_replacements_patches_and_rewinds_like_the_cli") |
+| Working state and turn clock | [yes](../../apps/client/src/AgentView.test.tsx "shows Working with a running clock when the hook says working but the transcript has not moved") | [yes](../../apps/agent/tests/interaction_cards.rs "codex_recorded_plan_questions_and_turn_lifecycle") | [yes](../../apps/agent/tests/interaction_cards.rs "opencode_v1_todos_questions_and_turn_state_from_recorded_messages") | [#1125](https://github.com/mihazs/lazysh/issues/1125) | [part](../../apps/agent/tests/gemini_conversation.rs "a_failed_call_is_an_error_result_and_a_running_one_has_none_yet") [#1125](https://github.com/mihazs/lazysh/issues/1125) |
+| Mode (plan, permission, agent) | [yes](../../apps/agent/src/transcript/session_info.rs "claude_session_reports_what_is_recorded_and_omits_the_rest") | [yes](../../apps/agent/src/transcript/session_info.rs "codex_session_follows_the_latest_records_and_clears_unavailable_usage") | [yes](../../apps/agent/tests/opencode_conversation.rs "the_footer_facts_come_from_the_assistant_messages_and_stay_absent_when_unrecorded") | [part](../../apps/agent/tests/grok_conversation.rs "grok_mode_updates_follow_the_active_branch_without_guessing") [#2086](https://github.com/mihazs/lazysh/issues/2086) | [none](#gemini-footer) |
+| Approval policy and sandbox | [#2086](https://github.com/mihazs/lazysh/issues/2086) | [yes](../../apps/agent/src/transcript/session_info.rs "codex_session_follows_the_latest_records_and_clears_unavailable_usage") | [#2086](https://github.com/mihazs/lazysh/issues/2086) | [#2086](https://github.com/mihazs/lazysh/issues/2086) | [none](#gemini-footer) |
+| Model and context shown | [yes](../../apps/agent/src/transcript/session_info.rs "claude_model_and_effort_follow_the_last_reply_and_the_last_change_in_the_tui") | [yes](../../apps/agent/src/transcript/session_info.rs "codex_model_and_effort_follow_the_newest_of_a_turn_and_a_settings_change") | [yes](../../apps/agent/tests/opencode_conversation.rs "the_footer_facts_come_from_the_assistant_messages_and_stay_absent_when_unrecorded") | [#3930](https://github.com/mihazs/lazysh/issues/3930) | [yes](../../apps/agent/tests/gemini_conversation.rs "a_recorded_session_replays_replacements_patches_and_rewinds_like_the_cli") |
+| Switch model and effort | [yes](../../apps/agent/tests/agent_models.rs "a_model_and_effort_are_switched_through_each_multiplexer_with_the_keys_a_person_presses") | [yes](../../apps/agent/tests/agent_models.rs "a_codex_pane_can_switch_and_its_version_decides_whether_it_may") | [yes](../../apps/agent/tests/opencode_service.rs "a_switch_sends_exactly_the_chosen_ids_once_and_reports_what_the_session_then_holds") | [#3930](https://github.com/mihazs/lazysh/issues/3930) | [yes](../../apps/client/src/AgentModelPicker.test.tsx "asks Gemini CLI for its models only when the picker opens, lists them with no effort and says why") |
+| Goal | [yes](../../apps/agent/tests/conversation.rs "claude_goal_status_follows_its_active_conversation_branch") | [yes](../../apps/agent/tests/conversation.rs "codex_goal_state_survives_paging_and_tracks_updates_and_clear") | [part](../../apps/agent/tests/opencode_conversation.rs "opencode_goal_reads_only_the_selected_session_and_tracks_changes") [#2087](https://github.com/mihazs/lazysh/issues/2087) | [part](../../apps/agent/tests/grok_conversation.rs "grok_goal_updates_follow_the_active_branch_and_clear") [#2087](https://github.com/mihazs/lazysh/issues/2087) | [none](#gemini-goal) |
+| Plan or todo list | [yes](../../apps/agent/tests/interaction_cards.rs "claude_recorded_todos_questions_and_plan_approval_become_cards_in_both_views") | [yes](../../apps/agent/tests/interaction_cards.rs "codex_recorded_plan_questions_and_turn_lifecycle") | [yes](../../apps/agent/tests/interaction_cards.rs "opencode_v1_todos_questions_and_turn_state_from_recorded_messages") | [yes](../../apps/agent/tests/grok_conversation.rs "a_plan_update_becomes_the_shared_plan_card_and_a_replacement_is_a_new_card") | [yes](../../apps/agent/tests/gemini_conversation.rs "the_plan_a_sub_agent_and_a_background_shell_become_the_shared_cards") |
+| File edit as a diff card | [yes](../../apps/client/src/agentToolCall.test.ts "reads an Edit as removed and added lines with two lines of context around the changed ones") | [yes](../../apps/agent/tests/conversation.rs "codex_file_changes_become_one_patch_call_with_its_outcome") | [yes](../../apps/client/src/agentToolCall.test.ts "reads OpenCode edits, which name their input in camelCase") | [part](../../apps/agent/tests/grok_work.rs "an_edit_is_the_diff_card_only_when_it_completed_as_exactly_one_diff") [#2088](https://github.com/mihazs/lazysh/issues/2088) | [yes](../../apps/client/src/agentToolCall.test.ts "maps the Gemini CLI tool names to the same kinds, with its own input names") |
+| Sub-agents | [yes](../../apps/agent/tests/work_tasks.rs "a_sub_agent_runs_until_its_result_and_a_background_one_until_its_notice") | [yes](../../apps/agent/tests/conversation.rs "codex_sub_agents_run_from_their_start_until_their_recorded_completion") | [yes](../../apps/agent/tests/opencode_conversation.rs "task_calls_become_sub_agents_in_the_work_list_and_a_plain_session_has_none") | [yes](../../apps/agent/tests/grok_work.rs "a_recorded_session_fills_the_work_panel_and_shows_the_edit_as_a_diff") | [yes](../../apps/agent/tests/gemini_conversation.rs "the_plan_a_sub_agent_and_a_background_shell_become_the_shared_cards") |
+| Background jobs | [yes](../../apps/agent/tests/work_tasks.rs "background_commands_and_monitors_keep_their_events_and_a_stop_ends_them") | [none](#codex-background) | [yes](../../apps/agent/tests/opencode_conversation.rs "task_calls_become_sub_agents_in_the_work_list_and_a_plain_session_has_none") | [yes](../../apps/agent/tests/grok_work.rs "every_end_is_read_from_its_record_and_a_launch_with_no_end_stays_running") | [yes](../../apps/agent/tests/gemini_conversation.rs "the_plan_a_sub_agent_and_a_background_shell_become_the_shared_cards") |
+| Dynamic workflows, listed live | [part](../../apps/agent/tests/work_tasks.rs "a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file") [#2095](https://github.com/mihazs/lazysh/issues/2095) | [none](#workflows) | [none](#workflows) | [none](#workflows) | [none](#workflows) |
+| Dynamic workflow detail | [part](../../apps/agent/tests/work_tasks.rs "a_finished_workflow_carries_each_agents_prompt_result_error_and_the_run_arguments_and_return_value") [#2096](https://github.com/mihazs/lazysh/issues/2096) | [none](#workflows) | [none](#workflows) | [none](#workflows) | [none](#workflows) |
+| Plug-in and unknown records (fallback line) | [part](../../apps/agent/tests/claude_events.rs "a_record_lazysh_does_not_map_is_a_labelled_card_with_the_agents_own_text") [#2089](https://github.com/mihazs/lazysh/issues/2089) | [part](../../apps/agent/tests/conversation.rs "codex_records_of_an_unknown_type_are_label_only_lines_and_housekeeping_stays_hidden") [#2089](https://github.com/mihazs/lazysh/issues/2089) | [yes](../../apps/agent/tests/opencode_conversation.rs "recorded_unknown_parts_and_roles_show_as_labelled_lines_in_both_database_formats") | [part](../../apps/agent/tests/grok_conversation.rs "an_acp_update_the_reader_does_not_know_is_a_labelled_line_without_its_payload") [#2089](https://github.com/mihazs/lazysh/issues/2089) | [yes](../../apps/agent/tests/gemini_conversation.rs "a_message_type_the_adapter_does_not_know_is_a_labelled_line_with_its_display_text") |
+| Compaction notice | [yes](../../apps/client/e2e/agent-event-lines.spec.ts "goal, plan mode, recap, failed hook and compaction records are one muted line each") | [yes](../../apps/agent/tests/conversation.rs "codex_goal_and_compaction_records_become_event_lines_once") | [yes](../../apps/agent/tests/opencode_conversation.rs "a_compaction_is_one_event_line_and_a_step_or_patch_marker_stays_silent") | [#1125](https://github.com/mihazs/lazysh/issues/1125) | [none](#gemini-compaction) |
+| Send a prompt | [yes](../../apps/client/e2e/agent-view.spec.ts "and a refused send shows one notice that keeps the draft") | [yes](../../apps/client/e2e/agent-view.spec.ts "a bound rmux 0.11 display sends its native Codex prompt through the exact receipt") | [yes](../../apps/client/e2e/agent-view.spec.ts "session is read from its database, and the prompt goes through the guarded input with that session") | [yes](../../apps/client/e2e/agent-view.spec.ts "binds its conversation, keeps Terminal and Agent switchable and sends a prompt through the confirmed tmux input") | [yes](../../apps/client/e2e/agent-view.spec.ts "binds its conversation, keeps Terminal and Agent switchable and sends a prompt through the confirmed tmux input") |
+| Stop the turn | [yes](../../apps/client/src/AgentComposer.test.tsx "requests a stop only on the second press, once") | [yes](../../apps/client/src/AgentComposer.test.tsx "requests a stop only on the second press, once") | [yes](../../apps/agent/tests/opencode_service.rs "a_turn_is_stopped_once_and_only_while_it_runs") | [#1125](https://github.com/mihazs/lazysh/issues/1125) | [#1125](https://github.com/mihazs/lazysh/issues/1125) |
+| Answer an approval | [yes](../../apps/agent/tests/approvals.rs "exact_request_resolves_once_and_does_not_copy_tool_input_to_event_summaries") | [yes](../../apps/agent/tests/approvals.rs "a_codex_or_copilot_decision_carries_only_what_the_agent_accepts") | [yes](../../apps/agent/tests/opencode_service.rs "a_permission_answered_once_reaches_the_service_once_and_a_replay_sends_nothing") | [#1969](https://github.com/mihazs/lazysh/issues/1969) | [#1797](https://github.com/mihazs/lazysh/issues/1797) |
+| Answer a question | [yes](../../apps/client/e2e/agent-view.spec.ts "answers the open Claude question with the digit of the chosen option") | [yes](../../apps/client/e2e/agent-view.spec.ts "answers the open Codex question card with the digit of the chosen option") | [part](../../apps/agent/tests/opencode_service.rs "a_question_form_is_answered_once_with_the_fields_it_asked_for") [#1969](https://github.com/mihazs/lazysh/issues/1969) | [#1969](https://github.com/mihazs/lazysh/issues/1969) | [#1969](https://github.com/mihazs/lazysh/issues/1969) |
+| Lists and dialogs the TUI opens | [part](../../apps/client/e2e/agent-view.spec.ts "answers a list dialog open on the terminal with the keys a person presses") [#4111](https://github.com/mihazs/lazysh/issues/4111) | [part](../../apps/client/e2e/agent-view.spec.ts "answers a Codex approval prompt open on the terminal with the keys a person presses") [#4114](https://github.com/mihazs/lazysh/issues/4114) | [part](../../apps/client/e2e/agent-view.spec.ts "OpenCode: a modal whose highlight is a colour is answered with the arrows") [#1969](https://github.com/mihazs/lazysh/issues/1969) | [#4119](https://github.com/mihazs/lazysh/issues/4119) | [#4119](https://github.com/mihazs/lazysh/issues/4119) |
+| Edit an earlier prompt (rewind) | [yes](../../apps/client/src-tauri/src/tmux_claude_rewind_fixture.rs "real_tmux_claude_rewind_requires_the_exact_hidden_selected_row") | [yes](../../apps/client/src/AgentView.rewind.test.tsx "puts the chosen earlier message in the composer after Esc, Esc") | [#4142](https://github.com/mihazs/lazysh/issues/4142) | [#4144](https://github.com/mihazs/lazysh/issues/4144) | [#4143](https://github.com/mihazs/lazysh/issues/4143) |
+
+## Agents shown as read-only records
+
+| Element | GitHub Copilot CLI | Kimi Code | Kimi CLI | Droid |
+| --- | --- | --- | --- | --- |
+| Records of the reported session, read-only | [yes](../../apps/client/src/AgentView.test.tsx "shows the records of the reported session read-only under the partial label") | [yes](../../apps/client/src/AgentView.test.tsx "shows the records of the reported session read-only under the partial label") | [yes](../../apps/client/src/AgentView.test.tsx "shows the records of the reported session read-only under the partial label") | [yes](../../apps/client/src/AgentView.test.tsx "shows the records of the reported session read-only under the partial label") |
+| Turns and tool calls read | [yes](../../apps/agent/tests/additional_adapters.rs "copilot_persisted_events_skip_deltas_hidden_context_and_subagents") | [yes](../../apps/agent/tests/additional_adapters.rs "kimi_code_discovers_and_reads_only_the_matching_main_journal") | [yes](../../apps/agent/tests/additional_adapters.rs "kimi_cli_context_filters_metadata_and_normalizes_plaintext_thinking_and_tools") | [yes](../../apps/agent/tests/droid_transcript.rs "persisted_droid_blocks_preserve_identity_without_hidden_or_unverified_data") |
+| Mode | [#2086](https://github.com/mihazs/lazysh/issues/2086) | [yes](../../apps/agent/tests/additional_adapters.rs "kimi_code_reports_the_permission_mode_the_journal_last_set") | [#2086](https://github.com/mihazs/lazysh/issues/2086) | [#2086](https://github.com/mihazs/lazysh/issues/2086) |
+| Model and effort shown | [#2240](https://github.com/mihazs/lazysh/issues/2240) | [yes](../../apps/agent/tests/additional_adapters.rs "kimi_code_reports_the_model_and_effort_the_main_profile_binds") | [#2240](https://github.com/mihazs/lazysh/issues/2240) | [#2240](https://github.com/mihazs/lazysh/issues/2240) |
+| Goal | [#2087](https://github.com/mihazs/lazysh/issues/2087) | [yes](../../apps/agent/tests/additional_adapters.rs "kimi_code_goal_follows_the_journal_through_set_update_pause_achieve_and_clear") | [#2087](https://github.com/mihazs/lazysh/issues/2087) | [#2087](https://github.com/mihazs/lazysh/issues/2087) |
+| File edit as a diff card | [#2088](https://github.com/mihazs/lazysh/issues/2088) | [#2088](https://github.com/mihazs/lazysh/issues/2088) | [part](../../apps/client/src/agentToolCall.test.ts "reads the edit, create and delete tools of Cursor, Amp, Droid and Kimi as file cards") [#2088](https://github.com/mihazs/lazysh/issues/2088) | [part](../../apps/client/src/agentToolCall.test.ts "reads the edit, create and delete tools of Cursor, Amp, Droid and Kimi as file cards") [#2088](https://github.com/mihazs/lazysh/issues/2088) |
+| Unknown records (fallback line) | [yes](../../apps/agent/tests/additional_adapters.rs "copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_hidden") | [#2089](https://github.com/mihazs/lazysh/issues/2089) | [#2089](https://github.com/mihazs/lazysh/issues/2089) | [#2089](https://github.com/mihazs/lazysh/issues/2089) |
+| Answer an approval (Agents board) | [yes](../../apps/agent/tests/approvals.rs "a_codex_or_copilot_decision_carries_only_what_the_agent_accepts") | [none](#kimi-approvals) | [#1797](https://github.com/mihazs/lazysh/issues/1797) | [#1797](https://github.com/mihazs/lazysh/issues/1797) |
+| Send, stop, questions, dialogs | [#2546](https://github.com/mihazs/lazysh/issues/2546) | [#2546](https://github.com/mihazs/lazysh/issues/2546) | [#2546](https://github.com/mihazs/lazysh/issues/2546) | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+
+## Other agents
+
+| Agent | Record reader | In the Agent view for a reported pane | Remaining |
+| --- | --- | --- | --- |
+| Cursor | [IDE export](../../apps/agent/tests/cursor_transcript.rs "cursor_export_preserves_text_and_calls_without_fabricating_missing_fields") | [state only](../../apps/client/src/AgentView.test.tsx "as native state only with no composer") | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| Amp | [JSON export](../../apps/agent/tests/amp_json_transcript.rs "amp_full_export_preserves_raw_message_identity_tools_thinking_and_recorded_usage") | [state only](../../apps/client/src/AgentView.test.tsx "as native state only with no composer") | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| Pi, OMP | [records](../../apps/agent/tests/transcript.rs "pi_records_preserve_messages_tools_usage_and_tree_parent_without_running_agent") | [state only](../../apps/client/src/AgentView.test.tsx "as native state only with no composer") | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| Cline | none | [state only](../../apps/client/src/AgentView.test.tsx "Cline pane (state only)"), [model badge](../../apps/agent/tests/agent_models.rs "cline_reports_the_configured_model_and_effort_read_only_and_never_a_secret") | [#2546](https://github.com/mihazs/lazysh/issues/2546) [#3954](https://github.com/mihazs/lazysh/issues/3954) [#4119](https://github.com/mihazs/lazysh/issues/4119) |
+| Antigravity | [step records](../../apps/agent/tests/antigravity_transcript.rs "pinned_shape_preserves_literal_record_labels_optional_zeros_reasoning_and_u64_precision") | no conversation | [#3207](https://github.com/mihazs/lazysh/issues/3207) [#3928](https://github.com/mihazs/lazysh/issues/3928) |
+| Hermes | [database](../../apps/agent/tests/database_transcript.rs "hermes_pages_exact_session_active_rows_and_preserves_literal_json_text") | no conversation | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| Qoder IDE | [records](../../apps/agent/tests/additional_adapters.rs "qoder_ide_documented_message_and_tool_shapes_preserve_identity") | no conversation | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| jcode | [snapshot and journal](../../apps/agent/tests/additional_adapters.rs "jcode_snapshot_and_journal_replay_deduplicate_stale_checkpoint_entries") | no conversation | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| OmO Native, Senpi | [records](../../apps/agent/tests/omo_transcript.rs "omo_native_senpi_v3_preserves_records_tools_and_billing_counters") | no conversation | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+| Devin | [ATIF export](../../apps/agent/tests/atif_transcript.rs "devin_atif_export_preserves_steps_and_actual_metrics_without_resolving_references") | no conversation | [#2546](https://github.com/mihazs/lazysh/issues/2546) |
+
+## Not exposed
+
+### gemini-footer
+
+Gemini CLI's session file records the last model and the prompt size. Folder, sandbox, approval mode and the context window
+are not recorded ([status area table](agent-view-parity.md#status-area-under-the-prompt-per-agent)).
+
+### gemini-goal
+
+Gemini CLI 0.74.1 has no goal feature of its own, from its package
+([#2087](https://github.com/mihazs/lazysh/issues/2087)).
+
+### gemini-compaction
+
+The released 0.68.0 package and the source write no compression notice to the session file
+([work tracking](agent-view-parity.md#work-tracking-per-agent)).
+
+### codex-background
+
+Codex writes a command item only when the command ends, so a running background terminal leaves no record to list
+([work tracking](agent-view-parity.md#work-tracking-per-agent)).
+
+### workflows
+
+No agent besides Claude Code writes a phased, scripted run among the record shapes the adapters map; parallel agents are
+sub-agent rows. This rests on those shapes, not on a capture of each agent's multi-agent feature
+([work tracking](agent-view-parity.md#work-tracking-per-agent)).
+
+### kimi-approvals
+
+Kimi Code 2.4.1 has no hook that can carry an Allow, so its prompt is answered at the terminal
+([approvals](../approvals.md#kimi-code)). Kimi releases from 2.6.2 on were not checked.
