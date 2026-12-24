@@ -102,6 +102,7 @@ describe('the probe of one measured window', () => {
     expect(result.correct).toBe(true);
     // CPU: app 100 to 160 ticks plus renderer 10 to 25, ten milliseconds a tick. Wakeups: (1500 + 5 + 150) minus (1000 + 5 + 100).
     expect(result.android).toMatchObject({ cpuMs: (60 + 15) * 10, wakeups: 550, frames: 12, frameIntervalMs: { p50: 4, p95: 5 }, jankyFramePercent: 25, processSetChanged: false });
+    expect(result.android.processes).toEqual(['app.lazysh.webviewbench', expect.stringContaining('sandboxed_process0')]);
     expect(result.android.layers).toEqual([{ name: expect.stringContaining('WebActivity'), frames: 12 }]);
     expect(calls.join('\n')).not.toMatch(/proc\/300\//);
     // SurfaceFlinger's counters are switched on for the window and off again after it, as the guest was found.

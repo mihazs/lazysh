@@ -109,6 +109,8 @@ export type Window = {
   layers: Array<{ name: string; frames: number }>;
   /** True when a process the window started with had gone by its end (its CPU is lost, so the figures are a lower bound). */
   processSetChanged: boolean;
+  /** Names of the processes the counters cover: the app and the renderers it started. */
+  processes: string[];
 };
 type Reading = { cpuTicks: number; switches: number; pids: number[] };
 
@@ -128,7 +130,8 @@ export function androidProbe(adb: Adb, packageName: string, clock: () => number 
     if (!app) throw new Error(`${packageName} is not running in the guest`);
     const renderers = rows.filter(row => /sandboxed_process|privileged_process/.test(row.name));
     const started = new Map(sections(shell(`for p in ${[app, ...renderers].map(row => row.pid).join(' ')}; do echo "pid $p"; cat /proc/$p/stat 2>/dev/null; done`)).map(([pid, text]) => [pid, parseStat(firstLine(text))?.startTicks ?? NaN]));
-    return { uid: app.uid, pids: [app.pid, ...renderers.filter(row => (started.get(row.pid) ?? NaN) >= (started.get(app.pid) ?? 0)).map(row => row.pid)] };
+    const measured = [app, ...renderers.filter(row => (started.get(row.pid) ?? NaN) >= (started.get(app.pid) ?? 0))];
+    return { uid: app.uid, pids: measured.map(row => row.pid), names: measured.map(row => row.name) };
   }
   function read(pids: number[]): Reading {
     const dump = shell(pids.map(pid => `echo "pid ${pid}"; cat /proc/${pid}/stat 2>/dev/null; grep -h '^voluntary_ctxt_switches' /proc/${pid}/task/*/status 2>/dev/null`).join('; '));
@@ -149,7 +152,7 @@ export function androidProbe(adb: Adb, packageName: string, clock: () => number 
     },
     /** Runs `body` and returns its result with the counters of the window it took. */
     async measure<T extends object>(body: () => Promise<T>): Promise<T & { android: Window }> {
-      const { uid, pids } = processes();
+      const { uid, pids, names } = processes();
       shell('dumpsys SurfaceFlinger --timestats -clear -enable >/dev/null');
       const before = read(pids), started = clock();
       try {
@@ -162,6 +165,7 @@ export function androidProbe(adb: Adb, packageName: string, clock: () => number 
           jankyFramePercent: jankyFramePercent(layers),
           layers: layers.map(({ name, frames }) => ({ name, frames })),
           processSetChanged: pids.some(pid => !after.pids.includes(pid)),
+          processes: names,
         };
         return { ...result, android };
       } finally {

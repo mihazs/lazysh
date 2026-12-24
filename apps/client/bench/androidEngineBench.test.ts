@@ -50,7 +50,7 @@ it('does not publish a comparison record from a direct-write baseline', () => {
 
 it('launches xterm with the native grid and publishes only matching fixture bytes', () => {
   expect(runBaseline(undefined, streamReceipt)).toMatchObject({
-    status: 0, record: { arms: [{ stream: { cols: 49, rows: 24, fixtures: { W2: digest, W3: digest, W4: digest } } }] },
+    status: 0, record: { arms: [{ transport: 'simulated-echo', stream: { cols: 49, rows: 24, fixtures: { W2: digest, W3: digest, W4: digest } } }] },
   });
   expect(runBaseline(undefined, streamReceipt, true)).toMatchObject({ status: 1, record: null, stderr: expect.stringMatching(/digests differ/) });
 });

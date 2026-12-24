@@ -84,7 +84,7 @@ An instrumentation class fails the lane when it runs no test, when a test is ign
 
 ### The engine comparison on the lane
 
-`apps/client/bench/androidEngineBench.ts` is the xterm.js arm of the same-run comparison of the native engine with xterm.js ([G14, G15 and the idle half of G16](terminal-benchmarks.md#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle)). It runs the baseline spec (W0 to W4, W9, W12) in the guest's WebView, reads the guest's own counters (CPU and thread wakeups of the app and its WebView renderer processes, SurfaceFlinger frames, PSS) and writes one `android-engine-comparison` record. The native engine's driver writes the same record into the same lane run; `androidCompare.ts` then sets them side by side and exits non-zero when native loses:
+`apps/client/bench/androidEngineBench.ts` is the xterm.js arm of the same-run comparison of the native engine with xterm.js ([G14, G15 and the idle half of G16](terminal-benchmarks.md#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle)). It runs the baseline spec (W0 to W4, W9, W12) in the guest's WebView, reads the guest's own counters (CPU and thread wakeups of the app and its WebView renderer processes, SurfaceFlinger frames, PSS) and writes one `android-engine-comparison` record. That record is a standalone baseline for development (the page simulates the echo, so `androidCompare.ts` refuses to set it against the native arm). A verdict takes both arms from the packaged app over SSH with `androidNativeBench.ts` ([same path only](terminal-benchmarks.md#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle)):
 
 ```sh
 WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 apps/client/bench/waydroid-lane.sh \

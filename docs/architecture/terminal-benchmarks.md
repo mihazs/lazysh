@@ -625,11 +625,13 @@ The Android runs above measure one engine at a time and read the page's own coun
 
 **Run it** ([lane runbook](waydroid-lane.md#the-engine-comparison-on-the-lane)): `androidEngineBench.ts` runs the baseline spec (W0 to W4, W9, W12) for each xterm.js renderer asked for in the guest's Android System WebView (`bench/android-webview` host app) and writes one record; the native engine's driver writes the same record, with the adapter `native-wgpu`, into the same run; `androidCompare.ts <record>...` decides the targets and exits 0 (all met), 1 (a target not met: native loses), 2 (unusable input: a record that is not one, different runs or different guests) or 3 (incomplete: no native arm, or a target nothing was measured for).
 
-**The record** (`schema` 1, `kind` `android-engine-comparison`): the run id and start and end times, the commit, an `environment` block (device and guest, Android version, display refresh rate, GPU path with the raw EGL and GLES strings, WebView version, host app), `limits` and `acceptedRisk` (energy, real GPU drivers, thermal, arm64, vendor WebView and ROM: always "accepted risk, not measured"), one entry per `arms` (adapter name, engine, host app, GPU the engine drew on, page geometry, how the engine was measured) and the `measurements`: one per adapter, workload, variant and metric with the number of runs, the number of samples, p50, p95, min and max over the runs and the per-run values. For a metric sampled many times in every run (latency) p50 and p95 are the medians of each run's own p50 and p95; for a metric with one value per run, p50 is the median of the runs and p95 their 95th percentile (the largest, with five runs). A figure that was not measured is absent, never zero.
+**The record** (`schema` 1, `kind` `android-engine-comparison`): the run id and start and end times, the commit, an `environment` block (device and guest, Android version, display refresh rate, GPU path with the raw EGL and GLES strings, WebView version, host app), `limits` and `acceptedRisk` (energy, real GPU drivers, thermal, arm64, vendor WebView and ROM: always "accepted risk, not measured"), one entry per `arms` (adapter name, engine, host app, transport, the names of the measured processes, GPU the engine drew on, page geometry, how the engine was measured) and the `measurements`: one per adapter, workload, variant and metric with the number of runs, the number of samples, p50, p95, min and max over the runs and the per-run values. For a metric sampled many times in every run (latency) p50 and p95 are the medians of each run's own p50 and p95; for a metric with one value per run, p50 is the median of the runs and p95 their 95th percentile (the largest, with five runs). A figure that was not measured is absent, never zero.
 
 **Stream fixture identity.** Arms reporting W2–W4 carry `stream.cols`, `stream.rows`, and each measured workload’s SHA-256 in `stream.fixtures`. Pairing stream measurements requires the same grid and the same hash for that workload. Missing or mismatched metadata exits 2. Standalone records remain readable with `--measurements`.
 
 **Instruments.** The same for every engine, read from the guest and not from the engine: CPU time (`/proc/<pid>/stat`, 10 ms ticks) and thread wakeups (voluntary context switches of every thread, `/proc/<pid>/task/*/status`) of the app process and the WebView renderer processes it started (they are children of `webview_zygote` named after the WebView package; they are told from another app's by having started after the app process); frames presented and janky frames of the app's layers (`dumpsys SurfaceFlinger --timestats`, per layer, so the WebView window and a native `SurfaceView` are both counted; the legacy `--latency` returns zeros for these layers on this guest); and PSS (`dumpsys meminfo <pid>`, summed over those processes). Each measured window is read between two adb calls of 10 to 40 ms, so a window shorter than a second carries that much of the time around it: frame counters are reported only for sustained output (the W12 flood and W9), where the window is seconds long. Latency is the engine's own render event, an estimate in the sense of the [stage table](#stage-separation); the remote echoes at once.
+
+**Same path only.** `androidCompare.ts` refuses (exit 2) a native arm and an xterm.js arm with different host apps or transports, and records from different guest images. The benchmark page (`androidEngineBench.ts`, host `app.lazysh.webviewbench`, transport `simulated-echo`: no SSH, no round trip) is therefore a standalone baseline for development, read with `--measurements`; a verdict takes both engines from the packaged app over SSH (`androidNativeBench.ts`, `--xterm-*` for xterm.js). `androidImePair.ts` applies the same transport rule.
 
 For paired W2–W4 runs, make the native stream receipt first and pass it to the xterm arm in the same lane job. Both commands use the lane's existing run ID and Android serial.
 
@@ -647,7 +649,7 @@ For the opt-in native W13 mechanics, install the native-enabled app and its Andr
 
 The xterm.js arm uses the first render callback after the last stream chunk was applied for W2–W4 throughput. It retains the earlier apply timing in the raw file for historical reports. If no such callback is observed, the current benchmark fails instead of substituting apply timing.
 
-A passing verdict requires paired decision metrics for every workload and variant below. Absolute PSS is optional because separate host apps have different base costs. An incomplete run lists its missing pairs and still reports any known regression.
+A passing verdict requires paired decision metrics for every workload and variant below. An incomplete run lists its missing pairs and still reports any known regression.
 
 **Metrics** (every arm reports these; `gate` is what a metric decides, none for informational):
 
@@ -660,13 +662,13 @@ A passing verdict requires paired decision metrics for every workload and varian
 | `jankyFramePercent` | % | lower | G14 | W12 during output, W9 | share of the app's timeline frames that missed their deadline |
 | `frameIntervalMs` | ms | lower | none | same | interval between presented frames; an engine that coalesces redraws presents less often without being slower, so it is read beside the jank rate and decides nothing |
 | `idleCpuMsPerSecond`, `idleWakeupsPerSecond`, `idleFramesPerSecond` | per second | lower | G16 | W0, cursor blink on and off | CPU, thread wakeups and presented frames at idle (30 s windows, 3 runs) |
-| `pssMiB` | MiB | lower | G15 | W9 with 5 and 10 sessions | total PSS; compared only when both engines ran in the same host app |
+| `pssMiB` | MiB | lower | G15 | W9 with 5 and 10 sessions | total PSS |
 | `pssGrowthMiB` | MiB | lower | G15 | W9 with 5 and 10 sessions | PSS with N sessions minus PSS with one session |
 | `pssChurnDriftMiB` | MiB | lower | G15 | W9 churn | PSS after the last of five open-five-sessions-then-close cycles minus after the first |
 
 **The rules** (`apps/client/bench/androidCompare.ts`, `RULES`). A difference between native and an xterm.js arm is noise when it is smaller than 10 % or than the run-to-run spread of either number, whichever is larger; beyond that it is a win or a regression. Each target is judged against every xterm.js arm in the run, and is met only if it is met against all of them.
 
-For engines running in the same host app, a pass also requires paired absolute PSS at five and ten sessions. If a required key latency or CPU metric is missing, the key-improvement target stays unmeasured unless another key metric already meets it.
+A pass also requires paired absolute PSS at five and ten sessions. If a required key latency or CPU metric is missing, the key-improvement target stays unmeasured unless another key metric already meets it.
 
 | Target (PRD) | Met when |
 | --- | --- |
