@@ -1,0 +1,328 @@
+{
+  "claude-code": [
+    {
+      "id": "toolu_0",
+      "name": "Read",
+      "text": "{\"file_path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "toolu_0",
+      "text": "1\talpha\n2\tbeta\n3\tgamma\n4\t",
+      "type": "tool_result"
+    },
+    {
+      "id": "toolu_1",
+      "name": "Edit",
+      "text": "{\"file_path\":\"/tmp/proj/edit.txt\",\"new_string\":\"delta\",\"old_string\":\"beta\",\"replace_all\":false}",
+      "type": "tool_use"
+    },
+    {
+      "id": "toolu_1",
+      "text": "The file /tmp/proj/edit.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+      "type": "tool_result"
+    },
+    {
+      "id": "toolu_2",
+      "name": "Write",
+      "text": "{\"content\":\"new file\\n\",\"file_path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "toolu_2",
+      "text": "File created successfully at: /tmp/proj/create.txt (file state is current in your context — no need to Read it back)",
+      "type": "tool_result"
+    },
+    {
+      "id": "toolu_3",
+      "name": "Bash",
+      "text": "{\"command\":\"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "toolu_3",
+      "isError": false,
+      "text": "(Bash completed with no output)",
+      "type": "tool_result"
+    },
+    {
+      "id": "toolu_4",
+      "name": "Bash",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "toolu_4",
+      "isError": false,
+      "text": "(Bash completed with no output)",
+      "type": "tool_result"
+    }
+  ],
+  "codex": [
+    {
+      "id": "exec-068906b0-b886-4239-822d-1b8269cd61cb",
+      "name": "apply_patch",
+      "text": "*** Begin Patch\n*** Add File: /tmp/proj/create.txt\n+new file\n*** Delete File: /tmp/proj/delete.txt\n-obsolete\n*** Update File: /tmp/proj/edit.txt\n@@ -1,3 +1,3 @@\n alpha\n-beta\n+delta\n gamma\n*** Update File: /tmp/proj/rename.txt\n*** Move to: /tmp/proj/renamed.txt\n*** End Patch",
+      "type": "tool_use"
+    },
+    {
+      "id": "exec-068906b0-b886-4239-822d-1b8269cd61cb",
+      "isError": false,
+      "text": "Success. Updated the following files:\nA create.txt\nM edit.txt\nM renamed.txt\nD delete.txt\n",
+      "type": "tool_result"
+    }
+  ],
+  "codex-shell": [
+    {
+      "id": "call_0",
+      "name": "command",
+      "text": "sed -i 's/beta/delta/' edit.txt",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "isError": false,
+      "text": "",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "command",
+      "text": "printf 'new file\\n' > create.txt",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_1",
+      "isError": false,
+      "text": "",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_2",
+      "name": "command",
+      "text": "rm delete.txt",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "isError": false,
+      "text": "",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_3",
+      "name": "command",
+      "text": "mv rename.txt renamed.txt",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "isError": false,
+      "text": "",
+      "type": "tool_result"
+    }
+  ],
+  "gemini": [
+    {
+      "id": "read_file__read_file_1798076039421_0",
+      "name": "read_file",
+      "text": "{\"file_path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "read_file__read_file_1798076039421_0",
+      "isError": false,
+      "text": "alpha\nbeta\ngamma\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "replace__replace_1798076039471_0",
+      "name": "replace",
+      "text": "{\"file_path\":\"/tmp/proj/edit.txt\",\"instruction\":\"change beta\",\"new_string\":\"delta\",\"old_string\":\"beta\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "replace__replace_1798076039471_0",
+      "isError": false,
+      "text": "Successfully modified file: /tmp/proj/edit.txt (1 replacements). Here is the updated code:\nalpha\ndelta\ngamma\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "write_file__write_file_1798076039522_0",
+      "name": "write_file",
+      "text": "{\"content\":\"new file\\n\",\"file_path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "write_file__write_file_1798076039522_0",
+      "isError": false,
+      "text": "Successfully created and wrote to new file: /tmp/proj/create.txt. Here is the updated code:\nnew file\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "run_shell_command__run_shell_command_1798076039572_0",
+      "name": "run_shell_command",
+      "text": "{\"command\":\"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "run_shell_command__run_shell_command_1798076039572_0",
+      "isError": false,
+      "text": "<untrusted_context>\nOutput: (empty)\nProcess Group PGID: 20\n</untrusted_context>",
+      "type": "tool_result"
+    },
+    {
+      "id": "run_shell_command__run_shell_command_1798076039639_0",
+      "name": "run_shell_command",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "run_shell_command__run_shell_command_1798076039639_0",
+      "isError": false,
+      "text": "<untrusted_context>\nOutput: (empty)\nProcess Group PGID: 23\n</untrusted_context>",
+      "type": "tool_result"
+    }
+  ],
+  "kimi-code": [
+    {
+      "id": "call_0",
+      "name": "Edit",
+      "text": "{\"new_string\":\"x\",\"old_string\":\"missing\",\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "isError": true,
+      "text": "old_string not found in /tmp/proj/edit.txt, the file contents may be out of date. Please use the Read Tool to reload the content.\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "Read",
+      "text": "{\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_1",
+      "text": "1\talpha\n2\tbeta\n3\tgamma",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_2",
+      "name": "Edit",
+      "text": "{\"new_string\":\"delta\",\"old_string\":\"beta\",\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "text": "Replaced 1 occurrence in /tmp/proj/edit.txt",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_3",
+      "name": "Write",
+      "text": "{\"content\":\"new file\\n\",\"path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "text": "Wrote 9 bytes to /tmp/proj/create.txt",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_4",
+      "name": "Bash",
+      "text": "{\"command\":\"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_4",
+      "text": "Command executed successfully.",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_5",
+      "name": "Bash",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_5",
+      "text": "Command executed successfully.",
+      "type": "tool_result"
+    }
+  ],
+  "opencode": [
+    {
+      "id": "call_0",
+      "name": "read",
+      "status": "completed",
+      "text": "{\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "name": "read",
+      "status": "completed",
+      "text": "Read file /tmp/proj/edit.txt, lines 1-3\n1: alpha\n2: beta\n3: gamma",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "edit",
+      "status": "completed",
+      "text": "{\"newString\":\"delta\",\"oldString\":\"beta\",\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_1",
+      "name": "edit",
+      "status": "completed",
+      "text": "Edited edit.txt (1 replacement)",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_2",
+      "name": "write",
+      "status": "completed",
+      "text": "{\"content\":\"new file\\n\",\"path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "name": "write",
+      "status": "completed",
+      "text": "Created file successfully: create.txt",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_3",
+      "name": "shell",
+      "status": "completed",
+      "text": "{\"command\":\"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "name": "shell",
+      "status": "completed",
+      "text": "(no output, exit code 0)",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_4",
+      "name": "shell",
+      "status": "completed",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_4",
+      "name": "shell",
+      "status": "completed",
+      "text": "(no output, exit code 0)",
+      "type": "tool_result"
+    }
+  ]
+}

@@ -155,6 +155,9 @@ fn file_change_patch(changes: &Value) -> Option<String> {
             _ => return None,
         };
         patch.push_str(&format!("*** {verb} File: {path}\n"));
+        if let Some(moved) = change["move_path"].as_str().filter(|_| verb == "Update") {
+            patch.push_str(&format!("*** Move to: {moved}\n"));
+        }
         for line in body.lines() {
             patch.push_str(mark);
             patch.push_str(line);
@@ -172,6 +175,22 @@ fn file_change_patch(changes: &Value) -> Option<String> {
     }
     patch.push_str("*** End Patch");
     Some(patch)
+}
+/// A recorded Codex argv as the command a person reads. Codex records `[shell, "-lc", script]`: the script is the command,
+/// and joining the wrapper to it loses the quoting the Agent view reads the changed files from.
+fn command_line(argv: &[Value]) -> String {
+    let argv: Vec<_> = argv.iter().filter_map(Value::as_str).collect();
+    match argv.as_slice() {
+        [shell, "-c" | "-lc", script]
+            if matches!(
+                shell.rsplit('/').next(),
+                Some("sh" | "bash" | "zsh" | "dash")
+            ) =>
+        {
+            (*script).to_owned()
+        }
+        _ => argv.join(" "),
+    }
 }
 /// A Codex multi-agent item as one event line of the conversation: what the sub-agent's thread did (`SubAgentActivity`) or
 /// the multi-agent call the agent made (`CollabAgentToolCall`). Codex encrypts the task and message texts it writes, so a
@@ -450,13 +469,7 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
             )
         }
         "CommandExecution" => {
-            let command = item["command"]
-                .as_array()
-                .ok_or(Error::InvalidEvent)?
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(" ");
+            let command = command_line(item["command"].as_array().ok_or(Error::InvalidEvent)?);
             let mut blocks =
                 vec![json!({"type":"tool_use","id":id,"name":"command","text":command})];
             if let Some(output) = item["aggregated_output"].as_str() {
@@ -594,12 +607,7 @@ fn legacy(event: &Value, key: &str, timestamp: &Value, images: bool) -> Result<O
             let id = required(event, "call_id")?;
             let command = event["command"]
                 .as_array()
-                .map(|args| {
-                    args.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
+                .map(|args| command_line(args))
                 .unwrap_or_default();
             let mut blocks =
                 vec![json!({"type":"tool_use","id":id,"name":"command","text":command})];
