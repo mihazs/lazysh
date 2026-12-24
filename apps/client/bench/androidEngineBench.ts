@@ -62,7 +62,7 @@ export function packagedSshEcho(adb: Adb, fixture: string, packageName: string) 
     throw new Error('Packaged xterm requires the owned lane SSH fixture');
   }
   const output = adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'waitForActivitiesToComplete', 'false',
-    '-e', 'class', 'app.lazysh.client.NativeTerminalSessionTest', '-e', 'lazyshSshFixture', fixture,
+    '-e', 'class', 'app.lazysh.client.NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart', '-e', 'lazyshSshFixture', fixture,
     '-e', 'lazyshXtermSshEcho', 'true', `${packageName}.test/androidx.test.runner.AndroidJUnitRunner`);
   const receipts = [...output.matchAll(/^INSTRUMENTATION_STATUS: lazyshXtermSshEcho=(.+)$/gm)];
   if (!/^OK \(1 test\)$/m.test(output) || !/^INSTRUMENTATION_CODE: -1$/m.test(output)

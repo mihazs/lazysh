@@ -278,7 +278,7 @@ rendered row count. Then run
 `bun apps/client/bench/androidImePair.ts xterm-ssh.json native-commit.json`.
 The tool requires matching run, guest, display, PTY grid, input hash, and
 the installed base and split APK digests before reporting each engine’s
-median run p50 and p95. Both drivers verify their APK digests at the start
+median run p50, p95 and p99. Both drivers verify their APK digests at the start
 and end of measurement. Its output
 covers this workload only. The full Android gate still requires the
 remaining workloads and paired Waydroid runs.
