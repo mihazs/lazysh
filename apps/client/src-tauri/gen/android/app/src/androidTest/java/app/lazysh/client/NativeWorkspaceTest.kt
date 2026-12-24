@@ -4032,9 +4032,7 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "tmux copy reaches the remote clipboard request",
             "Array.from(document.querySelectorAll('[role=region]')).some(x=>x.getAttribute('aria-label')==='Remote clipboard request' && x.textContent.includes(${JSONObject.quote(marker)}))")
         assertTrue("The copied line must not reach the clipboard before Allow", copied() != line)
-        // A real touch is required for clipboard access. Measure only after the IME and viewport stop moving.
         awaitConsentClipboardWrite(scenario, "the copied tmux line", line, marker, ::copied) {
-            assertTrue("The keyboard and viewport settled before the clipboard consent tap", awaitKeyboardSettled(scenario, "tmux clipboard consent"))
             tap("Array.from(document.querySelectorAll('.terminal-consent[aria-label=\"Remote clipboard request\"] button')).filter(x=>x.textContent.trim()==='Allow this copy')")
         }
         // With the IME and consent open, the native viewport can shrink to a blank row.
@@ -8082,9 +8080,10 @@ class NativeWorkspaceTest {
     }
 
     /**
-     * Taps Allow through `tapAllow` and waits ten seconds for the system clipboard (`read`) to hold `expected`. A failure carries the
-     * stage reached: whether the tap returned, what the clipboard held (never its bytes), and whether the consent button, document
-     * focus and the browser's clipboard error were present, so a hosted failure says if the tap, the consent or the write was lost.
+     * Waits for the keyboard and viewport to settle, taps Allow through `tapAllow` and waits ten seconds for the system clipboard
+     * (`read`) to hold `expected`. A failure carries the stage reached: whether the tap returned, what the clipboard held (never its
+     * bytes), and whether the consent button, document focus and the browser's clipboard error were present, so a hosted failure says
+     * if the tap, the consent or the write was lost.
      */
     private fun awaitConsentClipboardWrite(
         scenario: ActivityScenario<MainActivity>, what: String, expected: String, marker: String, read: () -> String?, tapAllow: () -> Unit,
@@ -8112,6 +8111,8 @@ class NativeWorkspaceTest {
         var tapReturned = false
         var observedClipboard = "unread"
         try {
+            // A real touch is required for clipboard access. Tap only after the IME and viewport stop moving.
+            assertTrue("The keyboard and viewport settled before the clipboard consent tap", awaitKeyboardSettled(scenario, "clipboard consent for $what"))
             tapAllow()
             tapReturned = true
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
