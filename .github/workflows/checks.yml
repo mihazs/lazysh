@@ -2678,6 +2678,12 @@ jobs:
         if: github.event_name != 'pull_request'
         timeout-minutes: 10
         run: *pinned-tmux-build
+      - name: Install the pinned official rmux release for the connect-time session choice journey
+        if: github.event_name != 'pull_request'
+        run: *pinned-rmux-install
+      - name: Install the pinned official Zellij 0.45.1 release for the connect-time session choice journey
+        if: github.event_name != 'pull_request'
+        run: sh .github/scripts/install-pinned-zellij.sh
       - *android-cache-identity
       - *android-owned-cache
       - *android-owned-companion

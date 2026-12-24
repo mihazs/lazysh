@@ -13,6 +13,7 @@ class ConnectDialogComponent extends Page {
   get identity() { return $('aria/Private key (OpenSSH or PEM)'); }
   get connect() { return $('aria/Connect'); }
   get remember() { return $('aria/Save credentials on this device after connecting'); }
+  get chooseSession() { return $('aria/Choose a multiplexer session after connecting'); }
   get fingerprint() { return $('[data-testid="host-key-fingerprint"]'); }
   get trust() { return $('aria/Trust key and connect'); }
 
@@ -27,7 +28,7 @@ class ConnectDialogComponent extends Page {
   }
   async connectWithKey() { await this.closeKeyboard(); await this.tap(() => this.connect); }
   /** Signs in with the identity; a host whose key is already trusted connects here without the host key review. */
-  async signIn(privateKey: string, remember = false) { await this.pasteIdentity(privateKey); if (remember) await this.tap(() => this.remember); await this.connectWithKey(); }
+  async signIn(privateKey: string, remember = false, chooseSession = false) { await this.pasteIdentity(privateKey); if (remember) await this.tap(() => this.remember); if (chooseSession) await this.tap(() => this.chooseSession); await this.connectWithKey(); }
   // The review appears after the SSH handshake, which a loaded guest can take a while to finish.
   async shownFingerprint() { return this.in(async () => {
     let observed = hostKeyObservation(undefined);

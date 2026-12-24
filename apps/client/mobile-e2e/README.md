@@ -26,15 +26,18 @@ bun run --cwd apps/client mobile-e2e -- --suite smoke
 ```
 
 Before the first spec the launcher starts owned hosts from `tests/support` and forwards their ports to the guest with
-`adb reverse` (pinned to the serial, removed afterwards). `LAZYSH_E2E_HOSTS` picks them: `ssh` (default; `ssh,herdr,herdr-agents` when the three Herdr variables below are set, which the Agent view smoke journey needs), `herdr`, `herdr-agents` (a stock Herdr host with a Codex conversation on a pane that records every byte it is sent, a Codex agent that waits for an answer, a Claude agent, a tab with no agent and a recorded account report; see `agentsFixture` in `tests/support/androidHerdr.ts`), `tmux` and `sftp` (plain SSH with the file-transfer subsystem the Files view reads)
-(these need `LAZYSH_TEST_HERDR`, `LAZYSH_TEST_AGENT_BIN` and `LAZYSH_TEST_RECEIVER_BIN`, or `LAZYSH_TEST_TMUX`), or empty for
-none. Set `LAZYSH_TEST_HERDR_GUARDED` to add the separate `herdr-guarded` host. That host also needs the companion and receiver
+`adb reverse` (pinned to the serial, removed afterwards). `LAZYSH_E2E_HOSTS` picks them: `ssh` (default; `ssh,herdr,herdr-agents` when the three Herdr variables below are set, which the Agent view smoke journey needs), `herdr`, `herdr-agents` (a stock Herdr host with a Codex conversation on a pane that records every byte it is sent, a Codex agent that waits for an answer, a Claude agent, a tab with no agent and a recorded account report; see `agentsFixture` in `tests/support/androidHerdr.ts`), `tmux`, `rmux`, `zellij` and `sftp` (plain SSH with the file-transfer subsystem the Files view reads)
+(these need `LAZYSH_TEST_HERDR`, `LAZYSH_TEST_AGENT_BIN` and `LAZYSH_TEST_RECEIVER_BIN`, or `LAZYSH_TEST_TMUX`, `LAZYSH_TEST_RMUX` (the `bin/rmux` of its install tree) or
+`LAZYSH_TEST_ZELLIJ` (Zellij 0.45.1)), or empty for none. Set `LAZYSH_TEST_HERDR_GUARDED` to add the separate `herdr-guarded` host. That host also needs the companion and receiver
 binaries. Appium CI verifies both Herdr artifacts from the same run and starts the stock and guarded endpoints independently.
 Set `LAZYSH_NATIVE_MOSH_SERVER` to the absolute path of the installed Mosh server to add the owned `mosh` host (CI sets it).
 Its SSH bootstrap and UDP stream go directly through the explicitly selected Android emulator’s host loopback address
 (`10.0.2.2`); no TCP reverse is created for it. The Mosh keyboard-resize spec requires that host, not a physical or Waydroid guest.
 The endpoint, fingerprint and private key are in a mode-0600 file in a per-run mode-0700 directory
 (`LAZYSH_E2E_ENDPOINTS`); they are never logged, and the Appium log filters redact clipboard content and key blocks.
+
+The `journeys/connect-time-session-choice` spec needs the `tmux`, `rmux`, `herdr` and `zellij` hosts: it ticks the choice in the
+connection dialog, checks that the listed session has no client yet, attaches it and counts exactly one client on the host.
 
 `tmux-launch` runs the New agent journey with a pinned tmux and current-source companion (`LAZYSH_TEST_TMUX` and
 `LAZYSH_TEST_AGENT_BIN`). It offers SFTP and a reporting stand-in in an owned filesystem namespace; its Git worktree lives
