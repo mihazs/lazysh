@@ -1,0 +1,146 @@
+{
+ "schema": 1,
+ "date": "2026-12-23",
+ "metric": "app renderer thread wall time per presented frame (core frame taken, applied, drawn, presented), microseconds; the wait for the display to be due a frame is not counted",
+ "notMeasured": "GPU execution time, compositor latency, a physical phone or its GPU",
+ "device": {
+  "avd": "owned AOSP Android 16 (API 36) x86_64 emulator, 1080x1920 density 420",
+  "fingerprint": "Android/sdk_phone64_x86_64/emu64x:16/BE2A.250530.026.D1/13818094:userdebug/test-keys",
+  "emulator": "37.2.12.0",
+  "gpu": "SwiftShader (-gpu swiftshader_indirect), lazyshSoftwareGpu=true"
+ },
+ "build": {
+  "base": "main e23797840",
+  "profile": "debug APK with CARGO_PROFILE_DEV_OPT_LEVEL=3",
+  "appApkSha256": "a217d92f2388cd2020d20fa05f310066a3f596ed8e3f126f8721c350346d7ae3"
+ },
+ "host": "24 logical CPUs shared with other work, one-minute load average 12-22 during the runs",
+ "cases": {
+  "cssResize": {
+   "case": "touchDragCrossesAResizeWhileCompositorFramesAreMeasured, keyboard hidden",
+   "allRuns": {
+    "samples": 154,
+    "p50Us": 2380,
+    "p95Us": 5502,
+    "p99Us": 10434,
+    "maxUs": 12481
+   },
+   "runs": [
+    {
+     "runId": "native-scroll-frames-1",
+     "rows": [32, 24],
+     "viewportTops": [971, 963, 963, 955],
+     "framesUs": [1193, 1583, 1832, 1853, 1918, 1936, 1964, 1974, 1986, 2003, 2108, 2159, 2184, 2186, 2265, 2269, 2380, 2499, 2564, 2604, 2616, 2705, 3123, 3156, 3204, 3229, 3693, 4106, 4108, 4980, 5111, 7548]
+    },
+    {
+     "runId": "native-scroll-frames-2",
+     "rows": [32, 24],
+     "viewportTops": [971, 963, 963, 955],
+     "framesUs": [1243, 1452, 1592, 1648, 1890, 2037, 2068, 2118, 2220, 2310, 2417, 2620, 2697, 2723, 2832, 2998, 3027, 3119, 3555, 3666, 4024, 4599, 4871, 5081, 5130, 5506, 9739, 10158, 10434, 12481]
+    },
+    {
+     "runId": "native-scroll-frames-3",
+     "rows": [32, 24],
+     "viewportTops": [971, 963, 963, 955],
+     "framesUs": [1281, 1674, 1731, 1765, 1809, 1819, 1873, 1897, 1908, 1946, 1947, 2026, 2078, 2168, 2296, 2308, 2340, 2391, 2407, 2410, 2428, 2643, 2679, 2819, 2844, 2906, 4078, 4659, 4901, 5442]
+    },
+    {
+     "runId": "native-scroll-frames-4",
+     "rows": [32, 24],
+     "viewportTops": [971, 963, 963, 955],
+     "framesUs": [1235, 1547, 1620, 1708, 1811, 1856, 1902, 1922, 1985, 2134, 2135, 2142, 2172, 2216, 2250, 2289, 2290, 2369, 2426, 2711, 3292, 3411, 3773, 3946, 3977, 4272, 4394, 4725, 5125, 5502]
+    },
+    {
+     "runId": "native-scroll-frames-5",
+     "rows": [32, 24],
+     "viewportTops": [971, 963, 963, 955],
+     "framesUs": [1076, 1528, 1646, 1674, 1762, 1767, 2054, 2064, 2074, 2169, 2171, 2268, 2269, 2347, 2352, 2440, 2469, 2645, 2656, 2684, 2843, 3217, 3398, 3610, 3620, 3757, 3961, 4027, 4095, 4682, 4957, 5805]
+    }
+   ]
+  },
+  "cssResizeKeyboardShown": {
+   "case": "touchDragCrossesAResizeWhileCompositorFramesAreMeasured, guest keyboard shown",
+   "allRuns": {
+    "samples": 106,
+    "p50Us": 2406,
+    "p95Us": 5579,
+    "p99Us": 7239,
+    "maxUs": 7526
+   },
+   "runs": [
+    {
+     "runId": "native-scroll-frames-1",
+     "rows": [14, 11],
+     "viewportTops": [989, 985, 985, 982],
+     "framesUs": [1749, 1786, 1924, 1981, 2053, 2106, 2137, 2201, 2370, 2512, 2786, 2852, 2985, 3261, 3785, 4030, 5327, 5459, 5579, 5681, 7526]
+    },
+    {
+     "runId": "native-scroll-frames-2",
+     "rows": [14, 11],
+     "viewportTops": [989, 985, 985, 982],
+     "framesUs": [1083, 1692, 1854, 1880, 1991, 2113, 2189, 2219, 2380, 2471, 2555, 2556, 2727, 2844, 2960, 3033, 3488, 4042, 4360, 4499, 5541, 6587]
+    },
+    {
+     "runId": "native-scroll-frames-3",
+     "rows": [14, 11],
+     "viewportTops": [989, 985, 985, 982],
+     "framesUs": [1274, 1653, 1754, 1968, 1996, 2072, 2240, 2283, 2312, 2366, 2386, 2829, 2855, 2919, 3059, 3213, 3738, 3846, 4196, 4248, 7239]
+    },
+    {
+     "runId": "native-scroll-frames-4",
+     "rows": [14, 11],
+     "viewportTops": [989, 985, 985, 982],
+     "framesUs": [1381, 1486, 1653, 1755, 1811, 1872, 1896, 1903, 1968, 2108, 2182, 2243, 2308, 2406, 2428, 2618, 3037, 3048, 3615, 4162, 5899]
+    },
+    {
+     "runId": "native-scroll-frames-5",
+     "rows": [14, 11],
+     "viewportTops": [989, 985, 985, 982],
+     "framesUs": [1059, 1342, 1453, 1798, 1934, 1935, 2147, 2191, 2245, 2356, 2425, 2748, 2890, 2979, 2980, 3134, 3195, 3465, 3886, 4224, 4914]
+    }
+   ]
+  },
+  "guestKeyboardResize": {
+   "case": "touchDragCrossesTheGuestKeyboardResize",
+   "allRuns": {
+    "samples": 85,
+    "p50Us": 2447,
+    "p95Us": 4713,
+    "p99Us": 8018,
+    "maxUs": 8018
+   },
+   "runs": [
+    {
+     "runId": "native-scroll-ime-1",
+     "rows": [32, 14],
+     "viewportTops": [971, 966, 966, 962],
+     "framesUs": [1459, 1535, 1791, 1816, 1957, 2213, 2393, 2426, 2523, 2782, 2812, 2888, 2953, 3244, 3701, 4935, 8018]
+    },
+    {
+     "runId": "native-scroll-ime-2",
+     "rows": [32, 14],
+     "viewportTops": [971, 966, 966, 962],
+     "framesUs": [1029, 1844, 1973, 1983, 2026, 2035, 2060, 2089, 2165, 2210, 2255, 2738, 2985, 3043, 3129, 3153, 3631]
+    },
+    {
+     "runId": "native-scroll-ime-3",
+     "rows": [32, 14],
+     "viewportTops": [971, 966, 966, 962],
+     "framesUs": [1402, 1600, 1994, 2125, 2261, 2481, 2921, 2958, 3029, 3405, 3798, 3832, 3945, 4346, 4457, 4463, 4894]
+    },
+    {
+     "runId": "native-scroll-ime-4",
+     "rows": [32, 14],
+     "viewportTops": [971, 966, 966, 962],
+     "framesUs": [1208, 1796, 1847, 1999, 2102, 2114, 2166, 2171, 2326, 2388, 2401, 2446, 2542, 2808, 2865, 3208, 6700]
+    },
+    {
+     "runId": "native-scroll-ime-5",
+     "rows": [32, 14],
+     "viewportTops": [971, 966, 966, 962],
+     "framesUs": [1603, 1703, 1796, 1835, 2196, 2365, 2447, 2479, 2481, 2587, 2588, 2673, 2819, 3388, 3556, 4014, 4713]
+    }
+   ]
+  }
+ }
+}
