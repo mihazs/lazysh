@@ -1472,10 +1472,15 @@ permission dialog that needs a model call (the 401 of a throwaway key stops them
 
 ## Schedule the dialog drift check on a development host
 
-Use a systemd user timer on a Linux development host with a dedicated checkout. The
-service below runs in the default isolated mode (empty home, no credentials), so a dialog
-that depends on a signed-in account can report `none`; add `--authenticated` to `ExecStart`
-only to exercise the profiles you intend to use. Verify the manual check first. Unattended scheduling remains unverified until the checker can prove that its first slash command cannot be submitted as a model prompt.
+Use a systemd user timer on a Linux development host with a dedicated checkout
+(`bun install` once). The service below runs in the default isolated mode: each agent gets a
+temporary home seeded past onboarding, a throwaway key and a model endpoint on a closed
+port, and `unshare --net` leaves the whole run without a network. A slash command that lands in
+the composer therefore reaches no model. A dialog that depends on a signed-in account can still
+differ; to exercise your own profiles, drop `unshare --map-current-user --net` and add
+`-- --authenticated` to `ExecStart`, which can spend your account. Verify the manual check first.
+If a dialog is already open when the agent starts, the check types nothing and reports
+`FAIL start`.
 
 Save this service as `~/.config/systemd/user/lazysh-agent-dialog-drift.service`. Set
 `WorkingDirectory` to the dedicated checkout. Set `PATH` to the directories containing
@@ -1491,7 +1496,7 @@ Type=oneshot
 WorkingDirectory=%h/dev/lazysh-dialog-check
 Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin
 ExecStartPre=/bin/sh -ec 'command -v bun >/dev/null; command -v tmux >/dev/null; claude --version >/dev/null; codex --version >/dev/null'
-ExecStart=/usr/bin/env bun run --cwd apps/client agent-dialogs:check
+ExecStart=/usr/bin/unshare --map-current-user --net /usr/bin/env bun run --cwd apps/client agent-dialogs:check
 ```
 
 Save this timer as `~/.config/systemd/user/lazysh-agent-dialog-drift.timer`.
