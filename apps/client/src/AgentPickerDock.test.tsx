@@ -387,6 +387,12 @@ it.each(['Grok Build','Gemini CLI','OpenCode'])('keeps an unrecognized approval 
   expect(answers).toEqual([]);
 });
 
+it('shows a Grok Build question read-only and sends nothing, since a typed digit would answer it', async () => {
+  mount(['  ┃  Which colour should the marker be?', '  ┃  1 (○) Red    A red marker', '  ┃  2 (○) Green  A green marker', '  ┃  z (○) Type your answer here'], {agent: 'Grok Build', waiting: 'question'});
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnrecognized'));
+  expect(answers).toEqual([]);
+});
+
 it('keeps quiet for an agent that reports no approval, and for Claude Code, whose approval has its own card', () => {
   mount(closed, {agent: 'Grok Build'});
   expect(screen.queryByRole('status')).toBeNull();
