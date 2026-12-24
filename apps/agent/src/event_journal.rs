@@ -1,4 +1,4 @@
-//! Bounded, prompt-free lifecycle observations. An observation ID is not a provider event ID; a report that repeats the stored state is a retry and is not recorded (see `write_event`).
+//! Bounded, prompt-free lifecycle observations. An observation ID is not a provider event ID; a report that repeats a recorded provider request, or else the stored state, is a retry and is not recorded (see `write_event`).
 use crate::{Event, Result, SessionState, Store, Waiting};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
@@ -8,7 +8,8 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS agent_event_journal 
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, agent TEXT NOT NULL,
  session_id TEXT NOT NULL, project TEXT NOT NULL, pane_id TEXT, pane_server TEXT,
  reason TEXT NOT NULL, occurred_at REAL NOT NULL);
- CREATE TABLE IF NOT EXISTS agent_event_journal_retention (id INTEGER PRIMARY KEY CHECK(id=1), journal_id TEXT NOT NULL, pruned_through INTEGER NOT NULL);";
+ CREATE TABLE IF NOT EXISTS agent_event_journal_retention (id INTEGER PRIMARY KEY CHECK(id=1), journal_id TEXT NOT NULL, pruned_through INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS agent_event_journal_request (agent TEXT NOT NULL, session_id TEXT NOT NULL, request_id TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (agent,session_id,request_id)) WITHOUT ROWID;";
 const MAX_EVENTS: i64 = 2000;
 const MAX_AGE: f64 = 7.0 * 86400.0;
 
@@ -48,7 +49,17 @@ fn prune(tx: &Transaction<'_>, now: f64) -> Result<()> {
         "DELETE FROM agent_event_journal WHERE occurred_at < ?1 OR seq <= ?2",
         params![cutoff, limit],
     )?;
+    tx.execute("DELETE FROM agent_event_journal_request WHERE NOT EXISTS (SELECT 1 FROM agent_event_journal j WHERE j.seq=agent_event_journal_request.seq)", [])?;
     Ok(())
+}
+
+/// Whether no retained entry records this provider request.
+pub(crate) fn unrecorded(tx: &Transaction<'_>, event: &Event, request: &str) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM agent_event_journal_request WHERE agent=?1 AND session_id=?2 AND request_id=?3)",
+        params![event.agent, event.session_id, request],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn record(
@@ -73,6 +84,17 @@ pub(crate) fn record(
     if let Some(reason) = reason {
         tx.execute("INSERT INTO agent_event_journal(id,agent,session_id,project,pane_id,pane_server,reason,occurred_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![uuid::Uuid::new_v4().to_string(),event.agent,event.session_id,event.project,event.pane_id,event.pane_server,reason,now])?;
+        if let (SessionState::NeedsAttention, Some(request)) = (event.state, &event.request_id) {
+            tx.execute(
+                "INSERT OR REPLACE INTO agent_event_journal_request VALUES (?1,?2,?3,?4)",
+                params![
+                    event.agent,
+                    event.session_id,
+                    request,
+                    tx.last_insert_rowid()
+                ],
+            )?;
+        }
         prune(tx, now)?;
     }
     Ok(())
@@ -190,6 +212,7 @@ mod tests {
 
     fn report(state: SessionState, waiting: Option<Waiting>, summary: &str) -> Event {
         Event {
+            request_id: None,
             session_id: "owned".into(),
             agent: "Codex".into(),
             project: "/owned/project".into(),
@@ -270,6 +293,48 @@ mod tests {
         assert_eq!(again, first);
         assert!(store.event_journal(0, 0, None, now).is_err());
         assert!(store.event_journal(1, 999, Some(&identity), now).is_err());
+    }
+
+    #[test]
+    fn a_provider_request_id_tells_a_second_question_from_a_repeated_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let mut store = Store::open(dir.path()).unwrap();
+        // The publisher's output for the form IDs OpenCode 2.6.7 sends; it reports nothing between two forms.
+        let asked = |id: &str| {
+            crate::normalize(
+                &json!({"type":"question.asked","directory":"/owned/project","properties":{"sessionID":"ses_owned","requestID":id}}),
+                crate::Agent::Opencode,
+                None,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let mut ingest = |event: &Event| store.ingest(event, now).unwrap();
+        ingest(&asked("frm_first"));
+        ingest(&asked("frm_first"));
+        ingest(&asked("frm_second"));
+        // A late copy of the first stays a retry after another report.
+        let mut working = asked("frm_first");
+        working.state = SessionState::Working;
+        working.waiting = None;
+        ingest(&working);
+        ingest(&asked("frm_first"));
+        let page = store.event_journal(10, 0, None, now).unwrap();
+        assert_eq!(page.events.len(), 2);
+        // Retention drops the identities with their entries.
+        store
+            .event_journal(10, 0, None, now + Duration::days(8))
+            .unwrap();
+        let kept: i64 = store
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM agent_event_journal_request",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 0);
     }
 
     #[test]
