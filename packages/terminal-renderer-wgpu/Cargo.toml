@@ -43,5 +43,9 @@ wgpu = { version = "30", default-features = false, features = ["dx12"] }
 # Goldens only: already in the lock through the runtime crate.
 png = "0.17"
 
+# The device removal test only (tests/device_removal.rs); the version wgpu-hal already locks.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_UI_WindowsAndMessaging"] }
+
 [profile.release]
 debug = false
