@@ -772,10 +772,17 @@ mod real_process_table_tests {
     use super::*;
     #[cfg(target_os = "macos")]
     use macos as os;
+    use std::{
+        path::{Path, PathBuf},
+        process::{Child, Command},
+        time::{Duration, Instant},
+    };
     #[cfg(windows)]
     use windows as os;
 
     const STAND_IN: &str = "LAZYSH_LIVE_AGENTS_STAND_IN";
+    const STAND_IN_TEST: &str =
+        "live_agents::real_process_table_tests::stand_in_agent_waits_when_started_as_one";
 
     /// Runs only as the stand-in child below: the copy of this test binary named like an agent waits here.
     #[test]
@@ -811,36 +818,120 @@ mod real_process_table_tests {
             .map(|p| p.start_time)
     }
 
+    /// The stand-in's executable. Copied, not linked: the reported executable is the file the process runs, not the
+    /// name it was started by.
+    fn agent_binary(directory: &Path) -> PathBuf {
+        let binary = directory.join(if cfg!(windows) { "codex.exe" } else { "codex" });
+        std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
+        binary
+    }
+
+    fn start(binary: &Path) -> Child {
+        Command::new(binary)
+            .args(["--exact", STAND_IN_TEST])
+            .env(STAND_IN, "1")
+            .spawn()
+            .unwrap()
+    }
+
+    fn stop(mut child: Child) {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    /// Scans until the stand-in `pid` is listed and returns its start time.
+    fn listed_start(owner: &os::Owner, pid: u32) -> u64 {
+        let started = Instant::now();
+        loop {
+            if let Some(start) = start_of(owner, pid) {
+                return start;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the scan never listed pid {pid}: {:?}",
+                scan(owner)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Starts processes until the system hands one of the `freed` ids out again, and returns that id's new stand-in
+    /// agent with the way to stop it. Windows takes ids from a free list.
+    #[cfg(windows)]
+    fn take_back(binary: &Path, freed: &[u32]) -> (u32, Box<dyn FnOnce()>) {
+        let started = Instant::now();
+        loop {
+            let child = start(binary);
+            let pid = child.id();
+            if freed.contains(&pid) {
+                return (pid, Box::new(move || stop(child)));
+            }
+            stop(child);
+            assert!(
+                started.elapsed() < Duration::from_secs(600),
+                "Windows never reused any of {freed:?}"
+            );
+        }
+    }
+
+    /// macOS hands ids out in order and wraps at 99999, so a freed id returns after one lap. Bare forks make the lap
+    /// cheap; only the child that lands on a freed id becomes an agent.
+    #[cfg(target_os = "macos")]
+    fn take_back(binary: &Path, freed: &[u32]) -> (u32, Box<dyn FnOnce()>) {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt, ptr};
+        // Everything the child passes on is built before forking: it may only make async-signal-safe calls.
+        let text = |bytes: &[u8]| CString::new(bytes).unwrap();
+        let path = text(binary.as_os_str().as_bytes());
+        let flag = text(b"--exact");
+        let test = text(STAND_IN_TEST.as_bytes());
+        let variable = text(format!("{STAND_IN}=1").as_bytes());
+        let arguments = [path.as_ptr(), flag.as_ptr(), test.as_ptr(), ptr::null()];
+        let environment = [variable.as_ptr(), ptr::null()];
+        let started = Instant::now();
+        loop {
+            // SAFETY: the child only calls `getpid`, `execve` with NUL-terminated arrays that outlive it, and `_exit`.
+            let child = unsafe { libc::fork() };
+            if child == 0 {
+                unsafe {
+                    if freed.contains(&(libc::getpid() as u32)) {
+                        libc::execve(path.as_ptr(), arguments.as_ptr(), environment.as_ptr());
+                    }
+                    libc::_exit(0);
+                }
+            }
+            assert!(
+                child > 0,
+                "fork failed: {}",
+                std::io::Error::last_os_error()
+            );
+            let reap = move || unsafe {
+                libc::waitpid(child, ptr::null_mut(), 0);
+            };
+            if freed.contains(&(child as u32)) {
+                return (
+                    child as u32,
+                    Box::new(move || {
+                        // SAFETY: `child` is this process's own unreaped child.
+                        unsafe { libc::kill(child, libc::SIGKILL) };
+                        reap();
+                    }),
+                );
+            }
+            reap();
+            assert!(
+                started.elapsed() < Duration::from_secs(600),
+                "macOS never reused any of {freed:?}"
+            );
+        }
+    }
+
     #[test]
     fn an_owned_agent_process_appears_keeps_its_identity_and_disappears() {
         let directory = tempfile::tempdir().unwrap();
-        // Copied, not linked: the reported executable is the file the process runs, not the name it was started by.
-        let binary = directory
-            .path()
-            .join(if cfg!(windows) { "codex.exe" } else { "codex" });
-        std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
-        let mut child = std::process::Command::new(&binary)
-            .args([
-                "--exact",
-                "live_agents::real_process_table_tests::stand_in_agent_waits_when_started_as_one",
-            ])
-            .env(STAND_IN, "1")
-            .spawn()
-            .unwrap();
+        let child = start(&agent_binary(directory.path()));
         let pid = child.id();
         let owner = os::current_owner();
-        let started = std::time::Instant::now();
-        let start_time = loop {
-            if let Some(start) = start_of(&owner, pid) {
-                break start;
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_secs(30),
-                "the scan never listed pid {pid}: {:?}",
-                scan(&owner)
-            );
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
+        let start_time = listed_start(&owner, pid);
         assert_ne!(start_time, 0);
         // The pair (pid, start time) is what tells a reused pid from the process before it.
         assert_eq!(start_of(&owner, pid), Some(start_time));
@@ -848,8 +939,30 @@ mod real_process_table_tests {
             .processes
             .iter()
             .all(|p| p.pid != pid));
-        child.kill().unwrap();
-        child.wait().unwrap();
+        stop(child);
         assert_eq!(start_of(&owner, pid), None);
+    }
+
+    #[test]
+    fn a_reused_pid_is_listed_with_the_new_processes_start_time() {
+        let directory = tempfile::tempdir().unwrap();
+        let binary = agent_binary(directory.path());
+        let owner = os::current_owner();
+        // Several freed ids shorten the wait on Windows; macOS needs a whole lap either way.
+        let children: Vec<Child> = (0..32).map(|_| start(&binary)).collect();
+        let before: Vec<(u32, u64)> = children
+            .iter()
+            .map(|child| (child.id(), listed_start(&owner, child.id())))
+            .collect();
+        children.into_iter().for_each(stop);
+        let freed: Vec<u32> = before.iter().map(|(pid, _)| *pid).collect();
+        let (pid, stop_reused) = take_back(&binary, &freed);
+        let start_time = listed_start(&owner, pid);
+        let first = before.iter().find(|(old, _)| *old == pid).unwrap().1;
+        assert!(
+            start_time > first,
+            "pid {pid} came back with start time {start_time}, not after {first}"
+        );
+        stop_reused();
     }
 }
