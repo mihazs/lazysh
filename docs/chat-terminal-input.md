@@ -28,13 +28,13 @@ to configuration, restored, or automatically rebound.
 
 The closed reader IDs are `claude`, `codex`, `pi`, `omp`, `hermes`, `opencode`,
 `copilot`, `qoder-ide`, `kimi`, `jcode`, `droid`, `cursor`, `omo`, `devin-atif`,
-`amp-json`, `grok-acp` and `antigravity-jsonl`. This includes explicitly selected
+`amp-json`, `grok-acp`, `antigravity-jsonl`, `qwen-code`, `crush` and `openclaw`. This includes explicitly selected
 record/export formats; it does not make them verified live-process integrations.
-Gemini/Qwen's hook-only tier and unknown IDs retain the TUI fallback.
+Gemini's hook-only tier and unknown IDs retain the TUI fallback.
 
 Records are supported for every reader. Conversation is supported for Claude, Grok, OpenCode and the qualified recorded Codex formats; recorded images retain the existing Claude Records/conversation and
-Grok/Codex Records limits. Other option combinations fail closed. Hermes and
-OpenCode additionally require their exact database `transcriptSessionId`, bounded
+Grok/Codex Records limits. Other option combinations fail closed. Hermes,
+OpenCode, Crush and OpenClaw additionally require their exact database `transcriptSessionId`, bounded
 to 256 UTF-8 bytes without control characters. Other readers must omit that field;
 explicit null is rejected. The original Claude four-field IPC remains readable.
 The literal selector is never trimmed, guessed or replaced on retry. Editing the

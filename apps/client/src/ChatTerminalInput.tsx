@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import type {RejectedCodexInput} from './agentInputLift';
 import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './access';
-import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
+import {isDatabaseAgent,transcriptAgents,type DatabaseAgentId,type TranscriptAgentId} from './transcriptSources';
 import {opencodeStreamText,promptChunks} from './agentPromptChunks';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
@@ -10,8 +10,8 @@ import type {ScreenSource} from './AgentPickerDock';
 import {readScreenBox} from './agentInputLift';
 
 export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';inlineImages:boolean} & (
-  {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
-  | {agent:'hermes'|'opencode';transcriptSessionId:string}
+  {agent:Exclude<TranscriptAgentId,DatabaseAgentId>;transcriptSessionId?:never}
+  | {agent:DatabaseAgentId;transcriptSessionId:string}
 ) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}
   | {agent:'claude';path:string;view:'conversation';inlineImages:false;startup:true;transcriptSessionId?:never}
   /** A direct-exec pane whose agent has not reported: its own process id names the runtime, and only one staged first prompt is taken.
@@ -152,7 +152,7 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
       || Object.keys(value).length===5 && typeof source.panePid==='number' && Number.isInteger(source.panePid) && source.panePid>1 && source.panePid<=0xffffffff);
   // A pane with no transcript yet: the host takes only a guarded dialog pick or dismiss for it.
   if(source.view==='dialog')return Object.keys(value).length===4 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex');
-  const database=source.agent==='hermes'||source.agent==='opencode';
+  const database=isDatabaseAgent(source.agent);
   const keys=database?['agent','path','view','inlineImages','transcriptSessionId']:['agent','path','view','inlineImages'];
   if(Object.keys(value).length!==keys.length || keys.some(key=>!Object.hasOwn(value,key))
     || typeof source.path!=='string' || !source.path || !wellFormed(source.path) || utf8(source.path)>4096 || /[\x00-\x1f\x7f-\x9f]/.test(source.path)

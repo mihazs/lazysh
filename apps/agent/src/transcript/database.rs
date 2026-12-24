@@ -6,6 +6,7 @@ use super::{
 use rusqlite::{limits::Limit, Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
+    io::Read,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -83,7 +84,7 @@ pub fn read_database_page(
     {
         return Err(Error::InvalidArgument);
     }
-    let connection = open_database(path)?;
+    let connection = open_database_with_length(path, database_length(agent))?;
     if matches!(agent, TranscriptAgent::Opencode)
         && super::opencode_conversation::schema(&connection, session_id)
             .is_ok_and(|kind| kind == super::opencode_conversation::Schema::V1)
@@ -93,6 +94,8 @@ pub fn read_database_page(
     let sql=match agent {
         TranscriptAgent::Hermes=>"SELECT id,role,content,tool_call_id,tool_calls,tool_name,timestamp FROM messages WHERE session_id=?1 AND id>=?2 AND active=1 AND compacted=0 ORDER BY id LIMIT 201",
         TranscriptAgent::Opencode=>"SELECT seq,id,type,data,time_created FROM session_message WHERE session_id=?1 AND seq>=?2 ORDER BY seq LIMIT 201",
+        TranscriptAgent::Crush=>"SELECT rowid,id,role,parts,created_at,EXISTS(SELECT 1 FROM messages later WHERE later.session_id=?1 AND later.rowid>messages.rowid) FROM messages WHERE session_id=?1 AND rowid>=?2 ORDER BY rowid LIMIT 201",
+        TranscriptAgent::OpenClaw=>"SELECT seq,event_json,event_zstd,navigation_type,message_role,created_at FROM transcript_events WHERE session_id=?1 AND seq>=?2 ORDER BY seq LIMIT 201",
         _=>return Err(Error::InvalidArgument),
     };
     let mut statement = connection.prepare(sql)?;
@@ -114,6 +117,12 @@ pub fn read_database_page(
         let message = match agent {
             TranscriptAgent::Hermes => hermes_message(row)?,
             TranscriptAgent::Opencode => opencode_message(row)?,
+            TranscriptAgent::OpenClaw => openclaw_message(row)?,
+            TranscriptAgent::Crush => match crush_message(row)? {
+                CrushRow::Message(message) => message,
+                // The newest reply is still being written: keep the cursor on it, as on a half-written line.
+                CrushRow::Unfinished => break,
+            },
             _ => return Err(Error::InvalidArgument),
         };
         if let Some(message) = message {
@@ -268,6 +277,118 @@ fn opencode_message(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     Ok(Some(message))
 }
 
+enum CrushRow {
+    Message(Option<Value>),
+    Unfinished,
+}
+
+/// Crush rewrites a reply's row while it streams and appends a `finish` part when the reply ends.
+fn crush_message(row: &rusqlite::Row<'_>) -> Result<CrushRow> {
+    let role: String = row.get(2)?;
+    if !matches!(role.as_str(), "user" | "assistant" | "tool") {
+        return Ok(CrushRow::Message(None));
+    }
+    let parts: Value =
+        serde_json::from_str(&row.get::<_, String>(3)?).map_err(|_| Error::InvalidEvent)?;
+    let parts = parts.as_array().ok_or(Error::InvalidEvent)?;
+    if role == "assistant"
+        && !row.get::<_, bool>(5)?
+        && !parts.iter().any(|part| part["type"] == "finish")
+    {
+        return Ok(CrushRow::Unfinished);
+    }
+    let mut blocks = Vec::new();
+    for part in parts {
+        let data = &part["data"];
+        match part["type"].as_str() {
+            Some("text") => {
+                if let Some(text) = string(data, "text").filter(|text| !text.is_empty()) {
+                    blocks.push(block("text", text, None, None));
+                }
+            }
+            Some("reasoning") => {
+                if let Some(text) = string(data, "thinking").filter(|text| !text.is_empty()) {
+                    blocks.push(block("thinking", text, None, None));
+                }
+            }
+            Some("tool_call") => blocks.push(block(
+                "tool_use",
+                string(data, "input").unwrap_or_default(),
+                string(data, "id"),
+                string(data, "name"),
+            )),
+            Some("tool_result") => {
+                let mut result = block(
+                    "tool_result",
+                    string(data, "content").unwrap_or_default(),
+                    string(data, "tool_call_id"),
+                    string(data, "name"),
+                );
+                if let Some(failed) = data["is_error"].as_bool() {
+                    result["isError"] = json!(failed);
+                }
+                blocks.push(result);
+            }
+            Some("binary" | "image_url") => blocks.push(block(
+                "image",
+                "Attachments: view in the host agent terminal".into(),
+                None,
+                None,
+            )),
+            _ => {}
+        }
+    }
+    if blocks.is_empty() {
+        return Ok(CrushRow::Message(None));
+    }
+    Ok(CrushRow::Message(Some(
+        json!({"id":row.get::<_,String>(1)?,"role":role,"blocks":blocks,"timestamp":timestamp(row.get::<_,i64>(4)? as f64)?}),
+    )))
+}
+
+/// OpenClaw stores Pi-shaped events, the large ones zstd-compressed, and drops the body of archived ones.
+fn openclaw_message(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
+    let kind: Option<String> = row.get(3)?;
+    let plain: Option<String> = row.get(1)?;
+    if plain.is_none() && kind.as_deref().is_some_and(|kind| kind != "message") {
+        return Ok(None);
+    }
+    let bytes = match plain {
+        Some(text) => Some(text.into_bytes()),
+        None => match row.get::<_, Option<Vec<u8>>>(2)? {
+            Some(compressed) => unzstd(&compressed)?,
+            None => None,
+        },
+    };
+    let seq: i64 = row.get(0)?;
+    let Some(bytes) = bytes else {
+        let role = match row.get::<_, Option<String>>(4)?.as_deref() {
+            Some("user") => "user",
+            Some("toolResult") => "tool",
+            _ => "assistant",
+        };
+        let notice =
+            "Not shown: this record is too large or archived. Open it in OpenClaw on the host.";
+        return Ok(Some(
+            json!({"id":format!("openclaw-{seq}"),"role":role,"blocks":[block("text", notice.into(), None, None)],"timestamp":timestamp(row.get::<_,i64>(5)? as f64/1000.0)?}),
+        ));
+    };
+    let record: Value = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidEvent)?;
+    Ok(super::normalize(&record, TranscriptAgent::Pi, seq as u64))
+}
+
+/// `None` when the record is larger than a transcript line may be.
+fn unzstd(compressed: &[u8]) -> Result<Option<Vec<u8>>> {
+    let decoder =
+        ruzstd::decoding::StreamingDecoder::new(compressed).map_err(|_| Error::InvalidEvent)?;
+    let mut bytes = Vec::new();
+    decoder
+        .take(MAX_LINE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::InvalidEvent)?;
+    Ok((bytes.len() as u64 <= MAX_LINE).then_some(bytes))
+}
+
 pub(super) fn opencode_usage(message: &mut Value, data: &Value) {
     let mut usage = serde_json::Map::new();
     for (pointer, key) in [
@@ -298,54 +419,151 @@ pub(super) fn discover_database(
     root: Option<&Path>,
     limit: u8,
 ) -> Result<Discovery> {
-    let filename = match agent {
-        TranscriptAgent::Hermes => "state.db",
-        TranscriptAgent::Opencode => "opencode.db",
-        _ => return Err(Error::InvalidArgument),
-    };
-    let path = match root {
-        Some(root) => {
-            if root.is_dir() {
-                root.join(filename)
-            } else {
-                root.to_path_buf()
-            }
-        }
-        None => match agent {
-            TranscriptAgent::Hermes => {
-                let home = std::env::var_os("HERMES_HOME")
-                    .map(PathBuf::from)
-                    .or_else(|| {
-                        #[cfg(windows)]
-                        {
-                            dirs::data_local_dir().map(|home| home.join("hermes"))
-                        }
-                        #[cfg(not(windows))]
-                        {
-                            dirs::home_dir().map(|home| home.join(".hermes"))
-                        }
-                    })
-                    .ok_or(Error::InvalidArgument)?;
-                home.join(filename)
-            }
-            TranscriptAgent::Opencode => opencode_database().ok_or(Error::InvalidArgument)?,
-            _ => return Err(Error::InvalidArgument),
-        },
-    };
+    let paths = database_paths(agent, root)?;
     let mut discovery = Discovery {
         schema_version: 1,
         agent,
         sessions: Vec::new(),
         truncated: false,
     };
+    // One project's unreadable database must not hide the others; a single one still reports its error.
+    let several = paths.len() > 1;
+    for path in paths {
+        match database_sessions(agent, &path, limit) {
+            Ok(sessions) => {
+                discovery.truncated |= sessions.len() > usize::from(limit);
+                discovery.sessions.extend(sessions);
+            }
+            Err(_) if several => discovery.truncated = true,
+            Err(error) => return Err(error),
+        }
+    }
+    discovery
+        .sessions
+        .sort_by_key(|session| std::cmp::Reverse(session.modified));
+    discovery.truncated |= discovery.sessions.len() > usize::from(limit);
+    discovery.sessions.truncate(usize::from(limit));
+    Ok(discovery)
+}
+
+fn database_length(agent: TranscriptAgent) -> i32 {
+    // OpenClaw keeps compressed events of up to 4 MiB.
+    if matches!(agent, TranscriptAgent::OpenClaw) {
+        (MAX_LINE * 17) as i32
+    } else {
+        (MAX_LINE * 2) as i32
+    }
+}
+
+fn variable(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Crush keeps one database in each project; its global data directory lists the projects.
+fn crush_databases() -> Result<Vec<PathBuf>> {
+    let data = variable("CRUSH_GLOBAL_DATA")
+        .or_else(|| variable("XDG_DATA_HOME").map(|data| data.join("crush")))
+        .or_else(|| {
+            #[cfg(windows)]
+            {
+                dirs::data_local_dir().map(|data| data.join("crush"))
+            }
+            #[cfg(not(windows))]
+            {
+                dirs::home_dir().map(|home| home.join(".local/share/crush"))
+            }
+        })
+        .ok_or(Error::InvalidArgument)?;
+    let index = data.join("projects.json");
+    if !index.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let mut bytes = Vec::new();
+    open_transcript(&index)?
+        .take(MAX_LINE * 4)
+        .read_to_end(&mut bytes)?;
+    let index: Value = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidEvent)?;
+    Ok(index["projects"]
+        .as_array()
+        .ok_or(Error::InvalidEvent)?
+        .iter()
+        .filter_map(|project| {
+            // `join` keeps an absolute `data_dir` as it is.
+            let data = Path::new(project["path"].as_str()?).join(project["data_dir"].as_str()?);
+            Some(data.join("crush.db"))
+        })
+        .take(100)
+        .collect())
+}
+
+/// One database for each OpenClaw agent under its state directory.
+fn openclaw_databases() -> Result<Vec<PathBuf>> {
+    let agents = variable("OPENCLAW_STATE_DIR")
+        .or_else(|| dirs::home_dir().map(|home| home.join(".openclaw")))
+        .ok_or(Error::InvalidArgument)?
+        .join("agents");
+    if !agents.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(agents)?.take(100) {
+        paths.push(entry?.path().join("agent").join("openclaw-agent.sqlite"));
+    }
+    Ok(paths)
+}
+
+fn database_paths(agent: TranscriptAgent, root: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let filename = match agent {
+        TranscriptAgent::Hermes => "state.db",
+        TranscriptAgent::Opencode => "opencode.db",
+        TranscriptAgent::Crush => "crush.db",
+        TranscriptAgent::OpenClaw => "openclaw-agent.sqlite",
+        _ => return Err(Error::InvalidArgument),
+    };
+    Ok(match root {
+        Some(root) if root.is_dir() => vec![root.join(filename)],
+        Some(root) => vec![root.to_path_buf()],
+        None => match agent {
+            TranscriptAgent::Hermes => vec![variable("HERMES_HOME")
+                .or_else(|| {
+                    #[cfg(windows)]
+                    {
+                        dirs::data_local_dir().map(|home| home.join("hermes"))
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        dirs::home_dir().map(|home| home.join(".hermes"))
+                    }
+                })
+                .ok_or(Error::InvalidArgument)?
+                .join(filename)],
+            TranscriptAgent::Opencode => {
+                vec![opencode_database().ok_or(Error::InvalidArgument)?]
+            }
+            TranscriptAgent::Crush => crush_databases()?,
+            TranscriptAgent::OpenClaw => openclaw_databases()?,
+            _ => return Err(Error::InvalidArgument),
+        },
+    })
+}
+
+/// Up to one more than `limit`, so the caller can tell that the list was cut.
+fn database_sessions(
+    agent: TranscriptAgent,
+    path: &Path,
+    limit: u8,
+) -> Result<Vec<DiscoveredSession>> {
+    let mut sessions = Vec::new();
     if !path.try_exists()? {
-        return Ok(discovery);
+        return Ok(sessions);
     }
     let path_text = path
         .to_str()
         .filter(|text| text.len() <= 4096)
         .ok_or(Error::InvalidArgument)?;
-    let connection = open_database(&path)?;
+    let connection = open_database(path)?;
     let opencode_sql = if matches!(agent, TranscriptAgent::Opencode) {
         let v1 = super::opencode_conversation::table(&connection, "session")?;
         let v2 = super::opencode_conversation::table(&connection, "session_v2")?;
@@ -361,30 +579,30 @@ pub(super) fn discover_database(
     let sql=match agent {
         TranscriptAgent::Hermes=>"SELECT id,substr(COALESCE(title,id),1,512),COALESCE(last_activity_at,started_at) FROM sessions WHERE hidden=0 ORDER BY COALESCE(last_activity_at,started_at) DESC LIMIT ?1",
         TranscriptAgent::Opencode=>opencode_sql,
+        // A sub-agent's or a title request's session has a parent.
+        TranscriptAgent::Crush=>"SELECT id,substr(COALESCE(title,id),1,512),updated_at*1.0 FROM sessions WHERE COALESCE(parent_session_id,'')='' ORDER BY updated_at DESC LIMIT ?1",
+        TranscriptAgent::OpenClaw=>"SELECT w.session_id,substr(COALESCE(n.label,n.display_name,w.session_key),1,512),COALESCE(w.transcript_updated_at,w.updated_at)/1000.0 FROM session_windows w LEFT JOIN session_nodes n ON n.session_key=w.session_key ORDER BY COALESCE(w.transcript_updated_at,w.updated_at) DESC LIMIT ?1",
         _=>return Err(Error::InvalidArgument),
     };
     let mut statement = connection.prepare(sql)?;
     let mut rows = statement.query([u16::from(limit) + 1])?;
-    let metadata = std::fs::metadata(&path)?;
+    let metadata = std::fs::metadata(path)?;
     while let Some(row) = rows.next()? {
-        if discovery.sessions.len() == usize::from(limit) {
-            discovery.truncated = true;
-            break;
-        }
         let id: String = row.get(0)?;
         if id.is_empty() || id.len() > 256 {
             return Err(Error::InvalidEvent);
         }
-        discovery.sessions.push(DiscoveredSession {
+        let updated: f64 = row.get(2)?;
+        sessions.push(DiscoveredSession {
             path: path_text.into(),
             name: row.get(1)?,
-            modified_at: timestamp(row.get(2)?)?,
+            modified_at: timestamp(updated)?,
             bytes: metadata.len(),
-            modified: SystemTime::UNIX_EPOCH,
+            modified: SystemTime::UNIX_EPOCH + Duration::from_millis((updated * 1000.0) as u64),
             session_id: Some(id),
         });
     }
-    Ok(discovery)
+    Ok(sessions)
 }
 
 #[cfg(test)]

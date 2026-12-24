@@ -1,4 +1,4 @@
-import type {TranscriptAgentId} from '../transcriptSources';
+import {isDatabaseAgent,type TranscriptAgentId} from '../transcriptSources';
 /** Synthetic retained terminal replies; no tmux, provider or remote process runs. */
 export const tmuxChatSource={agent:'claude',path:'/records/世界.jsonl',view:'records',inlineImages:false} as const;
 export const tmuxChatTarget={generation:'12345678-1234-4234-8234-123456789abc',sessionId:'$1',windowId:'@2',paneId:'%3'};
@@ -15,7 +15,7 @@ export function tmuxChatReply(_command:string,args:unknown) {
 
 export function tmuxChatReaderSource(agent:TranscriptAgentId,selector='database-session') {
   // Gemini CLI has only a conversation view.
-  return agent==='hermes'||agent==='opencode'?{...tmuxChatSource,agent,transcriptSessionId:selector}:{...tmuxChatSource,agent,...(agent==='gemini'?{view:'conversation' as const}:{})};
+  return isDatabaseAgent(agent)?{...tmuxChatSource,agent,transcriptSessionId:selector}:{...tmuxChatSource,agent,...(agent==='gemini'?{view:'conversation' as const}:{})};
 }
 export function tmuxChatReaderPage(agent:TranscriptAgentId) {
   return {schemaVersion:1,agent,messages:[],nextOffset:0,hasMore:false,
