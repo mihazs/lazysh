@@ -140,6 +140,7 @@
     "allow-zellij-tabs",
     "allow-zellij-panes",
     "allow-zellij-jump-tabs",
+    "allow-zellij-display-pane",
     "allow-multiplexer-history",
     "allow-generate-identity",
     "allow-inspect-identity",
