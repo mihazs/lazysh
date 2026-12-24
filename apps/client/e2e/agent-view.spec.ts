@@ -2485,6 +2485,30 @@ test('OpenCode: Update available offers Skip and Update, never shows Update as c
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input))
     .toEqual([{kind:'pick',rows:-1,enter:false,across:true,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
+test('OpenCode: a question whose highlight is a text colour is answered with Down, the highlight read back, then Enter',async({page})=>{
+  const agent=await showOpenCode(page);
+  await expect(agent.getByText('ok',{exact:true})).toBeVisible();
+  await page.evaluate(()=>{
+    const ink=(rgb:string,text:string)=>`\x1b[38;2;${rgb}m${text}\x1b[38;2;255;255;255m`,dim=(text:string)=>ink('128;128;128',text),accent=(text:string)=>ink('118;153;254',text);
+    const draw=(rows:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H\x1b[38;2;255;255;255m${rows.join('\r\n')}`)]});
+    const screen=(at:number)=>['┃','┃  '+dim('Questions'),'┃','┃  Which database should be used?','┃',
+      ...['SQLite','Postgres','Type your own answer'].map((name,index)=>`┃  ${(index===at?accent:dim)(`${index+1}.`)} ${index===at?accent(name):name}${index<2?`\r\n┃     ${dim('A database')}`:''}`),
+      '┃',`┃  ↑↓ ${dim('select')}  enter ${dim('submit')}  esc ${dim('dismiss')}`,'┃'];
+    let at=0;
+    window.agentView.onKeys=input=>{if(input.kind!=='pick')return;if(input.enter)draw(['  Build · Big Pickle OpenCode']);else{at+=input.rows as number;draw(screen(at));}};
+    draw(screen(at));
+  });
+  const dialog=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(dialog).toContainText('Which database should be used?',{timeout:8000});
+  const postgres=dialog.getByRole('button',{name:/^Postgres/});
+  await expect(postgres).toBeEnabled();
+  await dockFits(page,dialog);
+  const before=(await fixture(page)).inputs.filter(action=>action.kind==='input').length;
+  await postgres.click();
+  await expect(dialog).toHaveCount(0,{timeout:8000});
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input))
+    .toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+});
 /** A native read-only view has no handoff or composer and sends nothing; the explicit view switch still works. */
 async function expectNativeReadOnly(page:Page,agent:Locator) {
   await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);

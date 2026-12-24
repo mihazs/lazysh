@@ -151,7 +151,7 @@ export type RuntimeTransport = {
 };
 
 /** Cells of one row that share a background colour and weight (`TerminalAdapter.readStyledRows`). */
-export type StyledRun = Readonly<{text: string; background: string; bold: boolean; /** Reverse video, present only when set: a tab Claude Code highlights by swapping its colours. */ inverse?: true}>;
+export type StyledRun = Readonly<{text: string; background: string; bold: boolean; /** Reverse video, present only when set: a tab Claude Code highlights by swapping its colours. */ inverse?: true; /** Text colour, present only when asked for (`ink`): OpenCode's question list marks its highlighted row by it alone. */ color?: string}>;
 
 export interface TerminalAdapter {
   readonly backend: TerminalBackendId;
@@ -219,7 +219,7 @@ export interface TerminalAdapter {
   /** Present on a backend that reads which cells are faint (xterm.js and the native core; not Herdr, Zellij or the other multiplexer screens, which hand over text only): per absolute row, whether it has text in the column span and every cell of that text is faint (SGR 2), as an agent's placeholder suggestion is drawn. No other style leaves the backend. */
   readFaintRows?(first: number, count: number, columns?: {start: number; end: number}): boolean[];
   /** Present on a backend that reads cell styles (xterm.js): per absolute row, its text as runs of cells that share one background colour and weight, to tell the row an agent highlights by colour alone (OpenCode's modals). `background` is `''` for the default colour, else a key that names one colour and nothing else (equal keys are the same colour); no other style leaves the backend. */
-  readStyledRows?(first: number, count: number): StyledRun[][];
+  readStyledRows?(first: number, count: number, ink?: boolean): StyledRun[][];
   /** A screen-reader mirror of the rows is mounted (terminalScreenReader.ts): `capabilities.accessibility` is true until the result is disposed. Only a backend a screen reader cannot reach by itself has this. */
   screenReaderMirrored?(): Disposable;
   /** Wraps around the buffer; `from` is the previous hit's row. */

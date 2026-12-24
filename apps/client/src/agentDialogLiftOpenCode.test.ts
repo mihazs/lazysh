@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {keysFor, readDialog} from './agentDialogModel';
 import {fixtures, isStyled} from './test/agentDialogFixtures';
@@ -8,7 +9,7 @@ import {screenOf, styledScreen} from './test/openCodeScreens';
 const read = async (name: string, styles = true) => {const {rows, styled} = screenOf(await styledScreen(name), styles); return readDialog('OpenCode', rows, styled);};
 const styledEntries = fixtures.filter(isStyled);
 
-describe('OpenCode 2.3.2 modals read from cell attributes', () => {
+describe('OpenCode modals and question prompt read from cell attributes', () => {
   it.each(styledEntries)('reads $file as the model the registry expects', async entry => {
     const found = await read(entry.file);
     expect(found?.kind).toBe(entry.kind === 'none' ? undefined : entry.kind);
@@ -51,5 +52,21 @@ describe('OpenCode 2.3.2 modals read from cell attributes', () => {
     expect(connect.options.map(option => option.label)).not.toContain('Popular');
     expect(connect.options.map(option => option.label)).not.toContain('Services');
     expect(connect.options.map(option => option.label)).toContain('302.AI');
+  });
+
+  it('reads a question with its rows, the text field row left in the terminal, and the answers of several before they are sent', async () => {
+    const found = (await read('opencode-2.6.7-question.ansi'))!;
+    expect(found).toMatchObject({title: 'Questions', body: ['Which database should the importer use?'], cancel: true});
+    expect(found.options.map(option => [option.label, option.detail])).toEqual([['SQLite', 'One file on disk, no server to run'], ['Postgres', 'A server with concurrent writers'], ['Keep JSON files', 'No change']]);
+    expect((await read('opencode-2.6.7-question-narrow-moved.ansi'))!.options[1]).toMatchObject({label: 'Postgres', detail: 'A server with concurrent writers'});
+    expect((await read('opencode-2.6.7-question-tabs-answered-moved.ansi'))!.options.map(option => option.label)).toEqual(['Keep', 'Delete']);
+    expect(await read('opencode-2.6.7-question-tabs-review.ansi')).toMatchObject({body: ['Database: SQLite', 'Old files: Delete'], options: [{label: 'Submit'}]});
+  });
+
+  // The host compares the card's rows with `capture-pane -p` before each key: the same moment, read without styles.
+  it('reads rows of the question that the plain capture of the pane holds', async () => {
+    const found = (await read('opencode-2.6.7-question.ansi'))!;
+    const plain = readFileSync('src/test/agentDialogs/opencode-2.6.7-question.txt', 'utf8').split('\n').map(row => row.trimEnd()).join('\n');
+    expect(plain.split(found.rows.join('\n'))).toHaveLength(2);
   });
 });
