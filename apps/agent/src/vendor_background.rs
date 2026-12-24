@@ -11,6 +11,8 @@
 use crate::{
     agent_models::{codex::rollout, config_dir},
     background::Background,
+    correlate::SessionProcess,
+    live_agents,
     rejected_dialog::read_tail,
     transcript::{
         codex_running_agents, gemini_running_agents, grok_running_tasks, grok_updates,
@@ -26,59 +28,54 @@ const TAIL: u64 = 1024 * 1024;
 const BOUND: Duration = Duration::hours(24);
 
 pub fn annotate(snapshot: &mut Snapshot, now: DateTime<Utc>) {
-    let since = now - BOUND;
-    if let Some(root) = config_dir("CODEX_HOME", ".codex") {
-        overlay(snapshot, "Codex", |session| {
-            let bytes = read_tail(&rollout(&root, session)?, TAIL)?;
-            Some(Background {
-                agents: count(codex_running_agents(&bytes, since)),
-                ..Background::default()
-            })
-        });
-    }
-    if let Some(root) = config_dir("GROK_HOME", ".grok") {
-        overlay(snapshot, "Grok Build", |session| {
-            let bytes = read_tail(&grok_updates(&root, session)?, TAIL)?;
-            let (agents, shells) = grok_running_tasks(&bytes, since);
-            Some(Background {
-                agents: count(agents),
-                shells: count(shells),
-                ..Background::default()
-            })
-        });
-    }
-    overlay(snapshot, "OpenCode", |session| {
-        Some(Background {
-            agents: count(opencode_running_tasks(session, since)?),
-            ..Background::default()
-        })
-    });
-    overlay(snapshot, "Gemini CLI", |session| {
-        Some(Background {
-            agents: count(gemini_running_agents(session, since)?),
-            ..Background::default()
-        })
-    });
-}
-
-fn count(open: usize) -> u32 {
-    u32::try_from(open).unwrap_or(u32::MAX)
-}
-
-/// Overlays `working` on the live `done` rows of `agent` whose record `open` reports work still open for.
-fn overlay(snapshot: &mut Snapshot, agent: &str, open: impl Fn(&str) -> Option<Background>) {
     for row in &mut snapshot.sessions {
         let event = &mut row.event;
-        if event.agent != agent
-            || event.state != SessionState::Done
-            || row.live_process != Some(true)
-        {
+        if event.state != SessionState::Done || row.live_process != Some(true) {
             continue;
         }
-        if let Some(background) = open(&event.session_id).filter(Background::is_open) {
+        if let Some(background) = open(&event.agent, &event.session_id, now) {
             event.state = SessionState::Working;
             event.summary = "Working in the background".into();
             row.background = Some(background);
         }
     }
+}
+
+/// Whether the `done` push of a session of one of these agents is not true yet: the process its hook observed still
+/// lives and its record still shows work open, the same evidence `annotate` reads.
+pub(crate) fn holds_done(claim: &SessionProcess, now: DateTime<Utc>) -> bool {
+    live_agents::confirms(&claim.agent, &claim.process)
+        && open(&claim.agent, &claim.session_id, now).is_some()
+}
+
+/// The work `agent`'s own record shows open for `session`, if any. `None` for every other agent.
+fn open(agent: &str, session: &str, now: DateTime<Utc>) -> Option<Background> {
+    let since = now - BOUND;
+    let tail = |path: std::path::PathBuf| read_tail(&path, TAIL);
+    let agents = |open| Background {
+        agents: count(open),
+        ..Background::default()
+    };
+    match agent {
+        "Codex" => {
+            let bytes = tail(rollout(&config_dir("CODEX_HOME", ".codex")?, session)?)?;
+            Some(agents(codex_running_agents(&bytes, since)))
+        }
+        "Grok Build" => {
+            let bytes = tail(grok_updates(&config_dir("GROK_HOME", ".grok")?, session)?)?;
+            let (running, shells) = grok_running_tasks(&bytes, since);
+            Some(Background {
+                shells: count(shells),
+                ..agents(running)
+            })
+        }
+        "OpenCode" => opencode_running_tasks(session, since).map(agents),
+        "Gemini CLI" => gemini_running_agents(session, since).map(agents),
+        _ => None,
+    }
+    .filter(Background::is_open)
+}
+
+fn count(open: usize) -> u32 {
+    u32::try_from(open).unwrap_or(u32::MAX)
 }
