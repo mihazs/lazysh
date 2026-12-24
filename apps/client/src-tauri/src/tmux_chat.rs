@@ -83,6 +83,11 @@ enum Agent {
     GrokAcp,
     #[serde(rename = "antigravity-jsonl")]
     AntigravityJsonl,
+    #[serde(rename = "qwen-code")]
+    QwenCode,
+    Crush,
+    #[serde(rename = "openclaw")]
+    OpenClaw,
 }
 // A missing selector preserves the legacy four fields; a present null is not absence.
 fn present_selector<'de, D: serde::Deserializer<'de>>(
@@ -198,7 +203,10 @@ impl Source {
         {
             return Err(invalid());
         }
-        let database = matches!(&self.agent, Agent::Hermes | Agent::Opencode);
+        let database = matches!(
+            &self.agent,
+            Agent::Hermes | Agent::Opencode | Agent::Crush | Agent::OpenClaw
+        );
         if database != self.transcript_session_id.is_some()
             || self.transcript_session_id.as_deref().is_some_and(|id| {
                 id.is_empty() || id.len() > 256 || id.chars().any(char::is_control)
@@ -3875,6 +3883,9 @@ pub(crate) const READER_FIXTURE_IDS: &[&str] = &[
     "amp-json",
     "grok-acp",
     "antigravity-jsonl",
+    "qwen-code",
+    "crush",
+    "openclaw",
 ];
 
 #[cfg(test)]
@@ -5769,7 +5780,7 @@ mod tests {
     fn every_native_reader_has_a_closed_records_context() {
         for &agent in READER_FIXTURE_IDS {
             let mut value = serde_json::json!({"agent":agent,"path":"/owned/界 ","view":"records","inlineImages":false});
-            if matches!(agent, "hermes" | "opencode") {
+            if matches!(agent, "hermes" | "opencode" | "crush" | "openclaw") {
                 value["transcriptSessionId"] = "literal-session".into();
             }
             let source: Source =
@@ -5784,7 +5795,7 @@ mod tests {
             for view in ["records", "conversation"] {
                 for images in [false, true] {
                     let mut value = serde_json::json!({"agent":agent,"path":"/owned/界 ","view":view,"inlineImages":images});
-                    if matches!(agent, "hermes" | "opencode") {
+                    if matches!(agent, "hermes" | "opencode" | "crush" | "openclaw") {
                         value["transcriptSessionId"] = "literal-session".into();
                     }
                     let source: Source = serde_json::from_value(value.clone()).unwrap();
@@ -5806,7 +5817,7 @@ mod tests {
                 }
             }
             let mut context = serde_json::json!({"agent":agent,"path":"/owned","view":"records","inlineImages":false});
-            let database = matches!(agent, "hermes" | "opencode");
+            let database = matches!(agent, "hermes" | "opencode" | "crush" | "openclaw");
             assert_eq!(
                 serde_json::from_value::<Source>(context.clone())
                     .unwrap()

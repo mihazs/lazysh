@@ -3174,12 +3174,12 @@ async fn chat_input_probe() {
     for &agent in crate::tmux_jump::chat::READER_FIXTURE_IDS {
         let mut context =
             json!({"agent":agent,"path":"/owned/shared.db","view":"records","inlineImages":false});
-        if matches!(agent, "hermes" | "opencode") {
+        if matches!(agent, "hermes" | "opencode" | "crush" | "openclaw") {
             context["transcriptSessionId"] = "literal-session-A".into();
         }
         let mut current = chat_fixture_bind(&app, &lease, &child, &context).await;
         assert_eq!(current["destination"]["paneId"], "%0");
-        if matches!(agent, "hermes" | "opencode") {
+        if matches!(agent, "hermes" | "opencode" | "crush" | "openclaw") {
             let mut different = context.clone();
             different["transcriptSessionId"] = "literal-session-B".into();
             chat_fixture_rejected(&app, &lease, &child, json!({"kind":"input","receipt":current["receipt"],"source":different,"operation":1,"input":{"kind":"send","text":"forbidden-selector"}}), &outputs[0], &expected).await;

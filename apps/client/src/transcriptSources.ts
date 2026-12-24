@@ -22,8 +22,15 @@ export const transcriptAgents = {
   gemini: "Gemini CLI",
   "grok-acp": "Grok ACP records",
   "antigravity-jsonl": "Antigravity step records (explicit file)",
+  "qwen-code": "Qwen Code",
+  crush: "Crush",
+  openclaw: "OpenClaw",
 } as const;
 export type TranscriptAgentId=keyof typeof transcriptAgents;
+/** Sessions share one database, so a source is the file plus the session id. */
+export const databaseAgents=['hermes','opencode','crush','openclaw'] as const;
+export type DatabaseAgentId=(typeof databaseAgents)[number];
+export const isDatabaseAgent=(agent:string):agent is DatabaseAgentId=>(databaseAgents as readonly string[]).includes(agent);
 export type DiscoveredTranscript = { path: string; name: string; sessionId?: string };
 export function isDiscoveredTranscript(value: unknown, sessionIdLimit: number): value is DiscoveredTranscript {
   if (!value) return false;

@@ -3631,6 +3631,9 @@ fn validate_transcript_source(agent: &str, path: &str, offset: u64) -> Result<()
             | "amp-json"
             | "grok-acp"
             | "antigravity-jsonl"
+            | "qwen-code"
+            | "crush"
+            | "openclaw"
     ) || offset > 9_007_199_254_740_991
     {
         return Err(SshError::new(
@@ -4261,6 +4264,9 @@ pub async fn agent_transcripts(
                     | "devin-atif"
                     | "amp-json"
                     | "grok-acp"
+                    | "qwen-code"
+                    | "crush"
+                    | "openclaw"
             ) {
                 return Err(SshError::new(
                     "invalid_input",

@@ -4,7 +4,7 @@ For installation and reporting steps, use [configure the companion](how-to/confi
 
 In the app, open **Preferences → Agents** to configure the active host's companion, hooks and keep-awake setting. On a phone, return to the terminal to open Preferences from workspace tools.
 
-The terminal works without this optional host component. The companion observes lifecycle events and can read explicitly selected Claude Code, Codex, Pi, OMP, Hermes, OpenCode, Copilot CLI, Qoder IDE, Kimi CLI, Kimi Code, or jcode transcripts. Lifecycle observation does not answer approvals or launch agents. [Opt-in Claude waiting-hook approvals](approvals.md) and explicitly configured [relay publishing](notification-relay.md) are separate actions; ordinary snapshot reads use your SSH connection.
+The terminal works without this optional host component. The companion observes lifecycle events and can read explicitly selected Claude Code, Codex, Pi, OMP, Hermes, OpenCode, Copilot CLI, Qoder IDE, Kimi CLI, Kimi Code, jcode, Qwen Code, Crush, or OpenClaw transcripts. Lifecycle observation does not answer approvals or launch agents. [Opt-in Claude waiting-hook approvals](approvals.md) and explicitly configured [relay publishing](notification-relay.md) are separate actions; ordinary snapshot reads use your SSH connection.
 
 ## Install the companion
 
@@ -683,6 +683,29 @@ The reader accepts regular files only, refuses leaf symlinks, and checks current
 Format evidence: [Anthropic's session browser cookbook](https://platform.claude.com/cookbook/claude-agent-sdk-05-building-a-session-browser) and [official SDK transcript reconstruction](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py); [Codex rollout envelope](https://github.com/openai/codex/blob/main/codex-rs/history/src/lib.rs) and [response item models](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs); [Pi session entry source](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/src/core/session-manager.ts) and [message types](https://github.com/badlogic/pi-mono/blob/main/packages/ai/src/types.ts); [OMP entry types](https://github.com/can1357/oh-my-pi/blob/main/packages/coding-agent/src/session/session-entries.ts) and [session discovery documentation](https://github.com/can1357/oh-my-pi/blob/main/docs/session-switching-and-recent-listing.md), inspected 2026-10-24. These formats are version-sensitive; fixtures verify the supported shapes, not every installed agent version.
 
 Database format evidence: [Hermes session storage](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/developer-guide/session-storage.md), [schema](https://github.com/NousResearch/hermes-agent/blob/main/hermes_state_common.py), and [content encoding](https://github.com/NousResearch/hermes-agent/blob/main/hermes_state_messages.py); [OpenCode v2 schema](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/sql.ts), [message models](https://github.com/anomalyco/opencode/blob/dev/packages/schema/src/session-message.ts), and [global path roots](https://github.com/anomalyco/opencode/blob/dev/packages/util/src/global-roots.ts), inspected 2026-10-24. Validation uses synthetic native fixtures in temporary directories; no developer's actual session database was read.
+
+### Qwen Code, Crush and OpenClaw
+
+```sh
+lazysh-agent discover --agent qwen-code
+lazysh-agent transcript --agent qwen-code --path /home/user/.qwen/projects/<project>/chats/<session>.jsonl
+lazysh-agent discover --agent crush
+lazysh-agent transcript --agent crush --path /project/.crush/crush.db --session-id <session>
+lazysh-agent discover --agent openclaw
+lazysh-agent transcript --agent openclaw --path /home/user/.openclaw/agents/main/agent/openclaw-agent.sqlite --session-id <session>
+```
+
+| Agent | Checked release | Where discovery looks | What is read |
+| --- | --- | --- | --- |
+| Qwen Code | 0.31.0 | `projects/*/chats/*.jsonl` under `QWEN_RUNTIME_DIR`, else `QWEN_HOME`, else `~/.qwen` | Prompts, replies, reasoning, tool calls and results, token counts. System records, sidechains and injected user turns are omitted. It is the append stream, including rewound turns. |
+| Crush | 1.1.0 | `projects.json` in `CRUSH_GLOBAL_DATA`, else `$XDG_DATA_HOME/crush`, else `~/.local/share/crush` (local app data on Windows), then each project's `crush.db` | Sessions without a parent: prompts, replies, reasoning, tool calls and results. A reply still being written is returned once it finishes. Crush records no per-message token counts. |
+| OpenClaw | 2026.12.19 | `agents/*/agent/openclaw-agent.sqlite` under `OPENCLAW_STATE_DIR`, else `~/.openclaw` | Prompts, replies, reasoning, tool calls and results, token counts, including compressed events. An event over 256 KiB or moved to cold archive shows as **Not shown**. |
+
+The database readers use the same read-only connection and row cursor as Hermes and OpenCode above; reopen
+from offset zero to see rows rewritten in place. All three are recorded history opened from Chat. None has a
+conversation view or a live session binding on the Agents page, and Zed, whose agent runs inside the editor, has no
+reader. Fixtures and how they were recorded:
+[owned sessions](../apps/agent/tests/fixtures/owned-sessions/README.md).
 
 ### Copilot CLI, Qoder IDE and Kimi CLI
 

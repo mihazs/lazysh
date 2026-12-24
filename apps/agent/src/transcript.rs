@@ -165,6 +165,23 @@ pub enum TranscriptAgent {
     #[value(name = "antigravity-jsonl")]
     #[serde(rename = "antigravity-jsonl")]
     AntigravityJsonl,
+    #[value(name = "qwen-code")]
+    #[serde(rename = "qwen-code")]
+    QwenCode,
+    Crush,
+    #[value(name = "openclaw")]
+    #[serde(rename = "openclaw")]
+    OpenClaw,
+}
+
+impl TranscriptAgent {
+    /// Sessions share one SQLite database, so a read names the file and the session id.
+    pub fn is_database(self) -> bool {
+        matches!(
+            self,
+            Self::Hermes | Self::Opencode | Self::Crush | Self::OpenClaw
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -319,10 +336,8 @@ fn read_page_options(
         return jcode::read_page(path, offset, limit);
     }
     if !(1..=100).contains(&limit)
-        || matches!(
-            agent,
-            TranscriptAgent::Hermes | TranscriptAgent::Opencode | TranscriptAgent::Gemini
-        )
+        || agent.is_database()
+        || matches!(agent, TranscriptAgent::Gemini)
     {
         return Err(Error::InvalidArgument);
     }
@@ -706,7 +721,14 @@ fn normalize_options(
                 usage,
             )
         }
-        TranscriptAgent::Hermes | TranscriptAgent::Opencode => return None,
+        TranscriptAgent::Hermes
+        | TranscriptAgent::Opencode
+        | TranscriptAgent::Crush
+        | TranscriptAgent::OpenClaw => return None,
+        TranscriptAgent::QwenCode => {
+            let (role, blocks, usage) = event_adapters::qwen_code(record)?;
+            (role, blocks, string(record, "uuid"), usage)
+        }
         TranscriptAgent::Claude | TranscriptAgent::QoderIde => {
             if record["isSidechain"] == true
                 || record["isMeta"] == true

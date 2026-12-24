@@ -202,3 +202,78 @@ pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
     }
     Some(json!({"id":format!("record-{offset}"),"role":role,"blocks":blocks}))
 }
+
+/// Qwen Code's chat file: one record per turn with Gemini-shaped `parts`. System records, sidechains and
+/// the user turns Qwen injects itself (reminders, notifications) are not conversation.
+pub(super) fn qwen_code(
+    record: &Value,
+) -> Option<(&'static str, Vec<Value>, serde_json::Map<String, Value>)> {
+    if record["isSidechain"] == true {
+        return None;
+    }
+    let role = match record["type"].as_str()? {
+        "user"
+            if matches!(
+                record["provenance"].as_str(),
+                Some("system" | "goal_runtime")
+            ) =>
+        {
+            return None
+        }
+        "user" => "user",
+        "assistant" => "assistant",
+        "tool_result" => "tool",
+        _ => return None,
+    };
+    let mut blocks = Vec::new();
+    for part in record["message"]["parts"].as_array()? {
+        if let Some(call) = part.get("functionCall") {
+            blocks.push(block(
+                "tool_use",
+                call["args"].to_string(),
+                string(call, "id"),
+                string(call, "name"),
+            ));
+        } else if let Some(reply) = part.get("functionResponse") {
+            let response = &reply["response"];
+            let failed = response.get("error").is_some();
+            let text = string(response, if failed { "error" } else { "output" })
+                .unwrap_or_else(|| response.to_string());
+            let mut result = block(
+                "tool_result",
+                text,
+                string(reply, "id"),
+                string(reply, "name"),
+            );
+            if failed {
+                result["isError"] = json!(true);
+            }
+            blocks.push(result);
+        } else if let Some(text) = string(part, "text") {
+            let kind = if part["thought"] == true {
+                "thinking"
+            } else {
+                "text"
+            };
+            blocks.push(block(kind, text, None, None));
+        } else if part.get("inlineData").is_some() || part.get("fileData").is_some() {
+            blocks.push(block(
+                "image",
+                "Attachments: view in the host agent terminal".into(),
+                None,
+                None,
+            ));
+        }
+    }
+    let mut usage = serde_json::Map::new();
+    for (source, target) in [
+        ("promptTokenCount", "inputTokens"),
+        ("candidatesTokenCount", "outputTokens"),
+        ("cachedContentTokenCount", "cacheReadTokens"),
+    ] {
+        if let Some(count) = record["usageMetadata"][source].as_u64() {
+            usage.insert(target.into(), json!(count));
+        }
+    }
+    Some((role, blocks, usage))
+}

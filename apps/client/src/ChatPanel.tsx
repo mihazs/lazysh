@@ -13,7 +13,7 @@ import {parseSnapshot,type ReportedHistorySource} from './AgentPanel';
 import {conversationSource,isRecordsAgent,startupConversationSource,type ConversationAgent,type RecordsAgent} from './agentConversationSource';
 import {dateFormatter, formatNumber, t, useUi} from './i18n/core';
 import {formatCountdown,formatRelativeTime,useNow} from './relativeTime';
-import { transcriptAgents as agents, isDiscoveredTranscript } from "./transcriptSources";
+import { transcriptAgents as agents, isDatabaseAgent, isDiscoveredTranscript } from "./transcriptSources";
 import { bindProtectedInvoke, captureAccess, useAccessSnapshot } from './access';
 import {createPortal} from 'react-dom';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -355,7 +355,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const terminalSource=useMemo<TerminalSource|undefined>(()=>{
     if(!opened || bound?.herdr || (bound && (opened.path!==bound.path || opened.agent!==bound.agent)))return;
     const source={agent:opened.agent,path:opened.path,view:opened.view??'records',inlineImages:!!opened.inlineImages,
-      ...(['hermes','opencode'].includes(opened.agent)?{transcriptSessionId:opened.transcriptSessionId}:{})};
+      ...(isDatabaseAgent(opened.agent)?{transcriptSessionId:opened.transcriptSessionId}:{})};
     return validTerminalSource(source)?Object.freeze(source):undefined;
   },[opened,bound]);
   const terminalInputKey=JSON.stringify([previewSource,transcriptSessionId]);
@@ -476,7 +476,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const followable = conversation || recorded || recordsBound;
   const reportedMatches=!!initialReported && initialReported.sessionId===sessionId && agent==='claude' && path===initialReported.path;
   const selectedPath=reportedMatches || path===bound?.path?path:path.trim();
-  const sourceMatches = !!opened && agent===opened.agent && view===(opened.view??'records') && selectedPath===opened.path && (!['hermes','opencode'].includes(agent) || transcriptSessionId===opened.transcriptSessionId) && (canIncludeImages&&inlineImages)===!!opened.inlineImages;
+  const sourceMatches = !!opened && agent===opened.agent && view===(opened.view??'records') && selectedPath===opened.path && (!isDatabaseAgent(agent) || transcriptSessionId===opened.transcriptSessionId) && (canIncludeImages&&inlineImages)===!!opened.inlineImages;
   const canFollow = followable && sourceMatches;
   const pageScope=bound?.agent==='codex'?JSON.stringify([cacheKey,bound.report?.sessionId,bound.report?.paneId,bound.report?.paneServer]):undefined;
   useLayoutEffect(()=>{if(pageRead.current)invalidateRead();if(pageRetry)setPageRetry(undefined);},[pageScope]);
@@ -717,7 +717,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           path: selectedPath,
           ...(prepare ? {checkpointed:true} : {}),
           ...(inlineImages && canIncludeImages ? {inlineImages:true} : {}),
-          ...(["hermes", "opencode"].includes(agent)
+          ...(isDatabaseAgent(agent)
             ? { transcriptSessionId }
             : {}),
           ...(view === "conversation" && ["claude", "grok-acp", "opencode", "codex", "gemini"].includes(agent) ? { view } : {}),
@@ -1156,7 +1156,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
             placeholder={t("chatPathHint")}
           />
         </label>
-        {["hermes", "opencode"].includes(agent) && (
+        {isDatabaseAgent(agent) && (
           <label>
             {t("chatSessionId")}
             <input
