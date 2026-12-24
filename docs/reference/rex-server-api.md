@@ -1,6 +1,32 @@
 # Rex server API discovery
 
-Tracks [issue #452](https://github.com/mihazs/lazysh/issues/452). This page records what the pinned Rex 1.0.1 server itself reports about its API. It is discovery evidence only: lazysh has no Rex transport, and nothing here certifies Rex compatibility or any real-device workflow.
+Tracks [issue #452](https://github.com/mihazs/lazysh/issues/452). This page records what the pinned Rex 1.0.1 server itself reports about its API, and what the experimental `lazysh-agent rex` commands do with it. The app has no Rex session list yet, and nothing here certifies any real-device workflow.
+
+## Experimental terminal attach
+
+Rex 1.0.1 ships no terminal client for Linux (`rex block stream` answers "not implemented"), so the host companion provides one. Run it in any terminal on the host, such as a lazysh SSH session; an app-managed companion is run by its full path (see [Configure the companion](../how-to/configure-companion.md)).
+
+```sh
+lazysh-agent rex list                      # sessions and terminal blocks, as JSON
+lazysh-agent rex attach block:<uuid>       # the full id from the list; Ctrl+\ detaches
+```
+
+`--socket PATH` names the server's Unix socket when it is not at `$REX_RUNTIME_DIR/server.sock`, `$XDG_RUNTIME_DIR/rex/server.sock` or `~/.local/state/rex/run/server.sock`.
+
+- Attaching takes the block's size; detaching, or closing the terminal, gives it back to the previous owner. The program keeps running, and attaching again repaints it.
+- The paint on attach is the screen and at most 256 KiB of the newest scrollback. Output printed in the instant between that paint and the start of the live stream can be missing until the program redraws.
+- Questions a program asks the terminal (device attributes, cursor position, colors, clipboard reads) are answered by the Rex server only; they are not passed to your terminal.
+- A dropped server connection ends the command; run `attach` again. It never starts or stops a server and never creates, closes or rearranges sessions, windows or blocks.
+- Only the Unix socket is used, so access is that of the host account that runs the command. Rex's `--allow-anonymous`, Tailscale and pairing listeners are not used.
+- Limits: verified with Rex 1.0.1 (API revision 31) on Linux x64 only; macOS is untested and Windows has no command. An older server is refused. Typed bytes that are not UTF-8 are replaced. No agent transcript, approval or input action is bound to a Rex block.
+
+### Test against the real server
+
+```sh
+LAZYSH_REX_BIN=/path/to/rex cargo test -p lazysh-agent --test rex -- --ignored
+```
+
+It starts a throwaway server in a temporary directory and checks exact-block input, size restoration, reattach, the replay bound, program exit, a killed session and client cleanup. Without `LAZYSH_REX_BIN`, the other cases of that file run against a scripted server, which proves the client's handling and not compatibility. The pinned executable is `/usr/bin/rex` inside the package below.
 
 ## Evidence level
 
@@ -80,7 +106,7 @@ The only native desktop promise found is Rex on a Mac. No source promises Rex in
 
 ## What this does not establish
 
-- No session, block, stream or input path was exercised, so framing, ticket and resume behavior is documented by the server, not observed end to end. Session selection, exact block navigation, agent binding and fail-closed handling remain unimplemented.
+- The discovery run above exercised no session, block, stream or input path. The attach test does (control and data framing, tickets, exact-block input, resize ownership); data resume and control reconnect remain documented by the server, not observed. Session selection in the app and agent binding remain unimplemented.
 - Behavior over SSH, Tailscale, pairing or `--allow-anonymous` listeners, and over Android or desktop clients, was not tested. Native desktop clients are covered from documentation only (see above).
 - Host IDs and process IDs in captured output were from a throwaway server and are omitted.
-- The server accepts the `ssh://` form only through the vendor CLI; whether lazysh reaches the Unix socket through its own SSH channel is a design question for the transport slice, not answered here.
+- The server accepts the `ssh://` form only through the vendor CLI. lazysh runs its companion on the host, which connects to the Unix socket there.
