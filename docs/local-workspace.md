@@ -214,7 +214,8 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
   own `~/.local/share/lazysh/companion`, then the app asks for the version again and reads the
   target's capabilities, so the Agents board appears. There is no update check and no upload through
   this device for a distribution. The host tests run the script against a fake `wsl.exe`; a real
-  distribution is unverified until a Windows machine with WSL runs it.
+  distribution ran it once, on a hosted Windows runner
+  ([evidence](local-terminal.md#files-and-diff-inside-a-wsl-target)).
 - **Restore.** A local intent saves `{ local: true, target, attached? }`, so restore
   reattaches the same local multiplexer session. The working directory is still not
   saved; the multiplexer session keeps its own.
