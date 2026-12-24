@@ -7,7 +7,7 @@ import { aggregatePackages, artifactName, artifactTargets, companionMaximumBytes
 import { signingProfiles, iosBundleIds } from '../.changeset/release-apple';
 import { javaProperty } from '../.changeset/release-android';
 import { publishInstallationSet } from '../.changeset/release-publish';
-import { exactlyOne, native, windowsInstallation, windowsInstallerFailure, verifyWindowsTerminalEngine, windowsNsisBinaryDigest } from '../.changeset/release-platform';
+import { exactlyOne, native, windowsInstallation, windowsInstallerFailure, verifyWindowsTerminalEngine, verifyLinuxTerminalEngine, windowsNsisBinaryDigest } from '../.changeset/release-platform';
 import type { ReleasePolicy } from '../.changeset/release-tag';
 import { spawnText } from './support/gitFixture';
 
@@ -464,4 +464,15 @@ test('Windows release verifies the packaged engine matches the kill switch', () 
   await expect(verifyWindowsTerminalEngine(binary, 'off')).resolves.toBeUndefined();
   await expect(verifyWindowsTerminalEngine(binary, 'on')).rejects.toThrow('Windows native terminal engine mismatch');
   await expect(verifyWindowsTerminalEngine(binary, undefined)).rejects.toThrow('Invalid native terminal release switch');
+}));
+
+test('Linux release verifies the packaged engine matches the kill switch', () => fixture(async root => {
+  const binary = join(root, 'lazysh');
+  // The marker straddles the reader's 64 KiB chunk boundary.
+  await Bun.write(binary, `${'\0'.repeat(65_534)}wgpu-core`);
+  await expect(verifyLinuxTerminalEngine(binary, 'on')).resolves.toBeUndefined();
+  await expect(verifyLinuxTerminalEngine(binary, 'off')).rejects.toThrow('Linux native terminal engine mismatch');
+  await Bun.write(binary, 'no renderer strings');
+  await expect(verifyLinuxTerminalEngine(binary, 'off')).resolves.toBeUndefined();
+  await expect(verifyLinuxTerminalEngine(binary, 'on')).rejects.toThrow('Linux native terminal engine mismatch');
 }));

@@ -108,10 +108,9 @@ export async function windowsNsisBinaryDigest(path: string, source: { bytes: num
   predicted.update(tail);
   return { bytes, sha256: predicted.digest('hex') };
 }
-/** The release binary carries this UTF-16 HWND class only when the native Windows host is compiled in. */
-export async function verifyWindowsTerminalEngine(binary: string, mode: string | undefined) {
+/** Whether the release binary carries `marker` must match the kill switch (LAZYSH_NATIVE_TERMINAL). */
+async function verifyTerminalEngine(platform: string, marker: Buffer, binary: string, mode: string | undefined) {
   requirePlatform(mode === 'on' || mode === 'off', 'Invalid native terminal release switch');
-  const marker = Buffer.from('LazyshNativeTerminalSurface\0', 'utf16le');
   let tail = Buffer.alloc(0);
   let present = false;
   for await (const chunk of createReadStream(binary)) {
@@ -122,8 +121,14 @@ export async function verifyWindowsTerminalEngine(binary: string, mode: string |
     }
     tail = bytes.subarray(-(marker.length - 1));
   }
-  requirePlatform(present === (mode === 'on'), 'Windows native terminal engine mismatch');
+  requirePlatform(present === (mode === 'on'), `${platform} native terminal engine mismatch`);
 }
+/** The release binary carries this UTF-16 HWND class only when the native Windows host is compiled in. */
+export const verifyWindowsTerminalEngine = (binary: string, mode: string | undefined) =>
+  verifyTerminalEngine('Windows', Buffer.from('LazyshNativeTerminalSurface\0', 'utf16le'), binary, mode);
+/** Only the `native-terminal` feature links the wgpu renderer, so only then does the Linux binary carry its strings. */
+export const verifyLinuxTerminalEngine = (binary: string, mode: string | undefined) =>
+  verifyTerminalEngine('Linux', Buffer.from('wgpu'), binary, mode);
 
 // Start-Process joins its argument list with spaces, so an argument with whitespace carries its own quotes.
 function quotedArgument(argument: string) {
@@ -417,6 +422,7 @@ async function desktop(target: ArtifactTarget, root: string, output: string) {
     const image = await exactlyOne('appimage/*.AppImage', bundle);
     await debCompanion(deb, published);
     await restoreAppImageCompanion(image, published, identity.version);
+    await verifyLinuxTerminalEngine(join(root, 'target/release/lazysh'), process.env.LAZYSH_NATIVE_TERMINAL);
     sources.push(deb, image);
   } else if (target === 'windows-x64') {
     const installer = await exactlyOne('nsis/*.exe', bundle);
