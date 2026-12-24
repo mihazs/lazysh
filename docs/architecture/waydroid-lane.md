@@ -319,6 +319,41 @@ Committed evidence goes to `docs/architecture/benchmarks/` named `terminal-lane-
 
 The README screenshots and clips are real captures from this guest, made through the Appium suite: [Capture the README screenshots and clips](../how-to/capture-readme-media.md). A new guest answers `adb connect` with `unauthorized` until its adb key is accepted once, and the lane never changes that.
 
+## WebView renderer attach check (#2552)
+
+Answers one question without `adb` authorisation and without root: does a sandboxed WebView renderer attach and draw in the guest? `waydroid-webview-check.ts` installs the throwaway host app with `waydroid app install`, launches it on a page it serves on the Waydroid bridge (`192.168.240.1:8765`), and passes only when the page's script ran in a separate renderer process and the app read the page's colour back from its own window. It takes the lane lock, starts a session if none runs and stops the one it started.
+
+```sh
+LAZYSH_WEBVIEW_PACKAGE=app.lazysh.webviewcheck apps/client/bench/android-webview/build.sh "$ANDROID_HOME" "$JAVA_HOME" /tmp/webviewcheck.apk
+WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 bun apps/client/bench/waydroid-webview-check.ts /tmp/webviewcheck.apk
+```
+
+It prints one JSON line and exits 0 (drawn), 1 (not drawn), 6 (lane lock held) or 7 (no session). `scriptRan: false` with `pageRequested: true` means the renderer never attached. `processGroups` counts Android's per-UID cgroups as the host sees them (`/sys/fs/cgroup/lxc.payload.waydroid/uid_*`); `0` means the guest created none. Each build has a new signing key and this guest refuses `waydroid app remove`, so a rebuilt APK needs another package name (the second argument).
+
+### Recorded on 2026-12-24
+
+Waydroid 1.6.3, LXC 7.0.0, kernel 7.3.9, `lxc.mount.auto = cgroup:ro`, `Delegate=no` (both unchanged). Every run started a fresh session. Two earlier runs that launched the app only once, while Android was still booting, are left out: the check now repeats the launch.
+
+| Runs | Host load (1 min) | Result |
+|---|---|---|
+| 11 | 4 to 29 | drawn: pixel `0b7a3e`, separate renderer, 1 to 14 s after the first launch |
+| 3 | 19 to 35 | page requested, nothing drawn within 120 s (before `scriptRan` existed, so the step that failed is not known) |
+| 1 | 16 | a `waydroid` command hung and the run was killed; each command now has a 60 s limit |
+
+The six runs that recorded `processGroups` all read `0`, and a sandboxed renderer (UID 99000) was seen running flat in the payload cgroup. So the renderer can attach although process groups cannot be created, and it does not do so every time. High load coincides with the failures; no cause is established.
+
+### Trial of a writable guest cgroup (needs root, not run)
+
+`cgroup:mixed` gave a disposable LXC container write access to its own cgroup only ([#2552](https://github.com/mihazs/lazysh/issues/2552)). On the real guest it is untried, and `waydroid upgrade` rewrites the file:
+
+```sh
+waydroid session stop
+sudo sed -i.orig 's/^lxc.mount.auto = cgroup:ro /lxc.mount.auto = cgroup:mixed /' /var/lib/waydroid/lxc/waydroid/config
+sudo systemctl restart waydroid-container
+```
+
+Then run the check several times: `processGroups` above 0 shows the change took effect. To revert, move `config.orig` back and restart the service.
+
 ## Known blockers
 
 On the maintainer's machine on 2026-11-18 the container is active and the session is stopped, and `waydroid session start` fails in `/usr/lib/waydroid/data/scripts/waydroid-net.sh start`, which needs root. The lane then exits 7 with that line and leaves the session stopped, and no evidence is written. Until it is repaired (as root, outside the lane), Android acceptance rests on the CI emulator, and nothing may be reported as a Waydroid result. The first recorded run of the lane against a live guest is the follow-up that this page's status line waits for.
