@@ -271,7 +271,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
   const suggestion=draft?undefined:suggested;
   const useSuggestion=()=>{if(!suggestion)return;edit(suggestion);wantCaret.current=suggestion.length;field.current?.focus({preventScroll:true});};
-  const live=shown && !rechecking && !!labels && !!source && access.current();
+  const live=(shown || !!mirror?.leaving) && !rechecking && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a managed Herdr stream is available only after an exact running-guard probe.
   const canStream=(backend==='tmux'&&(conversation.agent==='claude'||conversation.agent==='codex'||conversation.agent==='opencode'&&!!conversation.transcriptSessionId&&opencodeStreamText(text)))||(backend==='herdr'&&control?.promptStream===true&&(conversation.agent==='claude'||conversation.agent==='codex'));

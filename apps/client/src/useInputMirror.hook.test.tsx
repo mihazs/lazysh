@@ -150,3 +150,15 @@ it('says a clipped Claude editor is kept as it is and writes nothing into it, th
   expect(fake.state.clears).toBe(0);
   expect(fake.state.inserts).toEqual([]);
 });
+
+it('writes a draft still settling at once when the view is left, and says it is leaving until then (#2536)',async()=>{
+  const fake=setup();
+  const view=renderHook(({draft,active})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active,mirrorKey:'left',draft,hold:false,paused:false,adopt:noop,writer:fake.writer}),{initialProps:{draft:'',active:true}});
+  view.rerender({draft:'left at once',active:true});
+  view.rerender({draft:'left at once',active:false});
+  expect(view.result.current?.leaving).toBe(true);
+  await settle(100);
+  expect(fake.state.inserts).toEqual(['left at once']);
+  await settle(300);
+  expect(view.result.current?.leaving).toBeUndefined();
+});

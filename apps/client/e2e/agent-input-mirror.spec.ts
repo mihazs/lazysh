@@ -264,6 +264,29 @@ test('keeps the composer and the box in step across a switch to the Terminal vie
   expect(await writes(page)).toEqual(before);
 });
 
+test('writes a draft typed just before leaving the Agent view into the box at once',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:''});
+  await composer(agent).fill('left at once');
+  // Well inside the settle delay: the switch itself makes the write.
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
+  await expect.poll(()=>box(page)).toBe('left at once');
+  await expect(page.locator('.terminal-pane:visible .xterm-rows')).toContainText('left at once');
+  expect(await writes(page)).toEqual(['insert']);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
+test('finishes a write that is replacing the box when the Agent view is left in the middle of it',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:'hello wor',slow:400});
+  const field=composer(agent);
+  await expect(field).toHaveValue('hello wor');
+  await field.fill('goodbye');
+  // The box is being emptied: leaving now must not leave it that way.
+  await expect.poll(()=>writes(page)).toEqual(['clear_input']);
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
+  await expect.poll(()=>box(page)).toBe('goodbye');
+  expect(await writes(page)).toEqual(['clear_input','insert']);
+});
+
 test('writes the composer text into the box while the terminal is shown beside it in the Both layout',async({page},testInfo)=>{
   test.skip(testInfo.project.name==='phone','Phone width never offers Both.');
   await page.setViewportSize({width:1700,height:900});
