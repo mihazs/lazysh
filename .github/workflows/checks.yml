@@ -1770,13 +1770,15 @@ jobs:
           done
           bun run --cwd apps/client test:history
       - name: Exercise the companion's real desktop lock reader, process table and agent process discovery on this OS
+        # A failure in an earlier, unrelated step must not leave these unrun.
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           # A renamed case must not turn this step into a zero-test pass.
           if [ "$RUNNER_OS" = Windows ]; then
-            cases=(desktop_lock::windows::tests::the_real_session_query_names_this_process_session nested_agent::windows::tests::the_real_snapshot_reports_a_child_of_this_process_by_parent_id_and_image_name live_agents::real_process_table_tests::an_owned_agent_process_appears_keeps_its_identity_and_disappears)
+            cases=(desktop_lock::windows::tests::the_real_session_query_names_this_process_session nested_agent::windows::tests::the_real_snapshot_reports_a_child_of_this_process_by_parent_id_and_image_name live_agents::real_process_table_tests::an_owned_agent_process_appears_keeps_its_identity_and_disappears live_agents::real_process_table_tests::a_reused_pid_is_listed_with_the_new_processes_start_time)
           else
-            cases=(desktop_lock::macos::tests::the_real_window_server_dictionary_is_read_without_error nested_agent::tests::the_real_process_table_reports_this_process_parent_by_proc_and_by_ps live_agents::real_process_table_tests::an_owned_agent_process_appears_keeps_its_identity_and_disappears)
+            cases=(desktop_lock::macos::tests::the_real_window_server_dictionary_is_read_without_error nested_agent::tests::the_real_process_table_reports_this_process_parent_by_proc_and_by_ps live_agents::real_process_table_tests::an_owned_agent_process_appears_keeps_its_identity_and_disappears live_agents::real_process_table_tests::a_reused_pid_is_listed_with_the_new_processes_start_time)
           fi
           for case_name in "${cases[@]}"; do
             cargo test --locked -p lazysh-agent --lib -- --list --exact "$case_name" | grep -Fx -- "$case_name: test"
