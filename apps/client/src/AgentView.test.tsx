@@ -454,10 +454,10 @@ describe('Switch model in the options, for a companion that cannot switch models
 
 describe('a Codex sub-agent row in a tmux pane',()=>{
   const thread='01a257b1-515f-7553-8e64-ac646012eb91',childPath='/owned/codex-child.jsonl';
-  const mountWithWork=async(agent:string,recorded=false,childQuestion=false)=>{
+  const mountWithWork=async(agent:string,recorded=false,childQuestion=false,item?:object)=>{
     host(agent,[row(agent==='codex'?'Codex':'Claude Code','%3',childQuestion?'needs_attention':'working')],'available',[turn('First prompt','First answer')]);
     const base=vi.mocked(invoke).getMockImplementation()!;
-    const work=[{id:agent==='codex'?thread:'toolu_01',kind:'agent',title:'alpha_check',state:'running',startedAt:new Date().toISOString(),events:[],...recorded&&{childPath}}];
+    const work=[item??{id:agent==='codex'?thread:'toolu_01',kind:'agent',title:'alpha_check',state:'running',startedAt:new Date().toISOString(),events:[],...recorded&&{childPath}}];
     vi.mocked(invoke).mockImplementation(async(command,args)=>{
       if(command==='agent_transcript'&&(args as {path?:string}).path===childPath)return childQuestion?{...page('codex',[{id:'child-question',role:'assistant',blocks:[{type:'tool_use',id:'q',name:'request_user_input',text:'{}',card:{kind:'question',questions:[{question:'Owned child question',multiple:false,options:[{label:'Red'},{label:'Blue'}]}]}}]}]),activity:'waiting'}:page('codex',turn('Owned child prompt','Owned child answer'));
       if(command==='agent_reported_conversation')return {...(await base(command,args) as object),work};
@@ -467,7 +467,7 @@ describe('a Codex sub-agent row in a tmux pane',()=>{
     const shown=vi.fn();
     render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={shown}/>);
     await advance(0);await advance(3000);
-    fireEvent.click(screen.getByRole('button',{name:'1 running'}));
+    fireEvent.click(screen.getByRole('button',{name:item?/^1 workflow/:'1 running'}));
     return shown;
   };
   it('opens only the actual recorded native child and keeps the parent draft inactive until Back',async()=>{
@@ -488,6 +488,18 @@ describe('a Codex sub-agent row in a tmux pane',()=>{
     expect(field.value).toBe('owned parent draft');
     expect(screen.getByRole('button',{name:'1 running'}).getAttribute('aria-expanded')).toBe('true');
     expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+  });
+  it('stops a running workflow from its explorer through the parent input, which stays bound but out of sight',async()=>{
+    await mountWithWork('claude',false,false,{id:'toolu_flow',kind:'workflow',title:'review-flow',state:'running',taskId:'wflow1',startedAt:new Date().toISOString(),events:[],
+      workflow:{name:'review-flow',phases:[{title:'Plan',state:'running'}],agents:[{agentId:'wa1',label:'Planner',phase:'Plan',state:'running'}],totals:{agents:1,tokens:0,toolCalls:0}}});
+    fireEvent.click(screen.getByRole('button',{name:/review-flow/}));
+    await advance(0);
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Stop review-flow'}));
+    fireEvent.click(screen.getByRole('button',{name:'Ask the agent to stop it'}));
+    await advance(0);
+    expect(calls('tmux_chat').map(args=>(args as {action:{kind:string;input?:{kind:string;text?:string}}}).action).filter(action=>action.kind==='input').map(action=>action.input))
+      .toEqual([expect.objectContaining({kind:'send',text:'Stop background task wflow1 with the TaskStop tool, then reply only "stopped".'})]);
   });
   it('never gives a recorded child question the parent pane’s live answer authority',async()=>{
     await mountWithWork('codex',true,true);

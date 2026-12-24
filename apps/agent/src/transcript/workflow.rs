@@ -306,9 +306,15 @@ fn tree_from(
                     .sum()
             })
     };
+    // The summary file counts every agent of the run; the rows stop at the cap.
+    let count = file
+        .as_ref()
+        .and_then(|file| file["agentCount"].as_u64())
+        .unwrap_or(0)
+        .max(order.len() as u64);
     let mut tree = json!({
         "phases": phases, "agents": rows,
-        "totals": {"agents": order.len(), "tokens": total("totalTokens"), "toolCalls": total("totalToolCalls")},
+        "totals": {"agents": count, "tokens": total("totalTokens"), "toolCalls": total("totalToolCalls")},
     });
     if let Some(name) = file
         .as_ref()

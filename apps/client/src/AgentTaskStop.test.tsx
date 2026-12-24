@@ -16,7 +16,8 @@ const control = (answer: TerminalControl['answer']): TerminalControl => ({ready:
 describe('which tasks can be stopped', () => {
   it('offers only a running task with a plain launch id, so a finished, unknown or odd one has nothing to send', () => {
     expect(stoppable(item())).toBe(true);
-    for (const change of [{state: 'done'}, {state: 'stopped'}, {state: 'failed'}, {kind: 'workflow'}, {taskId: undefined}, {taskId: 'b1; rm -rf /'}, {taskId: 'a b'}, {taskId: ''}] as Partial<WorkItem>[]) expect(stoppable(item(change))).toBe(false);
+    expect(stoppable(item({kind: 'workflow', taskId: 'wen0ldrjv'}))).toBe(true);
+    for (const change of [{state: 'done'}, {state: 'stopped'}, {state: 'failed'}, {taskId: undefined}, {taskId: 'b1; rm -rf /'}, {taskId: 'a b'}, {taskId: ''}] as Partial<WorkItem>[]) expect(stoppable(item(change))).toBe(false);
     expect(stopMessage('b89pe81sq')).toBe('Stop background task b89pe81sq with the TaskStop tool, then reply only "stopped".');
   });
 });

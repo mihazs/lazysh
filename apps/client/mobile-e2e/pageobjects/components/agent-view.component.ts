@@ -12,6 +12,15 @@ class AgentViewComponent extends Page {
   get notice() { return $('[data-testid="agent-view"]:not([hidden]) [role="alert"]'); }
   get dismissNotice() { return $('aria/Dismiss'); }
 
+  // The background-work panel counts running workflows in one badge; its list and the detail a row opens are in the same view.
+  get workflowBadge() { return $('[data-testid="agent-view"]:not([hidden]) .agent-status-bar').$('button*=workflow'); }
+  workflowRow(name: string) { return $('[data-testid="agent-view"]:not([hidden])').$(`button*=${name}`); }
+  get workflowDetail() { return $('[data-testid="agent-view"]:not([hidden]) .agent-workflow-explorer'); }
+  async openWorkflow(name: string) {
+    await this.tap(() => this.workflowBadge, 30_000);
+    await this.tap(() => this.workflowRow(name));
+  }
+
   /** Types in the composer the way the soft keyboard does, then presses the Send button: Enter is a new line on a touch screen. */
   async write(text: string) { await this.enter(() => this.draft, text); }
   async submit() { await this.tap(() => this.send); }

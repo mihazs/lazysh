@@ -123,7 +123,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [queuedPrompts,setQueuedPrompts] = useState<string[]>([]);
   const [submission,setSubmission] = useState(0);
   const [statusSlot,setStatusSlot] = useState<HTMLElement|null>(null);
-  const [childOpen,setChildOpen]=useState(false);
+  const [childOpen,setChildOpen]=useState<'conversation'|'workflow'>();
   const [digestState,setDigestState]=useState<{owner:string;value:PromptDigests}>();
   const trackUsage = useCallback((next?:Record<string,number|string>)=>setUsage(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next),[]);
   // Guarded Herdr follows this display's pane; stock Herdr follows the server's shared focus.
@@ -342,7 +342,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     void composerControl.answer({kind: 'send', text: '/model'}).then(setModelAsked).finally(() => { askingModel.current = false; });
   };
   const answerable = tmux && !selected && row?.state === 'needs_attention';
-  const taskable = !childOpen && tmux && !selected && !!row && row.state !== 'needs_attention';
+  const taskable = childOpen !== 'conversation' && tmux && !selected && !!row && row.state !== 'needs_attention';
   useEffect(() => {publishTaskGuard(sessionId, taskable ? taskGuard : undefined); return () => publishTaskGuard(sessionId, undefined);}, [sessionId, taskable, taskGuard]);
   // The followed agent of a Herdr pane: its permission requests and questions (Claude Code) and its dialogs are answered here; Herdr names the pane, not a tmux id.
   const followedAgent = selected?.conversation.agent === 'claude' || selected?.conversation.agent === 'codex' ? selected.conversation.agent : undefined;
@@ -752,12 +752,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       holdSend={freshDialog} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
-      conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
+      conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && childOpen !== 'conversation'} covered={childOpen === 'workflow'}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
       onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && (rmux || waiting!=='unknown')} running={turnWorking}
       cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={rmuxFamily ? undefined : onShowTerminal}
       quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking || startup ? undefined : paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}
-    <div className="agent-view-status" ref={setStatusSlot} hidden={childOpen}/>
+    <div className="agent-view-status" ref={setStatusSlot} hidden={!!childOpen}/>
   </section>;
 }
