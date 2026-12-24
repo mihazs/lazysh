@@ -10,6 +10,12 @@ export async function staleSessionOutcome(session: {deleteSession: () => Promise
   } finally { clearTimeout(timer); }
 }
 
+/** A zombie leader can still have exiting threads that own the single-instance name; a new application would forward to it and never open a WebDriver session. */
+export async function applicationRetired(killed: {start: string}, current: {start: string; state: string} | undefined, nameOwned: () => Promise<boolean>) {
+  if (current?.start === killed.start && !['Z', 'X'].includes(current.state)) return undefined;
+  return await nameOwned() ? undefined : true;
+}
+
 /** Fixed labels and bounded elapsed time prevent driver output or session data entering the log. */
 export async function observeRelaunch<T>(phase: 'retirement' | 'stale-session' | 'new-session-and-owner', action: () => Promise<T>): Promise<T> {
   const started = performance.now();
