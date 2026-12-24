@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "lastUsedProvider": "openai-compatible",
+  "modes": {},
+  "providers": {
+    "openai-compatible": {
+      "settings": {
+        "provider": "openai-compatible",
+        "apiKey": "REDACTED",
+        "model": "stand-in-b",
+        "baseUrl": "http://127.0.0.1:8933/v1",
+        "reasoning": {
+          "enabled": false
+        }
+      },
+      "updatedAt": "2026-12-24T05:01:15.058Z",
+      "tokenSource": "manual"
+    }
+  }
+}

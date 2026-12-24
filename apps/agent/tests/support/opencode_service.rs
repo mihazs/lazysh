@@ -275,7 +275,12 @@ fn route(method: &str, path: &str, body: &[u8], state: &Mutex<State>) -> (u16, V
         ("POST", ["api", "session", _, "model"]) => {
             // The real service accepts any variant string.
             if !state.keep_model {
-                state.model = Some(sent["model"].clone());
+                let mut model = sent["model"].clone();
+                // OpenCode 2.6.7 stores `default` when no variant is sent.
+                if model.get("variant").is_none() {
+                    model["variant"] = "default".into();
+                }
+                state.model = Some(model);
             }
             (204, Value::Null)
         }
