@@ -43,3 +43,26 @@ The owned API 36 emulator passed `NativeTerminalSessionTest` with SwiftShader en
 - **Hardware keyboards.** Only synthetic key events. No physical keyboard, non-US layout, AltGr, or Alt and Meta from an Android keyboard (the core's platform key parity, [#1653](https://github.com/mihazs/lazysh/pull/1653), was held to DOM events), IME-composed hardware input, or dead keys beyond naming them.
 - **Latency.** Keystroke-to-presentation p50/p95/p99 from the [benchmark harness](terminal-benchmarks.md) needs a presenting renderer; no number exists.
 - **Not copied from `terminalIme.ts`** because they are DOM artefacts: key 229, `Process`, `keypress`, `beforeinput` input types and the deferred Enter replay. A keyboard that behaves in a way the fixtures do not cover is the open risk of this bridge.
+
+## Real SwiftKey and typing latency on an emulator (#2489)
+
+Run on 2026-12-24 on an Android 15 `google_apis` x86_64 emulator, with the debug app CI built from `main` at
+`e237978402` and SwiftKey 9.13.18.4 selected. Native drew with the software GPU. This is emulator evidence: no physical
+phone was used.
+
+**Real keyboard.** The on-screen keys of SwiftKey were tapped and swiped into the native editor over an owned SSH
+shell, using the `ownedRealKeyboardTyping` case of [#5374](https://github.com/mihazs/lazysh/pull/5374) adjusted for
+SwiftKey. The shell's line matched after each step: a repeated word, Backspace, a word then a full stop, Shift, one
+Enter and one swiped word. Two SwiftKey habits look like terminal faults and are not: it arms Shift on an empty line
+(seen on xterm.js too), and it adds a space after a full stop.
+
+**Latency.** Android dispatch of an IME commit to the first screenshot with its echo, over SSH, in one run with the
+same installed app for both engines, a 49 x 19 grid and 5 runs of 200 commits each (`androidImePair.ts`, medians of
+the runs, [record](benchmarks/android-native-ime-emulator-swiftkey-20261224.json)):
+
+| Engine | p50 ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: |
+| xterm.js | 115 | 151 | 185 |
+| Native | 50 | 83 | 119 |
+
+Still open: typing with SwiftKey on a physical phone, which emulator figures do not replace.
