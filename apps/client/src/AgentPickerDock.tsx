@@ -8,7 +8,7 @@ import {codexAsyncNavigation, codexAsyncTextPlaceholder, codexEditedOtherValue, 
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
-import {publishDialogOpen, useComposerControl, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
+import {publishDialogOpen, useComposerControl, useDockedCard, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
 import {t} from './i18n/core';
 import ClaudeRewindDock from './ClaudeRewindDock';
 import {rule as claudeRule} from './agentDialogLift';
@@ -36,7 +36,7 @@ const readLift = (terminal: ScreenSource, agent: string): Lift => {
   if (!terminal.readRows) return none;
   const {length, rows} = terminal.viewport();
   // The live screen is the last `rows` rows of the buffer.
-  const styled = terminal.readStyledRows?.(length - rows, rows), screen = terminal.readRows(length - rows, rows);
+  const styled = terminal.readStyledRows?.(length - rows, rows, agent === 'OpenCode'), screen = terminal.readRows(length - rows, rows);
   const lift = lifters[agent]?.(screen, styled) ?? none;
   return lift.kind === 'dialog' ? withDanger(agent as DialogAgent, screen, styled, lift.dialog) : lift;
 };
@@ -133,6 +133,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
   // records do not have it yet, or are not read) is still shown here, as drawn, without guessing its keys.
   const questionCard = useQuestionCard(sessionId);
+  // OpenCode's background service, when the host runs it, answers the same question from its own card.
+  const serviceForm = useDockedCard(sessionId, 'opencode-form');
   const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!blockingScreen || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
   const blockingAnswerer=useBlockingQuestionAnswerer(sessionId);
@@ -528,7 +530,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // A list that scrolls as the highlight moves shows other rows, so the chosen option is found by what it says, not by its place.
     const chosen = target === undefined ? undefined : before.options[target];
     const twins = before.options.filter(option => option.label === chosen?.label && option.detail === chosen?.detail).length > 1;
-    const requireSameDialog = before.asyncQuestion || before.id === 'approval';
+    const requireSameDialog = before.asyncQuestion || before.id === 'approval' || before.id === 'question';
     // The dialog as the screen was read at the tap, and later as read back with the chosen option highlighted: what each key is sent to.
     await screen.readAgain?.();
     let tapped = dialogNow();
@@ -704,6 +706,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !available, onClick: () => void navigateClaudeSettings()}, ...reconnect],
     }}/>;
   }
+  if (serviceForm && (!dialog || dialog.id === 'question')) return null;
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.statusTabs ? t('agentCodexStatus') : dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : dialog.statusTabs ? 'agentCodexStatus' : 'agentPickerTitle'), body: dialog.statusTabs ? undefined : dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.

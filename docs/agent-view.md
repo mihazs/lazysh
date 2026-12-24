@@ -1176,7 +1176,7 @@ and does not touch the view or the message box. Dialogs that share an `id` repla
 
 | Dialog | Claude Code | Codex | OpenCode | Gemini CLI | Grok Build |
 | --- | --- | --- | --- | --- | --- |
-| Question (`AskUserQuestion`, `request_user_input`), all pages and the review page | In the dock; free text; checked on recorded screens | In the dock; digits select and submit, no free text | Read-only card in the dock with its recorded answers | No dialog recorded: the terminal | No dialog recorded: the terminal |
+| Question (`AskUserQuestion`, `request_user_input`), all pages and the review page | In the dock; free text; checked on recorded screens | In the dock; digits select and submit, no free text | In the dock (OpenCode service, or without it the [question prompt](#opencode-question-prompt) on tmux: one choice per question, no free text) | No dialog recorded: the terminal | No dialog recorded: the terminal |
 | Permission request (Allow once, Always, Deny) | In the dock (hook decision) | In the dock (hook decision) | In the dock (OpenCode service) | The terminal | The terminal |
 | List dialogs (`/model`, trust, plan approval, resume) | In the dock | In the dock | The terminal | The terminal | The terminal |
 
@@ -1219,7 +1219,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   there is no listed record to expire: a card is read again at each tap, and the Enter is sent to a read-back that is at most the 3 second
   read-back window old. The result is the card's note and the pane itself; nothing is stored.
   The capture is tmux's check: a pane followed through Herdr or Zellij gets the same keys after that backend's own destination check, without it.
-- **Which agents.** Exactly those with a recorded profile below: Claude Code, Codex and, for the modals listed under **OpenCode modals**, OpenCode. An agent with no profile has no reader,
+- **Which agents.** Exactly those with a recorded profile below: Claude Code, Codex and, for the question prompt and the modals listed under **OpenCode**, OpenCode. An agent with no profile has no reader,
   so its prompt is not answered from here and stays in the terminal: Grok Build, Gemini CLI and the records-only agents wait for a captured corpus from a real session. OpenCode's permission
   requests and question forms keep their own channel ([#1656](https://github.com/mihazs/lazysh/issues/1656)).
 - **Authority.** Terminal output never grants authority: `pick` has no key path other than Up, Down and Enter (Left and Right for options side by side, `across`, which only tmux sends: the Herdr guard and Zellij refuse it), at most 30 rows, on tmux and on a
@@ -1387,6 +1387,16 @@ conversation binds and the view used to say only "No agent conversation for this
 - **Claude's first-run theme in managed Herdr.** With the complete theme list visible, choose a style from Agent view before the conversation reports. A compatible guard rechecks the startup screen and process before moving the highlight or confirming it. A clipped list stays visible with selection unavailable.
 - **Still read-only.** Stock and older managed Herdr guards can render the known first-run dialog but cannot answer without that positive process proof; Windows cached foreground observations are not sufficient. Other first-run dialog types on Herdr and unlinked Zellij remain tracked by [#3670](https://github.com/mihazs/lazysh/issues/3670). Pages with unsupported input stay native read-only, not a request to change views.
 
+### OpenCode question prompt
+
+Without the OpenCode background service (`opencode --standalone`), a question the agent asks is answered on tmux from the dialog card. It is a panel in the composer's place, headed `Questions` (`agentDialogLiftOpenCodeQuestion.ts`).
+
+- **Reading.** The highlighted row is told by the text colour of its number: every other number has the colour of the footer words (the styled read asks for text colours, for OpenCode only). The `Type your own answer` row is left to the terminal.
+- **Answering.** Arrows to the chosen row, the highlight read back, then Enter, the host checking the pane's text before each key. A question that changes while the highlight moves gets no Enter. With several questions, Enter confirms one and shows the next; the last tab lists the answers over **Submit**. **Cancel the dialog** dismisses the question.
+- **Read-only.** A multiple-choice question (Enter toggles), a typed answer, the highlight on the text field row, a panel the terminal is too short to show whole, a backend with no styles (the native core, Herdr, Zellij).
+- When the service holds the question form, its card ([opencode-service.md](opencode-service.md)) is the only one shown.
+- **Recorded.** `opencode-2.6.7-question*.ansi.txt`, from the real OpenCode 2.6.7 in tmux with an offline stand-in model (100 and 44 columns). Other versions are not recorded.
+
 ### OpenCode modals
 
 OpenCode 2.3.2 draws its dialogs as modals (Update available, Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help) whose highlighted row, or highlighted button,
@@ -1450,6 +1460,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |
+| OpenCode 2.6.7 | Question (one choice; several questions and their review tab) | choice `question`, styled read | none | yes, tmux; multiple choice, typed answers and backends without styles stay in the terminal |
 | Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
 
 Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (only the npm wording was recorded), any
