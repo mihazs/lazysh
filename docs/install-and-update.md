@@ -166,7 +166,7 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
    release builds the engine again, and the same check with `google on` confirms it.
 
 A macOS source build takes the same switch from the environment: `LAZYSH_NATIVE_TERMINAL=off bun run --cwd apps/client tauri build` (without
-`--features native-terminal`), from the commit you want to roll back to or any later one.
+`--features native-terminal`).
 
 The pull request job `native-android-release-core` builds the Google release APK with the switch on and off and runs the same check, so a change to the
 release build configuration cannot silently break either side. It is a rehearsal of the build, not of a device: no APK runs anywhere in it.
