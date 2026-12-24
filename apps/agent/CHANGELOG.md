@@ -1,5 +1,26 @@
 # @lazysh/agent
 
+## 2.61.0
+
+### Minor Changes
+
+- feat(hooks): set up GitHub Copilot CLI hooks on Windows hosts ([#5266](https://github.com/mihazs/lazysh/pull/5266))
+
+  <details><summary>Details</summary>
+
+  Agent hook setup on a Windows host now installs, updates and removes Copilot CLI's `hooks/lazysh.json`.
+
+  </details>
+- feat(rex): attach a Rex terminal from a shell with the host companion (experimental) ([#5302](https://github.com/mihazs/lazysh/pull/5302))
+
+  <details><summary>Details</summary>
+
+  On a Linux or macOS host with a running Rex server, `lazysh-agent rex list` prints its terminals and
+  `lazysh-agent rex attach <block>` shows and types into one; Ctrl+\ detaches and leaves it running.
+  Verified only with Rex 1.0.1 on Linux. The app's Sessions panel does not list Rex yet.
+
+  </details>
+
 ## 2.60.1
 
 No changes in this release.

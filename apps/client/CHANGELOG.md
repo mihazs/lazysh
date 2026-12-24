@@ -1,5 +1,147 @@
 # @lazysh/client
 
+## 2.61.0
+
+### Minor Changes
+
+- feat(agents): report Qwen Code sessions with their state through companion hooks ([#5291](https://github.com/mihazs/lazysh/pull/5291))
+
+  <details><summary>Details</summary>
+
+  `lazysh-agent qwen-config` prints a `hooks` block for `~/.qwen/settings.json`; the companion never edits the file. Sessions then show as working, waiting for an approval, answer or plan decision, failed, or done. Qwen Code runs no hook when you cancel a turn with Esc, so the last state stays until the next one.
+
+  </details>
+- feat(agents): say on All hosts which host cannot detect running agent processes ([#5205](https://github.com/mihazs/lazysh/pull/5205))
+
+  <details><summary>Details</summary>
+
+  The All hosts board now shows the same note as a single host's Agents page, with the host's name.
+
+  </details>
+- feat(agents): allow once or reject an OpenCode permission request without its background service ([#5243](https://github.com/mihazs/lazysh/pull/5243))
+
+  <details><summary>Details</summary>
+
+  On tmux, the Agent view now shows the permission prompt of `opencode --standalone` as a card. Always allow, and commands too long for OpenCode's panel, still need the terminal.
+
+  </details>
+- feat(agents): preview large images in the Agent view instead of only those up to 48 KiB ([#5333](https://github.com/mihazs/lazysh/pull/5333))
+
+  <details><summary>Details</summary>
+
+  The host companion now sends a reduced copy of a larger PNG or JPEG you attached, such as a phone screenshot. It works for images up to 8 MiB and 16 megapixels. Update the host companion to get it.
+
+  </details>
+- feat(usage): allow or forbid account usage reads from the host settings ([#5265](https://github.com/mihazs/lazysh/pull/5265))
+
+  <details><summary>Details</summary>
+
+  Host settings now has an "Allow account usage reads on this host" switch, so it no longer needs a terminal on the host. It is on by default.
+
+  </details>
+- feat(home): connect from a host row, offer the host's sessions and preview live ones ([#5320](https://github.com/mihazs/lazysh/pull/5320))
+
+  <details><summary>Details</summary>
+
+  On the phone home, a host with saved credentials now connects from its row, with **Cancel**, instead of opening the connection dialog; the dialog still opens for a host key or an error. A sheet then offers its multiplexer sessions and recent project directories, with **Skip**. Active sessions and the session switcher show a miniature of the last terminal lines, and **Add host** is now a floating button.
+
+  </details>
+- feat(agents): start an agent in the attached rmux session with New agent ([#5326](https://github.com/mihazs/lazysh/pull/5326))
+
+  <details><summary>Details</summary>
+
+  New agent now opens a window in the rmux session a terminal is attached to, on that session's server, with the same reviewed folder or Git worktree plan as tmux. Before, the button was missing for rmux.
+
+  </details>
+- feat(agents): enter your OpenAI API key for Codex sign-in in a masked field ([#5223](https://github.com/mihazs/lazysh/pull/5223))
+
+  <details><summary>Details</summary>
+
+  On a tmux host, Codex's first-run API key page now has a masked field and Send in the Agent view. The key is typed into the Codex pane once and is never kept in a draft, the conversation or app storage.
+
+  </details>
+- feat(rmux): use rmux sessions in local terminals on Windows ([#5329](https://github.com/mihazs/lazysh/pull/5329))
+
+  <details><summary>Details</summary>
+
+  An installed native rmux is now listed for a local session on Windows, attaches through ConPTY, and its windows and panes can be managed and selected from Sessions. Jump To and confirmed Agent view input are not offered for rmux on Windows.
+
+  </details>
+- feat(approvals): the host keeps a record of how each permission request ended ([#5290](https://github.com/mihazs/lazysh/pull/5290))
+
+  <details><summary>Details</summary>
+
+  `lazysh-agent approval-history` lists the latest 500 hook requests with their result (allowed, denied, expired or withdrawn). The record holds no tool input or message.
+
+  </details>
+
+### Patch Changes
+
+- fix(android): keep the lazysh mark on screen while the app starts ([#5304](https://github.com/mihazs/lazysh/pull/5304))
+
+  <details><summary>Details</summary>
+
+  The mark no longer disappears between the Android splash screen and the startup cover.
+
+  </details>
+- fix(android): open the camera from the attachment Photo button ([#5293](https://github.com/mihazs/lazysh/pull/5293))
+
+  <details><summary>Details</summary>
+
+  On Android 11 and newer, Photo or camera opened the file picker because the app could not see the camera app. It now
+  opens the camera, and the picture you take is added to the attachment draft without being uploaded.
+
+  </details>
+- fix(agents): read real Grok Build sessions and hide Gemini CLI's injected context ([#5319](https://github.com/mihazs/lazysh/pull/5319))
+
+  <details><summary>Details</summary>
+
+  The Agent view could not open a Grok Build 1.0.116 conversation, because the session file records every hook run. A Gemini CLI conversation no longer starts with the context the CLI injects, and tool output loses its `<untrusted_context>` wrapper. Update the companion on the host to get this.
+
+  </details>
+- feat(notifications): say what can delay or drop UnifiedPush notifications on Android ([#5306](https://github.com/mihazs/lazysh/pull/5306))
+
+  <details><summary>Details</summary>
+
+  The setup and privacy details now state that delivery is not guaranteed, that battery restrictions, Android power saving or a missing network can delay or drop notifications, and that a force-stopped app receives nothing until you open it again.
+
+  </details>
+- feat(agent): hold the done notification of Codex, OpenCode, Grok Build and Gemini CLI while work runs ([#5327](https://github.com/mihazs/lazysh/pull/5327))
+
+  <details><summary>Details</summary>
+
+  Update the host companion to get this. A session whose turn ended with a sub-agent (or a Grok Build background command) still running no longer sends "done" until that work ends, its agent process exits, or an hour has passed, as Claude Code sessions already did.
+
+  </details>
+- fix(android): make the Android app about 7.5 MB smaller to download and install ([#5297](https://github.com/mihazs/lazysh/pull/5297))
+
+  <details><summary>Details</summary>
+
+  The release APK shipped the C++ runtime with its debug data. It is now stripped, like the app's own library.
+
+  </details>
+- fix(apple): open the exact approval request chosen on Apple Watch ([#5289](https://github.com/mihazs/lazysh/pull/5289))
+
+  <details><summary>Details</summary>
+
+  **Review on iPhone** now focuses that request in the Agents view, or says it was already answered. It still sends no decision.
+
+  </details>
+- fix(usage): follow the pane's agent and show the background collector in local sessions ([#5317](https://github.com/mihazs/lazysh/pull/5317))
+
+  <details><summary>Details</summary>
+
+  In a local tmux or Herdr terminal the status bar kept showing the default account, and the usage page had no background collection status. Both now work on this device as they do on a host, through the local companion.
+
+  </details>
+- fix(rmux): follow Jump To across rmux sessions and offer it in local sessions ([#5329](https://github.com/mihazs/lazysh/pull/5329))
+
+  <details><summary>Details</summary>
+
+  After a jump to another session, rmux 0.11.0 was still reported at the session it was attached to, over SSH, Mosh and on this device. A Linux local rmux 0.11.0 session now also shows Jump To and accepts confirmed Agent view input.
+
+  </details>
+
 ## 2.60.1
 
 ### Patch Changes

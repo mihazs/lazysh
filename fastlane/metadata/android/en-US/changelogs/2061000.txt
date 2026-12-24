@@ -1,0 +1,7 @@
+- report Qwen Code sessions with their state through companion hooks
+- say on All hosts which host cannot detect running agent processes
+- allow once or reject an OpenCode permission request without its background service
+- preview large images in the Agent view instead of only those up to 48 KiB
+- allow or forbid account usage reads from the host settings
+- connect from a host row, offer the host's sessions and preview live ones
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.61.0
