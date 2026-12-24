@@ -284,6 +284,30 @@ fn kimi_code_reports_the_model_and_effort_the_main_profile_binds() {
 }
 
 #[test]
+fn kimi_code_follows_a_model_and_effort_switch_made_in_the_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = kimi_session(
+        &dir.path().canonicalize().unwrap().join("wd_p/session_123"),
+        "session_123",
+    );
+    // The records Kimi Code 2.11.0 wrote when `/model` then Alt+S picked another model and level mid-session.
+    records(
+        &path,
+        &[
+            json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}),
+            json!({"type":"profile.bind","agentId":"main","modelAlias":"alpha","profileName":"agent","thinkingEffort":"medium"}),
+            json!({"type":"config.update","agentId":"main","modelAlias":"gamma","thinkingEffort":"medium","time":1798078075980_u64}),
+            json!({"type":"config.update","agentId":"main","thinkingEffort":"high","time":1798078075986_u64}),
+            json!({"type":"config.update","agentId":"agent-0","modelAlias":"other","thinkingEffort":"low"}),
+        ],
+    );
+    let page = read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap();
+    let session = serde_json::to_value(page).unwrap()["session"].take();
+    assert_eq!(session["model"], "gamma");
+    assert_eq!(session["effort"], "high");
+}
+
+#[test]
 fn kimi_code_goal_follows_the_journal_through_set_update_pause_achieve_and_clear() {
     let dir = tempfile::tempdir().unwrap();
     let path = kimi_session(&dir.path().join("wd_project/session_123"), "session_123");
