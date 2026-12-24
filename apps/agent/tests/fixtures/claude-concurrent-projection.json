@@ -1,0 +1,88 @@
+[
+  {
+    "events": [],
+    "id": "toolu_01YSUEPBGgCUHi8TcMqbBQSQ",
+    "kind": "workflow",
+    "runId": "wf_bac2466f-e1e",
+    "startedAt": "2026-12-24T01:49:26.800Z",
+    "state": "running",
+    "taskId": "wvk7yenyd",
+    "title": "lazysh-live-check",
+    "workflow": {
+      "agents": [
+        {
+          "agentId": "a2e18462c99c16096",
+          "label": "sleeper-1",
+          "phase": "Wait",
+          "state": "running",
+          "tokens": 13310,
+          "toolCalls": 1
+        },
+        {
+          "agentId": "a4bd6d95acb7f5c96",
+          "label": "sleeper-2",
+          "phase": "Wait",
+          "state": "running",
+          "tokens": 13310,
+          "toolCalls": 1
+        }
+      ],
+      "phases": [
+        {
+          "state": "running",
+          "title": "Wait"
+        }
+      ],
+      "totals": {
+        "agents": 2,
+        "tokens": 26620,
+        "toolCalls": 2
+      }
+    }
+  },
+  {
+    "durationMs": 773,
+    "endedAt": "2026-12-24T01:49:28.004Z",
+    "events": [],
+    "id": "toolu_01DFxhbQdyVpNeZR2FfxCR68",
+    "kind": "workflow",
+    "runId": "wf_7547ce08-659",
+    "startedAt": "2026-12-24T01:49:27.166Z",
+    "state": "failed",
+    "summary": "Dynamic workflow \"lazysh live check\" failed: Error: planned failure of the live check\n    at &lt;anonymous&gt; (workflow.js:4:7)\n    at &lt;anonymous&gt; (evalmachine.&lt;anonymous&gt;:1:42)",
+    "taskId": "wlt4k9yv7",
+    "title": "lazysh-fail-check",
+    "tokens": 13216,
+    "workflow": {
+      "agents": [
+        {
+          "agentId": "a7675837492540494",
+          "attempt": 1,
+          "durationMs": 566,
+          "label": "first",
+          "last": "ok",
+          "model": "claude-haiku-5-5",
+          "phase": "Wait",
+          "prompt": "Reply with the word ok and nothing else",
+          "result": "ok",
+          "state": "done",
+          "tokens": 13216,
+          "toolCalls": 0
+        }
+      ],
+      "error": "Error: planned failure of the live check\n    at <anonymous> (workflow.js:4:7)\n    at <anonymous> (evalmachine.<anonymous>:1:42)",
+      "name": "lazysh-fail-check",
+      "phases": [
+        {
+          "state": "done",
+          "title": "Wait"
+        }
+      ],
+      "totals": {
+        "agents": 1,
+        "tokens": 13216,
+        "toolCalls": 0
+      }
+    }
+  }
+]
