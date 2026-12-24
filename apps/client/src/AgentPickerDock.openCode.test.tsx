@@ -2,7 +2,7 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import AgentPickerDock, {type ScreenSource} from './AgentPickerDock';
-import {publishComposerControl} from './agentDialogAnswer';
+import {publishComposerControl, publishDocked} from './agentDialogAnswer';
 import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 import {t} from './i18n/core';
 import {styledScreen} from './test/openCodeScreens';
@@ -12,12 +12,12 @@ const answers: DialogAnswer[] = [];
 const keys = () => answers.map(body => body.kind === 'pick' ? {kind: body.kind, rows: body.rows, enter: body.enter, ...body.across ? {across: true} : {}} : body);
 const option = (name: string) => screen.getByRole('button', {name: new RegExp(`^${name}`)}) as HTMLButtonElement;
 /** A pane of OpenCode 2.3.2: the recorded screen named `first` (tmux `capture-pane -e`) through the xterm.js backend, and what the screen becomes after each key. */
-async function mount(first: string, after: Record<string, string>, props: Partial<Parameters<typeof AgentPickerDock>[0]> = {}, styles = true) {
-  const pane = async (name: string) => {const source = await styledScreen(name); return styles ? source : {readRows: source.readRows!.bind(source), viewport: source.viewport.bind(source), subscribe: source.subscribe.bind(source)};};
+async function mount(first: string, after: Record<string, string>, props: Partial<Parameters<typeof AgentPickerDock>[0]> = {}, styles = true, load = styledScreen) {
+  const pane = async (name: string) => {const source = await load(name); return styles ? source : {readRows: source.readRows!.bind(source), viewport: source.viewport.bind(source), subscribe: source.subscribe.bind(source)};};
   const screens = new Map(await Promise.all([first, ...Object.values(after)].map(async name => [name, await pane(name)] as const)));
   let current = screens.get(first)!;
   const listeners = new Set<() => void>();
-  const terminal: ScreenSource = {readRows: (from, count) => current.readRows!(from, count), readStyledRows: current.readStyledRows && ((from, count) => current.readStyledRows!(from, count)),
+  const terminal: ScreenSource = {readRows: (from, count) => current.readRows!(from, count), readStyledRows: current.readStyledRows && ((from, count, ink) => current.readStyledRows!(from, count, ink)),
     viewport: () => current.viewport(), subscribe: listener => {const notify = () => listener({type: 'output'}); listeners.add(notify); return {dispose: () => {listeners.delete(notify);}};}};
   const show = (name: string) => {current = screens.get(name)!; listeners.forEach(listener => listener());};
   const answer = vi.fn(async (body: DialogAnswer) => {
@@ -84,4 +84,35 @@ it('keeps the modal read-only in Agent view, and sends nothing, when the backend
   await screen.findByText(t('agentDialogUnrecognized'));
   expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
   expect(answers).toEqual([]);
+});
+
+const question = {moved: 'opencode-2.6.7-question-moved.ansi', closed: 'opencode-2.3.2-idle.ansi'};
+/** Waits for the option to be answerable, then taps it. */
+const tap = async (name: string) => {await waitFor(() => expect(option(name).disabled).toBe(false)); fireEvent.click(option(name));};
+
+it('answers a question of OpenCode with Down, reads the highlight back from the text colour, then presses Enter', async () => {
+  await mount('opencode-2.6.7-question.ansi', question, {waiting: 'question'});
+  const card = await screen.findByRole('region');
+  expect(card.textContent).toContain('Which database should the importer use?');
+  expect(screen.queryByRole('button', {name: /Type your own answer/})).toBeNull();
+  await tap('Postgres');
+  // Down once, then Enter, and the card is gone.
+  await waitFor(() => expect([screen.queryByRole('region'), ...answers.map(body => body.kind === 'pick' && [body.rows, body.enter])]).toEqual([null, [1, false], [0, true]]));
+});
+
+it('presses no Enter when another question with the same rows takes the pane while the highlight moves', async () => {
+  const replaced = (name: string) => name === 'replaced' ? styledScreen(question.moved, 100, text => text.replace('the importer use', 'the exporter use')) : styledScreen(name);
+  await mount('opencode-2.6.7-question.ansi', {moved: 'replaced', closed: question.closed}, {}, true, replaced);
+  await tap('Postgres');
+  await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+  expect(keys()).toEqual([{kind: 'pick', rows: 1, enter: false}]);
+});
+
+it('leaves the question to the background service card when that card holds it', async () => {
+  act(() => publishDocked('s', 'opencode-form', true));
+  await mount('opencode-2.6.7-question.ansi', question);
+  await act(() => new Promise(resolve => setTimeout(resolve, 500)));
+  expect(screen.queryByRole('region')).toBeNull();
+  act(() => publishDocked('s', 'opencode-form', false));
+  expect(screen.getByRole('region')).toBeTruthy();
 });

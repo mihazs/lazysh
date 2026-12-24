@@ -178,7 +178,7 @@ export default function AgentOpenCodeDock({sessionId, shown, row, access, invoke
   const unverified=!listing&&row?.state==='needs_attention';
   if (!shown || !match || (!requests.length && !listing?.running && !reason && !error && !unverified)) return null;
   const blocked = busy || ready !== identity;
-  return <DockPortal sessionId={sessionId} id="opencode" pending={requests.length > 0 || unverified}><section className="approval-panel" aria-label={t('openCodeTitle')}>
+  return <DockPortal sessionId={sessionId} id={requests.some(request => request.kind === 'form') ? 'opencode-form' : 'opencode'} pending={requests.length > 0 || unverified}><section className="approval-panel" aria-label={t('openCodeTitle')}>
     {listing?.running && <div className="approval-actions">
       <button type="button" className="approval-deny" data-armed={armed || undefined} disabled={busy} onClick={() => armed ? void send('opencode_service_abort', {}) : setArmed(true)}><Square size={16} aria-hidden="true" />{t(armed ? 'agentComposerStopConfirm' : 'chatTerminalStop')}</button>
     </div>}

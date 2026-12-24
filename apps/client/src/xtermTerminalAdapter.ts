@@ -298,16 +298,17 @@ export class XtermTerminalAdapter implements TerminalAdapter {
     });
   }
 
-  readStyledRows(first: number, count: number): StyledRun[][] {
+  readStyledRows(first: number, count: number, ink?: boolean): StyledRun[][] {
     const buffer = this.xterm.buffer.active, cell = buffer.getNullCell();
     return Array.from({length: Math.max(0, count)}, (_, i) => {
-      const line = buffer.getLine(first + i), runs: {text: string; background: string; bold: boolean; inverse?: true}[] = [];
+      const line = buffer.getLine(first + i), runs: {text: string; background: string; bold: boolean; inverse?: true; color?: string}[] = [];
       for (let x = 0; line && x < line.length; x++) {
         const c = line.getCell(x, cell);
         if (!c || c.getWidth() === 0) continue;
         const background = c.isBgDefault() ? '' : c.isBgRGB() ? `rgb:${c.getBgColor().toString(16)}` : `palette:${c.getBgColor()}`, bold = !!c.isBold(), inverse = !!c.isInverse();
+        const color = !ink ? undefined : c.isFgDefault() ? '' : c.isFgRGB() ? `rgb:${c.getFgColor().toString(16)}` : `palette:${c.getFgColor()}`;
         const last = runs.at(-1);
-        if (last && last.background === background && last.bold === bold && !!last.inverse === inverse) last.text += c.getChars() || ' '; else runs.push({text: c.getChars() || ' ', background, bold, ...inverse && {inverse}});
+        if (last && last.background === background && last.bold === bold && !!last.inverse === inverse && last.color === color) last.text += c.getChars() || ' '; else runs.push({text: c.getChars() || ' ', background, bold, ...inverse && {inverse}, ...color !== undefined && {color}});
       }
       return runs;
     });

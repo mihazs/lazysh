@@ -1,4 +1,5 @@
 import {clip, lastWhere, limits, none, unliftable, type Lift} from './agentDialogLift';
+import {liftOpenCodeQuestion} from './agentDialogLiftOpenCodeQuestion';
 import type {StyledRun} from './terminalAdapter';
 
 /** A read-only lift of the modal OpenCode 2.3.2 has open (Update available, Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help).
@@ -39,6 +40,9 @@ const modalRow = (runs: readonly StyledRun[], panel: string) => runs.some(run =>
 
 export function liftOpenCodeDialog(screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): Lift {
   const lines = screen.map(line => line.trimEnd());
+  // Before the modals: a footer wrapped in a narrow pane ends in `esc`, as a modal's title row does.
+  const question = liftOpenCodeQuestion(lines, styled);
+  if (question) return question;
   // Without styles the modal is recognized by its title row only, to say that it waits in the terminal.
   if (!styled) return lines.some((line, index) => screenTitle.test(line) && !lines[index + 1]) ? unliftable : none;
   let top = -1, panel = '';

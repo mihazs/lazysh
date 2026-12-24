@@ -47,6 +47,8 @@ export const publishDocked = (sessionId: string, id: string, on: boolean) => {
   // The message box gives way to the first dialog: whether the person was typing in it is read before the dialog takes the focus.
   if (now.includes(id) !== on) update(sessionId, {docked: on ? [...now, id] : now.filter(item => item !== id), ...(on && !now.length ? {refocus: !!entries.get(sessionId)?.refocus || document.activeElement instanceof HTMLTextAreaElement && !!document.activeElement.closest('.agent-composer')} : {})});
 };
+/** Whether the card `id` is docked: one surface gives way to another that answers the same prompt. */
+export const useDockedCard = (sessionId: string, id: string): boolean => useSyncExternalStore(subscribe, () => !!entries.get(sessionId)?.docked?.includes(id));
 /** A focused typed answer returns to the composer when the last docked dialog closes. */
 export const requestComposerRefocus = (sessionId: string) => {
   const entry = entries.get(sessionId);
