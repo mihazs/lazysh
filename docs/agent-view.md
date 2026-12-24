@@ -211,8 +211,9 @@ Verified settlement clears only unchanged text, retaining later edits. The same
 draft retention and storage policy applies, and no transfer is automatically replayed.
 
 Nothing is written for a draft with attachments, while an IME composition or a dialog is
-open, or while a prompt is queued. The write starts after the settle delay, so leaving the Agent view
-within 600 ms of the last keystroke leaves the box as it was.
+open, or while a prompt is queued. The write starts after the settle delay. Leaving the Agent view
+does not drop it: a draft still settling is written at once, and a write already running is finished,
+with the pane's guarded input held only until then ([#2536](https://github.com/mihazs/lazysh/issues/2536)).
 
 **OpenCode.** Its box is the last run of `┃` rows above the `╹▀▀▀` row: a blank row, the
 text rows, a blank row and the agent and model row (`Build · Big Pickle OpenCode`). The
@@ -248,7 +249,7 @@ The Agent view side of both directions runs in Playwright on the phone and deskt
 (`apps/client/e2e/agent-input-mirror.spec.ts`, over fixtures that behave as Claude Code's
 and OpenCode's boxes): the terminal text reaches the composer, composer text reaches the box without Enter and
 keeps up with more typing, text typed in the terminal while a write is pending is kept, and nothing is written while an IME composition runs or a dialog
-is open (the draft goes in after both end). It also covers a switch to the Terminal view and back (the box and the composer stay in step, nothing more is written, and text typed in the terminal meanwhile is taken in on return) and the Both layout (the composer text reaches the box shown beside it, without Enter). Not run: Android and iOS devices.
+is open (the draft goes in after both end). It also covers a switch to the Terminal view and back (the box and the composer stay in step, nothing more is written, and text typed in the terminal meanwhile is taken in on return) leaving within the settle delay or in the middle of a write, and the Both layout (the composer text reaches the box shown beside it, without Enter). On Linux the native app runs the switch in both directions against an owned SSH server and a real tmux pane whose stand-in agent draws Claude Code's box (`apps/client/native-e2e/agentViewMirror.spec.ts`). Not run: Android, iOS and macOS devices.
 
 **Layout.** Mirroring draws nothing, moves nothing and takes no focus.
 
