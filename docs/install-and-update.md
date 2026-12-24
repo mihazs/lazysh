@@ -155,7 +155,9 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
    switch call for. For the Linux and Windows packages, use `-f platform=desktop`; the jobs then build without the `native-terminal` feature.
    That run installs nothing. To check the installed Windows app, run
    `gh workflow run windows-surface-probe.yml --ref main -f installer_engine=off`: it builds an unsigned test installer with the switch off,
-   installs it on `windows-latest` and asserts that a saved Native choice is shown disabled with that reason while a local shell runs in xterm.js.
+   installs it on `windows-latest` and asserts that a saved Native choice is shown disabled with that reason while a local shell runs in xterm.js. For macOS, use
+   `-f platform=macos`: no macOS package is published, so this builds the release app, uploads nothing and fails when its executable does not
+   carry what the switch calls for.
 3. Release a version. A release is cut by the Changesets version pull request, so merge a user-facing fragment first, for example
    `fix(terminal): the native terminal engine is switched off in this release`. The release workflow reads the variable.
 4. Verify the published APKs before saying the rollback is done: download them with `SHA256SUMS`, check the sums, and for each run
@@ -165,6 +167,9 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
    Settings, Terminal engine shows Native disabled with that reason.
 5. To go back, delete the variable (`gh variable delete LAZYSH_NATIVE_TERMINAL --repo mihazs/lazysh`) and release another version; the next
    release builds the engine again, and the same check with `google on` confirms it.
+
+A macOS source build takes the same switch from the environment: `LAZYSH_NATIVE_TERMINAL=off bun run --cwd apps/client tauri build` (without
+`--features native-terminal`), from the commit you want to roll back to or any later one.
 
 The pull request job `native-android-release-core` builds the Google release APK with the switch on and off and runs the same check, so a change to the
 release build configuration cannot silently break either side. It is a rehearsal of the build, not of a device: no APK runs anywhere in it.
