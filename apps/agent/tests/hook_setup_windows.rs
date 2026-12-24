@@ -28,6 +28,8 @@ use std::{
 };
 #[path = "support/binary.rs"]
 mod binary;
+#[path = "support/copilot_cli.rs"]
+mod copilot_cli;
 #[path = "support/exec_hook.rs"]
 mod exec_hook;
 #[path = "support/json_output.rs"]
@@ -35,11 +37,12 @@ mod json_output;
 #[path = "support/plugin_cases.rs"]
 mod plugin_cases;
 
-/// The providers whose hook is a JavaScript plugin that spawns the executable as an argument vector.
-const PLUGIN_AGENTS: [record::Agent; 3] = [
+/// The providers lazysh owns a whole file for: the plugins and Copilot CLI's hook file.
+const WHOLE_FILE_AGENTS: [record::Agent; 4] = [
     record::Agent::Opencode,
     record::Agent::Cline,
     record::Agent::Amp,
+    record::Agent::Copilot,
 ];
 /// Spaces, a quote, `% ! ^ &`, a dollar sign and characters outside the ANSI code page.
 const COMPANION: &str = "Companion's 100% ! ^ & $ path é ✓.exe";
@@ -167,8 +170,8 @@ impl Fixture {
 }
 
 #[test]
-fn plugin_hooks_install_reuse_update_and_remove_and_keep_the_replaced_files_acl() {
-    for agent in PLUGIN_AGENTS {
+fn owned_hook_files_install_reuse_update_and_remove_and_keep_the_replaced_files_acl() {
+    for agent in WHOLE_FILE_AGENTS {
         let fixture = Fixture::new(agent);
         let provider = fixture.provider();
         let second = fixture.install_reuse_and_update(|companion| {
@@ -220,7 +223,7 @@ fn an_alternate_data_stream_or_device_name_in_the_profile_path_is_refused() {
 
 #[test]
 fn a_foreign_owner_a_foreign_grant_a_link_or_a_hard_link_refuses_the_provider_file_unchanged() {
-    for agent in [record::Agent::Opencode, JSON_AGENT] {
+    for agent in [record::Agent::Opencode, record::Agent::Copilot, JSON_AGENT] {
         let fixture = Fixture::new(agent);
         fixture.apply_current(Action::Install);
         let provider = fixture.provider();
@@ -268,7 +271,7 @@ fn a_foreign_owner_a_foreign_grant_a_link_or_a_hard_link_refuses_the_provider_fi
 
 #[test]
 fn a_foreign_grant_on_the_profile_directory_or_the_executable_is_refused() {
-    for agent in [record::Agent::Opencode, JSON_AGENT] {
+    for agent in [record::Agent::Opencode, record::Agent::Copilot, JSON_AGENT] {
         let fixture = Fixture::new(agent);
         for (path, class) in [
             (fixture.target.profile.clone(), "InstallUnsafeNamespace"),
@@ -368,7 +371,8 @@ fn cli(
 }
 
 #[test]
-fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_others_print_only() {
+fn the_real_companion_previews_and_manages_the_qualified_providers_and_keeps_the_others_print_only()
+{
     let root = tempfile::tempdir().unwrap();
     restrict(root.path());
     let companion = companion_copy(root.path());
@@ -376,7 +380,7 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
         fs::metadata(&companion).unwrap().len() <= 64 * 1024 * 1024,
         "the companion is over the 64 MiB bound hook setup binds"
     );
-    for agent in ["codex", "droid", "gemini", "cursor", "copilot"] {
+    for agent in ["codex", "droid", "gemini", "cursor"] {
         let preview = cli(&companion, "preview", agent, None, None);
         assert_eq!(preview["binaryBinding"], "unboundTemplate", "{agent}");
         assert_eq!(preview["managedSetupSupported"], false, "{agent}");
@@ -391,7 +395,7 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
             .unwrap();
         assert!(!refused.status.success(), "{agent}");
     }
-    for agent in ["claude", "opencode", "cline", "amp"] {
+    for agent in ["claude", "copilot", "opencode", "cline", "amp"] {
         let profile = root.path().join(format!("{agent} profile é"));
         fs::create_dir(&profile).unwrap();
         let preview = cli(&companion, "preview", agent, None, None);
@@ -410,6 +414,13 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
                 );
             }
             fs::write(profile.join("settings.json"), FOREIGN).unwrap();
+        } else if agent == "copilot" {
+            let handler = &preview["asset"]["hooks"]["Stop"][0];
+            assert_eq!(handler["exec"], binary);
+            assert_eq!(
+                handler["args"],
+                serde_json::json!(["ingest", "--agent", "copilot"])
+            );
         } else {
             assert!(
                 preview["asset"]
@@ -466,15 +477,20 @@ fn rendered_plugins_run_their_quoted_companion_through_the_bun_launcher() {
         fs::write(&plugin, render::owned_file(agent, &companion).unwrap()).unwrap();
         let state = directory.path().join("state é");
         plugin_cases::load(&runtime, script, &plugin, &state, false);
-        let report = json_output::decode(
-            Command::new(&companion)
-                .args(["snapshot", "--limit", "1"])
-                .env("LAZYSH_STATE_DIR", &state)
-                .output()
-                .unwrap(),
-        );
+        let report = snapshot(&companion, &state);
         plugin_cases::assert_working(&report, expected_agent, &expected_session);
     }
+}
+
+/// The newest session the companion reports from the events in `state`.
+fn snapshot(companion: &Path, state: &Path) -> Value {
+    json_output::decode(
+        Command::new(companion)
+            .args(["snapshot", "--limit", "1"])
+            .env("LAZYSH_STATE_DIR", state)
+            .output()
+            .unwrap(),
+    )
 }
 
 fn settings(fixture: &Fixture) -> Value {
@@ -566,15 +582,27 @@ fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launche
         &state,
         &serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"owned-exec","cwd":"C:\\owned\\project"}),
     );
-    let report = json_output::decode(
-        Command::new(&fixture.companion)
-            .args(["snapshot", "--limit", "1"])
-            .env("LAZYSH_STATE_DIR", &state)
-            .output()
-            .unwrap(),
-    );
+    let report = snapshot(&fixture.companion, &state);
     assert_eq!(report["sessions"][0]["sessionId"], "owned-exec");
     assert_eq!(report["sessions"][0]["state"], "working");
+}
+
+/// The real Copilot CLI, without an account: CI installs the pinned release and names it in
+/// `LAZYSH_TEST_COPILOT_CLI`. Its own launcher starts `exec` from the installed file, under the awkward path.
+#[test]
+#[ignore = "needs a real GitHub Copilot CLI"]
+fn the_real_copilot_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward_path() {
+    let cli = PathBuf::from(std::env::var_os("LAZYSH_TEST_COPILOT_CLI").unwrap());
+    let fixture = Fixture::new(record::Agent::Copilot);
+    fs::copy(binary::path(), &fixture.companion).unwrap();
+    fixture.apply_current(Action::Install);
+    let state = fixture.root.path().join("state é");
+    let project = fixture.root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    copilot_cli::turn(&cli, &fixture.target.profile, &state, &project);
+    let report = snapshot(&fixture.companion, &state);
+    assert_eq!(report["sessions"][0]["agent"], "copilot", "{report}");
+    assert_eq!(report["sessions"][0]["state"], "done", "{report}");
 }
 
 #[test]
@@ -594,10 +622,17 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         // Not in PATHEXT, so not something Windows would run by this name.
         "cline",
         "cline.ps1",
+        "copilot.cmd",
     ] {
         fs::write(bin.join(name), b"never executed").unwrap();
     }
-    for name in [".config\\opencode", ".config\\amp", ".claude", ".cline"] {
+    for name in [
+        ".config\\opencode",
+        ".config\\amp",
+        ".claude",
+        ".cline",
+        ".copilot",
+    ] {
         fs::create_dir_all(home.join(name)).unwrap();
     }
     let discover = |version: &str| {
@@ -628,6 +663,7 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         ("opencode", "managed", "opencode.cmd"),
         ("amp", "managed", "amp.exe"),
         ("claude", "managed", "claude.exe"),
+        ("copilot", "managed", "copilot.cmd"),
         ("codex", "manual", "codex.exe"),
         ("aider", "healthOnly", "aider.exe"),
     ] {
@@ -652,6 +688,7 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         ("amp", home.join(".config").join("amp")),
         ("claude", home.join(".claude")),
         ("cline", home.join(".cline")),
+        ("copilot", home.join(".copilot")),
     ] {
         assert_eq!(
             row(agent)["profiles"][0],
@@ -674,7 +711,6 @@ fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only
         "droid",
         "gemini",
         "cursor",
-        "copilot",
         "kimi",
         "grok",
         "antigravity",
