@@ -170,6 +170,7 @@ pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<O
         _ => return Ok(None),
     };
     Ok(Some(Event {
+        request_id: None,
         session_id: field(payload, "conversationId", 256)?,
         agent: "Antigravity".into(),
         project: field(payload, "cwd", 4096)?,
@@ -330,6 +331,7 @@ fn report(
     waiting: Option<Waiting>,
 ) -> Event {
     Event {
+        request_id: None,
         session_id,
         agent: agent.into(),
         project,
@@ -485,5 +487,11 @@ pub(crate) fn opencode_event(payload: &Value, pane: Option<&str>) -> Result<Opti
         .pointer("/properties/title")
         .and_then(Value::as_str)
         .and_then(crate::Title::prompt);
+    // An unusable ID drops only the identity, never the report.
+    event.request_id = payload
+        .pointer("/properties/requestID")
+        .and_then(Value::as_str)
+        .filter(|id| crate::text(id, 128).is_ok())
+        .map(Into::into);
     Ok(Some(event))
 }

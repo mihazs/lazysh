@@ -66,6 +66,7 @@ fn observe(payload: &Value, pane: Option<&str>) -> Result<Option<Observation>> {
     }
     Ok(Some(Observation::Requested {
         event: Box::new(Event {
+            request_id: Some(request.as_str().into()),
             session_id,
             agent: AGENT.into(),
             project: field(payload, "cwd", 4096)?,

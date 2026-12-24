@@ -29,6 +29,7 @@ fn probe(commit_hold: Duration) {
     drop(Store::open(dir.path()).unwrap());
     let barrier = Barrier::new(16);
     let event = Event {
+        request_id: None,
         session_id: "diagnostic".into(),
         agent: "Test".into(),
         project: "/fixture".into(),
