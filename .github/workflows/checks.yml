@@ -826,7 +826,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/lazysh-pinned-downloads
-          key: lazysh-pinned-downloads-${{ github.job }}-v1-zig68659eb5
+          key: lazysh-pinned-downloads-${{ github.job }}-v1-zig68659eb5-warp1.0.23
       - name: Provision pinned Zig and the task-owned Windows SDK description
         run: sh .github/scripts/windows-terminal-zig.sh "$HERDR_CI_ROOT"
       - name: Build libghostty-vt for Windows and the runtime's tests
@@ -838,21 +838,30 @@ jobs:
           LAZYSH_MOSH_FIXTURE: ${{ runner.temp }}/lazysh-terminal-windows/mosh-resize-frames.json
           LAZYSH_PLATFORM_KEYS_FIXTURES: ${{ runner.temp }}/lazysh-terminal-windows/platform-keys
         run: cargo +1.96.1 test --locked
+      - name: Keep a minidump of a crashed Windows renderer test
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Force -Path $key | Out-Null
+          Set-ItemProperty $key DumpFolder "$env:RUNNER_TEMP\lazysh-terminal-windows\dumps" -Type ExpandString
+          Set-ItemProperty $key DumpType 1 -Type DWord
       - name: Test the wgpu renderer on Direct3D 12 and WARP against the runtime and the reference renderer
         id: windows-renderer-tests
         working-directory: ${{ runner.temp }}/lazysh-terminal-windows/terminal-renderer-wgpu
         run: |
+          sh "$LAZYSH_CI_SCRIPTS/windows-warp.sh" "$CARGO_TARGET_DIR/debug/deps"
           cargo +1.96.1 test --locked
           # Name the adapter the tests drew on in the log: Direct3D 12 on a hosted runner is WARP.
           cargo +1.96.1 test --locked --test frames windows_draws_on_direct3d_12 -- --nocapture
-      # Preserve the original failure; serial output can name a reproducible text case, but may miss a concurrency-only crash.
-      - name: Diagnose a Windows renderer test failure
+      # The dump's exception record names the faulting module, which the exit code alone does not (#2476).
+      - name: Upload the minidumps of a crashed Windows renderer test
         if: ${{ failure() && steps.windows-renderer-tests.outcome == 'failure' }}
-        timeout-minutes: 10
-        working-directory: ${{ runner.temp }}/lazysh-terminal-windows/terminal-renderer-wgpu
-        env:
-          RUST_BACKTRACE: '1'
-        run: cargo +1.96.1 test --locked --test text -- --nocapture --test-threads=1
+        uses: actions/upload-artifact@v4
+        with:
+          name: terminal-windows-crash-dumps
+          path: ${{ runner.temp }}/lazysh-terminal-windows/dumps
+          if-no-files-found: ignore
+          retention-days: 7
   # The terminal core on iOS (#1330). herdr-native builds libghostty-vt for Linux and Android only: the Apple SDK
   # package of Ghostty's build needs a macOS host with Xcode. Here Zig builds it against the runner's iPhoneOS and
   # iPhoneSimulator SDKs and the runtime crate is built for aarch64-apple-ios (linked, never run: no device) and
