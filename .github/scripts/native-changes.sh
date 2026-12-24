@@ -51,7 +51,9 @@ classify() {
     packages/terminal-runtime/prototypes/linux-surface/scripts/*) add linux_surface terminal_bridge ;;
     packages/*/*) package "$1" ;;
     # The release APK's build configuration: only a pull request touching it builds a release APK with the native engine.
-    .github/workflows/release-artifacts.yml | .github/actions/ghostty-zig/* | .changeset/release-artifacts.ts | .github/scripts/apk-budget.ts | .github/scripts/apk-engine.ts | tests/apk-budget.test.ts | .github/scripts/software-gpu-switch.sh | tests/software-gpu-switch.test.ts) add all android_release ;;
+    .github/workflows/release-artifacts.yml | .github/actions/ghostty-zig/* | .changeset/release-artifacts.ts | .github/scripts/apk-budget.ts | .github/scripts/apk-engine.ts | tests/apk-budget.test.ts | .github/scripts/software-gpu-switch.sh | tests/software-gpu-switch.test.ts | .github/scripts/apk-symbols.sh | tests/apk-symbols.test.ts) add all android_release ;;
+    # The Gradle files decide what the release APK packages, so they build it too (#5295).
+    apps/client/src-tauri/gen/android/build.gradle.kts | apps/client/src-tauri/gen/android/app/build.gradle.kts) add android android_native_session android_release ;;
     .github/ios-workspace-metadata.jq | tests/ios-*) add ios ;;
     # The sole native Gotify case; every other Android test source set only selects the Android jobs.
     apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/GotifyAndroidTest.kt) add android gotify ;;

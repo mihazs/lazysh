@@ -240,11 +240,13 @@ test('a stalled Moon query is terminated and selects the full pull request matri
 });
 
 test('only a pull request that changes the release build configuration builds the release APK with the native engine', async () => {
-  for (const path of ['.github/workflows/release-artifacts.yml', '.github/actions/ghostty-zig/action.yml', '.changeset/release-artifacts.ts', '.github/scripts/apk-engine.ts', '.github/scripts/software-gpu-switch.sh', 'tests/software-gpu-switch.test.ts']) {
+  for (const path of ['.github/workflows/release-artifacts.yml', '.github/actions/ghostty-zig/action.yml', '.changeset/release-artifacts.ts', '.github/scripts/apk-engine.ts', '.github/scripts/software-gpu-switch.sh', 'tests/software-gpu-switch.test.ts', '.github/scripts/apk-symbols.sh']) {
     const outputs = await classify([path]);
     expect(outputs, path).toEqual({ ...pullRequestEverything, android_release_native: 'true' });
     expect((await runningJobs(outputs))['native-android-release-core'], path).toBe(4); // both flavors with the kill switch on and off
   }
+  const gradle = await classify(['apps/client/src-tauri/gen/android/app/build.gradle.kts']);
+  expect((await runningJobs(gradle))['native-android-release-core']).toBe(4);
   for (const request of [await classify(['.github/workflows/checks.yml']), await classify(['docs/connections.md'], { event: 'push' })]) {
     expect(request.android_release_native).toBe('false');
     expect((await runningJobs(request))['native-android-release-core']).toBeUndefined();
@@ -292,8 +294,8 @@ test.each([
   ['documentation plus agent', ['docs/connections.md', 'apps/agent/src/main.rs'], agentRun],
   ['the version planning workflow', ['.github/workflows/version.yml'], alwaysRun],
   ['the version planning tests', ['tests/release-version.test.ts'], alwaysRun],
-  ['version planning plus native Android code', ['.github/workflows/version.yml', 'apps/client/src-tauri/gen/android/app/build.gradle.kts'], { ...androidRun, 'native-android-terminal-session': 1 }],
-  ['Android project', ['apps/client/src-tauri/gen/android/app/build.gradle.kts'], { ...androidRun, 'native-android-terminal-session': 1 }],
+  ['version planning plus native Android code', ['.github/workflows/version.yml', 'apps/client/src-tauri/gen/android/app/build.gradle.kts'], { ...androidRun, 'native-android-terminal-session': 1, 'native-android-release-core': 4 }],
+  ['Android project', ['apps/client/src-tauri/gen/android/app/build.gradle.kts'], { ...androidRun, 'native-android-terminal-session': 1, 'native-android-release-core': 4 }],
   ['an Android plugin source set', ['packages/credential-vault/android/src/main/kotlin/Vault.kt'], androidRun],
   ['an Android emulator test', ['tests/android-qr.test.ts'], androidRun],
   ['an Appium spec', ['apps/client/mobile-e2e/specs/smoke/launch.e2e.ts'], clientRun],

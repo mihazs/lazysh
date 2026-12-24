@@ -232,8 +232,37 @@ not run on Apple hardware.
 The measured sizes above predate the bundled companion. Until a release measures the
 bundling packages, their ceilings are the 1.5 times ceiling plus the bundled companion's own
 ceiling (deb 33 + 18, AppImage 143 + 18, Windows installer 12 + 16 MiB), the most the
-companion can add if the package did not compress it. The next release's measurement
-replaces them.
+companion can add if the package did not compress it. They are still in force: every
+v2.60.0 package is inside them (below), and no ceiling is raised without a need.
+
+### v2.60.0
+
+From that release's `release.json`, read on 2026-12-23. The desktop packages bundle the
+companion.
+
+|Package|Bytes|MiB|Ceiling|
+|---|---:|---:|---:|
+|Android FOSS APK (arm64)|45,444,130|43.3|47|
+|Android Google APK (arm64)|67,033,018|63.9|78|
+|Linux AppImage (x64)|112,216,568|107.0|161|
+|Linux deb (x64)|37,029,860|35.3|51|
+|Windows installer (x64)|22,394,988|21.4|28|
+|Linux x64 companion|16,389,168|15.6|18|
+|Linux arm64 companion|13,194,272|12.6|15|
+|macOS x64 companion|14,918,464|14.2|16|
+|macOS arm64 companion|12,317,360|11.7|14|
+|Windows x64 companion|14,415,872|13.7|16|
+
+Installed size: the deb declares `Installed-Size: 84011` (82 MiB), almost all of it
+`/usr/bin/lazysh` (66 MiB) and `/usr/bin/lazysh-agent` (16 MiB). Android stores the
+native libraries uncompressed in the APK and loads them from it.
+
+The FOSS APK carried 9,290,184 bytes of `libc++_shared.so` with its debug data
+([#5295](https://github.com/mihazs/lazysh/issues/5295)). Release builds now strip it to
+1,374,336 bytes, 7.5 MiB less; a release APK built locally with the published app library
+is 37,980,774 bytes. Pull requests that build the release APK fail on a packaged library
+with debug sections (`.github/scripts/apk-symbols.sh`). Measure the first published APK
+with the fix.
 
 Because the desktop builds wait for the companion artifacts, a release's critical path
 has three runner-queue entries (companion, desktop, publication) instead of two.
