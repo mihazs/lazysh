@@ -6,6 +6,8 @@ import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 import {ChatCard,type Card} from './ChatInteraction';
 import {publishComposerControl} from './agentDialogAnswer';
 import {dialogScreen, fakeTerminal, runsOn} from './test/agentDialogScreens';
+import {pageBlock, questionPage, reviewAnswers} from './agentQuestionPage';
+import {liftDialog} from './agentDialogLift';
 
 afterEach(()=>{act(()=>publishComposerControl('question-owned',undefined));cleanup();});
 const questions = [
@@ -277,3 +279,50 @@ it('keeps the last valid Codex question when the live page number is outside the
   await screen.findByText('2 of 2');
   expect(answerer).not.toHaveBeenCalled();
 });
+
+/** Claude Code 2.1.354 heads the dialog `Ask  Color   Tools   Size   Submit` and reviews it by header, with no "Review your answers" (live captures). */
+const now = (name: string) => dialogScreen(`claude-2.1.354-question-${name}`);
+const tools = [
+  {question: 'Pick a color, Red or Blue?', header: 'Color', multiple: false, options: [{label: 'Red'}, {label: 'Blue'}]},
+  {question: 'Pick tools, Git or Make?', header: 'Tools', multiple: true, options: [{label: 'Git'}, {label: 'Make'}]},
+  {question: 'Pick a size, Small or Large?', header: 'Size', multiple: false, options: [{label: 'Small'}, {label: 'Large'}]},
+];
+const wrapped = [
+  {question: 'Which color should the new dashboard use for its primary accent?', header: 'Color', multiple: false, options: [{label: 'Red'}, {label: 'Blue'}]},
+  {question: 'Pick a size.', header: 'Size', multiple: false, options: [{label: 'Small'}, {label: 'Large'}]},
+];
+const single = {question: 'Which color do you pick?', header: 'Color', multiple: false, options: [{label: 'Red'}, {label: 'Blue'}]};
+
+/** The narrow first page with one's own answer in its third row, as the live pane drew it while typing and after going Back to it. */
+const typed = (row: string, ...footer: string[]) => [...now('narrow-page1').slice(0, -1).map(line => line.trim() === '3. Type something else' ? row : line.replace('❯', ' ')), ...footer];
+const typing = typed('  ❯ 3. Green', '  enter to submit · ctrl+g to edit in', '  Micro · esc to cancel');
+
+it('reads the page of a Claude Code 2.1.354 dialog, wide and narrow', () => {
+  expect(['3-page1', '3-page2', '3-page2-next', '3-review'].map(name => questionPage('claude', now(name), tools))).toEqual([0, 1, 1, 'review']);
+  const narrow = [now('narrow-page1'), typing, now('narrow-page2'), typed('    3. Green ✔', '  enter to select · esc to cancel'), now('narrow-review')];
+  expect(narrow.map(rows => questionPage('claude', rows, wrapped))).toEqual([0, 0, 1, 0, 'review']);
+  expect(questionPage('claude', now('single'), [single])).toBe(0);
+  expect(pageBlock(now('single'), single)?.[0].trim()).toBe('Ask · Color');
+  expect(questionPage('claude', now('single'), [{...single, question: 'Another question?'}])).toBeUndefined();
+  expect(reviewAnswers(now('3-review'))).toEqual(['Color: Blue', 'Tools: Git', 'Size: Small']);
+  expect(reviewAnswers(now('narrow-review'))).toEqual(['Color: Green', 'Size: Small']);
+  // The row for one's own answer holds the typed text: still a question's dialog, never a list the picker dock would offer.
+  for (const rows of [now('single'), now('3-page1'), now('3-page2'), now('3-review'), typing]) expect(liftDialog(rows).kind).toBe('unliftable');
+});
+
+it('answers a Claude Code 2.1.354 dialog page by page instead of stalling after the first answer', async () => {
+  const terminal = fakeTerminal(now('3-page1'));
+  const sent: DialogAnswer[] = [];
+  const replies = [now('3-page2'), now('3-page1')];
+  render(<QuestionAnswers questions={tools} screen={terminal.terminal} answerer={async answer => {
+    sent.push(answer);
+    terminal.set(replies[sent.length - 1]);
+    return true;
+  }}/>);
+  await ready('Red');
+  await tap('Blue', '2 of 4');
+  await tap('Back', '1 of 4');
+  expect(sent.map(key => key.kind)).toEqual(['select', 'back']);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+

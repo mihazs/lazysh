@@ -1117,7 +1117,7 @@ timeline, and the card is where it is answered:
 - **One page at a time.** A call with several questions shows `2 of 3` (Claude Code counts its review page as the last one) and only the current question's choices.
   A page already sent stays above as one line. Claude Code's review page is confirmed after the last page, and Codex takes
   each digit as select and submit. The card reads which page the terminal shows (Claude Code: the question under its tab row,
-  or `Review your answers`; Codex: `Question n/m`), so a page moved in the terminal moves the card, and a terminal on the
+  or its review page; Codex: `Question n/m`), so a page moved in the terminal moves the card, and a terminal on the
   review page shows **Submit answers**. Before each answer the screen is read again: a terminal that is no longer on the
   card's page gets nothing, and the card moves to the page it shows. After a page's keys the card waits for the next page to
   appear. If the live screen stays on the same page or cannot be read, the card keeps the last confirmed page, shows a
@@ -1690,7 +1690,8 @@ the one window left open, as for stock Herdr; Zellij's CLI has no atomic check.
 A dialog the followed agent has open (Claude Code's or Codex's list dialogs, an AskUserQuestion, a Codex question) is answered from the
 Agent view like on tmux and Herdr. The host reads the agent's own pane with `zellij action dump-screen --ansi --pane-id` (`zellij_agent_screen`, which keeps the rows and which text is faint, and reads again without `--ansi` when Zellij refuses it;
 the terminal shows Zellij's composite screen, so its buffer is not what the dialog card reads), only while the report names the agent as not
-working, and the answer is the keys a person presses sent with `zellij action send-keys --pane-id`: a digit, Up, Down and Enter, which Zellij
+working (or, for Claude Code, a `working` report has not moved for 10 seconds, when only a question
+is shown, as drawn and without input, because the report may be stale), and the answer is the keys a person presses sent with `zellij action send-keys --pane-id`: a digit, Up, Down and Enter, which Zellij
 encodes for the cursor-key mode of that pane, or one typed line and its Enter. The pane is listed and proven to run the agent before every
 call, the card reads the screen again between the arrows and Enter, and the report must still name the same session in the same pane.
 

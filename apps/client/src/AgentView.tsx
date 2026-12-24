@@ -404,6 +404,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const herdrReadable = selected?.status !== 'working' || (!!herdrReport && herdrReport.sessionId === herdrAgent?.agentSessionId && waitingKind(herdrReport) === 'question');
   const herdrAsyncReadable = herdrAgent?.agent === 'codex' && herdrReport?.agent === 'Codex' && herdrReport.state === 'working';
   const zellijReadable = row?.state !== 'working';
+  // A working report that has not moved for 10 s may be stale, with a question open behind it. Timed here: the host's clock may differ.
+  const reportAt = `${row?.sessionId} ${row?.updatedAt}`;
+  const reportSeen = useRef({key: reportAt, at: Date.now()});
+  if (reportSeen.current.key !== reportAt) reportSeen.current = {key: reportAt, at: Date.now()};
+  const quietReport = Date.now() - reportSeen.current.at >= 10_000;
   const waiting = row && !selected?.status ? waitingKind(row) : herdrReport ? waitingKind(herdrReport) : undefined;
   // Herdr says an agent is blocked; the companion's report of the same session says on what, and since when.
   const waited = row && !selected?.status ? row : herdrReport;
@@ -715,7 +720,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {((!selected && tmux) || herdrClaude || zellijAgent) && <AgentApprovalDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} zellijSession={zellijAgent ? zellijSession : undefined} herdr={herdrClaude} access={access} invoke={invoke} />}
     {!selected && tmux && <AgentOpenCodeDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} access={access} invoke={invoke} />}
     {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (herdrReadable || herdrAsyncReadable)} asyncOnly={!herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} />}
-    {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (zellijReadable || zellijAgent.agent==='codex')} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} />}
+    {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (zellijReadable || zellijAgent.agent==='codex' || quietReport)} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} />}
     {rmux && waiting && <p role="status">{t('agentRmuxWaiting')}</p>}
     {reader && !selected && !zellijAgent && !rmux && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} />}
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh />}
