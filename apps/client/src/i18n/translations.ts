@@ -3079,6 +3079,7 @@ const translations = {
   agentModelEffortSection: ["Esforço", "Esfuerzo"],
   agentModelMore: ["Mais modelos", "Más modelos"],
   agentModelEffortHint: ["Vale a partir da próxima mensagem.", "Se aplica a tu próximo mensaje."],
+  agentModelSavesDefault: ["{{agent}} também salva essa escolha como padrão para novas sessões.", "{{agent}} también guarda esta elección como predeterminada para sesiones nuevas."],
   agentModelListFailed: ["Não foi possível carregar os modelos.", "No se pudieron cargar los modelos."],
   agentModelRetry: ["Tentar de novo", "Reintentar"],
   agentModelNoteApplying: ["Trocando para {{model}}…", "Cambiando a {{model}}…"],

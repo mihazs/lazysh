@@ -13,7 +13,9 @@ export const opencode: Fixture = {name: 'OpenCode', session: {model: 'gpt-5', ef
 const cline: Fixture = {name: 'Cline', session: {}, target: {sessionId: 'fixture-host', agent: 'cline', paneId: '%7'}};
 /** Gemini CLI has no effort and its list is read only when the picker opens. */
 const gemini: Fixture = {name: 'Gemini CLI', session: {model: 'gemini-2.5-pro'}, target: {sessionId: 'fixture-host', agent: 'gemini', paneId: '%7'}};
-const fixtures = {claude, opencode, cline, gemini};
+/** Grok Build saves every switch as its default, which the picker says. */
+const grok: Fixture = {name: 'Grok Build', session: {model: 'grok-4.6', effort: 'high'}, target: {sessionId: 'fixture-host', agent: 'grok', paneId: '%7', agentSessionId: 's-1'}};
+const fixtures = {claude, opencode, cline, gemini, grok};
 
 function Chip({invoke, fixture}: {invoke: Invoke; fixture: Fixture}) {
   const picker = useAgentModelPicker({target: fixture.target, session: fixture.session, turnRunning: false, invoke, lazy: listsOnOpen(fixture.target.agent)});

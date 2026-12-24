@@ -1,0 +1,20 @@
+{
+  "info": {
+    "id": "01a2a5ca-cefb-7b20-9a1e-501baff0a3fb",
+    "cwd": "/tmp/g2236/work"
+  },
+  "agent_id": "ag1.3fe70da78860443fbdf1877feca4c655",
+  "attempt_id": "at1.a63240e7e5384249a8e862e8f827c1d3",
+  "session_summary": "",
+  "created_at": "2026-12-24T02:04:21.645303841Z",
+  "updated_at": "2026-12-24T02:04:35.712032955Z",
+  "num_messages": 0,
+  "num_chat_messages": 2,
+  "current_model_id": "fixture-alpha",
+  "next_trace_turn": 0,
+  "chat_format_version": 1,
+  "grok_home": "/home/fixture/.grok",
+  "agent_name": "grok-build-plan",
+  "sandbox_profile": "off",
+  "reasoning_effort": "low"
+}

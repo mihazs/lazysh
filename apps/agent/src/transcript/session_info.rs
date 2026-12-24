@@ -6,11 +6,14 @@
 //! `cost-state` and `worktree-state` records, and the folder and branch on every record; Codex
 //! records `session_meta`, `turn_context` and `token_count` events.
 use serde_json::{json, Map, Value};
+use std::{io::Read, path::Path};
 
 const MAX_LABEL: usize = 64;
 const MAX_NAME: usize = 128;
 
 /// A short identifier such as `claude-opus-5-5`, `plan` or `danger-full-access`.
+const MAX_SUMMARY_BYTES: u64 = 1024 * 1024;
+
 pub(super) fn label(value: &Value) -> Option<&str> {
     value.as_str().and_then(label_text)
 }
@@ -70,6 +73,26 @@ fn folder(path: &Value) -> Option<Value> {
         .rsplit(['/', '\\'])
         .find(|part| !part.is_empty())?;
     name(&json!(last)).map(|text| json!(text))
+}
+
+/// Grok Build writes no model in `updates.jsonl`; its `summary.json` holds the model and effort the session uses now and is
+/// rewritten as soon as `/model` or `/effort` changes them (observed 1.0.116).
+pub(crate) fn grok_summary(path: &Path) -> Option<(String, Option<String>)> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_SUMMARY_BYTES)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let summary: Value = serde_json::from_slice(&bytes).ok()?;
+    let model = label(&summary["current_model_id"])?.to_owned();
+    Some((
+        model,
+        label(&summary["reasoning_effort"]).map(str::to_owned),
+    ))
 }
 
 #[derive(Default)]
