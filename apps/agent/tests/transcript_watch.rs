@@ -183,6 +183,22 @@ fn a_child_workflow_reaches_the_real_stream_without_a_parent_write() {
         .find(|item| item["kind"] == "workflow")
         .unwrap();
     assert_eq!(workflow["workflow"]["agents"][0]["label"], "reviewer");
+    // The running agent's own file is the only write: its tokens still reach the stream.
+    jsonl::write(
+        &folder.join("workflows/wf_child/agent-worker1.jsonl"),
+        &[
+            json!({"type":"assistant","message":{"content":[],"usage":{"input_tokens":2,"output_tokens":40}}}),
+        ],
+    );
+    let delta = watch.next_of("delta");
+    let tokens = delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "workflow")
+        .unwrap()["workflow"]["totals"]["tokens"]
+        .clone();
+    assert_eq!(tokens, 42);
     let summary = path.with_extension("").join("workflows/wf_child.json");
     std::fs::create_dir_all(summary.parent().unwrap()).unwrap();
     std::fs::write(summary, "{\"status\":\"completed\"}").unwrap();

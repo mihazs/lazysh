@@ -6,14 +6,22 @@
 //! (`launched`, `started{agentId,label,phase}`, `result{agentId}`, `failed{agentId}`). The journal is live while a
 //! workflow runs; the file is the summary. The format is Claude Code's own: unknown fields are ignored and nothing
 //! is shown for a shape that does not match. An agent that started and never ended is `running` only while the
-//! workflow itself is not recorded as finished, and `unknown` after.
+//! workflow itself is not recorded as finished, and `unknown` after. The summary file is written only when a run
+//! ends, so until then an agent's tokens and tool calls are read from its own `agent-<id>.jsonl`.
 use serde_json::{json, Value};
-use std::{collections::HashMap, io::Read, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+};
 
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_JOURNAL: u64 = 2 * 1024 * 1024;
 const MAX_AGENTS: usize = 200;
 const MAX_PHASES: usize = 50;
+/// Bytes of agent transcripts read per tree for the figures of agents the summary file does not cover.
+const MAX_LIVE_USAGE: u64 = 16 * 1024 * 1024;
 /// Longest run argument, return value or error, and per-agent prompt, result or error, sent to the app; longer text ends in `…`.
 const MAX_RUN_DETAIL: usize = 1000;
 const MAX_AGENT_DETAIL: usize = 300;
@@ -84,6 +92,56 @@ fn slot<'a>(
     Some(agents.entry(id.to_owned()).or_default())
 }
 
+/// `(tokens, tool calls)` of an agent's own transcript: the context and output tokens of its latest response, as
+/// Claude Code totals them, and its distinct tool calls. A file over the remaining budget is read from its tail,
+/// which still names the tokens but cannot count the calls.
+fn live_usage(mut file: File, budget: &mut u64) -> (Option<u64>, Option<u64>) {
+    let Ok(length) = file.metadata().map(|meta| meta.len()) else {
+        return (None, None);
+    };
+    let take = length.min(*budget);
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(length - take)).is_err()
+        || file.take(take).read_to_end(&mut bytes).is_err()
+    {
+        return (None, None);
+    }
+    *budget -= take;
+    let mut tokens = None;
+    let mut calls = HashSet::new();
+    for record in String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["type"] == "assistant")
+    {
+        let usage = &record["message"]["usage"];
+        if usage.is_object() {
+            tokens = Some(
+                [
+                    "input_tokens",
+                    "cache_creation_input_tokens",
+                    "cache_read_input_tokens",
+                    "output_tokens",
+                ]
+                .iter()
+                .fold(0u64, |sum, key| {
+                    sum.saturating_add(usage[key].as_u64().unwrap_or(0))
+                }),
+            );
+        }
+        for part in record["message"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(id) = part["id"].as_str().filter(|_| part["type"] == "tool_use") {
+                calls.insert(id.to_owned());
+            }
+        }
+    }
+    (tokens, (take == length).then_some(calls.len() as u64))
+}
+
 /// `{name, status, phases[{title,state}], agents[…], totals}` for one run, or `None` when neither file is usable.
 pub(super) fn tree(session: &Path, run: &str) -> Option<(Value, Option<&'static str>)> {
     if !super::work::valid_id(run) || !run.starts_with("wf_") {
@@ -100,13 +158,18 @@ pub(super) fn tree(session: &Path, run: &str) -> Option<(Value, Option<&'static 
             .join("journal.jsonl"),
         MAX_JOURNAL,
     );
-    tree_from(file, journal, |id| {
-        let own = session
+    let own = |id: &str| {
+        session
             .join("subagents/workflows")
             .join(run)
-            .join(format!("agent-{id}.jsonl"));
-        super::open_transcript(&own).ok().map(|_| own)
-    })
+            .join(format!("agent-{id}.jsonl"))
+    };
+    tree_from(
+        file,
+        journal,
+        |id| super::open_transcript(&own(id)).ok(),
+        |id| Some(own(id)),
+    )
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -132,19 +195,31 @@ pub(super) fn anchored_tree(
         .child("workflows", false)
         .ok()
         .and_then(|dir| contents(&dir, &format!("{run}.json"), MAX_FILE));
-    let journal = session
+    let folder = session
         .child("subagents", false)
         .ok()
         .and_then(|dir| dir.child("workflows", false).ok())
-        .and_then(|dir| dir.child(run, false).ok())
-        .and_then(|dir| contents(&dir, "journal.jsonl", MAX_JOURNAL));
+        .and_then(|dir| dir.child(run, false).ok());
+    let journal = folder
+        .as_ref()
+        .and_then(|dir| contents(dir, "journal.jsonl", MAX_JOURNAL));
     session.check().ok()?;
-    tree_from(file, journal, |_| None)
+    let tree = tree_from(
+        file,
+        journal,
+        |id| super::open_anchored_file(folder.as_ref()?, &format!("agent-{id}.jsonl")).ok(),
+        |_| None,
+    );
+    if let Some(folder) = &folder {
+        folder.check().ok()?;
+    }
+    tree
 }
 
 fn tree_from(
     file: Option<String>,
     journal: Option<String>,
+    open_agent: impl Fn(&str) -> Option<File>,
     child_path: impl Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Option<(Value, Option<&'static str>)> {
     let file: Option<Value> = file.and_then(|text| serde_json::from_str(&text).ok());
@@ -229,12 +304,29 @@ fn tree_from(
             agent.state = "unknown";
         }
     }
+    // Running agents first, so the budget goes to the figures that still change.
+    let mut budget = MAX_LIVE_USAGE;
+    let mut unread: Vec<&String> = order
+        .iter()
+        .filter(|id| agents[*id].tokens.is_none())
+        .collect();
+    unread.sort_by_key(|id| agents[*id].state != "running");
+    for id in unread {
+        let Some(file) = open_agent(id) else {
+            continue;
+        };
+        let (tokens, calls) = live_usage(file, &mut budget);
+        if let Some(agent) = agents.get_mut(id) {
+            agent.tokens = tokens;
+            agent.tool_calls = agent.tool_calls.or(calls);
+        }
+    }
     let rows: Vec<Value> = order
         .iter()
         .map(|id| {
             let agent = &agents[id];
             let mut row = json!({"agentId":id,"label":agent.label,"state":agent.state});
-            if let Some(own) = child_path(id) {
+            if let Some(own) = child_path(id).filter(|_| open_agent(id).is_some()) {
                 row["childPath"] = json!(own.to_string_lossy());
             }
             for (key, value) in [
