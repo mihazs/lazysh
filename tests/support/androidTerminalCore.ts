@@ -156,6 +156,7 @@ export const androidTerminalCoreAcceptance=(root?:string)=>runTerminalCases({tit
 const sessionClass='app.lazysh.client.NativeTerminalSessionTest';
 export const sessionCases=[[sessionClass,'aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart']] as const;
 const acceptanceCases=[...sessionCases,['app.lazysh.client.NativeHardwareShortcutTest','controlShiftNavigationTogglesFromTheTerminal'],
+  ['app.lazysh.client.NativeHardwareShortcutTest','unshiftedSessionShortcutsActFromOutsideTheTerminal'],
   ['app.lazysh.client.NativeTerminalFailureTest','aNativeSessionThatFailsToStartRunsXtermJsAndANativeStartThatWorksClearsTheRecord']] as const;
 /** Selected by method: the class also holds cases a hosted run skips (`ownedSwiftKeyHistorySuggestion`), and a skipped row fails `validateCases`. */
 export const sessionSelection=sessionCases.map(([className,name])=>`${className}#${name}`);
