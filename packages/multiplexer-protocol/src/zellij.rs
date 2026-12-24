@@ -90,6 +90,52 @@ pub fn session_command(session: &str, args: Vec<String>) -> Result<Cmd> {
         &argv.iter().map(String::as_str).collect::<Vec<_>>(),
     ))
 }
+/// One host call for the Zellij server processes and the clients of session `$1`. It fails when a server started or
+/// ended during the read. `[z]` keeps the script's own process line out of the match.
+const DISPLAY_PANE: &str = r#"servers() { LC_ALL=C TZ=UTC0 ps -A -ww -o pid= -o lstart= -o args= | grep '[z]ellij --server /'; }
+before=$(servers)
+clients=$(zellij "--session=$1" action list-clients) || exit 1
+[ "$before" = "$(servers)" ] || exit 1
+printf '%s\n\n%s\n' "$before" "$clients""#;
+
+pub fn display_pane_command(session: &str) -> Result<Cmd> {
+    Ok(Cmd::new(
+        &[],
+        &["sh", "-c", DISPLAY_PANE, "sh", &text(session, 200)?],
+    ))
+}
+
+/// The terminal pane this terminal shows, under the Zellij server processes it was read among. Zellij numbers panes
+/// from 0 again in a session recreated under the same name, so only the two together name a pane.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct DisplayPane {
+    pub generation: String,
+    pub pane: u32,
+}
+
+/// Reads the output of `display_pane_command`: none unless one client is attached, on a terminal pane (a plugin pane is
+/// none), and a server process is listed.
+/// The generation is every server's process id and start time: Zellij 0.46 names a server's socket by a random id, so
+/// its arguments do not say which session it serves. A recreated session always changes it; another session starting or
+/// ending changes it too, which only re-reads a binding.
+/// shortcut: two sessions that swap names by renaming change no process; upgrade when Zellij reports its server.
+pub fn display_pane(output: &str) -> Option<DisplayPane> {
+    let (servers, clients) = output.split_once("\n\n")?;
+    // The process id and the five words of its start time.
+    let generation = servers
+        .lines()
+        .flat_map(|line| line.split_whitespace().take(6))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if generation.is_empty() || attached_clients(clients).ok()? != 1 {
+        return None;
+    }
+    Some(DisplayPane {
+        generation,
+        pane: client_focus(clients)?.1,
+    })
+}
+
 pub fn command(session: &str, action: &ZellijAction) -> Result<Cmd> {
     let args = match action {
         ZellijAction::NewTab { name, directory } => vec![
@@ -389,6 +435,39 @@ pub fn client_focus(listing: &str) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn names_a_display_pane_only_for_one_client_under_the_server_processes() {
+        let server = |pid: u32| {
+            format!("  {pid} Thu Dec 24 02:00:54 2026 /usr/bin/zellij --server /run/zellij/contract_version_1/b83e97b086b5")
+        };
+        let output = |servers: &[String], rows: &str| {
+            format!(
+                "{}\n\nCLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n{rows}",
+                servers.join("\n")
+            )
+        };
+        let (one, row) = ([server(41)], "1 terminal_3 claude\n");
+        assert_eq!(
+            display_pane(&output(&one, row)),
+            Some(DisplayPane {
+                generation: "41 Thu Dec 24 02:00:54 2026".into(),
+                pane: 3
+            })
+        );
+        let generation =
+            |servers: &[String]| display_pane(&output(servers, row)).unwrap().generation;
+        assert_ne!(generation(&one), generation(&[server(97)]));
+        assert_ne!(generation(&one), generation(&[server(41), server(97)]));
+        for rows in [
+            "",
+            "1 plugin_0 zellij:strider\n",
+            "1 terminal_3 sh\n2 terminal_3 sh\n",
+        ] {
+            assert_eq!(display_pane(&output(&one, rows)), None, "{rows}");
+        }
+        assert_eq!(display_pane(&output(&[], row)), None);
+        assert_eq!(display_pane("unreadable"), None);
+    }
     #[test]
     fn validates_tab_numbers_and_keeps_labels_and_paths_literal() {
         assert!(command("test", &ZellijAction::GoToTab { index: 0 }).is_err());

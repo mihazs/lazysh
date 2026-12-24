@@ -7,10 +7,28 @@ use lazysh_multiplexer_protocol::zellij::ResizeDirection;
 use tauri::State;
 
 pub(crate) use lazysh_multiplexer_protocol::zellij::{
-    attached_clients, client_focus, command, history_command, jump_snapshot, panes_command,
-    parse_panes, parse_tabs, session_command, tabs_command, JumpClients, ZellijAction,
-    ZellijJumpTabs, ZellijPane, ZellijTab,
+    attached_clients, client_focus, command, display_pane, display_pane_command, history_command,
+    jump_snapshot, panes_command, parse_panes, parse_tabs, session_command, tabs_command,
+    DisplayPane, JumpClients, ZellijAction, ZellijJumpTabs, ZellijPane, ZellijTab,
 };
+
+/// The pane the attached terminal shows, or none where it cannot be told apart (see `display_pane`).
+#[tauri::command]
+pub async fn zellij_display_pane(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    name: String,
+    access: AccessLease,
+) -> crate::ssh::AccessResult<Option<DisplayPane>> {
+    access
+        .run(async {
+            let command = display_pane_command(&name)?;
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            Ok(display_pane(&host.run(&access, &command).await?))
+        })
+        .await
+}
 
 #[tauri::command]
 pub async fn zellij_panes(
@@ -611,14 +629,46 @@ mod tests {
         file.take(LIMIT).read_to_end(&mut bytes)?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
+    /// Attaches a display client to `attached`'s session on a PTY with `env`'s environment, and returns the first
+    /// bytes of its output.
+    #[cfg(unix)]
+    fn attach_display(
+        env: &std::process::Command,
+        attached: &mut Attached,
+    ) -> std::sync::Arc<std::sync::Mutex<Vec<u8>>> {
+        use std::io::Read;
+        use std::sync::{Arc, Mutex};
+        let (pty, mut builder) = zellij_client();
+        builder.args(["attach", &attached.name]);
+        for (key, value) in env.get_envs() {
+            match value {
+                Some(value) => builder.env(key, value),
+                None => builder.env_remove(key),
+            }
+        }
+        let mut reader = pty.master.try_clone_reader().unwrap();
+        let client = pty.slave.spawn_command(builder).unwrap();
+        drop(pty.slave);
+        let startup = Arc::new(Mutex::new(Vec::new()));
+        let sample = startup.clone();
+        let drain = std::thread::spawn(move || {
+            let mut bytes = [0; 4096];
+            while let Ok(count @ 1..) = reader.read(&mut bytes) {
+                let mut sample = sample.lock().unwrap();
+                let remaining = 4096 - sample.len();
+                sample.extend_from_slice(&bytes[..count.min(remaining)]);
+            }
+        });
+        attached.client = Some(client);
+        attached.drain = Some(drain);
+        startup
+    }
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "requires zellij on PATH; runs an isolated temporary session"]
     async fn real_local_session_lists_zellij_sessions_and_switches_tabs() {
         use crate::host::tests::local::{lease, ok, Isolated};
         use crate::multiplexer::MultiplexerKind;
-        use std::io::Read;
-        use std::sync::{Arc, Mutex};
         use tauri::Manager;
         let home = Isolated::new();
         let tmp = home.path().to_str().unwrap();
@@ -683,29 +733,7 @@ mod tests {
         });
         listed.await;
         // The client gives the headless session focus state: only an attached client has an active tab.
-        let (pty, mut builder) = zellij_client();
-        builder.args(["attach", &name]);
-        for (key, value) in command().get_envs() {
-            match value {
-                Some(value) => builder.env(key, value),
-                None => builder.env_remove(key),
-            }
-        }
-        let mut reader = pty.master.try_clone_reader().unwrap();
-        let client = pty.slave.spawn_command(builder).unwrap();
-        drop(pty.slave);
-        let startup = Arc::new(Mutex::new(Vec::new()));
-        let sample = startup.clone();
-        let drain = std::thread::spawn(move || {
-            let mut bytes = [0; 4096];
-            while let Ok(count @ 1..) = reader.read(&mut bytes) {
-                let mut sample = sample.lock().unwrap();
-                let remaining = 4096 - sample.len();
-                sample.extend_from_slice(&bytes[..count.min(remaining)]);
-            }
-        });
-        attached.client = Some(client);
-        attached.drain = Some(drain);
+        let startup = attach_display(&command(), &mut attached);
         // Zellij lists a session before its client has attached, and only an attached client has an active tab.
         until(
             "an attached client",
@@ -781,6 +809,24 @@ mod tests {
         until("the next tab", state, || active(1, 2)).await;
         act(ZellijAction::PreviousTab).await;
         until("the previous tab", state, || active(0, 2)).await;
+        // The pane this terminal shows moves with a tab switch.
+        let shown = || {
+            let answer = Box::pin(zellij_display_pane(
+                app.state(),
+                app.state(),
+                id.clone(),
+                name.clone(),
+                lease(),
+            ));
+            async move { answer.await.ok().and_then(|pane| pane.into_inner().ok()?) }
+        };
+        let first = until("a named display pane", state, &shown).await;
+        act(ZellijAction::NextTab).await;
+        let second = until("the other tab's pane", state, || async {
+            shown().await.filter(|shown| shown.pane != first.pane)
+        })
+        .await;
+        assert_eq!(second.generation, first.generation);
         if host_version.trim() == "zellij 0.46.1"
             && std::env::var_os("LAZYSH_TEST_BUNDLE_DIR").is_some()
         {
@@ -821,6 +867,26 @@ mod tests {
             })
             .await;
         }
+        // A session recreated under the same name starts its panes over.
+        // Exits nonzero after killing a running session on 0.46.1, so the new server below is the proof.
+        zellij(&["delete-session", "--force", &name]);
+        drop(attached);
+        // The server's start time has a one second resolution and its process id is new.
+        let created = command()
+            .args(["attach", "--create-background", &name])
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        let mut again = Attached {
+            home: home.path().to_path_buf(),
+            name: name.clone(),
+            client: None,
+            drain: None,
+        };
+        attach_display(&command(), &mut again);
+        let recreated = until("the recreated session's pane", state, &shown).await;
+        assert_eq!(recreated.pane, first.pane);
+        assert_ne!(recreated.generation, first.generation);
     }
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]

@@ -65,9 +65,9 @@ export function bindProtectedInvoke(lease: AccessLease) {
       const stop = subscribeAccess(() => {
         if (!lease.current()) { stop(); reject(new StaleAccessError()); }
       });
-      // Herdr has no focus event, so an action lazysh runs there (failed ones may have moved too) announces the change itself.
+      // Herdr and Zellij have no focus event, so an action lazysh runs there (failed ones may have moved too) announces the change itself.
       void nativeInvoke<T>(command, args, { headers: lease.headers }).finally(() => {
-        if (command === 'herdr_action') window.dispatchEvent(new CustomEvent('lazysh-pane-focus-changed', {detail: (args as {sessionId: string}).sessionId}));
+        if (command === 'herdr_action' || command === 'zellij_action') window.dispatchEvent(new CustomEvent('lazysh-pane-focus-changed', {detail: (args as {sessionId: string}).sessionId}));
       }).then(value => {
         stop(); if (lease.current()) resolve(value); else {
           void disposeStaleSessionResult(command, value).catch(() => {});
