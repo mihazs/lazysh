@@ -728,8 +728,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const form = shown && !ownCard && !incompleteTrust && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
   if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
-  // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): show its native read-only state.
-  const unreadable = !complete.includes(agent) && (waiting === 'approval' || waiting === 'plan');
+  // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): show its native read-only state. So is a
+  // Grok Build question, which no conversation card shows.
+  const unreadable = !complete.includes(agent) && (waiting === 'approval' || waiting === 'plan' || (waiting === 'question' && agent === 'Grok Build'));
   // A question is shown as it is drawn; any other dialog the profile cannot read exactly shows its own rows, read-only.
   const question = asyncScreen?.kind === 'unknown' ? asyncScreen.rows.join('\n') : questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
   if (asyncScreen?.kind === 'unknown') return <DialogDock sessionId={sessionId} dialog={{

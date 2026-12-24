@@ -1023,7 +1023,7 @@ evidence. [Agent view parity](reference/agent-view-parity.md) has the element-by
 | Codex | Timeline, live stream, hook state, header from the transcript, send and Stop, the approval prompt and list dialogs answered through keys read back from the screen ([#1490](https://github.com/mihazs/lazysh/pull/1490)), permission requests answered through the `PermissionRequest` hook decision in the dock on tmux ([#1796](https://github.com/mihazs/lazysh/issues/1796)), sub-agents in the work panel ([#1480](https://github.com/mihazs/lazysh/pull/1480)) and their start, messages, follow-ups, readable answers, waits with their result, status listings, completion and interrupt as lines of the turn in the conversation, named by nickname and role when the sub-agent's rollout is found ([#4155](https://github.com/mihazs/lazysh/issues/4155), [#4358](https://github.com/mihazs/lazysh/issues/4358)), sub-agent rows with nickname and role, an interrupted one as Stopped, and **Open conversation** on a row whose own rollout the companion found, read-only with **Back to the conversation**. An unlinked row reports that the conversation is unavailable and keeps the reader in Agent view ([#4585](https://github.com/mihazs/lazysh/pull/4585)); live child input is tracked in [#4583](https://github.com/mihazs/lazysh/issues/4583), a question Codex asks answered from its conversation card by the option's digit, which Codex takes as select and submit, one question after the other (checked on Codex 0.172.0 in a real tmux pane; not yet run end to end against the app) | The notes box of a Codex question (free text), the Codex app-server daemon |
 | OpenCode | Timeline from its database, header (model, context in use, cost), send and Stop on tmux ([#1491](https://github.com/mihazs/lazysh/pull/1491)), sub-agents ([#1480](https://github.com/mihazs/lazysh/pull/1480)), and, when the OpenCode 2.x background service runs on the host, its permission requests (allow once, always allow behind a confirmation, reject with a message), question forms and Stop answered through that service ([#1656](https://github.com/mihazs/lazysh/issues/1656), [the contract and its limits](opencode-service.md)) | Every dialog the service does not hold: OpenCode marks the highlighted choice by colour only, which a read of the screen's text cannot see, so `/models` and the other lists are read from the cell colours on tmux ([OpenCode modals](#opencode-modals)) and stay in the terminal elsewhere; a permission request or question form with a field the app cannot show; every prompt when no OpenCode 2.x service is usable (OpenCode 1.x has none); Herdr and Zellij panes (Herdr's session reference is not a transcript the view can read) |
 | Gemini CLI | Timeline, hook state, header model and tokens, plan, sub-agent and background-shell cards, send on tmux ([#1568](https://github.com/mihazs/lazysh/pull/1568)) | Questions, approvals and dialogs |
-| Grok Build | Timeline from its session log (turns, tool calls with their output, thinking), the plan card, hook state, send on tmux. The pane is bound by a hook report that names it, so it needs the opted-in hook file (installed from the Agents hook setup, or printed by `lazysh-agent grok-config --reported-history`), or the Claude Code hooks (Grok Build runs those too) | Questions, approvals (the view says the agent waits in the terminal and holds the draft), dialogs, Stop, header pills (the log records no model or usage), sub-agents and background work |
+| Grok Build | Timeline from its session log (turns, tool calls with their output, thinking), the plan card, sub-agents and background commands in the work panel, hook state, send on tmux. The pane is bound by a hook report that names it, so it needs the opted-in hook file (installed from the Agents hook setup, or printed by `lazysh-agent grok-config --reported-history`), or the Claude Code hooks (Grok Build runs those too) | Questions and approvals (the view says the agent waits, shows the dialog read-only and holds the draft), other dialogs, Stop, header pills (model and usage) |
 | GitHub Copilot CLI, Kimi CLI, Droid | The records of the reported session, read-only in the timeline under a partial label, with the hook state in the header, native read-only status and no composer ([#1658](https://github.com/mihazs/lazysh/issues/1658)). Found by the session id the adapter's discovery names: Copilot's and Kimi's session directory, Droid's UUID file name | Everything else: sending, dialogs, approvals and Stop. Not run against a real Copilot CLI, Kimi CLI or Droid: the format cases use records written to each adapter's documented layout, so that each agent's hook `session_id` equals the id in its record path is documented behaviour, not observed here |
 | The other records-only adapters (Pi, OMP, Hermes, Cursor, Amp and others) | The agent's name and last reported hook state, labelled as state only, with native read-only status and no composer (Pi, OMP and Hermes have no hook setup, Cursor's records are the IDE's export and Amp's an explicit JSON export, and neither names the CLI's reported session). Their records stay in the Chat tool view | Everything else |
 
@@ -1455,6 +1455,31 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (only the npm wording was recorded), any
 permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI, Grok Build and Cline. The epic is
 [#4111](https://github.com/mihazs/lazysh/issues/4111).
+
+## Recorded Grok Build run
+
+2026-12-24 (UTC), on Linux: Grok Build 1.0.116 (`d45bc0d81417`, npm `@xai-official/grok`) in a tmux 3.8a pane, inside a container
+with no network, with a scratch `HOME`, a throwaway API key and a local chat-completions stand-in for the model. No account and
+no xAI service took part, so this shows what the program does and not what its service or models do
+([#1842](https://github.com/mihazs/lazysh/issues/1842) stays open for that run).
+
+Steps: save `lazysh-agent grok-config --reported-history` as `~/.grok/hooks/lazysh.json`, set `[ui] permission_mode = "ask"` and a
+`[model.*]` entry for the stand-in, start `grok`, trust the folder, then run turns that plan and run a command, ask a question,
+need approval, hit a failed request, `/recap`, get cancelled, start a sub-agent, `/rewind`, `/compact`, enter and leave plan mode
+and run a background command.
+
+| Observed | Result |
+| --- | --- |
+| Binding | The hooks ran with `TMUX_PANE`. `SessionStart` had no `transcript_path`; the first prompt did, and the pane bound |
+| Conversation | Turns, thinking, tool cards with output, the plan card and the sub-agent row read back. Before this check the reader refused the file after a retried or failed request, a hook message or a recap, and at any hook run |
+| State | Working, done, "Turn interrupted" (Ctrl+C) and "Turn failed" (HTTP 400) as documented; approval on `permission_prompt`. A question reported `elicitation_dialog`, which the companion ignored: now it waits for an answer |
+| Send | A bracketed paste and Enter delivered one-line, multi-line and 30-line prompts byte for byte; a prompt sent during a turn was queued |
+| Stop, questions, approvals | No key profile: they stay terminal-only ([why](companion.md#grok-build-in-the-agent-view)) |
+| Sub-agents | Every event of the sub-agent's own session carried `subagentType`; its permission prompt was reported for the parent |
+| Length | 75 records and 45 KB for eight prompts, far inside the reader's 100,000 records and 16 MiB |
+
+The real hook input and session log of one such run are the fixtures in
+[`apps/agent/tests/fixtures/grok-real`](../apps/agent/tests/fixtures/grok-real/README.md), replayed by `apps/agent/tests/grok_hooks.rs`.
 
 ## Schedule the dialog drift check on a development host
 
