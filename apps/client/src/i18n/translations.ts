@@ -3129,7 +3129,7 @@ const translations = {
   agentComposerStopConfirm: ["Toque de novo para parar o agente", "Toca de nuevo para detener al agente"],
   agentImagesShow: ["Mostrar prévias de imagens", "Mostrar vistas previas de imágenes"],
   agentImageView: ["Imagem {{width}} × {{height}} · Ver", "Imagen {{width}} × {{height}} · Ver"],
-  agentImageOverLimit: ["Esta imagem não pode ser visualizada aqui: só aparecem imagens PNG e JPEG de até 48 KiB e cerca de um megapixel.", "Esta imagen no se puede previsualizar aquí: solo se muestran imágenes PNG y JPEG de hasta 48 KiB y cerca de un megapíxel."],
+  agentImageOverLimit: ["Esta imagem não pode ser visualizada aqui: aparecem imagens PNG e JPEG de até 8 MiB e 16 megapixels, e um companion mais antigo no host mostra só as de até 48 KiB.", "Esta imagen no se puede previsualizar aquí: se muestran imágenes PNG y JPEG de hasta 8 MiB y 16 megapíxeles, y un companion más antiguo en el host muestra solo las de hasta 48 KiB."],
   agentViewStageOnly: ["A entrada confirmada não está disponível nesta sessão. Seu rascunho fica na visão Agente.", "La entrada confirmada no está disponible en esta sesión. Tu borrador se conserva en la vista Agente."],
   agentToolRunning: ["Em execução", "En ejecución"],
   agentToolOk: ["Concluído", "Hecho"],

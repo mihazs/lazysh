@@ -56,9 +56,10 @@ fn corrupt_oversize_animated_and_other_media_remain_metadata_without_hiding_text
     let mut over = image(PNG, "image/png");
     over["data"] = json!("AAAA".repeat(16385));
     let mut sizes = Vec::new();
-    for (w, h) in [(2049, 1), (2048, 1024)] {
+    // Past the largest image a reduced copy is made of.
+    for (w, h) in [(8193, 1), (4097, 4097)] {
         let mut encoded = Cursor::new(Vec::new());
-        image::DynamicImage::new_rgb8(w, h)
+        image::DynamicImage::new_luma8(w, h)
             .write_to(&mut encoded, image::ImageFormat::Png)
             .unwrap();
         sizes.push(image(&encoded.into_inner(), "image/png"));
