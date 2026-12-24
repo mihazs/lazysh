@@ -735,7 +735,10 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
             await stockMarker('write','restored');
             stockReplacementVerified=true;
           }
-        }else if(sharedHerdr)await herdr!.expectNavigationBytes();
+        }else if(sharedHerdr) {
+          await herdr!.expectNavigationBytes();
+          await herdr!.observeZoom('ANDROID_RENAMED_'+fixture.nonce);
+        }
         // The original server and pane processes must survive every app detach.
         if(tmux)await tmux.observe();
         // The session's own active tab, read from the host while the app attaches, switches tabs and detaches.
@@ -842,6 +845,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     }
     if(zellij) {
       await zellij.verifyDetachedAndReattached();
+      // The native-engine case does not pinch.
+      if(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ!=='1')zellij.verifyPinchZoom();
       console.log('Owned packaged Zellij: discovery, list, attach, numbered tabs, detach and reattach verified against the original session and command panes');
     }
     if(sharedHerdr){
@@ -850,6 +855,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
         if(!witness.typed || witness.clients!==0)throw new Error('Owned stock Herdr Chat did not deliver exactly once and detach its display');
       } else {
         await herdr!.verifyPanelActions('ANDROID_CREATED_'+fixture.nonce,'ANDROID_RENAMED_'+fixture.nonce,'ANDROID_TAB_'+fixture.nonce);
+        // The native-engine case does not pinch.
+        if(!nativeHerdr)herdr!.verifyPinchZoom();
         await herdr!.expectNavigationBytes();
       }
     }
