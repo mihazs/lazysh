@@ -48,12 +48,22 @@ pub async fn zellij_tabs(
 async fn jump_clients(host: &Host, access: &AccessLease, name: &str) -> Result<JumpClients> {
     let clients = session_command(name, vec!["list-clients".into()])?;
     let listing = host.run(access, &clients).await?;
-    resolve_jump_clients(attached_clients(&listing), async {
+    let mut joined = resolve_jump_clients(attached_clients(&listing), async {
         let session = crate::ssh::quote(&format!("--session={name}"));
         host.companion(access, format!("lazysh-agent zellij-clients {session}"))
             .await
     })
-    .await
+    .await?;
+    joined.pane = one_client_pane(joined.clients, &listing);
+    Ok(joined)
+}
+
+/// The focused terminal pane, known only while one client is attached: a plugin pane (a bar or dialog) is none.
+fn one_client_pane(clients: usize, listing: &str) -> Option<u32> {
+    (clients == 1)
+        .then(|| client_focus(listing))
+        .flatten()
+        .map(|(_, pane)| pane)
 }
 
 async fn resolve_jump_clients(
@@ -76,6 +86,7 @@ async fn resolve_jump_clients(
     legacy.map(|clients| JumpClients {
         clients,
         current_tab: None,
+        pane: None,
     })
 }
 #[tauri::command]
@@ -274,6 +285,14 @@ mod tests {
                 unambiguous
             );
         }
+    }
+
+    #[test]
+    fn only_a_single_attached_terminal_client_names_a_focused_pane() {
+        let rows = |row: &str| format!("CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n{row}");
+        assert_eq!(one_client_pane(1, &rows("5 terminal_3 claude")), Some(3));
+        assert_eq!(one_client_pane(2, &rows("5 terminal_3 claude")), None);
+        assert_eq!(one_client_pane(1, &rows("5 plugin_0 zellij:strider")), None);
     }
 
     /// Zellij as `focus_pane` sees it: tabs of terminal panes in `focus-next-pane` order, the attached client's focus, and a command that takes effect only at the second `list-clients` after it (Zellij applies commands asynchronously).
@@ -811,6 +830,10 @@ mod tests {
             ))
             .await;
             assert_eq!(snapshot.clients, 1);
+            let listing = zellij(&["--session", &name, "action", "list-clients"]);
+            let focused = client_focus(&String::from_utf8_lossy(&listing.stdout));
+            assert!(focused.is_some(), "{listing:?}");
+            assert_eq!(snapshot.pane, focused.map(|(_, pane)| pane));
             assert!(snapshot
                 .tabs
                 .iter()

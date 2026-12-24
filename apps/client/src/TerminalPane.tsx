@@ -16,7 +16,7 @@ import {slashCommands,slashText} from './agentSlashCommands';
 import { useSoftKeyboard } from "./useSoftKeyboard";
 import {observeHerdrHistory, scrollHerdrHistory} from './herdrTouchHistory';
 import TerminalComposer, {composerDraftReady} from './TerminalComposer';
-import {readHerdrDraftOwner,useTerminalDraftOwner} from './useTerminalPaneIdentity';
+import {readDraftOwner,useTerminalDraftOwner} from './useTerminalPaneIdentity';
 import {useSharedTerminalDraft} from './useSharedTerminalDraft';
 import BottomMenu, {usePhone} from './BottomMenu';
 import TerminalLinkMenu from './TerminalLinkMenu';
@@ -325,8 +325,9 @@ export default function TerminalPane({ session, active, swiping = false, typingA
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  // A tmux or Herdr pane that runs a reported agent shares its draft with that conversation's Agent composer; until the pane is verified nothing is sent. Herdr reads its pane only while the composer is open: its guarded observe is shared with the other Herdr reads.
-  const draftOwner = useTerminalDraftOwner(session.id, session.hostId, session.attached, active && (session.attached?.kind !== 'herdr' || composing));
+  // A terminal whose pane runs a reported agent shares its draft with that conversation's Agent composer; until the pane is verified nothing is sent. Outside tmux it is read only while the composer is open: those reads cost more host calls, and Herdr shares its guarded observe.
+  const draftSource = session.attached ?? (session.launchedTerminal ? {kind: 'lazysh', name: session.launchedTerminal} : undefined);
+  const draftOwner = useTerminalDraftOwner(session.id, session.hostId, draftSource, active && (draftSource?.kind === 'tmux' || draftSource?.kind === 'rmux' || composing));
   const sharedDraft = useSharedTerminalDraft(draftOwner, active, draft, draftAttachments, (text, attachments) => {
     draftRef.current = text; draftAttachmentsRef.current = attachments;
     setDraft(text); setDraftAttachments(attachments);
@@ -1442,14 +1443,14 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const text = draftRef.current;
     if (submittingDraft.current || sharedDraft.pending || !session.connected || !composerDraftReady(text, enter)) return;
     submittingDraft.current = true;
-    const owner = sharedDraft.shown.current;
+    const owner = sharedDraft.shown.current, expanded = expandComposerDraft(text, liveAttachmentsRef.current);
     try {
-      // Herdr has no focus event: the pane the draft was shown for is read again, and a pane that moved on sends nothing and is re-read.
-      if (owner !== undefined && session.id && session.attached?.kind === 'herdr' && await readHerdrDraftOwner(session.id, session.hostId, session.attached.name).catch(() => undefined) !== owner) {
+      // A pane switched inside the multiplexer is not announced: the pane the draft was shown for is read again, and a pane that moved on sends nothing and is re-read.
+      if (owner !== undefined && session.id && await readDraftOwner(session.id, session.hostId, draftSource).catch(() => undefined) !== owner) {
         window.dispatchEvent(new CustomEvent('lazysh-pane-focus-changed', {detail: session.id}));
         return;
       }
-      if (!await pasteLiteral(expandComposerDraft(text, liveAttachmentsRef.current), enter)) return;
+      if (!await pasteLiteral(expanded, enter)) return;
       sharedDraft.sent(owner, text);
       if (!mounted.current || draftRef.current !== text || sharedDraft.shown.current !== owner) return;
       setDraft(""); setDraftAttachments([]); setComposing(false); focusTerminal();
