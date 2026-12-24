@@ -3,7 +3,8 @@
 Status: evidence for the [host browser design](../host-browser.md), umbrella
 [#1250](https://github.com/mihazs/lazysh/issues/1250). Measured on 2026-11-11 on one development host; the
 approval mode for a running Chrome was measured on 2026-11-15 on the same host
-([#1697](https://github.com/mihazs/lazysh/issues/1697)). Nothing here is released behavior. It answers one question: can lazysh show and control the host's
+([#1697](https://github.com/mihazs/lazysh/issues/1697)), and repeated on Google Chrome stable on 2026-12-23
+([below](#google-chrome-stable-159)). The figures describe what was measured, not released behavior. It answers one question: can lazysh show and control the host's
 Chrome and Firefox from a phone, and at what cost.
 
 ## Answer
@@ -414,6 +415,50 @@ or newer refuses the same call was **not** tried, because no Chrome-branded buil
   `Browser.setPermission`, `grantPermissions` and `resetPermissions` but no event for a permission request, so a
   denied prompt cannot be reported from the protocol.
 
+### Google Chrome stable 159
+
+Measured on 2026-12-23 with Google Chrome 159.0.8154.112, the branded stable build, unpacked into a temporary
+directory from `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` and not installed. It
+ran **headed** (`--ozone-platform=x11`) on an Xvfb 26.1.0 display, so with a display but no window manager and no
+person: xdotool typed and clicked, ImageMagick took screenshots. The same throwaway-`HOME` rules as above applied.
+The client of the approval probes was the companion itself (`lazysh-agent host-browser discover` and
+`host-browser serve`, built from `main` at `e23797840`), driven over its own wire format.
+
+```sh
+Xvfb :77 -screen 0 1280x900x24 -noreset &
+env -i PATH=/usr/bin:/bin HOME=$P/home DISPLAY=:77 ./opt/google/chrome/chrome --ozone-platform=x11 \
+  --password-store=basic --no-first-run --no-default-browser-check [--remote-debugging-port=0] about:blank &
+# Approval mode: type chrome://inspect/#remote-debugging in the address bar and tick the box.
+env -i PATH=/usr/bin:/bin HOME=$P/home lazysh-agent settings host-browser update --expected-revision 0 --host-browser-enabled true
+env -i PATH=/usr/bin:/bin HOME=$P/home lazysh-agent host-browser discover
+env -i PATH=/usr/bin:/bin HOME=$P/home lazysh-agent host-browser serve
+# stdin: {"type":"open","browser":"chrome","viewport":{"width":400,"height":800},"attach":{"id":"chrome-9222","acknowledged":true}}
+```
+
+**The debug flag on the default profile is refused.** Headed, with no `--user-data-dir`, and also with
+`--user-data-dir` naming the default directory, `--remote-debugging-port=0` printed `DevTools remote debugging
+requires a non-default data directory. Specify this using --user-data-dir.`, opened no listener and wrote no
+`DevToolsActivePort`. With another `--user-data-dir` it listened on loopback and wrote the file. `--headless=new`
+with no `--user-data-dir` listened too: headless used a directory of its own
+(`~/.config/google-chrome-headless/`), not the default profile.
+
+**Approval mode behaves like the Chromium 157 above**, with these observations:
+
+| Question | Observed on Google Chrome 159 |
+| --- | --- |
+| The box and listener | Same page and text. Ticking opened `127.0.0.1:9222` and wrote `DevToolsActivePort` (mode 0600 here). `/json/version`, `/json/list`, `/json`, `/json/protocol` and `PUT /json/new` answered 404. A foreign `Host` got 500 and an `Origin` got 403. A wrong browser id raised the same dialog. |
+| Discovery | The companion listed `{"id":"chrome-9222","browser":"chrome","name":"Google Chrome"}`, still listed it after a restart, and listed nothing once the box was unticked (the port file stayed). |
+| The dialog | Same title, text and three buttons, **Cancel** focused. The relay reported `awaitingApproval` after 0.77 s. |
+| Cancel | The relay ended with `AttachRefused`. |
+| Allow | Clicked 20 s later: the relay went to `running` as `Chrome/159.0.8154.112` with `attached`, listed the tabs and streamed frames. The "being controlled by automated test software" bar appeared. |
+| A second connection | Raised a new dialog while the first was in use. |
+| Answering it from the phone | On the approved relay, with Control on, 72 taps on a grid over its 400 by 800 page viewport and Enter, Tab and Escape left the second dialog pending. |
+| Nobody answers | The relay ended with `AttachApprovalTimeout` at 120 s; the dialog stayed on screen. |
+| Detach | The browser, its tab and the ticked box stayed; the bar went away and the page had its full width again. |
+| Reach of an approved connection | A direct client listed every page and the omnibox popups, and `Storage.getCookies` returned the throwaway profile's cookies with their values. |
+| Restart | The listener came back with no click, with a new browser id. |
+| Policy `RemoteDebuggingAllowed: false` | The box was greyed out and no listener opened, although `Local State` had it ticked. Set as a managed policy in a private mount namespace (`bwrap`). |
+
 ## Prototype measurements
 
 The prototype in the repository (`lazysh-agent host-browser` and the Vite-only viewer, see the
@@ -447,7 +492,8 @@ it, because a hosted runner's speed is not a requirement.
   headed Chromium on a virtual display with software rendering: it streamed about 60 frames per second, which
   says nothing about a real GPU, a real compositor or a minimized or covered window (untested).
   `--ozone-platform=headless` gave the same 60 fps and is not a headed run.
-- macOS and Windows hosts, and other Chromium builds (Google Chrome stable, Edge, Brave).
+- macOS and Windows hosts, and other Chromium builds (Edge, Brave; Google Chrome stable only as
+  [measured above](#google-chrome-stable-159)).
 - Pinch in headed Firefox, and Firefox on Android.
 - The Firefox relay ([#1257](https://github.com/mihazs/lazysh/issues/1257), slice 1) was exercised on Firefox 160
   on Linux, headless, against a loopback fixture. Not tried: Firefox older than 159 (the relay refuses it),
@@ -459,10 +505,8 @@ it, because a hosted runner's speed is not a requirement.
   costs on a real page were not examined. The shaped link is the userspace one of the Chrome ladder tests, which
   models goodput and round trip but not radio behaviour. Permission, telemetry and update preferences are set in the profile; their effect was not observed.
 - The user's normal profile, in either browser. The approval-mode probe used throwaway profiles by design.
-- Google Chrome stable, and Chrome 144 itself: the approval mode was measured on Chromium 157 only, and whether
-  Google Chrome refuses the debug flag on its default profile (136 or newer) was not tried. Edge, Brave and other
-  builds, Chrome on macOS and Windows, and the enterprise policy `RemoteDebuggingAllowed` (named in the binary,
-  not exercised) are untested.
+- Chrome 144 itself, and any Chrome between 144 and 158: Google Chrome stable was tried at 159 only. Edge, Brave
+  and other builds, and Chrome on macOS and Windows, are untested.
 - A real person's approval flow: a real display, a real window manager, and what the dialog does when the browser
   window is minimized, on another workspace or when a screen is locked.
 - Whether a sign-in flow that rejects automated browsers can be completed.
