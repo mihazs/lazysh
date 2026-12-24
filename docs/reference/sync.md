@@ -29,10 +29,19 @@ The scrypt work factor and accepted maximum are both `log2(N)=14` (approximately
 
 The maintained age 0.11.5 line provides the required standard format and current maintenance fixes without age 0.12's unused post-quantum dependency conflicting with the SSH stack's KEM version. reqwest 0.12 uses Rustls with web PKI roots; sync does not require Android platform-verifier JNI setup.
 
-Cargo tests cover wrong keys, tampering, truncation, excessive KDF headers, category separation, secret-free previews, local revision conflicts, pin preservation, additive upload merging and a real loopback HTTP fixture for GET/PUT conditional writes, redirects and body limits. The loopback substitution exists only in test code; production endpoint validation always requires HTTPS.
+Cargo tests cover wrong keys, tampering, truncation, excessive KDF headers, category separation, secret-free previews, local revision conflicts, pin preservation, additive upload merging and a loopback HTTP fixture for GET/PUT conditional writes, redirects and body limits. `src-tauri/src/sync/webdav_round_trip.rs` also runs the production transport, crypto, baseline, rollback and merge code against `dav-server`, an independent RFC 4918 WebDAV server with strong ETags and `If-Match`/`If-None-Match`, behind an account gate that can revoke app passwords:
+
+- **Enrollment and upload.** Two devices share a recovery secret and use their own app passwords. Stored resources hold no host names, preferences, pins or credentials in plaintext. A wrong secret or app password imports nothing, and enabling settings never creates the credentials resource.
+- **Conflicts.** A stale baseline refuses the upload, a writer that passes that check but loses the race is stopped by `If-Match`, and a stale preview is refused without touching local hosts.
+- **Rollback and deletion.** A device that saw a newer revision detects an older snapshot restored over it; a fresh device cannot. A remotely deleted resource is neither erased locally nor recreated, and a profile deleted locally is not deleted remotely.
+- **Revocation.** A revoked app password refuses that device while others continue. After rotating to a fresh folder and secret, the old secret cannot decrypt new snapshots; a snapshot copied earlier still opens with it.
+
+The loopback `http://` substitution exists only in test code; production endpoint validation always requires HTTPS.
+
+A desktop case (`native-e2e/sync.spec.ts`, [native GUI testing](../native-gui-testing.md#encrypted-sync-17)) drives the real Sync panel on Linux against the owned HTTPS WebDAV server: each category enabled alone, no request before an explicit upload, both resources stored as age ciphertext, and a second install that previews the credentials and saves the reviewed one into its Secret Service.
 
 An Android case (`mobile-e2e/specs/regression/sync/1540-encrypted-sync-webdav.e2e.ts`, [Android testing](../android-testing.md#encrypted-sync-against-an-owned-webdav-server-1540)) drives the real Sync panel in the packaged debug app against an owned HTTPS WebDAV server with its own CA: enrollment, the recovery key shown again from the native credential store after a restart, no request before the explicit upload, the credentials category left off, settings stored as age ciphertext, and a reset install that enrolls with the recovery key, previews and applies the host list. Its trust of the owned CA exists only in the `sync-tls-acceptance` emulator build; published builds keep the web PKI roots.
 
-Not yet verified: a real WebDAV provider, physical Android and iOS secure-store enrollment and recovery-key display, mobile upload of saved credentials, cross-device mobile lifecycle beyond a data reset, or an operational lost-device revocation exercise.
+Not yet verified: a hosted WebDAV provider, physical Android and iOS secure-store enrollment and recovery-key display, applying imported credentials on mobile, the Windows and macOS sync panels, cross-device mobile lifecycle beyond a data reset, or an operational lost-device revocation exercise.
 
 For setup and usage, see [sync](../sync.md). Return to the [documentation map](../README.md).
