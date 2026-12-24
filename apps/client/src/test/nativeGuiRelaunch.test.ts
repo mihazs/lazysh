@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {observeRelaunch,observeSessionOpen,staleSessionOutcome} from '../../native-e2e/relaunchObservation';
+import {applicationRetired,observeRelaunch,observeSessionOpen,staleSessionOutcome} from '../../native-e2e/relaunchObservation';
 
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();});
 
@@ -15,6 +15,17 @@ it('reports completed, rejected, missing and still-pending stale sessions withou
   await vi.advanceTimersByTimeAsync(1);
   expect(await pending).toBe('timed-out');
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('does not retire a killed application while its single-instance name is still owned',async()=>{
+  const killed={start:'7'};
+  const owned=vi.fn(async()=>true),released=async()=>false;
+  expect(await applicationRetired(killed,{start:'7',state:'S'},owned)).toBeUndefined();
+  expect(owned).not.toHaveBeenCalled();
+  for(const gone of [{start:'7',state:'Z'},{start:'8',state:'S'},undefined]) {
+    expect(await applicationRetired(killed,gone,owned)).toBeUndefined();
+    expect(await applicationRetired(killed,gone,released)).toBe(true);
+  }
 });
 
 it('logs only fixed outcome fields and preserves the original failure',async()=>{
