@@ -157,6 +157,9 @@ async fn reconnect_response(
         {
             return Ok(history);
         }
+        if extension_notification(&message) || session_metadata(&message, session) {
+            continue;
+        }
         if !load_history
             || message.get("id").is_some()
             || message.get("result").is_some()
@@ -521,6 +524,47 @@ impl Drop for PromptDriver {
     }
 }
 
+/// ACP extension methods start with `_`; a receiver ignores the notifications it does not know.
+fn extension_notification(message: &Value) -> bool {
+    message.get("id").is_none()
+        && message
+            .get("method")
+            .and_then(Value::as_str)
+            .is_some_and(|method| method.starts_with('_'))
+}
+
+/// An update about the session rather than a turn, which the agent may send at any time.
+fn session_metadata(message: &Value, session: &str) -> bool {
+    message.get("id").is_none()
+        && message.get("method").and_then(Value::as_str) == Some("session/update")
+        && message.pointer("/params/sessionId").and_then(Value::as_str) == Some(session)
+        && matches!(
+            message
+                .pointer("/params/update/sessionUpdate")
+                .and_then(Value::as_str),
+            Some(
+                "available_commands_update"
+                    | "current_mode_update"
+                    | "config_option_update"
+                    | "session_info_update"
+                    | "usage_update"
+            )
+        )
+}
+
+fn request_id(message: &Value) -> Result<Value> {
+    message
+        .get("id")
+        .filter(|id| {
+            id.as_str()
+                .is_some_and(|id| !id.is_empty() && id.len() <= 256)
+                || id.is_i64()
+                || id.is_u64()
+        })
+        .cloned()
+        .ok_or_else(unavailable)
+}
+
 async fn bounded_write(input: &mut ChildStdin, value: Value) -> Result<()> {
     timeout(BUDGET, write_request(input, value))
         .await
@@ -722,6 +766,12 @@ async fn drive_prompt(
                     let message = frame?;
                     if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") { return Err(unavailable()); }
                     match message.get("method").and_then(Value::as_str) {
+                        Some(_) if extension_notification(&message) => {}
+                        Some(method) if method.starts_with('_') => {
+                            let id = request_id(&message)?;
+                            bounded_write(&mut connection.input, json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}})).await?;
+                        }
+                        Some("session/update") if active.is_none() && session_metadata(&message, &session) => {}
                         Some("session/update") if message.get("id").is_none() => {
                             if active.is_none() { return Err(unavailable()); }
                             if message.pointer("/params/sessionId").and_then(Value::as_str) != Some(session.as_str()) || !message.pointer("/params/update").is_some_and(Value::is_object) { return Err(unavailable()); }
@@ -730,7 +780,7 @@ async fn drive_prompt(
                         Some("session/request_permission") => {
                             if active.is_none() { return Err(unavailable()); }
                             if message.pointer("/params/sessionId").and_then(Value::as_str) != Some(session.as_str()) { return Err(unavailable()); }
-                            let id = message.get("id").filter(|v| v.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 256) || v.is_i64() || v.is_u64()).ok_or_else(unavailable)?.clone();
+                            let id = request_id(&message)?;
                             if permissions && !cancelled && pending.is_none() && forms.deadline().is_none() {
                                 if let Some((request, display)) = permission(&message, id.clone()) {
                                     events.try_send(PromptEvent::Permission(display)).map_err(|_| unavailable())?;
@@ -745,7 +795,7 @@ async fn drive_prompt(
                         }
                         Some("elicitation/create") => {
                             if active.is_none() || message.pointer("/params/sessionId").and_then(Value::as_str) != Some(session.as_str()) { return Err(unavailable()); }
-                            let id = message.get("id").filter(|v| v.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 256) || v.is_i64() || v.is_u64()).ok_or_else(unavailable)?.clone();
+                            let id = request_id(&message)?;
                             if form_enabled && !cancelled && pending.is_none() {
                                 if let Some(display) = forms.request(&message, &session, active.ok_or_else(unavailable)?) {
                                     events.try_send(PromptEvent::Form(display)).map_err(|_| unavailable())?;
@@ -1144,6 +1194,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn session_metadata_while_idle_keeps_the_conversation() {
+        let mut driver = prompt_driver(
+            r#"
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+            for kind in available_commands_update current_mode_update config_option_update session_info_update usage_update; do
+                printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"session-a","update":{"sessionUpdate":"%s"}}}\n' "$kind"
+            done
+            printf '%s\n' '{"jsonrpc":"2.0","method":"_vendor/status","params":{}}'
+            IFS= read -r next
+            printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}'
+            IFS= read -r keep_open
+        "#,
+        )
+        .await;
+        updates_then_finished(&mut driver, 0).await;
+        // Nothing is emitted for idle metadata, and nothing retires the driver.
+        assert!(timeout(Duration::from_millis(500), driver.next())
+            .await
+            .is_err());
+        driver.prompt("second").unwrap();
+        updates_then_finished(&mut driver, 0).await;
+    }
+
+    #[tokio::test]
+    async fn extension_messages_do_not_end_a_turn() {
+        let mut driver = prompt_driver(
+            r#"
+            printf '%s\n' '{"jsonrpc":"2.0","method":"_vendor/status","params":{}}' '{"jsonrpc":"2.0","id":"x1","method":"_vendor/ask","params":{}}'
+            IFS= read -r refused
+            case "$refused" in *'"code":-32601'*'"id":"x1"'*) ;; *) exit 2 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+            IFS= read -r keep_open
+        "#,
+        )
+        .await;
+        updates_then_finished(&mut driver, 0).await;
+    }
+
+    #[tokio::test]
+    async fn resume_skips_session_metadata_before_response() {
+        let (mut owner, attached) = resume_answered_by(
+            r#"'{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned","update":{"sessionUpdate":"available_commands_update"}}}' '{"jsonrpc":"2.0","method":"_vendor/status","params":{}}' '{"jsonrpc":"2.0","id":2,"result":{}}'"#,
+        )
+        .await;
+        assert!(attached);
+        owner.close().await;
+    }
+
+    #[tokio::test]
     async fn stale_prompt_response_cannot_complete_next_turn() {
         let mut driver = prompt_driver(
             r#"
@@ -1309,15 +1408,18 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn resume_rejects_replay_before_response() {
+    /// Resume the owned session against an agent that answers with these frames.
+    async fn resume_answered_by(frames: &str) -> (SessionOwner, bool) {
         let mut command = Command::new("/bin/sh");
-        command.arg("-c").arg(r#"
+        command.arg("-c").arg(format!(
+            r#"
             IFS= read -r init
-            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
+            printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{"sessionCapabilities":{{"resume":{{}}}}}}}}}}'
             IFS= read -r resume
-            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned","update":{}}}' '{"jsonrpc":"2.0","id":2,"result":{}}'
-        "#);
+            printf '%s\n' {frames}
+            IFS= read -r keep_open
+        "#
+        ));
         let candidate = ResumeCandidate::prepare(command, false)
             .await
             .unwrap()
@@ -1328,10 +1430,20 @@ mod tests {
             session_id: "owned".into(),
         };
         let mut owner = SessionOwner::default();
-        assert!(candidate
+        let attached = candidate
             .attach(&mut owner, &previous, "/owned")
             .await
-            .is_err());
+            .is_ok();
+        (owner, attached)
+    }
+
+    #[tokio::test]
+    async fn resume_rejects_replay_before_response() {
+        let (owner, attached) = resume_answered_by(
+            r#"'{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned","update":{}}}' '{"jsonrpc":"2.0","id":2,"result":{}}'"#,
+        )
+        .await;
+        assert!(!attached);
         assert!(owner.connection.is_none());
     }
 
