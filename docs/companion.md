@@ -886,9 +886,21 @@ An edit is the shared diff card when its call is `kind: edit`, its last status i
 `diff` part (`path`, `newText` and `oldText`, absent for a new file): the call is then an `edit` call whose input is
 `{file_path, old_string, new_string}`, which the client already draws as a diff card, and the diff is not repeated as output.
 Any other shape (a failed or unfinished edit, several diffs, another kind) stays an ordinary tool block with its recorded
-title, input and output. The records are the shapes the official writer serializes at the commit the Grok fixtures pin; no
-Grok CLI ran, so the shapes are not checked against a real session: `apps/agent/tests/grok_work.rs` and
-`tests/fixtures/grok-acp/work.jsonl`.
+title, input and output.
+
+These shapes were checked against what Grok Build 1.0.116 itself wrote, in a terminal session with a local stand-in model
+endpoint and no xAI account: the sub-agents, background commands, monitor and edits above read as described
+(`tests/fixtures/grok-acp/session-1.0.116.jsonl`, `apps/agent/tests/grok_work.rs`; the fixture README records the capture).
+`tests/fixtures/grok-acp/work.jsonl` keeps the source-pinned shapes of the official writer. The `_x.ai` tags of that
+session, none of them refused:
+
+| Tag | Conversation view |
+| --- | --- |
+| `subagent_spawned`, `subagent_finished`, `task_backgrounded`, `task_completed` | Work items |
+| `background_tasks`, `hook_execution`, `turn_completed` | Barrier: ends the current message and shows nothing |
+
+Any other `_x.ai` tag that this section and the rewind, goal, plan and compaction records above do not name is still refused.
+Grok Build's own models, a signed-in account and other releases were not part of the check.
 
 #### Optional inline recorded images
 
