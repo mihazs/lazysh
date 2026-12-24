@@ -10,6 +10,35 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.61.0] - 2026-12-24
+
+### New
+
+- **agents:** report Qwen Code sessions with their state through companion hooks ([#5291](https://github.com/mihazs/lazysh/pull/5291))
+- **agents:** say on All hosts which host cannot detect running agent processes ([#5205](https://github.com/mihazs/lazysh/pull/5205))
+- **agents:** allow once or reject an OpenCode permission request without its background service ([#5243](https://github.com/mihazs/lazysh/pull/5243))
+- **agents:** preview large images in the Agent view instead of only those up to 48 KiB ([#5333](https://github.com/mihazs/lazysh/pull/5333))
+- **usage:** allow or forbid account usage reads from the host settings ([#5265](https://github.com/mihazs/lazysh/pull/5265))
+- **home:** connect from a host row, offer the host's sessions and preview live ones ([#5320](https://github.com/mihazs/lazysh/pull/5320))
+- **agents:** start an agent in the attached rmux session with New agent ([#5326](https://github.com/mihazs/lazysh/pull/5326))
+- **agents:** enter your OpenAI API key for Codex sign-in in a masked field ([#5223](https://github.com/mihazs/lazysh/pull/5223))
+- **rmux:** use rmux sessions in local terminals on Windows ([#5329](https://github.com/mihazs/lazysh/pull/5329))
+- **approvals:** the host keeps a record of how each permission request ended ([#5290](https://github.com/mihazs/lazysh/pull/5290))
+- **notifications:** say what can delay or drop UnifiedPush notifications on Android ([#5306](https://github.com/mihazs/lazysh/pull/5306))
+- **agent:** hold the done notification of Codex, OpenCode, Grok Build and Gemini CLI while work runs ([#5327](https://github.com/mihazs/lazysh/pull/5327))
+- **hooks:** set up GitHub Copilot CLI hooks on Windows hosts ([#5266](https://github.com/mihazs/lazysh/pull/5266))
+- **rex:** attach a Rex terminal from a shell with the host companion (experimental) ([#5302](https://github.com/mihazs/lazysh/pull/5302))
+
+### Fixed
+
+- **android:** keep the lazysh mark on screen while the app starts ([#5304](https://github.com/mihazs/lazysh/pull/5304))
+- **android:** open the camera from the attachment Photo button ([#5293](https://github.com/mihazs/lazysh/pull/5293))
+- **agents:** read real Grok Build sessions and hide Gemini CLI's injected context ([#5319](https://github.com/mihazs/lazysh/pull/5319))
+- **android:** make the Android app about 7.5 MB smaller to download and install ([#5297](https://github.com/mihazs/lazysh/pull/5297))
+- **apple:** open the exact approval request chosen on Apple Watch ([#5289](https://github.com/mihazs/lazysh/pull/5289))
+- **usage:** follow the pane's agent and show the background collector in local sessions ([#5317](https://github.com/mihazs/lazysh/pull/5317))
+- **rmux:** follow Jump To across rmux sessions and offer it in local sessions ([#5329](https://github.com/mihazs/lazysh/pull/5329))
+
 ## [2.60.1] - 2026-12-23
 
 ### Fixed
