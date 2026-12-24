@@ -267,6 +267,19 @@ jobs:
             'a_sub_agent_is_opened_through_each_multiplexer_with_the_keys_a_person_presses: test' \
             'a_thread_the_list_does_not_name_leaves_the_pane_where_it_was: test')"
           cargo test --locked --package lazysh-agent --test codex_threads
+      # Ignored in the suite above: it needs an idle host. native-linux runs that suite beside the client's Rust compile,
+      # where Firefox produced 2 or 3 frames in some 0.8 s windows and missed the five seconds (#3221).
+      - name: Time the real Firefox slow link on an otherwise idle runner
+        if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
+        timeout-minutes: 5
+        env:
+          LAZYSH_REQUIRE_FIREFOX: "1"
+        run: |
+          case=firefox::a_real_firefox_on_a_slow_link_settles_on_the_lowest_rung_within_five_seconds
+          run() { cargo test --locked --package lazysh-agent --features update-test-endpoint --test host_browser_relay -- --ignored --exact "$case" "$@"; }
+          # A renamed case would otherwise run nothing and pass.
+          run --list | grep -Fx "$case: test"
+          run
 
   # This optional product workspace is deliberately outside root Cargo/Turbo builds.
   # Build outside the checkout: Zig 0.16.0 writes source-local zig-pkg dependencies.
