@@ -2,7 +2,7 @@
 
 OpenCode 2.x runs its TUI against a background service on the host (`opencode service`, started on demand). That service holds the permission requests and question forms of every session and answers them over a loopback HTTP API. lazysh uses it to answer an OpenCode **permission request**, answer a **question form**, and **stop a turn** from the Agent view, instead of pressing keys. The OpenCode TUI marks the highlighted choice of those prompts by background colour only, so a read of the screen's text cannot say which row a key moved to; the service is the safe channel ([#1656](https://github.com/mihazs/lazysh/issues/1656), the OpenCode part of the decision-channel contract of [#1535](https://github.com/mihazs/lazysh/issues/1535)).
 
-Without a usable service nothing changes: the prompt stays in the terminal and the Agent view shows no OpenCode card.
+Without a usable service the Agent view shows no service card. On tmux, a permission request can still be allowed once or rejected from the [dialog card](agent-view.md#opencode-permission-prompt); everything else stays in the terminal.
 
 ## What the app does
 
