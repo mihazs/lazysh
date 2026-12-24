@@ -211,6 +211,8 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
             let event = &record["event"];
             let kind = match event["type"].as_str()? {
                 "step.begin" | "step.end" => None,
+                // A call with its id is drawn as a tool block below; one without stays a label.
+                "tool.call" | "tool.result" if event["toolCallId"].is_string() => None,
                 "content.part" => event["part"]["type"]
                     .as_str()
                     .filter(|kind| *kind != "text"),
