@@ -235,10 +235,9 @@ per-run p50 and p95 were 294.7 and 400.2 ms for packaged xterm, and 57.3
 and 65.2 ms for native with the debug software GPU. These emulator
 results qualify the fixture for the Waydroid comparison.
 
-The packaged driver honors the lane's `--package` selection. A
-side-by-side debug build must give the app and its instrumentation
-distinct package IDs and use the test APK's package for its fixture
-provider authorities. Use the same installed pair for both engines.
+The packaged driver honors the lane's `--package` selection. For a
+[side-by-side debug build](#the-native-session-case-beside-an-installed-app),
+use the same installed pair for both engines.
 Android requires the existing signer when updating an installed
 package, so a separate debug package can avoid replacing an unrelated
 installation.
@@ -282,6 +281,28 @@ median run p50 and p95. Both drivers verify their APK digests at the start
 and end of measurement. Its output
 covers this workload only. The full Android gate still requires the
 remaining workloads and paired Waydroid runs.
+
+### The native session case beside an installed app
+
+A guest that holds lazysh signed by another key refuses an update, and removing it deletes its data. Build a second install instead with Tauri's `bundle.android.debugApplicationIdSuffix`: `.lane` makes a debug app `app.lazysh.client.lane` and its test APK `app.lazysh.client.lane.test`, with their own provider authorities; class names do not change. From the repository root, with `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME` and Zig 0.16.0 set:
+
+```sh
+WHISPER_DONT_GENERATE_BINDINGS=1 CMAKE_ANDROID_NDK="$NDK_HOME" bun run --cwd apps/client tauri android build \
+  --target x86_64 --debug --apk --ci --features native-terminal \
+  --config '{"bundle":{"android":{"debugApplicationIdSuffix":".lane"}}}'
+(cd apps/client/src-tauri/gen/android && ./gradlew :app:assembleUniversalDebugAndroidTest \
+  -PabiList=x86_64 -ParchList=x86_64 -PtargetList=x86_64 -x :app:rustBuildX86_64Debug)
+# The Tauri CLI writes the suffix into this file; put it back.
+git checkout -- apps/client/src-tauri/gen/android/app/build.gradle.kts
+apk=apps/client/src-tauri/gen/android/app/build/outputs/apk
+apps/client/bench/waydroid-lane.sh --out docs/architecture/benchmarks/terminal-lane-session-waydroid.json \
+  --label native-session --package app.lazysh.client.lane --owned-ssh-fixture \
+  --apk $apk/universal/debug/app-universal-debug.apk --apk $apk/androidTest/universal/debug/app-universal-debug-androidTest.apk \
+  --instrument app.lazysh.client.lane.test/androidx.test.runner.AndroidJUnitRunner \
+  'app.lazysh.client.NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart'
+```
+
+The case runs without `lazyshSoftwareGpu`, so the guest's adapter has to pass the shipping GPU policy. It needs `tmux` on the host. Set `adb shell settings put secure show_ime_with_hard_keyboard 1` in the guest first: on the emulator, a run without it timed out at the swipe that dismisses the keyboard. The APK pair passed the case on an Android 36 x86_64 emulator beside an installed `app.lazysh.client` (software GPU); **it has not run on the Waydroid guest** ([#2390](https://github.com/mihazs/lazysh/issues/2390)).
 
 ## Exit codes
 

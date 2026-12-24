@@ -89,6 +89,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+// The package ids follow the build: a side-by-side debug build suffixes both (#2390).
+private val appPackage get() = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+private val testPackage get() = InstrumentationRegistry.getInstrumentation().context.packageName
+
 // Instrumentation-only: observe the original Window dispatch without consuming or rewriting input.
 private class OwnedFingerWindowObserver(
     private val original: android.view.Window.Callback,
@@ -257,7 +261,7 @@ private data class NtfyReturnSnapshot(val foreground:String,val roles:Map<NtfyRe
                 null -> "unavailable"
                 "io.heckel.ntfy" -> "ntfy"
                 "com.android.permissioncontroller" -> "permission"
-                "app.lazysh.client" -> "lazysh"
+                appPackage -> "lazysh"
                 "com.android.inputmethod.latin" -> "aospIme"
                 else -> "other"
             }
@@ -5504,7 +5508,7 @@ class NativeWorkspaceTest {
             view("Attach")
             awaitDocument(scenario, "owned clipboard attachment panel", "Boolean(document.querySelector('.attachment-panel'))")
             for (extension in listOf("png", "jpg")) {
-                val uri = Uri.parse("content://app.lazysh.client.test.clipboardfixture/$extension")
+                val uri = Uri.parse("content://$testPackage.clipboardfixture/$extension")
                 instrumentation.runOnMainSync {
                     clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, label, uri))
                 }
@@ -5531,7 +5535,7 @@ class NativeWorkspaceTest {
                 awaitDocument(scenario, "owned clipboard preview cancelled", "!document.querySelector('.attachment-editor') && !document.querySelector('.attachment-panel input[type=checkbox]')")
             }
             for ((stage, uri) in listOf("non-content" to "https://clipboard-fixture.invalid/owned.png",
-                "oversize" to "content://app.lazysh.client.test.clipboardfixture/oversize")) {
+                "oversize" to "content://$testPackage.clipboardfixture/oversize")) {
                 // A fresh normal panel prevents an earlier error from satisfying the next rejection.
                 view("Terminal")
                 awaitDocument(scenario, "clipboard panel retired", "!document.querySelector('.attachment-panel')")
@@ -5774,7 +5778,7 @@ class NativeWorkspaceTest {
         selectOwnedConnection(scenario, fixture.getString("name"), true)
         val owned = fixture.getJSONObject("attachments")
         require(owned.getString("newName") == "owned-upload-$nonce.png" && owned.getString("collisionName") == "owned-collision-$nonce.png")
-        val uri = Uri.parse("content://app.lazysh.client.test.clipboardfixture/large-png")
+        val uri = Uri.parse("content://$testPackage.clipboardfixture/large-png")
         val image = checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
             val output = java.io.ByteArrayOutputStream()
             val chunk = ByteArray(8192)
@@ -9050,7 +9054,7 @@ class NativeWorkspaceTest {
     @Test fun ntfyReturnObservationIsClosedAndCannotReplaceThePrimaryFailure() {
         val roles=NtfyReturnRole.entries
         for((input,expected) in listOf(null to "unavailable","io.heckel.ntfy" to "ntfy",
-            "com.android.permissioncontroller" to "permission","app.lazysh.client" to "lazysh",
+            "com.android.permissioncontroller" to "permission",appPackage to "lazysh",
             "com.android.inputmethod.latin" to "aospIme","private-origin/path" to "other")) {
             var calls=0
             val sample=NtfyReturnSnapshot.observe({input}) { calls++;it==NtfyReturnRole.ime }
@@ -9199,7 +9203,7 @@ class NativeWorkspaceTest {
         try {
             while(firstLaunch.active(System.nanoTime())) {
                 firstLaunch.start("foreground",System.nanoTime())
-                foreground=when(device.currentPackageName) {"io.heckel.ntfy"->"ntfy";"com.android.permissioncontroller"->"permission";"app.lazysh.client"->"lazysh";else->"other"}
+                foreground=when(device.currentPackageName) {"io.heckel.ntfy"->"ntfy";"com.android.permissioncontroller"->"permission";appPackage->"lazysh";else->"other"}
                 firstLaunch.finish(System.nanoTime())
                 firstLaunch.start("allow",System.nanoTime())
                 val choice=device.findObject(By.res("com.android.permissioncontroller","permission_allow_button"))
@@ -11210,7 +11214,7 @@ class NativeWorkspaceTest {
         private val enabled=shell("settings get secure enabled_input_methods")
         init { assertTrue("Fixture IME must start disabled",enabled.split(':').none {it.substringBefore(';')==component}) }
         val resolver=instrumentation.targetContext.contentResolver
-        val control=Uri.parse("content://app.lazysh.client.test.imefixture")
+        val control=Uri.parse("content://$testPackage.imefixture")
         fun call(method:String)=checkNotNull(resolver.call(control,method,nonce,null))
         fun awaitIme(label:String,predicate:(android.os.Bundle)->Boolean):android.os.Bundle {
             val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(120)
