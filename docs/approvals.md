@@ -1,6 +1,6 @@
 # Remote decisions for a waiting Claude hook
 
-lazysh supports opt-in decisions for the `PermissionRequest` hooks of Claude Code and [Codex](#codex), and for the `permissionRequest` hook of [Copilot CLI](#copilot-cli). Each decision returns to the originating waiting hook's stdout. It never types into a terminal, chooses a pane by its current title, starts another agent, or changes permission rules.
+lazysh supports opt-in decisions for the `PermissionRequest` hooks of Claude Code and [Codex](#codex), and for the `permissionRequest` hook of [Copilot CLI](#copilot-cli). Each decision returns to the originating waiting hook's stdout. [Cline CLI](#cline-cli) has no such hook and is answered through its local hub. lazysh never types into a terminal, chooses a pane by its current title, starts another agent, or changes permission rules.
 
 Print the configuration fragment:
 
@@ -10,7 +10,7 @@ lazysh-agent approval-config
 
 Merge the printed `PermissionRequest` entry with your existing Claude settings yourself. Keep the ordinary lifecycle hooks from `lazysh-agent claude-config` as well. No command edits settings automatically. The fragment gives the hook a 300-second decision deadline and a slightly longer Claude timeout.
 
-The protocol follows the [official Claude hooks reference](https://code.claude.com/docs/en/hooks#permissionrequest). This event runs when a tool needs permission. Its response uses `hookSpecificOutput.decision.behavior` with `allow` or `deny`. A deny may carry a `message` that Claude reads (at most 500 characters, one line). An allow may carry exactly one of the request's own `permission_suggestions` as `updatedPermissions`; lazysh never sets updated inputs, never builds a rule of its own, and never edits a settings file (Claude Code applies the update where its `destination` says). Other configured policies still apply. PreToolUse, sandbox-network prompts, interactive questions and agent CLIs other than Claude Code, Codex and Copilot CLI are not claimed as supported approval paths.
+The protocol follows the [official Claude hooks reference](https://code.claude.com/docs/en/hooks#permissionrequest). This event runs when a tool needs permission. Its response uses `hookSpecificOutput.decision.behavior` with `allow` or `deny`. A deny may carry a `message` that Claude reads (at most 500 characters, one line). An allow may carry exactly one of the request's own `permission_suggestions` as `updatedPermissions`; lazysh never sets updated inputs, never builds a rule of its own, and never edits a settings file (Claude Code applies the update where its `destination` says). Other configured policies still apply. PreToolUse, sandbox-network prompts, interactive questions and agent CLIs other than Claude Code, Codex, Copilot CLI and Cline CLI are not claimed as supported approval paths.
 
 An immutable request binds a random UUID, SHA-256 content hash, Claude session, project, the pane the hook runs in when it can be named exactly, exact tool name/input, creation time and expiration. The pane is the hook's own multiplexer identity, taken from its environment and never from the pane that is active or focused when a decision arrives: tmux's `TMUX_PANE` as `%7`, else Zellij's session and terminal pane as `zellij:<session>:<pane>` (from `ZELLIJ_SESSION_NAME` and `ZELLIJ_PANE_ID`), else a Herdr pane as `herdr:<session>:<pane id>` such as `herdr:default:w3V:p1`. A Herdr pane is named only when `HERDR_ENV` is `1`, `HERDR_PANE_ID` is a public pane id and `herdr session list --json` shows exactly one running session whose API socket is `HERDR_SOCKET_PATH`; a stopped, unknown, ambiguous or unreadable session, a missing `herdr` or a custom socket names no pane. tmux wins over Zellij and Herdr, and Zellij over Herdr, so a pane that inherited another multiplexer's variables is named by the first of them (a Herdr server started inside tmux hands its panes the outer `TMUX_PANE`). A malformed `TMUX_PANE` refuses the hook, and a request without a pane is listed with a null `paneId` and can only be answered without a pane id: no pane id, however well formed, answers it. The decision carries the listed pane unchanged, so a pane replaced by another pane or session, or by another multiplexer, is refused; the hook's own lease still ends the request when its process ends, so a closed pane cannot be answered. The agent board's row for a Herdr hook names no pane, as before. Plain terminal hooks can also use the direct response path: the originating hook process supplies the identity, so a multiplexer is not required. The UI must display the complete tool input before an explicit decision.
 
@@ -86,9 +86,31 @@ Each card on the Agents board has an **Open terminal** button. Tapping it lists 
 
 On Android the same action also runs against a real tmux server. The case `ownedTmuxApprovalOpenTerminalThroughRealUi` (job `native-android-tmux`, host test `actual Android Open terminal on an approval card ...`) starts the owned pinned tmux server with the real companion beside it. The companion holds two waiting requests, each raised by `lazysh-agent approval-request` run by its pane's own server: one from beta's pane, a window that is not the shown one, and one from the only pane of a second private tmux server whose pane id is the same as alpha's. The packaged UI attaches the owned server and taps **Open terminal** on each card. The host then reads the server: beta's pane is the selected pane of the selected window, alpha was never selected again (so the request of the other server selected nothing and the terminal said "Nothing was opened"), no pane received a byte and both requests are still waiting. It needs the Android emulator, so it runs only in the device job. The Zellij and Herdr servers are not yet covered by a real-server run.
 
+## Cline CLI
+
+Cline's hooks cannot carry an Allow, so its tool approvals are answered through the local hub that its terminal UI runs sessions on, as another client of that hub. It is opt-in: keep this running on the host, in its own pane or service.
+
+```sh
+cline hub start
+lazysh-agent cline-approvals            # --timeout-seconds 300 (1 to 600)
+```
+
+Start the hub before `cline`: in the sandbox run, the approvals of a terminal UI started while no hub was running never reached it, so nothing was listed. Cline asks only with auto-approve off (`cline --auto-approve false`, or Shift+Tab in the UI).
+
+While it runs, each approval the hub waits on is an ordinary request on the Agents board with `agent` `cline`, the hub's session id, the session's directory and the exact tool name and input, answered with the same `approval-list` and `approval-resolve`. A deny may carry a `message` that Cline reads; there are no permission suggestions. Each request is tied to the hub's own approval id, which takes one answer: the first of the terminal and lazysh wins. A request disappears when it is answered at the terminal, when its terminal UI is gone, when it expires or when the command stops, and an answer for it is then refused. Expiry sends Cline nothing, so it keeps asking in its terminal. The hub's address and token come from its private discovery file (`~/.cline/data/locks/hub/production.json`, or under `CLINE_DIR` or `CLINE_DATA_DIR`); only a loopback address and hub protocol `v1` are accepted, and the token is never printed.
+
+Limits:
+
+- After an answer from lazysh, Cline 3.0.77 leaves its approval box drawn in the terminal. Pressing `y` on it only closed it: the approval that had arrived meanwhile stayed unanswered and was shown next.
+- A request names no pane, so it shows on the Agents board and not in the Agent view's dock, and **Open terminal** is disabled for it.
+- No push notification is sent for it; the Agents board shows it when open.
+- A request whose encoded tool input is over 16 KiB, or past 32 pending requests on the host, stays in the terminal.
+
+Checked with Cline CLI 3.0.77 on Linux, its interactive UI in a private tmux in a network-less sandbox against a stand-in OpenAI-compatible model, with `run_commands` approvals: `PreToolUse` hooks that printed an allow did not dismiss the prompt; `CLINE_TOOL_APPROVAL_MODE=desktop` wrote no request file from the interactive UI; a `cline-approvals` started after the prompt appeared listed it; allow ran the command; deny with a message reached Cline; `y` at the terminal and killing the pane each removed the request. `apps/agent/tests/cline_approvals.rs` runs the real binary against a stand-in hub. Not covered: a real provider or account, other tools, macOS, Windows (where the discovery file's permissions are not checked), and the card on a device.
+
 ## Agents that keep their prompt in the terminal
 
-An agent whose hook cannot express an Allow keeps its prompt in the terminal, and lazysh does not offer a decision for it. Cursor CLI, Droid, Gemini CLI, Amp and Cline have not been checked against an installed CLI yet, so none of them is claimed either way ([#1797](https://github.com/mihazs/lazysh/issues/1797)).
+An agent whose hook cannot express an Allow keeps its prompt in the terminal, and lazysh does not offer a decision for it. Cursor CLI, Droid, Gemini CLI and Amp have not been checked against an installed CLI yet, so none of them is claimed either way ([#1797](https://github.com/mihazs/lazysh/issues/1797)).
 
 ### Kimi Code
 
