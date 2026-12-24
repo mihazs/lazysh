@@ -4494,7 +4494,7 @@ pub async fn attach_multiplexer(
             let (startup, initial) = if guarded {
                 // A failed/uncertain private start closes this owned channel. Never
                 // retry ordinary attachment or expose any unconsumed startup bytes.
-                let (startup, initial) = crate::herdr_guard::acquire(&parent, &lease, &name, &mut channel, initial).await?;
+                let (startup, initial) = crate::herdr_guard::acquire(&parent, &lease, &name, &mut channel, initial, crate::tmux_jump::HandshakeOutput::Terminal).await?;
                 (Some(startup), initial)
             } else { (None, initial) };
             let connected = spawn_terminal(
@@ -5868,10 +5868,24 @@ mod tests {
                 .unwrap()
                 .push(String::from_utf8(command.to_vec()).unwrap());
             session.channel_success(channel)?;
-            if text == "owned mosh launcher with delayed stderr" {
+            let delayed_receipt = match text.as_str() {
+                "owned mosh launcher with delayed stderr" => {
+                    Some(b"owned-nonce\t123\t/dev/pts/7\n".to_vec())
+                }
+                "owned guarded Herdr launcher with delayed stderr" => {
+                    let body = format!(
+                        r#"{{"boot":"{}","ticket":"{}"}}"#,
+                        "ab".repeat(32),
+                        "cd".repeat(32)
+                    );
+                    Some(format!("\x1eLAZYSH-GUARD-1:{:08x}:{body}\x1f", body.len()).into_bytes())
+                }
+                _ => None,
+            };
+            if let Some(receipt) = delayed_receipt {
                 session.exit_status_request(channel, 0)?;
                 session.extended_data(channel, 1, b"owned launcher diagnostic\n".to_vec())?;
-                session.data(channel, b"owned-nonce\t123\t/dev/pts/7\n".to_vec())?;
+                session.data(channel, receipt)?;
                 session.close(channel)?;
                 return Ok(());
             }

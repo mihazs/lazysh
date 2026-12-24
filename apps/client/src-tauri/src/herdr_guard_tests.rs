@@ -648,6 +648,7 @@ async fn incomplete_startup_observes_original_cancellation_and_closes_without_cl
         "original",
         &mut channel,
         Vec::new(),
+        HandshakeOutput::Terminal,
     ));
     assert_pending(acquisition.as_mut()).await;
     access.lock().unwrap();
@@ -675,7 +676,8 @@ async fn startup_deadline_and_eof_never_fall_back_or_claim() {
             &lease,
             "original",
             &mut channel,
-            Vec::new()
+            Vec::new(),
+            HandshakeOutput::Terminal,
         )
         .await
         .is_err());

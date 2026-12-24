@@ -2,9 +2,12 @@
 use crate::{
     app_lock::AccessLease,
     ssh::{self, AccessResult, AppState, OwnedChannel, Result, SshError, SshHandle},
-    tmux_jump::chat::{
-        valid_rejected_codex_editor, validate_async_other_observation, AsyncOtherEditor, Input,
-        Source,
+    tmux_jump::{
+        chat::{
+            valid_rejected_codex_editor, validate_async_other_observation, AsyncOtherEditor, Input,
+            Source,
+        },
+        HandshakeOutput,
     },
 };
 use russh::ChannelMsg;
@@ -790,6 +793,7 @@ pub(crate) async fn acquire(
     name: &str,
     channel: &mut OwnedChannel,
     initial: Vec<u8>,
+    output: HandshakeOutput,
 ) -> Result<(Startup, Vec<u8>)> {
     let mut initial = Zeroizing::new(initial);
     if initial.len() > STARTUP_LIMIT {
@@ -799,6 +803,7 @@ pub(crate) async fn acquire(
     let stopped = cancel.clone();
     let deadline = tokio::time::Instant::now() + DEADLINE;
     let read = async {
+        let mut diagnostics = 0;
         loop {
             if tokio::time::Instant::now() >= deadline {
                 return Err(Fault::Unavailable);
@@ -814,6 +819,16 @@ pub(crate) async fn acquire(
             }
             match channel.wait().await {
                 Some(ChannelMsg::Data { data }) => extend_startup(&mut initial, &data)?,
+                // The Mosh launcher's detached server can still write stderr after its exit
+                // status. That stream is separate from the ticket: drop it, within a bound.
+                Some(ChannelMsg::ExtendedData { data, .. })
+                    if matches!(output, HandshakeOutput::PrivateReceipt) =>
+                {
+                    diagnostics += data.len();
+                    if diagnostics > STARTUP_LIMIT {
+                        return Err(Fault::Protocol);
+                    }
+                }
                 // No stderr/banner/EOF can supply or precede a private stdout ticket.
                 Some(
                     ChannelMsg::ExtendedData { .. }
