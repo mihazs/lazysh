@@ -6,6 +6,7 @@ import {codexNotesVisible,readCodexBlockingNotes} from './agentDialogLiftCodexBl
 import CodexBlockingNotesDock from './CodexBlockingNotesDock';
 import {codexAsyncNavigation, codexAsyncTextPlaceholder, codexEditedOtherValue, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
+import {liftGrokDialog} from './agentDialogLiftGrok';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
@@ -25,8 +26,8 @@ export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 
   readFailed?: () => boolean;
 };
 /** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. OpenCode marks its
- * highlight by colour alone, so it is read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
-const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog};
+ * highlight by colour alone, as Grok Build does in its question panel, so both are read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
+const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Grok Build': liftGrokDialog};
 /** The agents whose every dialog a profile reads: the others show the banner for an approval or plan their profile does not know. */
 const statusTabLabels = ['agentCodexStatusOverview', 'agentCodexStatusConfiguration', 'sideMenuSession'] as const;
 const complete = ['Claude Code', 'Codex'];

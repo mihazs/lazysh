@@ -10,6 +10,25 @@ use std::path::Path;
 const DIALOG: &str = include_str!("tmux_pick_dialog.sh");
 /// The approval prompt Codex 0.167.0 drew in a real tmux pane: the Agent view's recorded corpus.
 const APPROVAL: &str = include_str!("../../src/test/agentDialogs/codex-approval.txt");
+/// The question panel Grok Build 1.0.116 drew: it marks the highlighted row by colour alone, so its rows read the same wherever the arrows are.
+const QUESTION: &str = include_str!("../../src/test/agentDialogs/grok-1.0.116-question.txt");
+
+fn question_rows() -> Vec<String> {
+    let rows: Vec<&str> = QUESTION.lines().collect();
+    let footer = rows
+        .iter()
+        .position(|row| row.contains("Enter:submit"))
+        .unwrap();
+    let top = rows[..footer]
+        .iter()
+        .rposition(|row| !row.trim_start().starts_with('┃'))
+        .unwrap()
+        + 1;
+    rows[top..=footer]
+        .iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect()
+}
 
 /// The rows of the dialog as the card reads them (its explaining text down to the footer), with the highlight on option `at`.
 fn dialog_rows(screen: &str, at: usize) -> Vec<String> {
@@ -55,7 +74,9 @@ fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[
 #[tokio::test]
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
-    for case in ["answers", "dismiss", "pages", "twice", "replaced", "race"] {
+    for case in [
+        "answers", "dismiss", "pages", "twice", "replaced", "race", "grok",
+    ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
             .await
@@ -72,7 +93,7 @@ async fn probe(case: &str) {
         f.dir.path().join("dialog.log"),
     );
     fs::write(&script, DIALOG).unwrap();
-    fs::write(&screen, APPROVAL).unwrap();
+    fs::write(&screen, if case == "grok" { QUESTION } else { APPROVAL }).unwrap();
     let start = |copies: usize, screen: &Path| {
         format!(
             "exec bash {} {} {} {copies}",
@@ -135,7 +156,8 @@ async fn probe(case: &str) {
         ),
         "100x39"
     );
-    let source = json!({"agent":"codex","path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false});
+    let agent = if case == "grok" { "grok-acp" } else { "codex" };
+    let source = json!({"agent":agent,"path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false});
     let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
     let receipt = bound["receipt"].clone();
 
@@ -324,6 +346,26 @@ async fn probe(case: &str) {
                     &dialog_rows(APPROVAL, 1),
                 ))
                 .await,
+                "tmux_chat_screen",
+            );
+            settled(vec!["READY".into(), "DOWN 2".into(), "CHOSE 2".into()]).await;
+        }
+        // The recorded Grok Build question: its rows name no highlight, so the same block guards the move and the Enter.
+        "grok" => {
+            let seen = question_rows();
+            let moved = call(pick(1, &receipt, &source, 1, false, &seen))
+                .await
+                .unwrap();
+            assert_eq!(moved["nextOperation"], 2);
+            assert_eq!(log_until(&log, 2).await, ["READY", "DOWN 2"]);
+            ready(&servers, "Type your answer here").await;
+            call(pick(2, &receipt, &source, 0, true, &seen))
+                .await
+                .unwrap();
+            assert_eq!(log_until(&log, 3).await, ["READY", "DOWN 2", "CHOSE 2"]);
+            ready(&servers, "You chose option 2").await;
+            refused(
+                call(pick(3, &receipt, &source, 0, true, &seen)).await,
                 "tmux_chat_screen",
             );
             settled(vec!["READY".into(), "DOWN 2".into(), "CHOSE 2".into()]).await;

@@ -3,7 +3,7 @@ import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './a
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
 import {dialogScreen, memoryFocusScreen, memoryToggleScreen} from './test/agentDialogScreens';
 
-const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
+const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : file.startsWith('grok') ? 'Grok Build' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
 const plain = fixtures.filter(entry => entry.agent !== 'Gemini CLI' && !isStyled(entry));
 const dialog = (file: string): AgentDialog => {const found = read(file); if (!found) throw new Error(`${file}: no dialog`); return found;};
