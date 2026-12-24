@@ -320,13 +320,6 @@ fn hook_request(
         .filter(|value| value.is_object())
         .ok_or(Error::InvalidEvent)?
         .clone();
-    if serde_json::to_vec(&tool_input)
-        .map_err(|_| Error::InvalidEvent)?
-        .len()
-        > MAX_TOOL_INPUT
-    {
-        return Err(Error::InvalidEvent);
-    }
     // Only Claude suggests permission updates; Codex refuses a decision that carries one and Copilot takes none.
     let options = payload
         .get("permission_suggestions")
@@ -347,11 +340,40 @@ fn hook_request(
     {
         return Err(Error::InvalidEvent);
     }
+    new_request(
+        agent.name(),
+        session_id,
+        project,
+        pane_id,
+        tool_name,
+        tool_input,
+        options,
+        timeout,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+fn new_request(
+    agent: &'static str,
+    session_id: String,
+    project: String,
+    pane_id: Option<String>,
+    tool_name: String,
+    tool_input: Value,
+    options: Vec<Value>,
+    timeout: u16,
+) -> Result<Request> {
+    if serde_json::to_vec(&tool_input)
+        .map_err(|_| Error::InvalidEvent)?
+        .len()
+        > MAX_TOOL_INPUT
+    {
+        return Err(Error::InvalidEvent);
+    }
     let now = Utc::now();
     let mut request = Request {
         id: uuid::Uuid::new_v4().to_string(),
         expected_hash: String::new(),
-        agent: agent.name(),
+        agent,
         session_id,
         project,
         pane_id,
@@ -368,7 +390,37 @@ fn hook_request(
     Ok(request)
 }
 
-struct Pending {
+/// The agent name of a request Cline's hub holds; it has no hook, so it is not an [`ApprovalAgent`].
+const CLINE: &str = "cline";
+/// A listed request for one tool call Cline's hub is asking about. It lasts while the returned [`Pending`] does.
+pub(crate) fn hold_cline(
+    directory: &Path,
+    session_id: String,
+    project: String,
+    tool_name: String,
+    tool_input: Value,
+    timeout: u16,
+) -> Result<(Pending, Request)> {
+    crate::text(&session_id, 256)?;
+    crate::text(&project, 4096)?;
+    crate::text(&tool_name, 256)?;
+    if !tool_input.is_object() {
+        return Err(Error::InvalidEvent);
+    }
+    let request = new_request(
+        CLINE,
+        session_id,
+        project,
+        None,
+        tool_name,
+        tool_input,
+        Vec::new(),
+        timeout,
+    )?;
+    Ok((hold(directory, &request)?, request))
+}
+
+pub(crate) struct Pending {
     store: ApprovalStore,
     id: String,
     lease: Option<File>,
@@ -382,6 +434,84 @@ impl Drop for Pending {
             .execute("DELETE FROM approvals WHERE id=?1", [&self.id]);
         self.lease.take();
         let _ = fs::remove_file(self.store.lease_path(&self.id));
+    }
+}
+
+fn hold(directory: &Path, request: &Request) -> Result<Pending> {
+    let mut store = ApprovalStore::open(directory)?;
+    store.clean()?;
+    let lease = lease_options(true).open(store.lease_path(&request.id))?;
+    let mut pending = Pending {
+        store,
+        id: request.id.clone(),
+        lease: Some(lease),
+    };
+    pending
+        .lease
+        .as_ref()
+        .ok_or(Error::InvalidEvent)?
+        .try_lock()
+        .map_err(|_| Error::InvalidEvent)?;
+    let transaction = pending
+        .store
+        .store
+        .connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let count: i64 =
+        transaction.query_row("SELECT COUNT(*) FROM approvals", [], |row| row.get(0))?;
+    if count >= MAX_PENDING {
+        return Err(Error::InvalidEvent);
+    }
+    let created = chrono::DateTime::parse_from_rfc3339(&request.created_at)
+        .map_err(|_| Error::InvalidEvent)?
+        .timestamp_millis();
+    let expires = chrono::DateTime::parse_from_rfc3339(&request.expires_at)
+        .map_err(|_| Error::InvalidEvent)?
+        .timestamp_millis();
+    transaction.execute(
+        "INSERT INTO approvals(id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        params![
+            request.id,
+            request.expected_hash,
+            request.session_id,
+            request.project,
+            request.pane_id,
+            request.tool_name,
+            serde_json::to_string(&request.tool_input).map_err(|_| Error::InvalidEvent)?,
+            created,
+            expires,
+            (!request.options.is_empty())
+                .then(|| serde_json::to_string(&request.options))
+                .transpose()
+                .map_err(|_| Error::InvalidEvent)?,
+            request.agent,
+            request.pane_server,
+            request.pane_server_instance
+        ],
+    )?;
+    transaction.commit()?;
+    Ok(pending)
+}
+
+/// A request's `decision`, `option` and `message` columns.
+type Stored = (Option<String>, Option<i64>, Option<String>);
+impl Pending {
+    /// The answer columns of the request, or `None` when it is gone, changed or past its expiry.
+    pub(crate) fn stored(&self, request: &Request) -> Result<Option<Stored>> {
+        Ok(self
+            .store
+            .store
+            .connection
+            .query_row(
+                "SELECT decision,option,message FROM approvals WHERE id=?1 AND hash=?2 AND expires>?3",
+                params![
+                    request.id,
+                    request.expected_hash,
+                    Utc::now().timestamp_millis()
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?)
     }
 }
 
@@ -449,58 +579,7 @@ pub fn request(
         record(directory, &request, agent, pane, admission)?;
         return Ok(None);
     }
-    let mut store = ApprovalStore::open(directory)?;
-    store.clean()?;
-    let lease = lease_options(true).open(store.lease_path(&request.id))?;
-    let mut pending = Pending {
-        store,
-        id: request.id.clone(),
-        lease: Some(lease),
-    };
-    pending
-        .lease
-        .as_ref()
-        .ok_or(Error::InvalidEvent)?
-        .try_lock()
-        .map_err(|_| Error::InvalidEvent)?;
-    let transaction = pending
-        .store
-        .store
-        .connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let count: i64 =
-        transaction.query_row("SELECT COUNT(*) FROM approvals", [], |row| row.get(0))?;
-    if count >= MAX_PENDING {
-        return Err(Error::InvalidEvent);
-    }
-    let created = chrono::DateTime::parse_from_rfc3339(&request.created_at)
-        .map_err(|_| Error::InvalidEvent)?
-        .timestamp_millis();
-    let expires = chrono::DateTime::parse_from_rfc3339(&request.expires_at)
-        .map_err(|_| Error::InvalidEvent)?
-        .timestamp_millis();
-    transaction.execute(
-        "INSERT INTO approvals(id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        params![
-            request.id,
-            request.expected_hash,
-            request.session_id,
-            request.project,
-            request.pane_id,
-            request.tool_name,
-            serde_json::to_string(&request.tool_input).map_err(|_| Error::InvalidEvent)?,
-            created,
-            expires,
-            (!request.options.is_empty())
-                .then(|| serde_json::to_string(&request.options))
-                .transpose()
-                .map_err(|_| Error::InvalidEvent)?,
-            request.agent,
-            request.pane_server,
-            request.pane_server_instance
-        ],
-    )?;
-    transaction.commit()?;
+    let pending = hold(directory, &request)?;
     record(directory, &request, agent, pane, admission)?;
     let _ = crate::relay::ensure_sender(directory, false);
     let deadline = Instant::now() + Duration::from_secs(u64::from(timeout));
@@ -508,21 +587,7 @@ pub fn request(
         if Instant::now() >= deadline {
             break None;
         }
-        let row: Option<(Option<String>, Option<i64>, Option<String>)> = pending
-            .store
-            .store
-            .connection
-            .query_row(
-                "SELECT decision,option,message FROM approvals WHERE id=?1 AND hash=?2 AND expires>?3",
-                params![
-                    request.id,
-                    request.expected_hash,
-                    Utc::now().timestamp_millis()
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
-        match row {
+        match pending.stored(&request)? {
             Some((Some(decision), option, message)) => break Some((decision, option, message)),
             None => break None,
             Some(_) => std::thread::sleep(Duration::from_millis(100)),
@@ -593,9 +658,12 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
         let request = Request {
             id: row.get(0)?,
             expected_hash: row.get(1)?,
-            agent: ApprovalAgent::stored(agent.as_deref())
-                .ok_or(rusqlite::Error::InvalidQuery)?
-                .name(),
+            agent: match agent.as_deref() {
+                Some(CLINE) => CLINE,
+                other => ApprovalAgent::stored(other)
+                    .ok_or(rusqlite::Error::InvalidQuery)?
+                    .name(),
+            },
             session_id: row.get(2)?,
             project: row.get(3)?,
             pane_id: row.get(4)?,

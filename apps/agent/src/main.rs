@@ -247,6 +247,11 @@ enum Command {
         #[command(subcommand)]
         command: lazysh_agent::opencode_service::Command,
     },
+    /// Stay connected to Cline CLI's local hub and list its pending tool approvals for `approval-resolve`.
+    ClineApprovals {
+        #[arg(long, default_value_t=300, value_parser=clap::value_parser!(u16).range(1..=600))]
+        timeout_seconds: u16,
+    },
     /// Print live, bounded permission requests.
     ApprovalList {
         #[arg(long, default_value_t=20, value_parser=clap::value_parser!(u8).range(1..=20))]
@@ -930,6 +935,14 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             timeout_seconds,
             &lazysh_agent::notification_policy::System,
         )?,
+        Command::ClineApprovals { timeout_seconds } => {
+            lazysh_agent::cline_approvals::watch(
+                &lazysh_agent::state_directory()?,
+                &lazysh_agent::cline_approvals::data_directory()?,
+                timeout_seconds,
+            )?;
+            None
+        }
         Command::ApprovalList { limit } => Some(lazysh_agent::approvals::list(
             &lazysh_agent::state_directory()?,
             limit,
