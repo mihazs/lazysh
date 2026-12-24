@@ -346,8 +346,8 @@ the report intact without a label. This is informational and never authorizes in
 a live (not exited) process owned by the same user, its `/proc` start time equals the recorded one and it is still that
 provider's agent. A reused PID, an exited process, another provider's process, another owner, or a session with no claim
 stays unmerged. Several sessions may attach to one process. Claims are read from this host's store and `/proc` only, so
-hosts never match each other's processes. The result grants no input or transcript target and is not yet sent to clients;
-showing it on the Agent session row is the next slice of #2544.
+hosts never match each other's processes. The result grants no input or transcript target; only the `liveProcess`
+flag above reaches clients.
 
 OpenCode 2.2 events are server-wide. Lazysh matches the plugin directory exactly
 and keeps up to 256 verified session locations, including separate child IDs.
@@ -397,6 +397,10 @@ questions or permissions do not imply completion. The plugin listens to
 `session.idle` event. Only identifiers, a closed status value and the plugin's
 directory are passed to the companion. Events without session attribution are
 ignored. Hook metadata never supplies live input authority.
+
+OpenCode 2.6 sends no `session.status`. The v2 subscriber reads `session.execution.started` and
+`session.step.started` as busy, `session.execution.succeeded` and `interrupted` as idle, and `session.renamed` as
+the title. The execution events carry no location, so the session's directory comes from the events that do.
 
 The Codex contract was checked against the installed CLI 0.166.0 and current
 [official hook reference](https://learn.chatgpt.com/docs/hooks). OpenCode payloads
@@ -915,7 +919,7 @@ Remaining work is tracked in [#1527](https://github.com/mihazs/lazysh/issues/152
 | --- | --- | --- | --- |
 | Claude Code | 2.1.316: one print turn against a local Anthropic-format mock, `working` then `done`. 2.1.322, private HOME, loopback mock, managed profile, `--permission-mode default`: a print turn with a `Read` and a background `Agent` child kept one session row and shared it with the child's own `Read` hooks, which arrived before the parent's `Stop` in one of two runs and after it in the other (the row went `done`, then `working` again); the child's completion then resumed the parent turn, `working` then `done`. In the normal TUI (folder trusted through the ordinary dialog) a `Write` that needs permission gave `needs_attention` with an approval wait, and after approval `working` then `done`. Rejecting the dialog (No or Esc) sent no hook, so the row stayed `needs_attention` until `SessionEnd` ([#1795](https://github.com/mihazs/lazysh/issues/1795)); the snapshot now settles it from the conversation file (same version, with the hook entries of `claude-config` and the built companion on `PATH` instead of `hooks install`, and `lazysh-agent snapshot` run with the profile's `HOME`: `done`, "Turn interrupted", for No and for Esc, while a later dialog of the same session kept waiting, and approving gave `working` then `done`) | Which events carry a child identity (the run read the store, not the hook payloads), plan and auto permission modes, an elicitation question | Nothing account-bound |
 | Codex | 0.166.0, normal TUI with ordinary hook review: nothing delivered before review, `working` then `done` after it, nothing when disabled or after a changed definition, one parent with one child that kept the parent `working` until its own `Stop`. 0.167.0 (`--no-daemon -a on-request -s read-only`, hooks trusted through the review screen): a command that needs approval gave `working`, then `needs_attention` with an approval wait, then `working` and `done` after approval and the command ran; Esc on the dialog delivered `Interrupt` and the row became `done` ("Turn interrupted") | Child events on 0.167.0, other approval kinds (patches, network, permission profiles) | Nothing account-bound |
-| OpenCode | 1.19.5 and 2.2 loaders, root and child session deletion, and an attributed attention report | A full provider turn and an authenticated session | A provider account for the authenticated session |
+| OpenCode | 1.19.5 and 2.2 loaders, root and child session deletion, and an attributed attention report. 2.6.7, private profile, loopback OpenAI-format mock: full turns `working` then `done` with a title; two sessions of one `opencode serve` correlated to its process and a third to a second server, each losing `liveProcess` only when its own server exited; with no plugin the server is in the process inventory and no row is created | An authenticated session, a live permission or question dialog, and child sessions on 2.6.7 | A provider account for the authenticated session |
 | Gemini CLI | 0.66.0, headless with a loopback endpoint: `working` then `done`; nothing when hooks are disabled or the folder is untrusted | Interactive readiness (the owned terminal stalled at theme selection), root and child attribution, authenticated Google behaviour | A Google account for the authenticated part |
 | Cursor CLI | Nothing: fixture and documented-contract coverage only | Authenticated execution and neutral-output acceptance | A Cursor account |
 | Droid | 1.1.0, accountless `exec` with a custom loopback model: `Stop` then `SessionEnd`, one `done` row | Prompt-start and `working` delivery; the interactive UI stops at the Factory login | A Factory account |
