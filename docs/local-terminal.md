@@ -114,9 +114,11 @@ A multiplexer `attach` entry runs on this device's own shell or inside a WSL tar
 
 With more than one target, **Hosts** shows a **Local terminal target** list under **Open local terminal**. The button and the command palette entry open the chosen target; a `--dir` launch always opens the default shell. A native Windows target shares this device's host tools (**Files**, **Diff**). A WSL target runs its own, described next. Terminal, voice and usage work. The session's destination reads `This device · <target label>`.
 
-### Local rmux on Linux
+### Local rmux on Linux and Windows
 
-A Linux local session can list, create and attach sessions using an installed rmux whose `capabilities --json` passes the same contract checks as an SSH host. The chosen server label is preserved and discovery does not start a daemon. A restored session is refused if its daemon or session is gone; it is not recreated without a new request. RMUX 0.10 remains limited: Jump To and confirmed input are not offered until separately verified. Windows local rmux remains tracked in [#1148](https://github.com/mihazs/lazysh/issues/1148).
+A local session on Linux or native Windows can list, create and attach sessions using an installed rmux whose `capabilities --json` passes the same contract checks as an SSH host. On Windows, add the extracted release folder that holds `rmux.exe` to `PATH`; lazysh starts it from the desktop session, so its named pipe belongs to the same user and integrity level. The chosen server label is preserved and discovery does not start a daemon. A restored session is refused if its daemon or session is gone; it is not recreated without a new request.
+
+On Linux, the qualified rmux 0.11.0 release also gets **Jump To** and confirmed Agent view input. Every other version, and every version on Windows, is limited: the terminal and the Sessions window and pane actions work, and Jump To and confirmed input are not offered, because a ConPTY gives no client terminal for the control client to follow.
 
 ### Files and Diff inside a WSL target
 
