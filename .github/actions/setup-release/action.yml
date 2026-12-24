@@ -6,6 +6,7 @@ runs:
     - uses: oven-sh/setup-bun@v2
       with:
         bun-version: 1.4.5
+        no-cache: true
     - uses: dtolnay/rust-toolchain@stable
     # Compiling cargo-edit takes ~70 s in each of the three jobs a release cycle runs before publication.
     # Only the pinned editor binary is cached (never a build directory), keyed by this file so a pin change

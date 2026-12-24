@@ -173,17 +173,17 @@ test('release jobs bind the exact event source and restore dependency downloads 
       }
     }
   }
-  expect([...restored].sort()).toEqual(['${{ runner.temp }}/lazysh-herdr-native/zig-global/p', '${{ runner.temp }}/lazysh-parakeet-onnxruntime-cache', '~/.bun/install/cache',
-    '~/.cargo/git/db/', '~/.cargo/registry/cache/', '~/.cargo/registry/index/', '~/.gradle/caches/modules-2', '~/.gradle/wrapper/dists']);
+  expect([...restored].sort()).toEqual(['${{ runner.temp }}/lazysh-herdr-native/zig-global/p', '${{ runner.temp }}/lazysh-parakeet-onnxruntime-cache',
+    '~/.gradle/caches/modules-2', '~/.gradle/wrapper/dists']);
 });
 
-test('only main companion candidates seed crate downloads; pull requests never save', async () => {
+test('only main companion candidates save a cache; pull requests never do', async () => {
   const companion = await document('.github/workflows/companion-artifacts.yml');
   const binary = companion.jobs.binary;
   const run = async (github: Context) => (await executedSteps(binary.steps, { github, inputs: { stage: false } }))
     .map(({ step, context }) => ({ uses: String(step.uses ?? ''), save: interpolate(step.with?.['save-if'], context) }));
   const main = await run({ event_name: 'push', ref: 'refs/heads/main' });
-  expect(main.filter(step => step.uses.startsWith('actions/cache/save@'))).toHaveLength(1);
+  expect(main.find(step => step.uses.startsWith('Swatinem/rust-cache@'))?.save).toBe(true);
   const pull = await run({ event_name: 'pull_request', ref: 'refs/pull/1/merge' });
   expect(pull.filter(step => /^actions\/cache(\/save)?@/.test(step.uses))).toEqual([]);
   expect(pull.find(step => step.uses.startsWith('Swatinem/rust-cache@'))?.save).toBe(false);

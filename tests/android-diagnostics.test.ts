@@ -166,7 +166,7 @@ test('the Appium jobs select tiers, shard and quarantine the suite accepts, buil
 test.skipIf(process.platform!=='linux')('decoded Android toolchain fingerprint separates host glibc and architecture for every cache caller',async()=>{
   const name='Fingerprint Android native build tools';
   const script=workflow.jobs['native-android'].steps.find(step=>step.name===name)!.run!;
-  for(const job of ['native-android','native-android-runtime','native-android-mosh','native-android-herdr-navigation','native-android-appium','native-android-auxiliary','native-android-biometric','native-android-ntfy']) {
+  for(const job of ['native-android','native-android-runtime','native-android-mosh','native-android-appium','native-android-auxiliary','native-android-biometric','native-android-ntfy']) {
     const steps=workflow.jobs[job].steps;
     const fingerprint=steps.findIndex(step=>step.name===name);
     const cache=steps.findIndex(step=>step.with?.['env-vars']==='LAZYSH_ANDROID_TOOLCHAIN');

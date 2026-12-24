@@ -25,7 +25,7 @@ Audit of what the Rust workspace's dependency graph costs to compile, run for ep
 | 5 | Feature unification. Checked the heavy shared crates (`tauri`, `tokio`, `reqwest`, `image`, `russh`, `age`, `whisper-rs`, `rusqlite`) with `cargo tree -e features -i`. | `reqwest`, `russh`, `image`, `age` and `whisper-rs` already use `default-features = false`. `moxcms` (8.6 CPU-s) is a mandatory dependency of `image`. `tauri` default features (`compression`, `wry`, `x11`, `dynamic-acl`) are product features: dropping `compression` would grow the embedded assets. | **Rejected**, nothing to trim without a behaviour or size change. |
 | 6 | The client library is built as `staticlib`, `cdylib` and `rlib` (needed by Android and iOS). | A rebuild of the lib after a touch takes 28.6 and 29.2 s with all three types (48 CPU-s, 5.9 GB peak RSS) and 27.7 and 26.2 s as `rlib` only (41 CPU-s, 2.5 GB). The three artifacts are 1.47 GB (`.a`), 443 MB (`.so`) and 337 MB (`.rlib`). | **Rejected.** Saves about 2 s wall and 1.8 GB of disk per profile, and `crate-type` cannot be conditional on the target, so it would need a per-platform manifest. `cargo test` and `cargo check` already build neither. |
 | 7 | One 99,403-line client crate. Only 25,160 lines (25 %) are in files that never mention `tauri`. | `lazysh_lib` tests are 57.4 s of rustc after the whole Tauri stack (156 CPU-s of 961) is built; the plain `lazysh-agent` crate needs 263 packages against 822. | **Follow-up** [#2743](https://github.com/mihazs/lazysh/issues/2743): extract the multiplexer, herdr, zellij and tmux protocol code (about 8,500 lines, 18 `tauri` mentions) into a plain crate first. Not done here: it is a refactor across `ssh.rs`-sized modules, not a mechanical cut. |
-| 8 | The agent has 62 integration test binaries. | 62 test units are 283 CPU-s of 518 (55 %); each links a 100 to 200 MB debug executable (87 s of the 470 CPU-s is kernel time). | **Follow-up** [#2744](https://github.com/mihazs/lazysh/issues/2744): consolidation changes test isolation and the test names CI lists, so it needs its own measurement after the linker and dev-profile work ([#2739](https://github.com/mihazs/lazysh/issues/2739), [#2740](https://github.com/mihazs/lazysh/issues/2740)). |
+| 8 | The agent has 62 integration test binaries. | 62 test units are 283 CPU-s of 518 (55 %); each links a 100 to 200 MB debug executable (87 s of the 470 CPU-s is kernel time). | **Rejected** ([#2744](https://github.com/mihazs/lazysh/issues/2744)): at most 18 percent of this build's CPU, for a change to test isolation and to the test names CI lists ([numbers](linkers-moon-and-android-build-measurements.md#rejected-after-evaluation)). |
 | 9 | `cargo deny` and `cargo audit`. | No `deny.toml` or audit step exists in the repository, so there is no gate to protect. Finding 1 removes three packages and adds none; licences and advisories can only shrink. | Recorded for the record. |
 
 ## Extracting the multiplexer logic ([#2743](https://github.com/mihazs/lazysh/issues/2743))
@@ -56,10 +56,21 @@ Clean `cargo test --no-run --locked --timings` builds on one machine, one after 
 - `cargo tree -p lazysh-multiplexer-protocol -e normal,build,dev` lists no `tauri`, `wry`, `webkit2gtk` or `gtk`.
 - On `main` at `fa49c0f9` the crate's 43 tests pass, and `cargo test -p lazysh --lib` passes (1,046 passed, 132 ignored).
 
+## Effect on the shipped binary
+
+Measured 2026-12-24 for the epic's last criterion, "release artifacts keep their runtime performance and startup budgets". Slice 2b is the only build-cost change that moved code a release compiles. Release desktop builds (`cargo build --release --locked -p lazysh --features tauri/custom-protocol`, fat LTO, stub frontend `dist`, Linux x86_64) of `db30830e` (before) and `71acd31a` (after), then 8 interleaved launches each with [`desktopRuntime.ts`](../../tests/support/desktopRuntime.ts)'s sampler on a private Xvfb, 15 s idle window, host load 11 to 36. Medians (min to max):
+
+| Build | Binary | `coldStartMs` | `settledMs` | `startupCpuSeconds` | `idleCpuPercent` | `peakRssMiB` |
+| --- | --- | --- | --- | --- | --- | --- |
+| before | 60,315,640 B | 640 (423 to 902) | 4925 (4610 to 5186) | 0.48 (0.34 to 0.58) | 0.07 (0.00 to 0.07) | 422 (413 to 424) |
+| after | 60,354,424 B (+0.06 %) | 499 (360 to 944) | 4679 (4533 to 5451) | 0.40 (0.32 to 0.61) | 0.03 (0.00 to 0.07) | 420 (414 to 424) |
+
+The ranges overlap on every metric, so this shows no regression, not a gain. The empty start page does not exercise the moved parsers. The other build-cost changes do not reach a release: the release profile is unchanged ([ADR 0007](../architecture/adr-0007-keep-fat-lto-release-profile.md)), the dev profile does not apply, and `cargo tree -p lazysh -e normal,build --target all` lists the same 729 packages before and after the lightweight-build feature ([#2764](https://github.com/mihazs/lazysh/pull/2764)). Package size ceilings are checked on every release (v2.60.1 published with all 18 assets). Android, macOS and Windows startup was not measured.
+
 ## Not measured
 
 - Windows, macOS, Android and iOS graphs: only the host (Linux x86_64) was built. Their target-specific dependencies were checked with `cargo tree` only.
-- Release-profile builds: LTO and codegen units belong to [#2737](https://github.com/mihazs/lazysh/issues/2737).
+- LTO and codegen units: they belong to [#2737](https://github.com/mihazs/lazysh/issues/2737).
 - Warm and incremental rebuilds, except finding 6.
 
 ## Reproduce
