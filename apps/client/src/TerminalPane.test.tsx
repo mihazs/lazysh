@@ -86,14 +86,16 @@ it('mirrors a native session\'s rows for a screen reader while that preference i
   view.unmount();
   await adapter.dispose();
 });
-it('enables the xterm accessibility tree when the Linux desktop requests accessibility', async () => {
-  const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux x86_64)');
+it.each([['Linux desktop', 'Mozilla/5.0 (X11; Linux x86_64)', false], ['Android app', 'Mozilla/5.0 (Linux; Android 14)', true]])('enables the xterm accessibility tree when the %s requests accessibility', async (_platform, agent, talkBack) => {
+  const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent);
   vi.stubGlobal('isTauri', true);
   mocks.invoke.mockImplementation(async command => command === 'screen_reader_active' ? true : undefined);
   try {
     const view = mount();
     await waitFor(() => expect(terminal.options).toHaveProperty('screenReaderMode', true));
     expect(getPreferences().screenReader).toBe(false);
+    // Only TalkBack gets the live-region trim and the explore-by-touch rows.
+    expect(view.container.querySelector('.terminal-canvas')!.hasAttribute('data-talkback')).toBe(talkBack);
     view.unmount();
   } finally {
     userAgent.mockRestore();
