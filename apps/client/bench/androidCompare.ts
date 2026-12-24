@@ -4,7 +4,7 @@
 // loses, the answer is that Android keeps xterm.js, not a change here.
 // Usage: bun bench/androidCompare.ts [--json] <record.json>...      (one record per arm is fine; they must share the run id and the guest)
 //        bun bench/androidCompare.ts --measurements <record.json>...   (the measurement table of the records, no comparison)
-// Exit: 0 every target met, 1 a target not met (native loses), 2 unusable input (not a record, different runs or guests), 3 incomplete (no native arm, or a target not measured).
+// Exit: 0 every target met, 1 a target not met (native loses), 2 unusable input (not a record, different runs or guests, crossed host or transport), 3 incomplete (no native arm, or a target not measured).
 import { readFileSync } from 'node:fs';
 import { METRICS, parseRecord, spread, type Arm, type EvidenceRecord, type Measurement, type MetricId } from './androidEvidence';
 
@@ -18,8 +18,7 @@ export const RULES = {
 };
 const HEAVY_OUTPUT = ['keys-during-output', 'sessions-5', 'sessions-10'];
 
-// The full Android baseline produces these decision metrics. Absolute PSS is
-// optional because the two arms can use different host apps.
+// The full Android baseline produces these decision metrics.
 const requiredMetrics: Array<[string, string | null, MetricId]> = [
   ...['blink-on', 'blink-off'].flatMap(variant =>
     Object.keys(RULES.idleNearZero).map(metric => ['W0', variant, metric as MetricId] as [string, string, MetricId])),
@@ -31,7 +30,7 @@ const requiredMetrics: Array<[string, string | null, MetricId]> = [
     ['W12', variant, 'inputLatencyMs'] satisfies [string, string, MetricId]),
   ['W12', 'keys-during-output', 'jankyFramePercent'],
   ...['sessions-5', 'sessions-10'].flatMap(variant => [
-    ['W9', variant, 'inputLatencyMs'], ['W9', variant, 'jankyFramePercent'], ['W9', variant, 'pssGrowthMiB'],
+    ['W9', variant, 'inputLatencyMs'], ['W9', variant, 'jankyFramePercent'], ['W9', variant, 'pssGrowthMiB'], ['W9', variant, 'pssMiB'],
   ] satisfies Array<[string, string, MetricId]>),
   ['W9', 'churn', 'pssChurnDriftMiB'],
 ];
@@ -54,6 +53,13 @@ const label = (row: Pick<Row, 'workload' | 'variant' | 'metric' | 'stat'>) => `$
 const percent = (fraction: number | null) => (fraction === null ? 'n/a' : `${fraction >= 0 ? '+' : ''}${(fraction * 100).toFixed(0)}%`);
 const describe = (row: Row) => `${label(row)}: ${row.baseline} ${row.baselineValue.toFixed(2)} ${row.unit}, native ${row.nativeValue.toFixed(2)} (${percent(row.delta)} better, tolerance ${(row.tolerance * 100).toFixed(0)}%)`;
 
+/** Engines are only comparable over the same transport in the same host app: anything else measures the harness, not the engine. */
+function requireSamePath(baseline: Arm | undefined, native: Arm | undefined) {
+  for (const key of ['host', 'transport'] as const)
+    if (baseline?.[key] !== native?.[key])
+      throw new RecordError(`crossed ${key} records: ${baseline?.adapter} has "${baseline?.[key]}" and ${native?.adapter} has "${native?.[key]}"`);
+}
+
 function mergeRecords(records: EvidenceRecord[]) {
   if (records.length === 0) throw new RecordError('no record given');
   const [first] = records;
@@ -61,6 +67,7 @@ function mergeRecords(records: EvidenceRecord[]) {
   for (const record of records) {
     if (record.runId !== first.runId) throw new RecordError(`not the same run: ${first.runId} and ${record.runId}; a comparison is only valid for arms measured in one lane run`);
     if (record.environment.device.serial !== first.environment.device.serial) throw new RecordError(`not the same guest: ${first.environment.device.serial} and ${record.environment.device.serial}`);
+    if (record.environment.device.fingerprint !== first.environment.device.fingerprint) throw new RecordError('not the same guest image: the device fingerprints differ');
     if (record.environment.installedApks !== undefined
       && JSON.stringify(record.environment.installedApks) !== JSON.stringify(packaged?.environment.installedApks))
       throw new RecordError('not the same installed APKs for the packaged benchmark arms');
@@ -86,8 +93,7 @@ function rowsAgainst(baseline: string, native: string, measurements: Measurement
   const rows: Row[] = [];
   for (const n of measurements.filter(m => m.adapter === native)) {
     const x = measurements.find(m => m.adapter === baseline && m.workload === n.workload && m.variant === n.variant && m.metric === n.metric);
-    // Absolute PSS says nothing about the engines when they ran in different host apps: only growth over one session is compared then.
-    if (!x || (n.metric === 'pssMiB' && baselineArm?.host !== nativeArm?.host)) continue;
+    if (!x) continue;
     if (streamWorkloads.has(n.workload)) requireMatchingStream(n.workload, baselineArm, nativeArm);
     const spec = METRICS[n.metric], tolerance = Math.max(RULES.toleranceFloor, spread(x) ?? 0, spread(n) ?? 0);
     for (const stat of spec.tails ? (['p50', 'p95'] as const) : (['p50'] as const)) {
@@ -129,17 +135,12 @@ export function compareRecords(records: EvidenceRecord[]): Verdict {
   if (natives.length > 1) throw new RecordError(`more than one native adapter in one run: ${natives.join(', ')}`);
   const native = natives[0] ?? null, caveats: string[] = [];
   const arm = (adapter: string) => arms.find(arm => arm.adapter === adapter);
-  const host = (adapter: string) => arm(adapter)?.host;
+  for (const b of native ? baselines : []) requireSamePath(arm(b), arm(native!));
   const rows = native ? baselines.flatMap(b => rowsAgainst(b, native, measurements, arm(b), arm(native))) : [];
-  for (const b of baselines) if (native && host(b) !== host(native)) caveats.push(`${b} ran in "${host(b)}" and ${native} in "${host(native)}": absolute PSS is not compared, only growth over one session.`);
   const missing: string[] = [];
   const missingKeys = new Set<string>();
   for (const baseline of native ? baselines : []) {
-    const sameHost = host(baseline) === host(native);
-    const needs: typeof requiredMetrics = sameHost
-      ? [...requiredMetrics, ['W9', 'sessions-5', 'pssMiB'], ['W9', 'sessions-10', 'pssMiB']]
-      : requiredMetrics;
-    for (const [workload, variant, metric] of needs) {
+    for (const [workload, variant, metric] of requiredMetrics) {
       if (rows.some(row => row.baseline === baseline && row.workload === workload && row.variant === variant && row.metric === metric)) continue;
       missing.push(`${baseline}: missing paired ${workload}${variant ? ` ${variant}` : ''} ${metric}`);
       if (METRICS[metric].key) missingKeys.add(baseline);

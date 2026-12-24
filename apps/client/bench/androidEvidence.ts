@@ -40,6 +40,10 @@ type Summary = { p50: number; p95: number; n: number };
 
 export type Arm = {
   adapter: string; engine: string; host: string; gpu: unknown; page: unknown; notes: string;
+  /** What carried the bytes: only arms with the same transport and host app are compared. */
+  transport?: 'ssh' | 'simulated-echo';
+  /** Names of the processes whose CPU, wakeups and PSS the counters cover. */
+  processes?: string[];
   stream?: { cols: number; rows: number; fixtures: Partial<Record<string, string>> };
 };
 export type EvidenceRecord = {
