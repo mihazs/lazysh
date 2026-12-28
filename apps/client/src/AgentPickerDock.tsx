@@ -113,10 +113,15 @@ function questionScreen(agent: string, rows: readonly string[]): string {
 const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' | undefined, label = '') => {
   if (!danger) return undefined;
   if (id === 'bypass-permissions') return 'agentPickerDangerBypass';
+  if (id?.startsWith('codex-hook') && danger === 'dangerous') return 'agentPickerDangerHookTrust';
   if (id === 'mcp-approval' && /all future/.test(label)) return 'agentPickerDangerMcpFuture';
   if (id === 'folder-trust') return danger === 'dangerous' ? 'agentPickerDangerTrustHooks' : 'agentPickerDangerTrustFolder';
   return danger === 'dangerous' ? 'agentPickerDangerDangerous' : 'agentPickerDangerCaution';
 };
+
+/** The options a reader adds for a key of the TUI, in the app's language. */
+const keyLabels = {'Trust all hooks': 'agentCodexHookTrustAll', 'Trust this hook': 'agentCodexHookTrust', 'Turn this hook off': 'agentCodexHookOff', 'Turn this hook on': 'agentCodexHookOn'} as const;
+const optionLabel = (option: LiftedDialog['options'][number]) => option.key ? t(keyLabels[option.label as keyof typeof keyLabels]) : option.label;
 
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
@@ -561,9 +566,14 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       finish(await settles(() => {const now = readLift(screen, agent); return now.kind === 'dialog' && now.dialog.toggle !== undefined && now.dialog.toggle !== before.toggle;}) ? 'idle' : 'still');
       return;
     }
+    if (chosen?.key) {
+      if (!await bound.answer(chosen.key === 't' ? {kind: 'trust_hook', seen: tapped.rows} : {kind: 'pick', rows: 0, enter: false, space: true, seen: tapped.rows})) {refused(); return;}
+      finish(await settles(() => !onScreen()) ? 'idle' : 'still');
+      return;
+    }
     if (page && JSON.stringify(tapped.rows) !== JSON.stringify(before.rows)) {finish('stale'); return;}
     // Paging stops at the first unseen row; selecting a row is a separate action.
-    let rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
+    let rows = page === 'next' ? tapped.options.filter(option => !option.key).length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
     const movedWindow = () => {const next = readLift(screen, agent); return next.kind === 'dialog' && next.dialog.title === before.title && !!next.dialog.listScroll && next.dialog.signature !== before.signature;};
     while (rows !== 0) {
       const step = Math.max(-pickStep, Math.min(pickStep, rows));
@@ -585,7 +595,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       if (!current() || !tapped) {finish('stale'); return;}
       confirmed = tapped;
     }
-    if (page || (tapped.statusTabs && target !== undefined)) {finish('idle'); return;}
+    if (page || ((tapped.statusTabs || tapped.browse) && target !== undefined)) {finish('idle'); return;}
     if (replaced) {finish('stale'); return;}
     if (customText !== undefined) {
       // The expected echo changes the option label and signature; hold the dock and require the exact new row instead.
@@ -648,8 +658,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   ]:[];
   const blockingSupported=!!blockingScreen&&control?.blockingNotes===true&&(blockingScreen.page?.total===1||control.blockingPages===true);
   const unavailableNotes=!!blockingScreen&&!blockingSupported&&!blockingScreen.notes&&blockingScreen.confirmation===undefined;
-  const hookEvents=dialog?.id==='claude-hook-events';
+  const hookEvents=dialog?.id==='claude-hook-events'||dialog?.id==='codex-hook-events';
   const [listAbove, listBelow] = hookEvents ? ['agentPickerHookEventsAbove', 'agentPickerHookEventsBelow'] as const
+    : dialog?.id === 'codex-hook-list' ? ['agentCodexHooksAbove', 'agentCodexHooksBelow'] as const
     : dialog?.id === 'release-notes' ? ['agentPickerVersionAbove', 'agentPickerVersionBelow'] as const
     : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
     : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
@@ -658,7 +669,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog?.listScroll?.next ? [{id: 'list-next', label: t(listBelow), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
-    ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(hookEvents||dialog.id==='claude-hook-matchers'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
   if(claudeRewind&&terminal)return <ClaudeRewindDock rows={screenRows} screen={terminal} sessionId={sessionId} guard={guard} control={control} answerable={answerable} onResult={(source,note)=>setRewindResult(note?{source,note}:undefined)}/>;
@@ -717,7 +728,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.statusTabs ? t('agentCodexStatus') : dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : dialog.statusTabs ? 'agentCodexStatus' : 'agentPickerTitle'), body: dialog.statusTabs ? undefined : dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: dialog.memory?.clipped&&!dialog.toggle?dialog.memory.files.map(file=>({...file})): [
-      ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.statusTabs ? t(statusTabLabels[index]) : dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : option.label, detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!option.unavailable || (freshUpdate && option.label!=='Skip') || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
+      ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.statusTabs ? t(statusTabLabels[index]) : dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : optionLabel(option), detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!option.unavailable || (option.key === 't' && !control?.hookTrust) || (option.key === 'Space' && control?.pickSpace === false) || (freshUpdate && option.label!=='Skip') || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
       ...dialog.memory?.focus==='toggle'?dialog.memory.files.map(file=>({...file})):[],
     ],
     note:dialog.memory?.clipped?t('agentPickerMemoryClipped'):dialog.memory&&!control?.memoryFocus?t('agentPickerMemoryFocusUnavailable'):undefined,
@@ -726,7 +737,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: dialog.statusTabs ? <pre className="agent-dialog-screen">{dialog.body.join('\n')}</pre> : confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
-      <p><code>{dialog.options[confirm].label}</code></p>
+      <p><code>{optionLabel(dialog.options[confirm])}</code></p>
       <div className="button-row">
         <button type="button" onClick={() => setConfirmation(undefined)}>{t('agentPickerRememberCancel')}</button>
         <button type="button" disabled={busy} onClick={() => {setConfirmation(undefined); void answer(confirm);}}>{t(picked?.installs ? 'agentPickerInstallApply' : consequence ? 'agentPickerDangerApply' : 'agentPickerRememberApply')}</button>

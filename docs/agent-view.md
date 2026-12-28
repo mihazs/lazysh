@@ -1422,10 +1422,12 @@ conversation binds and the view used to say only "No agent conversation for this
   by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) offers **More themes above** and **More themes below** when the picker shows those directions.
   Browsing moves the highlight to reveal new themes, and a separate choice confirms a theme. The card handles both the side-by-side and narrow diff previews.
   Native filter input is tracked in #4114. Codex's hook review (`Hooks need review`, recorded with 0.179.0 at 100 and 40 columns) is a list of **Review hooks**, **Trust all and continue** (`dangerous`: it takes a second tap) and
-  **Continue without trusting**, and Esc skips. The hook table that **Review hooks** opens has no native card yet. Claude Code's update
+  **Continue without trusting**, and Esc skips. **Review hooks** (and `/hooks`) opens the hook table, which has its own card (recorded with 0.180.0 at 100 and 40 columns): each hook event with its counts, a tap opens it, and **Trust all hooks** where the table offers `t`. An event's
+  list names each hook with its box (`[!]` waiting for review, `[x]` on, `[ ]` off) and shows the highlighted hook's source, command and timeout as the terminal draws them (Codex itself cuts a very long command with `…`). Tapping another hook only moves the highlight, so its command can be read first; **Trust this hook** types `t`, and a trusted hook has **Turn this hook off** or
+  **on** (Space). Trusting and turning off take a second tap. `t` is typed on tmux only (`trust_hook`, accepted only while the pane shows a block whose footer offers it); Herdr and Zellij show the trust buttons disabled. Claude Code's update
   prompt was not captured and shows the banner when its footer is not one of those above.
 - **Answering a fresh pane (tmux).** The Agent view binds `tmux_chat` to the pane with a dialog-only source (`{agent, path: '', view: 'dialog', inlineImages: false}`, agent `claude` or `codex`),
-  which has no transcript. The host takes only `pick` and `dismiss` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `back`, `next`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
+  which has no transcript. The host takes only `pick`, `dismiss`, the secret line and `trust_hook` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `back`, `next`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
   program the pane runs (`#{pane_current_command}`, `claude` or `codex` for that agent) and captures the pane, and sends nothing (`tmux_chat_screen`, the binding stays) unless the pane still runs that agent and shows the tapped
   dialog exactly once. The view re-reads the pane's program and id before each key as well. A page the agent closes in the terminal first, or a pane that now runs a shell, gets no key. The next first-run dialog replaces
   the card, and the view follows the agent's conversation once it reports. The options carry the same 400 ms arming delay as every other card.
@@ -1502,6 +1504,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.174.0 | Sign-in pages | choice `sign-in` / unknown (link) / input (API key, secret) | none | choice yes |
 | Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
 | Codex 0.179.0 | Hooks need review (`enter confirm · esc skip`), 100 and 40 columns | choice `hooks-review` | dangerous on Trust all | yes |
+| Codex 0.180.0 | Hook table and one event's hooks (**Review hooks**, `/hooks`), 100 and 40 columns | choice `codex-hook-events`, `codex-hook-list` | dangerous on trust, caution on off | yes (`t` on tmux only) |
 | Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
 | Codex 0.174.0 and 0.175.0 | `/theme` (Select Syntax Theme, `↑` and `↓` rows, current marker, wide and narrow previews) | choice `theme` | none | yes, including browsing hidden rows |
