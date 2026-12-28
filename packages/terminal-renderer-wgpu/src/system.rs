@@ -4,13 +4,15 @@
 //! families the preferences name, the platform's monospace font for the generic names, a CJK and
 //! an emoji font, and last the bundled [`FALLBACK`], so text is drawn whatever is installed.
 //!
-//! Finding a family reads only each file's table directory, `name` table and `head.macStyle`; the
-//! bytes of a font are read when it is chosen.
+//! Finding a family reads only each file's table directory, `name` table and `head.macStyle`; a
+//! chosen font's file is mapped, not read into the heap (Apple Color Emoji is about 180 MB).
 
 use crate::fonts::FontLibrary;
+use memmap2::Mmap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use swash::{tag_from_bytes, FontRef};
 
 /// A subset of DejaVu Sans Mono (Latin, Greek, Cyrillic, punctuation, arrows, mathematical and
 /// technical symbols, box drawing, blocks and shapes; `fonts/README.md`), registered last under
@@ -36,28 +38,45 @@ const CJK: &[&str] = &[
     "Noto Sans CJK JP",
     "WenQuanYi Zen Hei Mono",
 ];
-const EMOJI: &[&str] = &["Noto Color Emoji"];
+const EMOJI: &[&str] = &["Noto Color Emoji", "Apple Color Emoji"];
+/// Simplified Chinese, Japanese and Korean: a script the names above leave undrawn takes any installed
+/// font that has it, as iOS calls its CJK fonts otherwise.
+const SCRIPTS: &[char] = &['你', '日', '한'];
 
 /// A font is found below a directory at most this deep and a table read at most this large, so a
 /// link loop or a damaged file cannot hold the search.
 const DEPTH: u32 = 5;
 const TABLE_LIMIT: u32 = 8 << 20;
 
-/// Where this platform keeps fonts. Empty on a platform this crate does not search yet (Apple,
-/// Windows): there the library holds what the host adds and the bundled font.
+/// Where this platform keeps fonts. Empty on a platform this crate does not search yet (Windows):
+/// there the library holds what the host adds and the bundled font.
 pub fn system_font_dirs() -> Vec<PathBuf> {
+    if cfg!(target_os = "ios") {
+        // A simulator process sees the Mac's file system; its own fonts are below the runtime's root.
+        let root = std::env::var_os("SIMULATOR_ROOT")
+            .or_else(|| std::env::var_os("IPHONE_SIMULATOR_ROOT"))
+            .unwrap_or_else(|| "/".into());
+        return vec![PathBuf::from(root).join("System/Library/Fonts")];
+    }
     if cfg!(target_os = "android") {
         return vec!["/system/fonts".into(), "/product/fonts".into()];
     }
-    if !cfg!(target_os = "linux") {
+    let (machine, user): (&[&str], &[&str]) = if cfg!(target_os = "macos") {
+        (
+            &["/System/Library/Fonts", "/Library/Fonts"],
+            &["Library/Fonts"],
+        )
+    } else if cfg!(target_os = "linux") {
+        (
+            &["/usr/share/fonts", "/usr/local/share/fonts"],
+            &[".local/share/fonts", ".fonts"],
+        )
+    } else {
         return Vec::new();
-    }
-    let mut dirs = vec![
-        PathBuf::from("/usr/share/fonts"),
-        "/usr/local/share/fonts".into(),
-    ];
+    };
+    let mut dirs: Vec<PathBuf> = machine.iter().map(PathBuf::from).collect();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);
+        dirs.extend(user.iter().map(|dir| home.join(dir)));
     }
     dirs
 }
@@ -168,6 +187,32 @@ fn fonts_of(path: &Path) -> Option<Vec<Found>> {
     Some(found)
 }
 
+/// A font file mapped rather than read.
+// shortcut: a font file rewritten in place (not replaced) while mapped faults the process; read the
+// user's own directories instead if that is ever reported.
+fn map(path: &Path) -> Option<Mmap> {
+    let file = File::open(path).ok()?;
+    // SAFETY: the map is read-only; installed fonts are replaced by renaming, see above.
+    unsafe { Mmap::map(&file) }.ok()
+}
+
+/// Whether `font` has outlines this renderer draws (not Apple's `hvgl`) and a glyph for `ch`. Not the
+/// hidden system fonts, nor the last-resort one, which maps every scalar to a placeholder.
+fn draws(font: &Found, ch: char) -> bool {
+    if font.family.starts_with('.') || font.family == "LastResort" {
+        return false;
+    }
+    let Some(data) = map(&font.path) else {
+        return false;
+    };
+    FontRef::from_index(&data, font.index as usize).is_some_and(|face| {
+        [b"glyf", b"CFF ", b"CFF2"]
+            .iter()
+            .any(|t| face.table(tag_from_bytes(t)).is_some())
+            && face.charmap().map(ch) != 0
+    })
+}
+
 fn search(dir: &Path, depth: u32, found: &mut Vec<Found>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -197,9 +242,10 @@ impl FontLibrary {
 
     /// The library a host draws `wanted` with from the fonts below `dirs`, in this order: each
     /// family `wanted` names that is installed (every style it has), under its own name; for a
-    /// generic name (`monospace`) the platform's monospace font, under the generic name; one CJK
-    /// and one emoji font; the bundled font as [`FALLBACK_FAMILY`]. A file that cannot be read or
-    /// is not a font is skipped: the library is never empty.
+    /// generic name (`monospace`) the platform's monospace font, under the generic name; the
+    /// bundled font as [`FALLBACK_FAMILY`]; one CJK font, any font for a CJK script still missing,
+    /// and one emoji font. A file that cannot be read or is not a font is skipped: the library is
+    /// never empty.
     pub fn discover(dirs: &[PathBuf], wanted: &[String]) -> Self {
         let mut found = Vec::new();
         for dir in dirs {
@@ -213,9 +259,7 @@ impl FontLibrary {
                 .iter()
                 .filter(|f| f.family.eq_ignore_ascii_case(family))
             {
-                // shortcut: the file is read into memory (a CJK collection is tens of megabytes);
-                // map it instead when memory on a device is measured (G14).
-                if let Ok(data) = std::fs::read(&font.path) {
+                if let Some(data) = map(&font.path) {
                     any |= library
                         .add(name, font.bold, font.italic, data, font.index)
                         .is_ok();
@@ -243,6 +287,13 @@ impl FontLibrary {
             .add(FALLBACK_FAMILY, false, false, FALLBACK, 0)
             .expect("the bundled font is a font");
         first(&mut library, &mut register, CJK, None);
+        for &ch in SCRIPTS {
+            if !library.covers(ch) {
+                if let Some(font) = found.iter().find(|font| draws(font, ch)) {
+                    register(&mut library, &font.family, &font.family);
+                }
+            }
+        }
         first(&mut library, &mut register, EMOJI, None);
         library
     }

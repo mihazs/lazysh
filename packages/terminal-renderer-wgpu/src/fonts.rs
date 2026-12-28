@@ -221,6 +221,13 @@ impl FontLibrary {
         self.families.is_empty()
     }
 
+    /// Whether any registered face has a glyph for `ch`.
+    pub(crate) fn covers(&self, ch: char) -> bool {
+        self.families
+            .iter()
+            .any(|family| family.faces.iter().any(|face| face.has(ch)))
+    }
+
     /// The registered family names, lower-cased, in registration order.
     pub fn families(&self) -> impl Iterator<Item = &str> {
         self.families.iter().map(|f| f.name.as_str())
