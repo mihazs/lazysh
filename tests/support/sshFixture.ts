@@ -92,17 +92,21 @@ export async function listening(port:number) {
     socket.setTimeout(500,()=>finish(false));
   });
 }
-async function retireDescendants(parent:OwnedPid) {
+async function retireDescendants(parent:OwnedPid,cleanSupervisorExit:boolean) {
   const owned=(await descendants(parent)).reverse();
   const same=async(item:OwnedPid)=>{const current=await identity(item.pid);return current?.start===item.start;};
+  const alive=async(items:OwnedPid[])=>(await Promise.all(items.map(same))).some(Boolean);
+  // A supervisor exits with its direct child's status, so killing a slow but clean server shutdown reads as a failure.
+  const servers=cleanSupervisorExit?owned.filter(item=>item.parent===parent.pid):[];
   for(const signal of ['SIGTERM','SIGKILL'] as const) {
     for(const item of owned)if(await same(item)) {
       try{process.kill(item.pid,signal);}catch(error){if((error as NodeJS.ErrnoException).code!=='ESRCH')throw error;}
     }
-    const deadline=performance.now()+1000;
-    while(performance.now()<deadline && (await Promise.all(owned.map(same))).some(Boolean))await delay(10);
+    const sent=performance.now();
+    while(performance.now()<sent+1000 && await alive(owned))await delay(10);
+    if(signal==='SIGTERM')while(performance.now()<sent+5000 && await alive(servers))await delay(10);
   }
-  if((await Promise.all(owned.map(same))).some(Boolean))throw new Error('Owned SSH descendants survived teardown');
+  if(await alive(owned))throw new Error('Owned SSH descendants survived teardown');
 }
 export async function stopOwnedTree(daemon:OwnedProcess,label:'SSH'|'Herdr'|'tmux'='SSH',cleanSupervisorExit=false) {
   let primary:unknown;
@@ -114,7 +118,7 @@ export async function stopOwnedTree(daemon:OwnedProcess,label:'SSH'|'Herdr'|'tmu
     if(!root)throw new Error(`Owned ${label} root identity unavailable`);
     rootObserved=true;
     phase='retire-descendants';
-    await retireDescendants(root);
+    await retireDescendants(root,cleanSupervisorExit);
     phase='verify-supervisor-exit';
     // The explicit mount supervisor exits cleanly when its owned child is
     // retired. A root missing before retirement still fails the check above.
