@@ -340,9 +340,46 @@ pub fn attached_clients(listing: &str) -> Result<usize> {
         }
         // A later line that is not a row continues the previous row's running command, which Zellij prints without
         // escaping its newlines (#4959). Every real row has this shape, so a continuation can only raise the count,
-        // never lower it: text that looks like a row refuses the jump or is settled by the structured snapshot.
+        // never lower it: text that looks like a row refuses the jump or is settled by one of the two reads below.
     }
     Ok(count)
+}
+
+/// The client count when a command's later line looks like a row: a row prints its pane's command exactly as
+/// `list-panes --json --all` reports it, so that text is consumed whole. `None` when a line is left unaccounted for.
+pub fn attached_clients_by_command(listing: &str, panes: &str) -> Option<usize> {
+    let panes: Vec<serde_json::Value> = serde_json::from_str(panes).ok()?;
+    let mut rest = listing.split_once('\n')?.1.trim_start();
+    let mut count = 0;
+    while !rest.is_empty() {
+        let (client, after) = rest.split_once(' ')?;
+        client.parse::<u32>().ok()?;
+        let (pane, after) = after.trim_start_matches(' ').split_once(' ')?;
+        let (kind, id) = pane.split_once('_')?;
+        let plugin = match kind {
+            "terminal" => false,
+            "plugin" => true,
+            _ => return None,
+        };
+        let id: u32 = id.parse().ok()?;
+        let after = after.trim_start_matches(' ');
+        let command = panes
+            .iter()
+            .find(|row| row["id"] == id && row["is_plugin"] == plugin)
+            .and_then(|row| row["pane_command"].as_str())
+            .map(str::trim_end)
+            .filter(|command| after.starts_with(command));
+        let (tail, next) = after[command.map_or(0, str::len)..]
+            .split_once('\n')
+            .unwrap_or((&after[command.map_or(0, str::len)..], ""));
+        // A row that shows something else (such as `N/A`) is one line; a consumed command must end its line.
+        if command.is_some_and(|command| !command.is_empty()) && !tail.trim().is_empty() {
+            return None;
+        }
+        count += 1;
+        rest = next.trim_start();
+    }
+    Some(count)
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -788,6 +825,37 @@ mod tests {
                 "an unreadable listing cannot authorize a jump: {malformed:?}"
             );
         }
+    }
+    #[test]
+    fn a_pane_command_tells_its_row_shaped_line_from_a_second_client() {
+        // Captured from stock Zellij 0.45.1 and 0.46.0: one and two displays, the pane's script holding a row-shaped line.
+        let script = "bash -c echo one\n1         terminal_0     fake row\n\n  indented  two  \n\ttab\nsleep 300; :";
+        let panes = serde_json::json!([
+            {"id": 0, "is_plugin": false, "pane_command": "/bin/sh"},
+            {"id": 0, "is_plugin": true},
+            {"id": 1, "is_plugin": false, "pane_command": script},
+        ])
+        .to_string();
+        let one = format!(
+            "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1         terminal_1     {script}\n"
+        );
+        let two = format!("{one}2         terminal_0     N/A            \n");
+        assert_eq!(attached_clients(&one).unwrap(), 2);
+        assert_eq!(attached_clients_by_command(&one, &panes), Some(1));
+        assert_eq!(attached_clients_by_command(&two, &panes), Some(2));
+        let both = format!("{one}2         terminal_1     {script}\n");
+        assert_eq!(attached_clients_by_command(&both, &panes), Some(2));
+        // A real row after a command is never swallowed, and nothing unexplained is skipped.
+        let real = one.replace(
+            "sleep 300; :",
+            "sleep 300; :\n2         terminal_0     /bin/sh",
+        );
+        assert_eq!(attached_clients_by_command(&real, &panes), Some(2));
+        let changed = one.replace("sleep 300; :", "sleep 301; :");
+        assert_eq!(attached_clients_by_command(&changed, &panes), None);
+        let longer = one.replace("sleep 300; :", "sleep 300; : extra");
+        assert_eq!(attached_clients_by_command(&longer, &panes), None);
+        assert_eq!(attached_clients_by_command(&one, "not json"), None);
     }
     #[test]
     fn an_empty_reply_is_reported_apart_from_an_unreadable_listing() {
