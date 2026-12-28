@@ -3,6 +3,8 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {act,cleanup,configure,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {invoke} from '@tauri-apps/api/core';
 import AgentComposer from './AgentComposer';
+import AgentPickerDock from './AgentPickerDock';
+import {publishDialogOpen} from './agentDialogAnswer';
 import {bindProtectedInvoke,captureAccess} from './access';
 import {chatFollowAccess} from './test/chatFollowAccess';
 import {t} from './i18n/core';
@@ -494,6 +496,18 @@ it('settles the receipt from the conversation: Submitted, then nothing once the 
   const rerender=(prompts:string[])=>view.rerender(<AgentComposer {...props()} access={access} invoke={bindProtectedInvoke(access)} prompts={prompts}/>);
   rerender(['Run it']);expect(screen.getByText(t('agentReceiptSubmitted'))).toBeTruthy();
   rerender(['Run it','Run it']);expect(screen.queryByText(t('agentReceiptSubmitted'))).toBeNull();expect(document.querySelector('.agent-composer-receipt')).toBeNull();
+});
+
+it.each(['/status','Explain the status'])('after %s, a shown and closed status card leaves a receipt only for a prompt',async sent=>{
+  const codex={...conversation,agent:'codex' as const},card=paneScreen(['›']);
+  const view=<><AgentComposer {...props()} conversation={codex}/><AgentPickerDock sessionId="ssh" shown terminal={card.source} agent="Codex" answerable guard={async()=>true}/></>;
+  render(view);await waitFor(()=>expect(actions().map(action=>action.kind)).toContain('bind'));
+  await sendTyped(sent);await screen.findByText(t('agentReceiptSubmitted'));
+  act(()=>card.show(dialogScreen('codex-0.175.0-status-overview')));
+  await screen.findByText(t('agentCodexStatus'));
+  act(()=>card.show(['›']));
+  await waitFor(()=>expect(screen.queryByText(t('agentCodexStatus'))).toBeNull());
+  expect(!!document.querySelector('.agent-composer-receipt')).toBe(sent!=='/status');
 });
 
 it('types nothing into an open dialog: Send, Enter and Retry hold while the agent waits for an answer, and the draft is kept',async()=>{
@@ -2046,6 +2060,19 @@ describe('a fresh pane that has reported nothing',()=>{
     await sendTyped(draft);
     await expectOneFirstPrompt(draft,{agent,path:'',view:'fresh',inlineImages:false,panePid:pid});
     await expectNoSecondPrompt();
+  });
+
+  it('keeps no receipt or draft of a first /status once its dialog is shown',async()=>{
+    const pane=paneScreen(codexEmpty,undefined,{x:2,y:2});
+    streamReply('a'.repeat(64));
+    mount({conversation:freshOf('codex'),screen:pane.source,promptDigests:baseline,stage:false});
+    await sendTyped('/status');
+    await screen.findByText(t('agentStreamReceiptAwaited'));
+    act(()=>publishDialogOpen('ssh',true));
+    await waitFor(()=>expect(screen.queryByText(t('agentStreamReceiptAwaited'))).toBeNull());
+    act(()=>publishDialogOpen('ssh',false));
+    expect(box().value).toBe('');
+    expect(document.querySelector('.agent-composer-receipt')).toBeNull();
   });
 
   it('refuses to send while the editor holds text or a dialog, and writes nothing',async()=>{
