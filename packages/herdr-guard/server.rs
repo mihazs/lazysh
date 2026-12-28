@@ -720,7 +720,7 @@ impl HeadlessServer {
         // No await/callback between live target/runtime validation, taking
         // pending authority and the single exact-runtime queue admission.
         let outcome = input.and_then(|input| {
-            let (_, _, runtime) = Self::guard_pane_runtime(&self.app, &target.pane)?;
+            let (workspace, pane, runtime) = Self::guard_pane_runtime(&self.app, &target.pane)?;
             if let Input::RejectedCodexRecovery(proposal) = input {
                 let snapshot = runtime.visible_caret_snapshot().ok_or("guard_stale")?;
                 let registry = self.guarded_input.as_mut().ok_or("guard_unavailable")?;
@@ -785,7 +785,23 @@ impl HeadlessServer {
                             .and_then(|shell| dialog_process(shell, process.0))
                             == Some(process)
                     };
-                    if !still_agent()
+                    // The same test the client's agent list uses for a pane with no session yet.
+                    let unreported = self
+                        .app
+                        .state
+                        .workspaces
+                        .get(workspace)
+                        .and_then(|workspace| workspace.pane_state(pane))
+                        .and_then(|pane| self.app.state.terminals.get(&pane.attached_terminal_id))
+                        .is_some_and(|terminal| {
+                            terminal.persisted_agent_session.is_none()
+                                && terminal
+                                    .hook_authority
+                                    .as_ref()
+                                    .is_none_or(|authority| authority.session_ref.is_none())
+                        });
+                    if unreported && registry.first_prompt_spent(process)
+                        || !still_agent()
                         || !runtime.visible_caret_snapshot().is_some_and(|snapshot| {
                             positive_empty_prompt(snapshot, process.0, seen)
                         })
@@ -815,6 +831,9 @@ impl HeadlessServer {
                         )
                         .map_err(|_| "guard_prompt_refused")?;
                     registry.record_prompt_admission(client, characters);
+                    if unreported {
+                        registry.spend_first_prompt(process);
+                    }
                     return Ok(ResponseResult::GuardPromptCommitted {
                         prompt_sha256: digest,
                     });

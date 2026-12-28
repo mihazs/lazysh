@@ -480,6 +480,7 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
   const kinds=()=>inputs().map(action=>action.input?.kind);
   const stored=(terminal='term-one',agent:'claude'|'codex'='claude')=>draftKey('ssh',agent,freshName({paneId:'w2E:pF',terminalId:terminal}));
   const codexEditor={rows:['','› Ask Codex to do anything','','  gpt-5.4 default · /owned'],ink:['','  fffffffffffffffffffffffff','','']};
+  const expectFreshSource=(agent:'claude'|'codex')=>expect(inputs().every(action=>JSON.stringify(action.source)===JSON.stringify({agent,path:'',view:'fresh',inlineImages:false}))).toBe(true);
   const fill=async(text=draft)=>{fireEvent.change(field(),{target:{value:text}});await advance(0);};
   afterEach(()=>{for(const agent of ['claude','codex'] as const){for(const terminal of ['term-one','term-two'])clearDraft(stored(terminal,agent));clearDraft(draftKey('ssh',agent,SESSION));}});
 
@@ -512,7 +513,7 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     await fill();
     fireEvent.click(send());await advance(500);
     expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
-    expect(inputs().every(action=>JSON.stringify(action.source)===JSON.stringify({agent,path:'',view:'fresh',inlineImages:false}))).toBe(true);
+    expectFreshSource(agent);
     expect(readDraft(stored('term-one',agent))?.streamReceipt).toMatchObject({phase:'accepted',sha256:digest});
     expect(field().value).toBe(draft);
     // A second attempt is refused, also after the view is rebuilt before any report exists.
@@ -562,6 +563,21 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     expect(field().value).toBe('');
     expect(readDraft(stored())?.text).toBe('For the first runtime');
     expect(kinds()).toEqual([]);
+  });
+
+  it.each([['claude','claude-2.1.326-firstrun-trust-hooks',editor],['codex','codex-0.174.0-trust',codexEditor]] as const)('takes the first %s prompt natively once its startup trust dialog closes, still before any report',async(agent,dialog,pane)=>{
+    const host=fresh({agent,screen:dialogScreen(dialog)});
+    await mount();await advance(3400);await advance(400);
+    expect(screen.getByRole('region',{name:'Dialog in the terminal'})).toBeTruthy();
+    expect(kinds()).toEqual([]);
+    host.screen=pane;
+    await advance(3400);await advance(3400);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+    await fill();
+    fireEvent.click(send());await advance(500);
+    expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
+    expectFreshSource(agent);
+    expect(calls('agent_herdr_conversation')).toEqual([]);expect(calls('herdr_agent_input')).toEqual([]);
   });
 
   it('keeps the full draft read-only with a reason when the running guard cannot stream a prompt',async()=>{
