@@ -16,7 +16,7 @@
 transcript=$1 log=$2 companion=$3 state=$4 report=$5
 modes=('manual mode on' 'accept edits on' 'plan mode on')
 next_due=0 next_sub_due=0
-mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 queued=()
+mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 boxed=0 queued=()
 session=${transcript%.jsonl}
 opencode_session=ses_5f0c1d2e00aa
 fixed_session=5f0c1d2e-0000-4000-8000-0000000000aa prompts=0
@@ -169,6 +169,12 @@ take_queued() {
   submit
   buf=
 }
+# After a `box` prompt the pane draws Claude Code's ruled input box around what is typed: Ctrl+E and Ctrl+U edit it as there, so the Agent view can read and write it.
+input_box() {
+  local rule
+  printf -v rule '─%.0s' {1..40}
+  printf '\033[2J\033[H\r\n%s\r\n❯ %s\r\n%s\r\n  ⏸ %s · ? for shortcuts' "$rule" "${buf//$'\n'/$'\r\n  '}" "$rule" "${modes[$mode]}"
+}
 submit() {
   # Android can witness held work and then let the next composer prompt finish it, without host-side UI timing.
   if ((next_due)); then next_due=0; due=1; fi
@@ -190,6 +196,7 @@ submit() {
     subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)); [[ $buf == *"until next"* ]] && { sub_due=$((1 << 62)); next_sub_due=1; } ;;
     workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
     background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)); [[ $buf == *"until next"* ]] && { due=$((1 << 62)); next_due=1; } ;;
+    box) boxed=1; text 'Answered: box'; hook Stop '' ;;
     *) tool; text "Answered: ${buf:0:40}"; hook Stop '' ;;
   esac
 }
@@ -250,7 +257,7 @@ while true; do
     case $csi in
       Z) mode=$(((mode + 1) % 3)); note "MODE ${modes[$mode]}"; draw ;;
       200~) pasting=1 ;;
-      201~) pasting=0 ;;
+      201~) pasting=0; ((boxed)) && input_box ;;
     esac
     continue
   fi
@@ -259,6 +266,7 @@ while true; do
   if [[ $key == $'\r' || $key == $'\n' ]]; then
     if ((held && queueing)); then queue_prompt; else submit; fi
     buf=
+    ((boxed)) && input_box
     continue
   fi
   if ((asking)) && [[ $key == [12] ]]; then
@@ -266,5 +274,10 @@ while true; do
     labels=(Flat Nested); answered "${labels[key - 1]}"; text "Chose ${labels[key - 1]}."; hook Stop ''
     continue
   fi
-  buf+=$key
+  if ((boxed)) && [[ $key == $'\x05' ]]; then continue; fi
+  if ((boxed)) && [[ $key == $'\x15' ]]; then
+    # The last line goes, or the break before it when the line is already empty.
+    if [[ $buf == *$'\n' ]]; then buf=${buf%$'\n'}; elif [[ $buf == *$'\n'* ]]; then buf=${buf%$'\n'*}$'\n'; else buf=; fi
+  else buf+=$key; fi
+  ((boxed)) && input_box
 done
