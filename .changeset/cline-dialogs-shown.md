@@ -1,5 +1,5 @@
 ---
-"@lazysh/client": patch
+"@lazysh/client": minor
 ---
 
 feat(agents): show Cline approval and question dialogs in the Agent view
