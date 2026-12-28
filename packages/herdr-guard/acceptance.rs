@@ -2169,6 +2169,37 @@ fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
         );
         assert!(replay.get("error").is_some());
         assert_eq!(fixture.bytes("left"), expected);
+
+        // Another binding of the same unreported process (a second display, or a reattach) finds
+        // the first prompt spent; once the agent reports its session it takes prompts again.
+        let mut again = |peer: &mut Peer| {
+            let binding = prepare(peer);
+            let staged =
+                peer.guarded_input(&fixture, "left", &binding, 1, stage("again", true, true));
+            assert_eq!(staged["result"]["type"], "guard_prompt_staged");
+            peer.guarded_input(
+                &fixture,
+                "left",
+                &binding,
+                2,
+                json!({"kind":"commit_prompt","seen":seen}),
+            )
+        };
+        let second = again(&mut peer);
+        assert_eq!(second["error"]["code"], "guard_prompt_refused", "{second}");
+        assert_eq!(fixture.bytes("left"), expected);
+        // Only Claude's report is taken from outside the agent's own process.
+        if agent == "claude" {
+            let reported = fixture.api(
+                "left",
+                "pane.report_agent_session",
+                json!({"pane_id":binding["target"]["pane"],"source":"herdr:claude","agent":agent,
+                    "agent_session_id":"0199a213-81b0-7800-8e8a-8f6a8a5a2b1c","session_start_source":"startup"}),
+            );
+            assert!(reported.get("error").is_none(), "{reported}");
+            let later = again(&mut peer);
+            assert_eq!(later["result"]["type"], "guard_prompt_committed", "{later}");
+        }
     }
 }
 
