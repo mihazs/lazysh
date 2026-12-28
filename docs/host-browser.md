@@ -870,7 +870,8 @@ Design from those facts:
   steps up one rung, and if that one does not fit it is left again within a window. The relay tells the client the
   rung and whether it is pinned with `quality {rung, pinned}`. A **Data saver** option sends `quality {rung:
   "minimal"}`, which pins the lowest rung: the ladder neither judges nor boosts, until `quality {rung: "auto"}`
-  starts again from High.
+  starts again from High. Those times assume a host that produces more frames than the link carries: on a host
+  too busy to do so (a compile beside the browser), windows are unjudged or fit and the steps come later.
   Chromium sends a frame for the initial image and whenever the page repaints. The relay forwards the first frame
   immediately and retains the newest repaint until the next delivery slot. This keeps static pages visible and
   ensures the last repaint arrives even when the page stops changing.

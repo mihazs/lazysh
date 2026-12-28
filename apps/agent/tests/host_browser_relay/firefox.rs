@@ -1481,7 +1481,10 @@ fn a_real_firefox_on_a_fast_link_keeps_the_highest_rung() {
     real_firefox_settles_on(50.0, 10, "high");
 }
 
+/// The five seconds assume a host that can give the link more frames than it carries. Beside a Rust compile Firefox
+/// does not, the ladder rightly leaves those windows unjudged or finds them fitting, and the steps come late (#3221).
 #[test]
+#[ignore = "timed against the wall clock: CI runs it alone, in the agent job of checks.yml"]
 fn a_real_firefox_on_a_slow_link_settles_on_the_lowest_rung_within_five_seconds() {
     real_firefox_settles_on(1.5, 150, "minimal");
 }
