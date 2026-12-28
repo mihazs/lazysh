@@ -36,6 +36,9 @@ fn opencode_rows() -> Vec<String> {
     panic!("the recorded panel has no key hints");
 }
 
+/// Codex 0.180.0's Session status panel in a real tmux pane, signed in with an API key.
+const STATUS: &str = include_str!("../../src/test/agentDialogs/codex-0.180.0-status-api-key.txt");
+
 /// The rows of the dialog as the card reads them (its explaining text down to the footer), with the highlight on option `at`.
 fn dialog_rows(screen: &str, at: usize) -> Vec<String> {
     let screen = screen
@@ -81,7 +84,7 @@ fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
     for case in [
-        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow", "opencode",
+        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow", "opencode", "copy",
     ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
@@ -121,6 +124,7 @@ async fn probe(case: &str) {
     let recorded = match case {
         "overflow" => ASYNC_TEXT,
         "opencode" => opencode_panel(),
+        "copy" => STATUS,
         _ => APPROVAL,
     };
     fs::write(&screen, recorded).unwrap();
@@ -157,6 +161,8 @@ async fn probe(case: &str) {
     let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("pick-config"));
     let parent = f.neutral(&state, &lease).await;
     // The client is as large as the window the dialog was recorded in (100 columns; tmux keeps one row for its status line), so no row wraps or scrolls away.
+    let output = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let seen_output = output.clone();
     let child = attach_tmux(
         lease.clone(),
         app.state(),
@@ -165,7 +171,19 @@ async fn probe(case: &str) {
         "recorded".into(),
         100,
         40,
-        Channel::new(|_| Ok(())),
+        Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                let event: Value = serde_json::from_str(&json).unwrap();
+                if let Some(data) = event["data"].as_array() {
+                    seen_output.lock().unwrap().extend(
+                        data.iter()
+                            .filter_map(|byte| byte.as_u64())
+                            .map(|b| b as u8),
+                    );
+                }
+            }
+            Ok(())
+        }),
     )
     .await
     .unwrap()
@@ -449,6 +467,34 @@ async fn probe(case: &str) {
             ready(&servers, "You chose option 1").await;
             refused(across(3, 0, true).await, "tmux_chat_screen");
             settled(expected).await;
+        }
+        // Copy all is one `c` to the panel the card was read from; the app's own terminal receives one OSC 52 write.
+        "copy" => {
+            let seen: Vec<String> = STATUS.lines().map(str::to_owned).collect();
+            let copy = |operation| guarded(operation, &receipt, &source, "copy_status", &seen);
+            let frames = || {
+                output
+                    .lock()
+                    .unwrap()
+                    .windows(5)
+                    .filter(|bytes| *bytes == b"\x1b]52;")
+                    .count()
+            };
+            let result = call(copy(1)).await.unwrap();
+            assert_eq!(result["nextOperation"], 2);
+            assert_eq!(log_until(&log, 2).await, ["READY", "COPY"]);
+            timeout(Duration::from_secs(10), async {
+                while frames() == 0 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .expect("the copy reaches the attached terminal");
+            // The panel now shows the copy result, so the rows the card read before the copy send nothing.
+            ready(&servers, "Sent Whole status").await;
+            refused(call(copy(2)).await, "tmux_chat_screen");
+            settled(vec!["READY".into(), "COPY".into()]).await;
+            assert_eq!(frames(), 1);
         }
         _ => unreachable!(),
     }

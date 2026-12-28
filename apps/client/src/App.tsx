@@ -1407,6 +1407,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [agentImages, setAgentImages] = useState(storedImages);
   const [terminalControlsTarget,setTerminalControlsTarget] = useState<HTMLDivElement|null>(null);
   const [bottomMenuTarget,setBottomMenuTarget] = useState<HTMLDivElement|null>(null);
+  const [consentTarget,setConsentTarget] = useState<HTMLDivElement|null>(null);
   const [themeLinkTarget,setThemeLinkTarget] = useState<HTMLDivElement|null>(null);
   const [sync, setSync] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -2933,6 +2934,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               <button type="button" className="icon-button" title={t('navigationReturnTerminal')} aria-label={t('navigationReturnTerminal')} disabled={pendingMuxRequest} onClick={()=>returnToContext(true)}><TerminalSquare size={18} aria-hidden="true"/></button>
             </nav>}
             <div ref={gestureSurface} className="session-gesture-surface">
+            {view==='terminal' && activeSessionView==='agent' && <div ref={setConsentTarget} />}
             {actionBarWanted && (sideMenuMode || (fullAgent && !wideSidebar)) && <div className="gesture-action-chrome">
               <button type="button" ref={navigationTrigger} className="icon-button" aria-label={t('appOpenHosts')} onClick={openNavigation}><Menu size={19} aria-hidden="true"/></button>
               {view==='terminal' && agentViewOffered(active) && <button type="button" className="icon-button" aria-label={t(activeSessionView==='terminal' ? 'sessionViewAgent' : 'sessionViewTerminal')} onClick={()=>chooseSessionView(active,activeSessionView==='terminal'?'agent':'terminal')}>{activeSessionView==='terminal'?<Bot size={18} aria-hidden="true"/>:<TerminalSquare size={18} aria-hidden="true"/>}</button>}
@@ -2958,6 +2960,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     controlsTarget={terminalControlsTarget}
                     inlineHerdrSwitch={sideMenuMode}
                     bottomMenuTarget={bottomMenuTarget}
+                    consentTarget={activeId === session.id && sessionViewOf(session) === "agent" ? consentTarget : null}
                     onOpenBottomMenu={mobileTools ? () => setMobileTools(false) : undefined}
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
                     notice={connectionNotice(session)}

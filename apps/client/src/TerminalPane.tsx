@@ -76,7 +76,7 @@ const alternateHold = 500;
 
 export {terminalWebUrl};
 
-export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, inlineHerdrSwitch = false, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false, agentsNavigationAvailable = !session.local }: {
+export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, inlineHerdrSwitch = false, bottomMenuTarget, consentTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false, agentsNavigationAvailable = !session.local }: {
   session: LiveSession;
   active: boolean;
   /** Shown beside the Agent view while a swipe moves between them, without becoming the active terminal. */
@@ -94,6 +94,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   controlsTarget?: HTMLElement | null;
   inlineHerdrSwitch?: boolean;
   bottomMenuTarget?: HTMLElement | null;
+  /** Where the OSC 52 consent shows while another view (Agent view) hides this pane. */
+  consentTarget?: HTMLElement | null;
   onOpenBottomMenu?: () => void;
   /** Connection state that replaces the generic ended notice, such as reconnect progress. */
   notice?: ReactNode;
@@ -1485,6 +1487,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const keyRows = visibleToolbarRows(toolbarRows(preferences.toolbar), key => key !== "attach" || !attachFromComposer);
   // The header carries the keyboard button only where the toolbar's own key is out of reach, so a phone's header keeps its room for the session name.
   const keyboardKeyReachable = toolbarVisible && (!composing || floatingComposer) && keyRows.some(row => row.includes("keyboard"));
+  const inSlot = (node: ReactNode) => consentTarget ? createPortal(node, consentTarget) : node;
   const bottomMenuAction = menuEnabled && <button type="button" className={onOpenBottomMenu ? undefined : "icon-button"} title={t('bottomMenuOpen')} aria-label={t('bottomMenuOpen')} aria-expanded={menuOpen} onPointerDown={event => event.preventDefault()} onClick={() => {setMenuOpen(!menuOpen);if (!menuOpen) onOpenBottomMenu?.();}}>{onOpenBottomMenu ? t('bottomMenuOpen') : <ChevronsUp size={18} aria-hidden="true" />}</button>;
   const herdrSwitch = (multiplexer === 'herdr' || herdrScreen) && <button type="button" className="icon-button herdr-switch-handle" title={t('herdrSwitchHandle')} aria-label={t('herdrSwitchHandle')} onClick={() => runGesture('openWorkspaces')}><Layers size={18} aria-hidden="true" /></button>;
   // Gesture mode moves the header controls into the side menu, so keep this switch on the terminal.
@@ -1516,12 +1519,12 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       }}>{t('terminalEditCopy')}</button>
       <button type="button" onClick={() => {setUnappliedEdit(null); imeInput.current?.dismiss(); focusTerminal();}}>{t('terminalEditDismiss')}</button>
     </details>}
-    {clipboard !== null && <div className="terminal-consent" role="region" aria-label={t('terminalClipboardRegion')}>
+    {clipboard !== null && inSlot(<div className="terminal-consent" role="region" aria-label={t('terminalClipboardRegion')}>
       <p>{t("terminalClipboardPrompt",{count:clipboard.length,characters:formatNumber(clipboard.length)})}</p>
       <pre>{clipboard.slice(0, 500)}{clipboard.length > 500 ? "…" : ""}</pre>
       <button onClick={() => { void copy(clipboard); setClipboard(null); pendingClipboard.current = false; }}>{t('terminalAllowCopy')}</button>
       <button onClick={() => { setClipboard(null); pendingClipboard.current = false; }}>{t('terminalDeny')}</button>
-    </div>}
+    </div>)}
     {hostPath && <HostPathSheet sessionId={session.id} path={hostPath.path} line={hostPath.line} onCopy={path => void copy(path)} onClose={() => setHostPath(null)}/>}
     {searching && <form className="terminal-search" onSubmit={event => {event.preventDefault(); search(1);}}>
       <input ref={searchInput} aria-label={t('terminalSearch')} maxLength={256} value={query} onChange={event => {setQuery(event.target.value); searchLine.current = -1; setSearchStatus(null);}} />

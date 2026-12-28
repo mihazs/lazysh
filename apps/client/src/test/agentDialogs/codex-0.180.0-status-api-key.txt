@@ -1,0 +1,14 @@
+  >_ Session status                                                                       v0.180.0
+
+   Overview   Configuration   Session
+
+  Server:              Local background server
+  Model:               gpt-5.1-codex (reasoning none)
+  Token usage:         0 total  (0 input + 0 output)
+  Limits:              data not available yet
+
+
+
+
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close

@@ -2987,6 +2987,8 @@ export const english = {
   agentCodexStatusOverview: "Overview",
   agentCodexStatusConfiguration: "Configuration",
   agentCodexStatusClose: "Close session status",
+  agentCodexStatusCopy: "Copy all",
+  agentCodexStatusCopyMissing: "The status did not reach this device. In tmux, set-clipboard must not be off.",
   agentPickerRememberTitle: "Confirm a choice that is kept",
   agentPickerRemember: "This choice is kept: the agent will not ask about it again. It will choose:",
   agentPickerRememberCancel: "Back",

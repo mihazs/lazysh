@@ -178,6 +178,10 @@ describe('Codex 0.174.0 theme and update dialogs', () => {
       expect(readDialog('Codex', [...rows, '› '])?.kind).not.toBe('tabs');
     }
   });
+  it('reads the status panel of an API key sign-in, whose footer offers no usage settings, at both widths', () => {
+    for (const name of ['codex-0.180.0-status-api-key', 'codex-0.180.0-status-api-key-narrow'])
+      expect(readDialog('Codex', dialogScreen(name))).toMatchObject({kind: 'tabs', id: 'codex-status', selected: 0});
+  });
   it('reads the update prompt with the command it runs, a caution on Update now and Skip a tap away, never preselected', () => {
     const found = dialog('codex-0.174.0-update');
     expect(found.options.map(option => [option.label, option.danger])).toEqual([['Update now (runs `npm install -g @openai/codex`)', 'caution'], ['Skip', 'none'], ['Skip until next version', 'none']]);

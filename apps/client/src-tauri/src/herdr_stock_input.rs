@@ -138,6 +138,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::EditAsyncOther { .. }
         | Input::ClaudeRewind { .. }
         | Input::TrustHook { .. }
+        | Input::CopyStatus { .. }
         | Input::TypeSecret { .. }
         | Input::TypeAsyncQuestion { .. }
         | Input::PickBlockingQuestion { .. }
