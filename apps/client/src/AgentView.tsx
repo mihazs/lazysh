@@ -471,14 +471,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const workState = background ? 'working' : selected?.status ? ({working: 'working', blocked: 'waiting', done: 'idle', idle: 'idle', unknown: undefined} as const)[selected.status]
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
-  // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.
+  // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's list or its reason for none.
   // A Herdr terminal binds no report: the badge stands on the one report that names the focused pane.
   const herdrPaneId = !selected && focus?.agent && navigation.data?.server ? herdrPaneIdentity(navigation.data.server, focus.agent.pane_id) : undefined;
   const herdrPaneRows = herdrPaneId ? herdrReports.filter(item => item.paneId === herdrPaneId) : [];
   const herdrPaneRow = herdrPaneRows.length === 1 ? herdrPaneRows[0] : undefined;
   const reportedRow = herdrSession ? herdrPaneRow : !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
-  const reportedPicker = useAgentModelPicker({turnRunning: false, session: {model: reportedRow?.model}, invoke,
+  const reportedPicker = useAgentModelPicker({turnRunning: reportedRow?.state === 'working', session: {model: reportedRow?.model}, invoke,
     target: shown && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: tmux ? paneServer : undefined, agentSessionId: reportedRow.sessionId} : undefined});
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
   // The pane a hook report names, or the pane Herdr reports as focused, is the evidence the composer binds on. A conversation the person

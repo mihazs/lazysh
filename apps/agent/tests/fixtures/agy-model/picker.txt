@@ -1,0 +1,13 @@
+> Gemini 3.8 Flash      (current)
+  Gemini 3.1 Pro
+  claude-sonnet-5-5-low
+  claude-sonnet-4-6
+  Orchestrator
+
+  Effort  ◂        ●━━━━━━━━━━━━━━◉──────────────○        ▸
+                  low          medium          high
+            Balanced speed and reasoning quality for most tasks
+
+Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back
+
+                                                                    auto · Gemini 3.8 Flash · medium
