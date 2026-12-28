@@ -169,9 +169,11 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
 4. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
    line and nothing is submitted, with the caret at its end.
 
+OpenCode 2.6.7 shows one paste of more than 150 characters or of three or more lines as `[Pasted ~N lines]`, and Codex 0.180.0 one of more than 1000 characters as `[Pasted Content N chars]`. Such a paste is not made: the text mirrored before is taken back out of the box, the draft stays in the composer and **Send** sends it as an unmirrored one. Codex wraps a row that would fill its last column, so a draft is read back from a wrapped box with that margin.
+
 A write that the host failed is tried again twice, 1.5 s apart; one that was refused (other text in the box, a box that did not empty) is not repeated until the draft changes. Writes run one at a time: text typed while one runs is written
 after it, as one write of the latest draft. The clear rounds of #4371 were run against a real Claude Code 2.1.326 in tmux (a suggestion drawn back after Ctrl+U, a wrapped one-line box, a two-line box, a box while a turn runs): Ctrl+E then Ctrl+U
-empties them, and the suggestion is typed over by a paste. Not run against a real Codex, Herdr or Zellij. The guarded keys are covered by `cargo test` and the flow by Vitest and
+empties them, and the suggestion is typed over by a paste. The Codex, OpenCode, Zellij and stock Herdr runs are under [Checked against real agents](#input-box-mirroring) below. The guarded keys are covered by `cargo test` and the flow by Vitest and
 Playwright with a recorded pane. Claude Code shows a paste of more than 3 lines or 800 characters as a `[Pasted text #1 +N lines]` token, which the reader does not read (fails closed): such a draft is written but not read back (follow-up).
 
 Claude Code 2.1.326 collapses a paste above 800 characters or 3 lines into a token that the plain screen cannot read. For a long full-visible draft (#4372), the mirror splits the value into at most 650 characters and three lines per literal paste, with each split inside text (not before a newline or after a trailing space), then waits for the exact current prefix and a visible end caret before the next chunk. It uses the measured soft-wrap margin of Claude's ruled box. A draft that cannot be verified within the current visible editor (Claude clips at 20 rows), an ambiguous hard-wrapped word, or a changed prefix keeps the native draft without guessed input. At 100 columns the owned ten-line fixture reads exactly; at 140 columns the 2,000-character prose draft reads exactly. At 100 columns that prose would clip, so no partial write is started; complete clipped-editor readback is separately tracked in #4529. The Send action is held while the mirror is in progress.
@@ -244,6 +246,16 @@ except one short turn (`reply with the single word ok`) to see the box after a t
 | Claude Code 2.1.326 | Read: the empty box (the bare `❯` mark, at start and after a turn, [#4250](https://github.com/mihazs/lazysh/issues/4250)), `hello wor` with the caret at 9, `hello world`, and the two lines `line one` / `line two`. | Works: 3 Ctrl+U empty a one-line box and 5 a two-line box (read back as empty), and a bracketed paste of one line and of two lines puts the text in the box with nothing sent. |
 | Codex 0.174.0 | Not read: this Codex draws the box without the two rules, so the reader returns `unknown` and nothing is mirrored (fails closed, [#4251](https://github.com/mihazs/lazysh/issues/4251)). | The keys work (3 Ctrl+U and a paste left `› final text` in the box), but the app writes only after reading the box, so it would not write here. |
 | OpenCode 2.3.2 (`--standalone`) | Read: the empty box, `hello wor`, `hello world`, and two lines. | Works on guarded tmux: a bracketed paste of one or two lines fills the box; 3 or 5 Ctrl+U presses empty it. On 2026-12-09, Ctrl+E before the clear also emptied the one-line box with its caret in the middle; no prompt was submitted ([#4252](https://github.com/mihazs/lazysh/issues/4252)). |
+
+**Mirror, take back and send (2026-12-28).** Codex 0.180.0 and OpenCode 2.6.7 against a
+loopback stand-in model (no sign-in, no network), and Claude Code 2.1.354 the same way, in tmux
+3.8a, Zellij 0.46.1 and Herdr 0.9.5. The app's own box reader, mirror write and take-back ran
+with the keys each host sends, and the stand-in recorded what arrived. A one-line, a wrapped and
+a multi-line draft each arrived once (Claude Code: one-line and two-line, on Zellij and Herdr;
+OpenCode: tmux only, the one host that writes it), and a box edited in the terminal was left alone
+with nothing sent. The runs found that Codex keeps the Enter typed together with a line as a new
+line: its prompts now go in as a bracketed paste followed by Enter on tmux and Zellij. Not run:
+the packaged app, and rmux.
 
 The Agent view side of both directions runs in Playwright on the phone and desktop projects
 (`apps/client/e2e/agent-input-mirror.spec.ts`, over fixtures that behave as Claude Code's
