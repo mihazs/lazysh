@@ -446,11 +446,19 @@ it('sends to a Zellij pane through its own agent input with nothing to confirm, 
   expect(zellijInputs()[1]).toMatchObject({target:zellijTarget,input:{kind:'request_stop'}});
 });
 
-it('keeps a Zellij pane at the 4 KiB its host can type and says so',async()=>{
-  zellij();mountZellij();
-  type('x'.repeat(4097));
-  expect(await screen.findByText(t('agentComposerTooLong',{limit:'4,096'}))).toBeTruthy();
-  expect(sendButton().disabled).toBe(true);expect(zellijInputs()).toEqual([]);
+// Neither host has a staged write, so a longer draft is never split, sent or handed to the terminal (#4603).
+it.each([
+  ['Zellij',()=>{zellij();mountZellij({onOpenTerminal:vi.fn()});return zellijInputs;}],
+  ['stock Herdr',()=>{stockHerdr();mountStock({onOpenTerminal:vi.fn()});return agentInputs;}],
+])('keeps a %s draft over the 4 KiB its host can type, whole and unsent, and says so',async(_host,start)=>{
+  const sends=start();
+  await waitFor(()=>expect(box().disabled).toBe(false));
+  for(const draft of ['x'.repeat(4097),'héllo wörld\n'.repeat(80_000)]){
+    type(draft);
+    expect(await screen.findByText(t('agentComposerTooLong',{limit:'4,096'}))).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);expect(box().value).toBe(draft);expect(sends()).toEqual([]);
+    expect(screen.queryByRole('button',{name:t('chatOpenTerminal')})).toBeNull();
+  }
 });
 
 it.each([
