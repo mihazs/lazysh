@@ -23,6 +23,11 @@ it('attaches a multiplexer from a local session by starting a local terminal wit
   await api.muxSessions('local:shell');await api.tmuxJumpSnapshot('local:shell');
   expect(invoke.mock.calls.map(([command,args])=>[command,args.sessionId])).toEqual([['list_multiplexer_sessions','local:shell'],['tmux_jump_snapshot','local:shell']]);
 });
+it.each(['herdr','zellij'] as const)('lets the named Open action of a local session create a %s session',async kind=>{
+  invoke.mockResolvedValue({sessionId:'local:attached'});
+  await api.attachMultiplexer('local:shell',kind,'new-work',()=>{});
+  expect(invoke.mock.calls.at(-1)![1].attach).toEqual({kind,name:'new-work',createIfMissing:true});
+});
 it('attaches a multiplexer from a WSL session inside that distribution',async()=>{
   invoke.mockResolvedValue({sessionId:'local:attached'});
   await api.attachTmux('local:shell','work',()=>{},undefined,'wsl:Ubuntu');
