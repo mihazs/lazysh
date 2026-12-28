@@ -1712,6 +1712,30 @@ describe('OpenCode pane',()=>{
     expect(calls('agent_models_set')).toEqual([{sessionId:'ssh',agent:'opencode',paneId:undefined,server:undefined,agentSessionId:opencodeSession,model:'openai/gpt-5',effort:'high'}]);
     expect(screen.getByRole('button',{name:'Model GPT-5, effort high. Change'})).toBeTruthy();
   });
+  it('shows the model a /models pick put under the OpenCode box before the session records it, over the badge the next message will replace',async()=>{
+    // Its own session: the recorded box holds typed text, which the composer keeps as that conversation's draft.
+    discoveryHost([opencodeRow(opencodeToolSession)],{...opencodeDiscovery,sessions:[{...opencodeDiscovery.sessions[0],sessionId:opencodeToolSession}]},[{...opencodeToolPage,session:{model:'beta',effort:'high'}}]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    const model=(id:string,name:string)=>({id:`stand/${id}`,name,group:'stand',reportedAs:id,efforts:[{id:'low'},{id:'high'}]});
+    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_models_list'
+      ?{schemaVersion:1,agent:'opencode',models:[model('alpha','Alpha Model'),model('beta','Beta Model')],capability:{version:1,canModel:true,canEffort:true,midTurn:'queue',mechanism:'openCodeService'},actions:{listModels:true,setModel:true,setEffort:true}}
+      :base(command,args));
+    // Real 2.6.7 screens: the session row still held Beta, high after Alpha was picked in the TUI.
+    const pane=fakeTerminal(dialogScreen('opencode-2.6.7-model-row-picked'));
+    await mountOnTerminal(pane);
+    const header=screen.getByRole('region',{name:'Agent view'}).querySelector('header')!;
+    expect(screen.getByRole('button',{name:'Model Alpha Model. Change'})).toBeTruthy();
+    expect(header.querySelector('.agent-pill-model')!.textContent).toBe('alpha');
+    for(const [name,label] of [['variant','Model Beta Model, effort low. Change'],['narrow','Model Beta Model, effort low. Change']]){
+      pane.set(dialogScreen(`opencode-2.6.7-model-row-${name}`));await advance(200);
+      expect(screen.getByRole('button',{name:label})).toBeTruthy();
+      expect(header.querySelector('.agent-pill-model')!.textContent).toBe('beta');
+    }
+    // A screen with no model row (a prompt over the box) keeps what it last named.
+    pane.set(['  Permission required']);await advance(200);
+    expect(screen.getByRole('button',{name:'Model Beta Model, effort low. Change'})).toBeTruthy();
+  });
+
   it('binds from the hook report of this pane through its database and reads the session',async()=>{
     await mount([opencodeRow()]);
     expect(screen.getByText('reply with the single word ok')).toBeTruthy();
