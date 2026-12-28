@@ -1107,7 +1107,7 @@ fn write_event(
         && event.summary == "Turn interrupted"
         && matches!(
             event.agent.as_str(),
-            "Claude Code" | "Codex" | "Grok Build" | "Cursor CLI"
+            "Claude Code" | "Codex" | "Grok Build" | "Cursor CLI" | "Gemini CLI"
         );
     // A provider request ID identifies the wait: a recorded one is a retry, a new one is a new wait whatever came before it.
     let request = match &event.request_id {

@@ -1455,13 +1455,15 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             let directory = lazysh_agent::state_directory()?;
             lazysh_agent::setup::repair_after_update(&directory);
             let mut store = Store::open(&directory)?;
-            // Claude Code sends no hook when a permission dialog is rejected (#1795).
-            let admission = store.admission(
-                &directory,
-                Agent::Claude,
-                &lazysh_agent::notification_policy::System,
-            )?;
-            store.settle_rejected_dialogs(chrono::Utc::now(), admission)?;
+            // Claude Code and Gemini CLI send no hook when a permission dialog is rejected (#1795, #5365).
+            for agent in [Agent::Claude, Agent::Gemini] {
+                let admission = store.admission(
+                    &directory,
+                    agent,
+                    &lazysh_agent::notification_policy::System,
+                )?;
+                store.settle_rejected_dialogs(agent, chrono::Utc::now(), admission)?;
+            }
             let now = chrono::Utc::now();
             let _ = store.observe_relay_boot(now.timestamp());
             let mut snapshot = store.snapshot(limit, now)?;

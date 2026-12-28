@@ -227,3 +227,90 @@ fn rejected_claude_question_queues_attention_once() {
         .collect();
     assert_eq!(kinds, ["needs_attention", "needs_attention"]);
 }
+
+// Gemini CLI sends no hook for a rejected dialog either (#5365). The records have the shapes Gemini CLI 0.74.1 writes: the
+// scheduled call, the same message with the call cancelled, the notice, then the `$rewindTo` that drops the message.
+fn gemini_call(status: &str, offset: Duration) -> Value {
+    json!({"id":"g1","timestamp":at(offset),"type":"gemini","content":"",
+        "toolCalls":[{"id":"write_file_1","name":"write_file","args":{},"status":status,"timestamp":at(offset)}]})
+}
+fn gemini_rejection(offset: Duration) -> [Value; 3] {
+    [
+        gemini_call("cancelled", offset),
+        json!({"id":"g2","timestamp":at(offset),"type":"info","content":"Request cancelled."}),
+        json!({"$rewindTo":"g1"}),
+    ]
+}
+fn gemini_session(host: &Host) -> std::path::PathBuf {
+    let chats = host.config.path().join(".gemini/tmp/work/chats");
+    fs::create_dir_all(&chats).unwrap();
+    let file = chats.join(format!("session-2026-12-28T10-00-{}.jsonl", &SESSION[..8]));
+    append(&file, &[json!({"sessionId":SESSION,"kind":"main"})]);
+    file
+}
+fn gemini_hook(host: &Host, mut payload: Value) {
+    payload["session_id"] = json!(SESSION);
+    payload["cwd"] = json!("/work");
+    let output = process::run(
+        &mut host.command(&["ingest", "--agent", "gemini"]),
+        payload.to_string().as_bytes(),
+    );
+    assert!(output.status.success(), "{output:?}");
+}
+fn gemini_asks(host: &Host) {
+    gemini_hook(host, json!({"hook_event_name":"BeforeAgent"}));
+    gemini_hook(
+        host,
+        json!({"hook_event_name":"Notification","notification_type":"ToolPermission"}),
+    );
+}
+
+#[test]
+fn a_rejected_gemini_dialog_stops_the_row_waiting_and_the_next_prompt_moves_it_on() {
+    let host = Host::new();
+    let session = gemini_session(&host);
+    gemini_asks(&host);
+    append(&session, &[gemini_call("scheduled", Duration::zero())]);
+    // The dialog is still open.
+    assert_eq!(host.row()["state"], "needs_attention");
+
+    append(&session, &gemini_rejection(Duration::zero()));
+    let settled = host.row();
+    assert_eq!(settled["state"], "done");
+    assert_eq!(settled["summary"], "Turn interrupted");
+    assert!(settled.get("waiting").is_none());
+    assert_eq!(
+        host.row()["eventCount"],
+        settled["eventCount"],
+        "settled once"
+    );
+    let journal = json_output::decode(process::run(
+        &mut host.command(&["event-journal", "--limit", "10"]),
+        b"",
+    ));
+    assert_eq!(
+        journal["events"].as_array().unwrap().last().unwrap()["reason"],
+        "interrupted"
+    );
+
+    gemini_hook(&host, json!({"hook_event_name":"BeforeAgent"}));
+    assert_eq!(host.row()["state"], "working");
+}
+
+#[test]
+fn an_earlier_gemini_cancellation_or_one_the_conversation_passed_keeps_the_row_waiting() {
+    let host = Host::new();
+    let session = gemini_session(&host);
+    append(&session, &gemini_rejection(Duration::seconds(-60)));
+    gemini_asks(&host);
+    assert_eq!(host.row()["state"], "needs_attention");
+
+    append(&session, &gemini_rejection(Duration::zero()));
+    append(
+        &session,
+        &[
+            json!({"id":"g3","timestamp":at(Duration::zero()),"type":"user","content":[{"text":"carry on"}]}),
+        ],
+    );
+    assert_eq!(host.row()["state"], "needs_attention");
+}
