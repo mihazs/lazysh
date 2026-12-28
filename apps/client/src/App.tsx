@@ -25,6 +25,7 @@ import {watchAndroidBack} from './androidBack';
 import bedModeMark from '../../../brand/lazysh/svg/icon-gradient.svg';
 import {useClientLocale} from './i18n/useClientLocale';
 import {nativeLocale} from './i18n/nativeLocale';
+import HostBrowserDataSaver from './HostBrowserDataSaver';
 import {NativeLocaleNotice} from './i18n/NativeLocaleNotice';
 import {
   Suspense,
@@ -3150,6 +3151,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             <p>{t('defaultMuxPreferencesHint')}</p>
             {hosts.map(host => <button type="button" key={host.id} onClick={()=>{setPreferences(false);setEditorMux(true);setEditor(host);}}>{t('appEditValue1',{value1:host.name})}</button>)}
             {!hosts.length && <button type="button" onClick={()=>{setPreferences(false);setEditor('new');}}>{t('appAddHost')}</button>}
+            <h3>{t('appHostBrowser')}</h3>
+            <HostBrowserDataSaver/>
           </section>}]:[]),
             {id:'notifications',section:'agents',title:t('preferencesCategoryNotifications'),value:t('appRemotePushSettings'),whenOpen:true,content:<Suspense fallback={<p>{t("appLoadingPushSettings")}</p>}><PushSettingsPanel /><RemoteNotificationsPanel /></Suspense>},
             {id:'inbox',section:'agents',title:t('appNotificationInbox'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<NotificationPanel sessions={inboxSessions} />},
