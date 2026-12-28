@@ -587,3 +587,20 @@ fn recorded_hook_runs_leave_the_conversation_readable() {
         .collect();
     assert_eq!(texts, ["list the folder", "Listed the folder."]);
 }
+
+#[test]
+fn the_session_reports_the_model_and_effort_its_record_holds() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("updates.jsonl");
+    jsonl::write(&path, &[prompt(0, "question")]);
+    assert_eq!(cli(&path, &[])["session"], Value::Null);
+    std::fs::write(
+        directory.path().join("summary.json"),
+        include_str!("fixtures/grok-model/summary-switched.json"),
+    )
+    .unwrap();
+    assert_eq!(
+        cli(&path, &[])["session"],
+        json!({"model": "fixture-alpha", "effort": "low"})
+    );
+}
