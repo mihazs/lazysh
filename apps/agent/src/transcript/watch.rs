@@ -114,6 +114,9 @@ pub struct Watcher {
     located: Option<PathBuf>,
     /// Check cost pending the next cooldown, consumed when the wait is scheduled.
     cost: Duration,
+    /// Codex's running reply, ahead of its rollout record.
+    #[cfg(unix)]
+    live: super::codex_live::Live,
 }
 
 fn upsert(entry: &Entry) -> Value {
@@ -165,6 +168,8 @@ impl Watcher {
             seen: None,
             located: None,
             cost: Duration::ZERO,
+            #[cfg(unix)]
+            live: Default::default(),
         })
     }
 
@@ -206,6 +211,11 @@ impl Watcher {
             {
                 fingerprint.sidecar =
                     herdr_session::workflow_fingerprint(id, &path, self.work.as_deref())?;
+            }
+            #[cfg(unix)]
+            if matches!(self.agent, TranscriptAgent::Codex) {
+                let running = matches!(self.activity, Some("working" | "waiting"));
+                fingerprint.sidecar = self.live.follow(&path, running);
             }
             Ok(fingerprint)
         });
@@ -284,7 +294,21 @@ impl Watcher {
         Ok(self.diff(page, rewritten))
     }
 
+    /// The window with Codex's running reply after what the rollout holds.
+    #[cfg(unix)]
+    fn with_live(&self, mut page: TranscriptPage) -> TranscriptPage {
+        if matches!(page.activity, Some("working" | "waiting")) {
+            self.live.append(&mut page.messages);
+            let excess = page.messages.len().saturating_sub(self.limit.into());
+            page.messages.drain(..excess);
+            page.truncated |= excess > 0;
+        }
+        page
+    }
+
     fn diff(&mut self, page: TranscriptPage, rewritten: bool) -> Vec<Value> {
+        #[cfg(unix)]
+        let page = self.with_live(page);
         // The last message with an id wins, in the position of the first, as the polling reader does.
         let mut incoming: Vec<(String, Value)> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();

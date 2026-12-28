@@ -17,6 +17,8 @@ mod codex_children;
 mod codex_conversation;
 mod codex_large;
 mod codex_lineage;
+#[cfg(unix)]
+mod codex_live;
 mod conversation;
 mod cursor;
 mod database;
