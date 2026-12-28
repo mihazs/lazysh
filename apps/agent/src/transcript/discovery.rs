@@ -43,6 +43,9 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
         None if matches!(agent, TranscriptAgent::Gemini) => {
             super::gemini_conversation::sessions_root()?
         }
+        None if matches!(agent, TranscriptAgent::Cline) => {
+            super::cline_conversation::sessions_root()?
+        }
         None if matches!(agent, TranscriptAgent::DevinAtif) => std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
@@ -125,7 +128,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
         | TranscriptAgent::Omp
         | TranscriptAgent::Omo
         | TranscriptAgent::Senpi => 1,
-        TranscriptAgent::Copilot | TranscriptAgent::Droid => 1,
+        TranscriptAgent::Copilot | TranscriptAgent::Droid | TranscriptAgent::Cline => 1,
         // Qwen Code: projects/<project>/chats/<session-id>.jsonl
         TranscriptAgent::QoderIde
         | TranscriptAgent::Kimi
@@ -158,7 +161,10 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             }
             let extension = if matches!(
                 agent,
-                TranscriptAgent::Jcode | TranscriptAgent::DevinAtif | TranscriptAgent::AmpJson
+                TranscriptAgent::Jcode
+                    | TranscriptAgent::DevinAtif
+                    | TranscriptAgent::AmpJson
+                    | TranscriptAgent::Cline
             ) {
                 "json"
             } else {
@@ -191,6 +197,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                     depth == 4 && super::kimi_code_journal::open(&path).is_ok()
                 }
                 TranscriptAgent::Droid => super::droid::session_filename(&path),
+                TranscriptAgent::Cline => super::cline_conversation::session_path(&path),
                 TranscriptAgent::Cursor => super::cursor::session_path(&path),
                 TranscriptAgent::Gemini => super::gemini_conversation::session_path(&path),
                 TranscriptAgent::QwenCode => path
@@ -230,7 +237,10 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                     .into_owned()
             } else if matches!(
                 agent,
-                TranscriptAgent::Copilot | TranscriptAgent::Kimi | TranscriptAgent::GrokAcp
+                TranscriptAgent::Copilot
+                    | TranscriptAgent::Kimi
+                    | TranscriptAgent::GrokAcp
+                    | TranscriptAgent::Cline
             ) {
                 entry
                     .path()
@@ -273,6 +283,13 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
         if examined == 10_000 {
             discovery.truncated = true;
             break;
+        }
+    }
+    // Read only for the sessions that are listed: the first message id is what a hook report names.
+    if matches!(agent, TranscriptAgent::Cline) {
+        for session in &mut discovery.sessions {
+            session.session_id =
+                super::cline_conversation::first_message_id(Path::new(&session.path));
         }
     }
     Ok(discovery)

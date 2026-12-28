@@ -3625,6 +3625,7 @@ fn validate_transcript_source(agent: &str, path: &str, offset: u64) -> Result<()
             | "jcode"
             | "droid"
             | "gemini"
+            | "cline"
             | "cursor"
             | "omo"
             | "senpi"
@@ -3692,7 +3693,7 @@ fn transcript_view_command(
         Some("conversation")
             if matches!(
                 agent,
-                "claude" | "grok-acp" | "opencode" | "codex" | "gemini"
+                "claude" | "grok-acp" | "opencode" | "codex" | "gemini" | "cline"
             ) && offset == 0 =>
         {
             command.push_str(" --view conversation")
@@ -4259,6 +4260,7 @@ pub async fn agent_transcripts(
                     | "jcode"
                     | "droid"
                     | "gemini"
+                    | "cline"
                     | "cursor"
                     | "omo"
                     | "senpi"
@@ -5582,6 +5584,7 @@ mod tests {
             ("codex", 1, Some("conversation"), false),
             ("gemini", 0, Some("conversation"), true),
             ("gemini", 1, Some("conversation"), false),
+            ("cline", 0, Some("conversation"), true),
             ("gemini", 0, Some("conversation; execute"), false),
             ("codex", 0, Some("conversation; execute"), false),
             ("antigravity-jsonl", 0, Some("conversation"), false),

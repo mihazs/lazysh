@@ -1728,6 +1728,33 @@ fn cline_root_lifecycle_preserves_native_identity_and_prints_without_profile_cha
 }
 
 #[test]
+fn a_recorded_cline_report_names_the_session_its_discovery_finds() {
+    let directory = tempfile::tempdir().unwrap();
+    let payload: Value =
+        serde_json::from_str(include_str!("fixtures/cline-3.0.77-hook-payload.json")).unwrap();
+    assert!(ingest(directory.path(), "cline", &payload).status.success());
+    let sessions = tempfile::tempdir().unwrap();
+    let session = sessions.path().join("recorded");
+    fs::create_dir(&session).unwrap();
+    fs::write(
+        session.join("recorded.messages.json"),
+        include_str!("fixtures/cline-3.0.77-session.messages.json"),
+    )
+    .unwrap();
+    let root = sessions.path().to_str().unwrap();
+    let found = run(
+        directory.path(),
+        &["discover", "--agent", "cline", "--root", root],
+        b"",
+    );
+    let found: Value = serde_json::from_slice(&found.stdout).unwrap();
+    assert_eq!(
+        snapshot(directory.path(), "10")["sessions"][0]["sessionId"],
+        found["sessions"][0]["sessionId"]
+    );
+}
+
+#[test]
 fn cline_distinct_roots_sharing_a_conversation_keep_separate_stable_report_rows() {
     let directory = tempfile::tempdir().unwrap();
     let first = json!({"schemaVersion":1,"agentId":"agent_one","conversationId":"shared_conversation","runId":"run_one","parentAgentId":null,"directory":"/owned/project","status":"start"});

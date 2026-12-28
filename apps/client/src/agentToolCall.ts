@@ -1,5 +1,5 @@
 /** What a recorded tool call is, for the Agent view's cards: its kind, a one-line summary, whether it ran, failed or was
- * refused, and the result's output. Pure. One name table (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Amp, Droid and Kimi names) covers every agent whose conversation the companion projects as
+ * refused, and the result's output. Pure. One name table (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Amp, Droid, Kimi and Cline names) covers every agent whose conversation the companion projects as
  * `tool_use` and `tool_result` blocks; a tool this table does not know stays `other` and keeps its name and raw input. */
 export type ToolKind = 'execute' | 'read' | 'search' | 'fetch' | 'edit' | 'other';
 export type ToolStatus = 'running' | 'ok' | 'error' | 'denied';
@@ -14,12 +14,12 @@ export const unavailableToolOutput = (output: string | undefined, status: ToolSt
   || status === 'error' && (output === unavailableRecordedToolError || output === legacyRecordedToolError);
 
 const kinds: Record<string, ToolKind> = {
-  bash: 'execute', command: 'execute', shell: 'execute', exec_command: 'execute', local_shell: 'execute', run_terminal_cmd: 'execute', run_shell_command: 'execute',
-  read: 'read', read_file: 'read', view: 'read', notebookread: 'read', read_many_files: 'read',
-  grep: 'search', glob: 'search', ls: 'search', search: 'search', find: 'search', grep_search: 'search', list_directory: 'search',
-  webfetch: 'fetch', websearch: 'fetch', web_fetch: 'fetch', google_web_search: 'fetch',
+  bash: 'execute', command: 'execute', shell: 'execute', exec_command: 'execute', local_shell: 'execute', run_terminal_cmd: 'execute', run_shell_command: 'execute', run_commands: 'execute',
+  read: 'read', read_file: 'read', view: 'read', notebookread: 'read', read_many_files: 'read', read_files: 'read',
+  grep: 'search', glob: 'search', ls: 'search', search: 'search', find: 'search', grep_search: 'search', list_directory: 'search', search_codebase: 'search',
+  webfetch: 'fetch', websearch: 'fetch', web_fetch: 'fetch', google_web_search: 'fetch', fetch_web_content: 'fetch',
   edit: 'edit', multiedit: 'edit', write: 'edit', notebookedit: 'edit', apply_patch: 'edit', str_replace_based_edit_tool: 'edit', replace: 'edit', write_file: 'edit', patch: 'edit',
-  strreplace: 'edit', delete: 'edit', delete_file: 'edit', edit_file: 'edit', create_file: 'edit', create: 'edit', writefile: 'edit', strreplacefile: 'edit',
+  strreplace: 'edit', delete: 'edit', delete_file: 'edit', edit_file: 'edit', create_file: 'edit', create: 'edit', writefile: 'edit', strreplacefile: 'edit', editor: 'edit',
 };
 export const toolKind = (name = ''): ToolKind => kinds[name.toLowerCase()] ?? 'other';
 
@@ -37,13 +37,16 @@ const pick = (input: Record<string, unknown>, ...keys: string[]) => {
   for (const key of keys) if (typeof input[key] === 'string' && (input[key] as string).trim()) return (input[key] as string).trim();
   return undefined;
 };
+/** Cline batches its inputs: the strings of a list, or one field of each of its objects. */
+const listed = (value: unknown, key?: string) => Array.isArray(value)
+  ? value.map(item => key ? item?.[key] : item).filter(item => typeof item === 'string').join(', ') : '';
 const firstLine = (text: string) => text.split('\n').find(line => line.trim())?.trim() ?? '';
 
 function summarize(kind: ToolKind, name: string, input: Record<string, unknown>): string {
   switch (kind) {
-    case 'execute': return firstLine(pick(input, 'command', 'cmd') ?? '');
+    case 'execute': return firstLine(pick(input, 'command', 'cmd') ?? listed(input.commands));
     case 'read': {
-      const path = pick(input, 'file_path', 'path', 'filePath') ?? '';
+      const path = pick(input, 'file_path', 'path', 'filePath') ?? listed(input.files, 'path');
       const from = Number(input.offset), count = Number(input.limit);
       // Claude's Read counts lines from `offset` for `limit` lines; an unset offset starts at line 1.
       return count > 0 ? `${path}:${(from > 0 ? from : 1)}-${(from > 0 ? from : 1) + count - 1}` : from > 0 ? `${path}:${from}` : path;

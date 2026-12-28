@@ -391,7 +391,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | `current_model_id` of the session's `summary.json`, beside `updates.jsonl` (observed 1.0.116) | `reasoning_effort` of that file (absent for a model without one) | Grok rewrites the file as soon as `/model` or `/effort` changes it; the view reads it with the next conversation page, and before the first message there is no conversation yet |
   | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` or `config.update` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3; `config.update` from a `/model` switch observed on 2.11.0), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of the newest of those records that has one (`off` shown as recorded) | A later `profile.bind` or `config.update` record |
-  | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
+  | Cline | `modelInfo.id` of the newest recorded message in the conversation; the badge also asks for the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
   | GitHub Copilot CLI | `data.model` of the newest main-agent `assistant.message`, or `data.newModel` of the newest `session.model_change` (Copilot CLI 1.0.129) | not reported | A `/model` switch writes `session.model_change` at once |
   | Droid, Cursor CLI, Amp | not reported | not reported | Not observable here: Droid 1.41.0 and Amp stop at their sign-in, Cursor CLI needs an account ([picker specification](ux/agent-model-effort-picker.md#per-agent-capability-table)) |
   | Pi | not reported | not reported | Pi 1.12.0 appends `model_change` and `thinking_level_change` to its session file at once (stand-in model, after one reply); the Agent view has no Pi conversation to show them in |
@@ -1036,6 +1036,16 @@ changed lines; malformed or non-UTF-8 quoted paths are not guessed.
 
 Gemini CLI conversation history shows recorded info, warning and error notices
 as labelled text, with display text limited to 2,000 characters.
+
+A Cline CLI pane with the managed hook opens its conversation, read from
+`~/.cline/data/sessions/<id>/<id>.messages.json` (`CLINE_SESSION_DATA_DIR`,
+`CLINE_DATA_DIR` and `CLINE_DIR` are honored on the host). The hook cannot name Cline's
+session, so it reports the id of the run's first message and the companion finds the file
+that starts with it, among the 50 newest sessions. Two sessions that start with the same
+message (a copy) open neither. The view has no message box for Cline: the keys that edit
+its input box are unchecked, so nothing is written to it (#5473). Recorded from Cline
+3.0.77 with a stand-in key and a local stand-in model; a hook installed by an earlier
+companion has to be installed again.
 
 Target capability once the slices ship. "Keys" means a send through the guarded
 input path, using the agent's profile, with read-back verification.

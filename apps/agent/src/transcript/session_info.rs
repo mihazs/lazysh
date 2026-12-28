@@ -116,6 +116,18 @@ impl Session {
         (!self.0.is_empty()).then_some(Value::Object(self.0))
     }
 
+    /// The model of the newest assistant message that recorded one.
+    pub(super) fn cline(&mut self, messages: &[Value]) {
+        self.set(
+            "model",
+            messages
+                .iter()
+                .rev()
+                .find_map(|message| label(&message["modelInfo"]["id"]))
+                .map(|model| json!(model)),
+        );
+    }
+
     /// The model and the prompt size of the newest Gemini message that recorded them; the window is not recorded.
     pub(super) fn gemini(&mut self, messages: &[Value]) {
         let recorded = || {

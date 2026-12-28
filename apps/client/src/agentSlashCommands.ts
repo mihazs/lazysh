@@ -20,6 +20,7 @@ export const slashCommands: Record<Agent, readonly SlashCommand[]> = {
   // No command is offered that nothing here could verify; a prompt that starts with / is sent as typed.
   opencode: [],
   'grok-acp': [],
+  cline: [],
   gemini: [
     {name: 'about'}, {name: 'clear'}, {name: 'compress'}, {name: 'copy'}, {name: 'help'}, {name: 'init'}, {name: 'mcp'}, {name: 'plan'},
     {name: 'stats'}, {name: 'tools'}, {name: 'auth', picker: true}, {name: 'memory', picker: true}, {name: 'model', picker: true},

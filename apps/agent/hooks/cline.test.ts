@@ -124,3 +124,15 @@ test('a second setup context disables reporting instead of rebinding prior callb
   expect(payloads[0].directory).toBe('/owned/project');
   await p.dispose();
 });
+
+// Cline 3.0.77 sets up the process that runs the hooks with `cwd` undefined, so every report was dropped.
+test('a setup without cwd reports from the process directory and names the first message only', async () => {
+  const { payloads } = recorder();
+  const value = (await import(`./cline.js?owned=${imports++}`)).default;
+  value.setup({}, { cwd: undefined });
+  const run = snapshot('run_one', { messages: [{ id: 'message_first', content: 'PRIVATE' }, { id: 'message_next' }] });
+  await value.hooks.beforeRun({ snapshot: run });
+  await value.hooks.afterRun({ snapshot: run, result: { runId: 'run_one', status: 'completed' } });
+  expect(payloads.map(p => [p.directory, p.messageId, p.status])).toEqual(['start', 'completed'].map(status => [process.cwd(), 'message_first', status]));
+  expect(JSON.stringify(payloads)).not.toContain('PRIVATE');
+});

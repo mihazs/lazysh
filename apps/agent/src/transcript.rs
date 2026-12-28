@@ -13,6 +13,7 @@ mod anchored_listing;
 mod antigravity;
 mod atif;
 mod claude_large;
+mod cline_conversation;
 mod codex_children;
 mod codex_conversation;
 mod codex_large;
@@ -152,6 +153,7 @@ pub enum TranscriptAgent {
     KimiCode,
     Jcode,
     Droid,
+    Cline,
     Gemini,
     Cursor,
     Omo,
@@ -340,7 +342,7 @@ fn read_page_options(
     }
     if !(1..=100).contains(&limit)
         || agent.is_database()
-        || matches!(agent, TranscriptAgent::Gemini)
+        || matches!(agent, TranscriptAgent::Gemini | TranscriptAgent::Cline)
     {
         return Err(Error::InvalidArgument);
     }
@@ -849,7 +851,7 @@ fn normalize_options(
         TranscriptAgent::DevinAtif => return None,
         TranscriptAgent::AmpJson => return None,
         TranscriptAgent::GrokAcp | TranscriptAgent::AntigravityJsonl => return None,
-        TranscriptAgent::Gemini => return None,
+        TranscriptAgent::Gemini | TranscriptAgent::Cline => return None,
     };
     if blocks.is_empty() {
         return None;
