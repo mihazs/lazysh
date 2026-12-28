@@ -1297,6 +1297,24 @@ it.each(['leading whitespace','trailing whitespace'])('keeps a large OpenCode dr
   await screen.findByText(t('agentOpenCodeBoundaryWhitespace'));
 });
 
+it.each([
+  ['gemini','Gemini CLI','gemini-0.74.1-stream-editor',3,'agentGeminiBoundaryWhitespace','\n'],
+  ['grok-acp','Grok Build','grok-1.0.116-stream-editor',6,'agentGrokTabs','\tend'],
+] as const)('streams a large %s draft, but never one it would rewrite',async(agent,name,file,x,refusal,rewritten)=>{
+  const rows=dialogScreen(file),pane=paneScreen(rows,undefined,{x,y:19});
+  const target={agent,path:`/owned/${agent}-chat.jsonl`,report:{sessionId:`ses_${agent}`,agent:name,paneId:'%3'}};
+  const draft='synthetic αβγ δ delta\n'.repeat(3000).trimEnd(),digest='a'.repeat(64);
+  streamReply(digest);mount({screen:pane.source,conversation:target,promptDigests:{latest:true,prompts:[],messageIds:['frontier'],queued:[]}});
+  type(draft+rewritten);
+  await screen.findByText(t(refusal));
+  expect(sendButton().disabled).toBe(true);expect(inputs()).toHaveLength(0);
+  await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptAwaited'));
+  expect(box().value).toBe(draft);
+  expect(inputs().at(-1)?.input).toEqual({kind:'commit_prompt',seen:rows.slice(18,21)});
+  expect(inputs().map(action=>action.input as {kind:string;text?:string}).filter(input=>input.kind==='stage_prompt').map(input=>input.text).join('')).toBe(draft);
+});
+
 it('keeps a transferred large draft until its exact digest is after the verified conversation frontier',async()=>{
   const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/frontier.jsonl');
   const digest='a'.repeat(64),other='b'.repeat(64),draft='x'.repeat(70000);

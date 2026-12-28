@@ -278,10 +278,24 @@ export function claudeDiscardProgress(before:readonly string[],after:readonly st
   return before[0]===after[0]&&before.at(-1)===after.at(-1)&&next.length<previous.length&&previous.startsWith(next);
 }
 
+/** The one empty input row of Gemini CLI 0.74.1 and Grok Build 1.0.116: the caret column, then the top edge, row and bottom edge. Read apart from
+ * the mirrored boxes: a phone-width Gemini footer names no model, and streaming also takes a box that shows a suggested prompt only with the caret at its start. */
+const oneRowBoxes: Readonly<Record<string, readonly [number, ...RegExp[]]>> = {
+  'Gemini CLI': [3, /^▄{10,}$/, /^ [>*] {3}Type your message or @path\/to\/file$/, /^▀{10,}$/],
+  'Grok Build': [6, /^ {2}╭─.*─╮$/, /^ {2}│ ❯.*│$/, /^ {2}╰─.*─╯$/],
+};
+
 /** Candidate normal empty editor; the host checks style, cursor, program and the exact block again before committing a streamed prompt. */
-export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|'Codex'|'OpenCode'): readonly string[]|undefined {
+export function emptyAgentPromptSeen(screen: ScreenSource, agent: string): readonly string[]|undefined {
   const {length,rows}=screen.viewport(), start=length-rows;
   const raw=screen.readRows?.(start,rows)??[];
+  const oneRow=oneRowBoxes[agent];
+  if(oneRow){
+    const [x,...edges]=oneRow,cursor=screen.cursor?.();
+    if(cursor?.x!==x||cursor.y<1)return;
+    const seen=raw.slice(cursor.y-1,cursor.y+2);
+    return seen.length===3&&edges.every((edge,index)=>edge.test(seen[index].trimEnd()))?seen:undefined;
+  }
   const columns=screen.size?.().columns;
   if(readInputBox(agent,raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),columns).box.kind!=='empty')return;
   const lines=raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd());

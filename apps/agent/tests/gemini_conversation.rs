@@ -1,6 +1,7 @@
 //! Synthetic Gemini CLI session files, shaped like `packages/core/src/services/chatRecordingTypes.ts`. No real session is used.
 use lazysh_agent::transcript::{conversation, discover, TranscriptAgent, TranscriptPage};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
 #[path = "support/jsonl.rs"]
@@ -462,4 +463,25 @@ fn the_context_the_cli_injects_is_not_a_prompt_and_its_output_wrapper_is_not_out
         page.messages.last().unwrap()["blocks"][0]["text"],
         "Output: fixture.txt\nProcess Group PGID: 81"
     );
+}
+
+#[test]
+fn a_typed_prompt_names_its_exact_text_and_an_expanded_one_does_not() {
+    let directory = tempfile::tempdir().unwrap();
+    let text = "héllo\t漢字 🚀 @types/node\n".repeat(3000);
+    let path = session(
+        directory.path(),
+        &[
+            metadata(),
+            user("u1", text.trim()),
+            // `@file` adds the file as a second part: the recorded text is not what was typed.
+            json!({"id":"u2","type":"user","content":[{"text":"read @a"},{"text":"file contents"}]}),
+        ],
+    );
+    let page = read(&path);
+    assert_eq!(
+        page.messages[0]["promptSha256"],
+        format!("{:x}", Sha256::digest(text.trim().as_bytes()))
+    );
+    assert!(page.messages[1]["promptSha256"].is_null());
 }

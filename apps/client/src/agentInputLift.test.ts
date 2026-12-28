@@ -296,3 +296,11 @@ describe('Cline CLI input box', () => {
     for (const agent of ['Claude Code', 'Codex', 'OpenCode', 'Gemini CLI', 'Grok Build']) for (const name of ['typed', 'multiline', 'placeholder', 'start', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
   });
 });
+
+// The last three recorded rows of each profile's box, at phone width: a Gemini footer there names no model, and Grok draws its suggestion in the row.
+it.each([['Gemini CLI','gemini-0.74.1-stream-editor',{x:3,y:19}],['Grok Build','grok-1.0.116-stream-editor',{x:6,y:19}]] as const)('takes only %s’s empty one-row editor with the caret at its start',(agent,file,cursor)=>{
+  const rows=dialogScreen(file),seen=(lines:readonly string[],at:{x:number;y:number}=cursor)=>emptyAgentPromptSeen({...fakeTerminal([...lines]).terminal,cursor:()=>at},agent);
+  expect(seen(rows)).toEqual(rows.slice(18,21));
+  expect(seen(rows,{x:cursor.x+1,y:cursor.y})).toBeUndefined();
+  expect(seen(rows.map((row,index)=>index===19?row.replace(/  Type your message.*/,'a draft').replace('❯','!'):row))).toBeUndefined();
+});

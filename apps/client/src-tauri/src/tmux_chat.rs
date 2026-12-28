@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
+use lazysh_common::boxed_stream_prompt::{gemini_stream_editor, grok_stream_editor};
 use lazysh_common::claude_mirrored_prompt::{
     claude_editor_window, claude_mirrored_layout, claude_mirrored_prompt, ClaudeEditorWindow,
     EditorCell, VirtualCaret, VisibleMirrorLayout,
@@ -107,10 +108,12 @@ impl Agent {
         }
     }
     fn stream_program(&self) -> Option<&'static str> {
-        if *self == Self::Opencode {
-            Some("opencode")
-        } else {
-            self.pane_program()
+        match self {
+            Self::Opencode => Some("opencode"),
+            // Gemini CLI is a Node script; its own empty editor is what names it.
+            Self::Gemini => Some("node"),
+            Self::GrokAcp => Some("grok"),
+            _ => self.pane_program(),
         }
     }
 }
@@ -298,7 +301,12 @@ fn input_guard_for(
         pane_checks.extend([
             format!(
                 "#{{==:#{{cursor_flag}},{}}}",
-                if program == Some("claude") { 0 } else { 1 }
+                // Claude Code and Gemini CLI draw their own caret.
+                if matches!(program, Some("claude" | "node")) {
+                    0
+                } else {
+                    1
+                }
             ),
             format!("#{{==:#{{cursor_x}},{}}}", caret.x),
             format!("#{{==:#{{cursor_y}},{}}}", caret.y),
@@ -1556,12 +1564,15 @@ impl Input {
     }
 }
 
-/// The text written as one bracketed paste followed by Enter: a long prompt for every agent, and every prompt for OpenCode and Codex.
+/// Gemini CLI 0.74.1 reads an Enter within 30 ms of other input as a newline (`FAST_RETURN_TIMEOUT`).
+const GEMINI_ENTER_GAP: Duration = Duration::from_millis(60);
+
+/// The text written as one bracketed paste followed by Enter: a long prompt for every agent, and every prompt for OpenCode, Codex and Gemini CLI.
 /// OpenCode's prompt box drops a short prompt written as a burst of keys (checked on OpenCode 2.2.7; a paste arrives whole). Codex takes
 /// text and Enter typed together as a paste and keeps the Enter as a new line, so nothing is submitted (checked on Codex 0.180.0).
 fn pasted<'a>(agent: &Agent, input: &'a Input) -> Option<&'a str> {
     match input {
-        Input::Send { text } if *agent == Agent::Opencode => Some(text),
+        Input::Send { text } if matches!(agent, Agent::Opencode | Agent::Gemini) => Some(text),
         // Codex opens the status panel only for the exact command.
         Input::Send { text } if *agent == Agent::Codex && text.trim_end() == "/status" => {
             Some("/status")
@@ -1751,6 +1762,8 @@ struct StagedPrompt {
     sealed: bool,
     bytes: u64,
     newlines: u64,
+    utf16: u64,
+    tabs: bool,
     starts_nonspace: bool,
     ends_nonspace: bool,
     /// A bounded printable line staged for typing where tmux cannot prove bracketed paste.
@@ -1760,9 +1773,14 @@ fn opencode_nonspace(ch: char) -> bool {
     !ch.is_whitespace() && ch != '\u{feff}'
 }
 impl StagedPrompt {
-    fn opencode_lines(&self) -> Option<u64> {
+    /// The paste token OpenCode and Gemini CLI show, for a prompt they record exactly: both cut outer whitespace.
+    fn paste_marker(&self) -> Option<PasteMarker> {
         if self.bytes > LONG_MAX as u64 && self.starts_nonspace && self.ends_nonspace {
-            self.newlines.checked_add(1)
+            Some(PasteMarker {
+                lines: self.newlines.checked_add(1)?,
+                chars: self.utf16,
+                separator: false,
+            })
         } else {
             None
         }
@@ -1836,10 +1854,10 @@ fn literal_uncertain() -> SshError {
         "First prompt editor could not be verified; draft retained",
     )
 }
-fn opencode_uncertain() -> SshError {
+fn paste_uncertain() -> SshError {
     SshError::new(
         "tmux_chat_uncertain",
-        "OpenCode paste marker could not be verified; draft retained",
+        "The paste marker could not be verified; draft retained",
     )
 }
 /// The pane does not show the dialog the key was meant for: nothing was sent and the destination still stands.
@@ -2126,8 +2144,18 @@ impl Control {
         } else if let Some(text) =
             pasted(&bound.source.agent, input).or_else(|| proof.and_then(|_| input.paste_text()))
         {
-            self.paste_long(&guard, &target.pane_id, text, true, proof, budget)
+            let apart = bound.source.agent == Agent::Gemini;
+            match self
+                .paste_long(&guard, &target.pane_id, text, !apart, proof, budget)
                 .await
+            {
+                Ok(true) if apart => {
+                    tokio::time::sleep(GEMINI_ENTER_GAP).await;
+                    let enter = format!("send-keys -t {} -H 0d", target.pane_id);
+                    self.marked_command(&guard, &enter, &marker, budget).await
+                }
+                pasted => pasted,
+            }
         } else if let Some(text) = input.paste_text() {
             let buffer = format!("lazysh-{}", uuid::Uuid::new_v4().simple());
             let command = paste_command(&guard, &target.pane_id, text, &buffer, &marker)?;
@@ -2309,7 +2337,8 @@ impl Control {
             let [flag, x, y, width, height] = parts.as_slice() else {
                 return None;
             };
-            if *flag != if *agent == Agent::Claude { "0" } else { "1" } {
+            let drawn = matches!(agent, Agent::Claude | Agent::Gemini);
+            if *flag != if drawn { "0" } else { "1" } {
                 return None;
             }
             let [x, y, width, height] =
@@ -2381,6 +2410,12 @@ impl Control {
                 let inverse = screen.inverse_cells.as_deref()?;
                 if *agent == Agent::Opencode {
                     (text.is_empty() && opencode_stream_editor(rows, seen, caret, marker))
+                        .then_some((true, None))
+                } else if *agent == Agent::Gemini {
+                    (text.is_empty() && gemini_stream_editor(rows, seen, caret, marker))
+                        .then_some((true, None))
+                } else if *agent == Agent::GrokAcp {
+                    (text.is_empty() && grok_stream_editor(rows, seen, caret))
                         .then_some((true, None))
                 } else if *agent == Agent::Claude && !text.is_empty() {
                     // A single-row draft also needs the original exact-row proof, which bounds the caret to that row.
@@ -2774,6 +2809,8 @@ impl Control {
             sealed: false,
             bytes: 0,
             newlines: 0,
+            utf16: 0,
+            tabs: false,
             starts_nonspace: text.chars().next().is_some_and(opencode_nonspace),
             ends_nonspace: false,
             literal: None,
@@ -2787,11 +2824,16 @@ impl Control {
             .newlines
             .checked_add(text.bytes().filter(|byte| *byte == b'\n').count() as u64)
             .ok_or_else(invalid)?;
+        stage.utf16 = stage
+            .utf16
+            .checked_add(text.encode_utf16().count() as u64)
+            .ok_or_else(invalid)?;
+        stage.tabs |= text.contains('\t');
         stage.ends_nonspace = text.chars().last().is_some_and(opencode_nonspace);
         stage.sealed = last;
         Ok(last.then(|| format!("{:x}", stage.digest.clone().finalize())))
     }
-    async fn wait_opencode_marker(
+    async fn wait_paste_marker(
         &mut self,
         bound: &Receipt,
         lease: &AccessLease,
@@ -2800,10 +2842,13 @@ impl Control {
         marker: PasteMarker,
         budget: &mut usize,
     ) -> Result<VirtualCaret> {
-        for _ in 0..12 {
+        // Gemini CLI takes about a second to draw the token of a 1 MiB paste.
+        // shortcut: the wait must end inside the 3 s operation deadline; a host slower than this keeps the draft as uncertain.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline {
             self.chat_ready(&bound.destination, budget)
                 .await
-                .map_err(|_| opencode_uncertain())?;
+                .map_err(|_| paste_uncertain())?;
             let observed = self
                 .observe_mirrored_prompt(
                     &bound.destination.pane_id,
@@ -2814,13 +2859,13 @@ impl Control {
                     budget,
                 )
                 .await
-                .map_err(|_| opencode_uncertain())?;
+                .map_err(|_| paste_uncertain())?;
             if let Some((caret, true, _)) = observed {
                 if caret.y != original.y
                     || caret.width != original.width
                     || caret.height != original.height
                 {
-                    return Err(opencode_uncertain());
+                    return Err(paste_uncertain());
                 }
                 bound.owner.check()?;
                 lease.check()?;
@@ -2828,10 +2873,11 @@ impl Control {
             }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
-        Err(opencode_uncertain())
+        Err(paste_uncertain())
     }
 
-    async fn commit_opencode_prompt(
+    /// OpenCode and Gemini CLI fold a large paste into one token and take Enter only after it is on screen.
+    async fn commit_token_prompt(
         &mut self,
         bound: &Receipt,
         stage: StagedPrompt,
@@ -2840,11 +2886,12 @@ impl Control {
         seen: &[String],
         budget: &mut usize,
     ) -> Result<String> {
-        let Some(lines) = stage.opencode_lines() else {
+        let Some(token) = stage.paste_marker() else {
             self.discard_prompt(Some(stage), budget).await?;
             return Err(stream_unavailable());
         };
         let target = &bound.destination;
+        let agent = &bound.source.agent;
         let guard = input_guard_for(
             &self.identity,
             &target.session_id,
@@ -2852,7 +2899,7 @@ impl Control {
             &target.pane_id,
             true,
             Some(caret),
-            Some("opencode"),
+            agent.stream_program(),
             None,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
@@ -2867,46 +2914,32 @@ impl Control {
             return Err(stale());
         }
         // The editor now owns the paste. A lost proof is uncertain, not a refusal or a reason to replay.
-        let before = self
-            .wait_opencode_marker(
-                bound,
-                lease,
-                caret,
-                seen,
-                PasteMarker {
-                    lines,
-                    separator: true,
-                },
-                budget,
-            )
+        let opencode = *agent == Agent::Opencode;
+        let shown = PasteMarker {
+            separator: opencode,
+            ..token
+        };
+        let mut at = self
+            .wait_paste_marker(bound, lease, caret, seen, shown, budget)
             .await?;
-        self.mirrored_prompt_key(target, &bound.source.agent, before, "BSpace", budget)
-            .await
-            .map_err(|_| opencode_uncertain())?;
-        let after = self
-            .wait_opencode_marker(
-                bound,
-                lease,
-                caret,
-                seen,
-                PasteMarker {
-                    lines,
-                    separator: false,
-                },
-                budget,
-            )
-            .await?;
-        if after
-            != (VirtualCaret {
-                x: before.x - 1,
-                ..before
-            })
-        {
-            return Err(opencode_uncertain());
+        if opencode {
+            // OpenCode puts a separator after its token: remove it and prove the resulting caret.
+            self.mirrored_prompt_key(target, agent, at, "BSpace", budget)
+                .await
+                .map_err(|_| paste_uncertain())?;
+            let after = self
+                .wait_paste_marker(bound, lease, caret, seen, token, budget)
+                .await?;
+            if after != (VirtualCaret { x: at.x - 1, ..at }) {
+                return Err(paste_uncertain());
+            }
+            at = after;
+        } else {
+            tokio::time::sleep(GEMINI_ENTER_GAP).await;
         }
-        self.mirrored_prompt_key(target, &bound.source.agent, after, "Enter", budget)
+        self.mirrored_prompt_key(target, agent, at, "Enter", budget)
             .await
-            .map_err(|_| opencode_uncertain())?;
+            .map_err(|_| paste_uncertain())?;
         Ok(format!("{:x}", stage.digest.finalize()))
     }
 
@@ -2917,6 +2950,11 @@ impl Control {
         budget: &mut usize,
     ) -> Result<String> {
         let stage = bound.staged.take().ok_or_else(stale)?;
+        // Grok Build 1.0.116 records a tab as four spaces, so no receipt could name that prompt.
+        if bound.source.agent == Agent::GrokAcp && stage.tabs {
+            self.discard_prompt(Some(stage), budget).await?;
+            return Err(stream_unavailable());
+        }
         let target = &bound.destination;
         let guard = |caret| {
             input_guard_for(
@@ -2926,7 +2964,7 @@ impl Control {
                 &target.pane_id,
                 true,
                 caret,
-                bound.source.agent.pane_program(),
+                bound.source.agent.stream_program(),
                 bound.source.pane_pid,
             )
         };
@@ -3469,20 +3507,23 @@ impl Control {
                             bound.owner.check()?;
                             lease.check()?;
                             if submit {
-                                prompt_sha256 = Some(if bound.source.agent == Agent::Opencode {
-                                    let stage = bound.staged.take().ok_or_else(stale)?;
-                                    self.commit_opencode_prompt(
-                                        &bound, stage, lease, caret, seen, budget,
-                                    )
-                                    .await?
-                                } else if literal {
-                                    self.commit_literal_prompt(
-                                        &mut bound, lease, caret, seen, budget,
-                                    )
-                                    .await?
-                                } else {
-                                    self.commit_prompt(&mut bound, caret, budget).await?
-                                });
+                                prompt_sha256 = Some(
+                                    if matches!(bound.source.agent, Agent::Opencode | Agent::Gemini)
+                                    {
+                                        let stage = bound.staged.take().ok_or_else(stale)?;
+                                        self.commit_token_prompt(
+                                            &bound, stage, lease, caret, seen, budget,
+                                        )
+                                        .await?
+                                    } else if literal {
+                                        self.commit_literal_prompt(
+                                            &mut bound, lease, caret, seen, budget,
+                                        )
+                                        .await?
+                                    } else {
+                                        self.commit_prompt(&mut bound, caret, budget).await?
+                                    },
+                                );
                             } else {
                                 self.pinned_prompt_key(
                                     &bound.destination,
