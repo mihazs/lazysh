@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { androidDevice, androidFocused, androidProbe, androidSerial, benchUrl, cost, git, read, require, root, setUpBenchSpec, snapshot, test } from './fixtures/benchEnvironment';
+import { androidDevice, androidFocused, androidProbe, androidSerial, benchUrl, cost, devicePower, git, read, require, root, setUpBenchSpec, snapshot, test } from './fixtures/benchEnvironment';
 import { medianOf, rng } from '../bench/workloads';
 
 // Baseline benchmark of the current xterm.js pipeline (docs/architecture/terminal-benchmarks.md).
@@ -64,6 +64,7 @@ if (!full) test('repeated streams render the live rows after clearing scrollback
 
 for (const writePath of writePaths) test(`terminal baseline, ${writePath} write path`, async ({ page, browser, browserName, baseURL }, info) => {
   const atStart = os.loadavg();
+  const power = devicePower();
   test.skip(browserName !== 'chromium', 'CDP process metrics need Chromium.');
   // Reading the guest's counters over adb takes seconds per sample, which the smoke scale's default budget does not allow for.
   if (androidSerial) test.setTimeout(120 * 60_000);
@@ -215,7 +216,8 @@ for (const writePath of writePaths) test(`terminal baseline, ${writePath} write 
     launchArgs,
     seams,
     android: androidDevice(),
-    limits: `${androidSerial ? 'The benchmark page in the Android System WebView of the device with that adb serial (the Waydroid lane): not a phone, no battery or thermal counters, no per-process CPU from the browser (the guest probe reads /proc).' : 'Headless Chromium on a desktop host: not an Android WebView. No battery or thermal counters.'}${geometry.gl ? ` WebGL context: ${JSON.stringify(geometry.gl)}.` : ''}`,
+    power: power.finish(),
+    limits: `${androidSerial ? 'The benchmark page in the Android System WebView of the device with that adb serial (the Waydroid lane): not a phone, no per-process CPU from the browser (the guest probe reads /proc).' : 'Headless Chromium on a desktop host: not an Android WebView.'}${geometry.gl ? ` WebGL context: ${JSON.stringify(geometry.gl)}.` : ''}`,
   };
   const document = { ...environment, results };
   const out = process.env.LAZYSH_BENCH_OUT ?? path.resolve(root, `apps/client/bench-results/${full ? 'terminal-baseline' : 'terminal-smoke'}${candidate === 'dom' ? '' : `-${candidate}`}-${writePath}-${info.project.name}.json`);
@@ -237,6 +239,7 @@ test('W13 sustained terminal output', async ({ page, browser, browserName, baseU
   expect((geometry.canvases as number) > 0).toBe(candidate !== 'dom');
   const fixture = await page.evaluate(() => window.terminalBench.prepare('plain', 4 << 20));
   const samples: Array<{ elapsedMs: number; windowMs: number; streams: number; bytes: number; throughputMiBs: number }> = [];
+  const power = devicePower();
   const started = performance.now();
   let windowStart = started, bytes = 0, streams = 0;
   do {
@@ -250,6 +253,7 @@ test('W13 sustained terminal output', async ({ page, browser, browserName, baseU
       expect(androidFocused(), 'the Android WebView host lost focus').toBe(true);
       const windowMs = now - windowStart;
       samples.push({ elapsedMs: now - started, windowMs, streams, bytes, throughputMiBs: bytes / 1048576 / (windowMs / 1000) });
+      power.sample();
       windowStart = performance.now(); bytes = 0; streams = 0;
     }
   } while ((samples.at(-1)?.elapsedMs ?? 0) < durationMs);
@@ -259,8 +263,8 @@ test('W13 sustained terminal output', async ({ page, browser, browserName, baseU
     schema: 1, workload: 'W13', durationMs, candidate: `xterm-${candidate}`, writePath: 'adapter',
     source: { commit: git('rev-parse', 'HEAD'), dirty: (git('status', '--porcelain') ?? '').length > 0 },
     host: { os: `${os.type()} ${os.release()}`, cpu: os.cpus()[0]?.model, chromium: androidSerial ? null : browser.version() },
-    android: androidDevice(), page: geometry, fixture, samples,
-    limits: 'Repeated unpaced W2 streams with a reset between streams. Android focus is sampled at each window boundary. No thermal, battery or energy counter is recorded; desktop and emulator results are not physical-device evidence.',
+    android: androidDevice(), page: geometry, fixture, samples, power: power.finish(),
+    limits: 'Repeated unpaced W2 streams with a reset between streams. Android focus is sampled at each window boundary. The `power` block says what battery, thermal and energy readings the device exposed; desktop and emulator results are not physical-device evidence.',
   };
   const out = process.env.LAZYSH_BENCH_W13_OUT ?? path.resolve(root, `apps/client/bench-results/terminal-w13-${full ? 'full' : 'smoke'}-${candidate}-${androidSerial ? 'android' : info.project.name}.json`);
   mkdirSync(path.dirname(out), { recursive: true });

@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { SshFixture } from '../../../tests/support/sshFixture';
 import { guestEnvironment } from './androidEngineBench';
+import { powerTrace } from './androidPower';
 import { ACCEPTED_RISK, fromBaseline, fromMemoryCheckpoints, memorySessionCounts, type BaselineResult, type EvidenceRecord, type MemoryCheckpoint } from './androidEvidence';
 import { adbFor, androidProbe, installedApkDigests, type Window } from './androidProbe';
 import { screenOf, shellSession, streamWorkload } from './workloads';
@@ -516,24 +517,29 @@ if (import.meta.main) {
   const startedAt = new Date().toISOString();
   const environment = guestEnvironment(adbFor(serial), serial, packageName);
   const apks = mode === 'commit' || mode === 'idle' || mode === 'streams' || mode === 'shell' || mode === 'memory' || mode === 'flood' || mode === 'thermal' ? installedApkDigests(adbFor(serial), packageName) : undefined;
-  const { gpu, workloads, prepared, submissions, samples, memory, xtermObservations, backgroundProgress, thermal } = await runNative(serial, softwareGpu, mode, backgroundSessions, xterm, display, thermalMs);
+  const trace = powerTrace(adbFor(serial));
+  // Only the thermal run is sampled while it runs: elsewhere a dumpsys would fall inside a measured window.
+  const sampler = mode === 'thermal' ? setInterval(trace.sample, 30_000) : undefined;
+  const { gpu, workloads, prepared, submissions, samples, memory, xtermObservations, backgroundProgress, thermal } = await runNative(serial, softwareGpu, mode, backgroundSessions, xterm, display, thermalMs)
+    .finally(() => clearInterval(sampler));
+  const power = trace.finish();
   if (apks && JSON.stringify(apks) !== JSON.stringify(installedApkDigests(adbFor(serial), packageName))) {
     throw new Error('Installed APKs changed during the native SSH measurements');
   }
   if (mode === 'thermal') {
     const git = (...args: string[]) => execFileSync('git', args, {cwd: import.meta.dirname, encoding: 'utf8'}).trim();
-    await writeFile(out, JSON.stringify({schema: 1, kind: 'android-native-w13', runId, source: {commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== ''}, environment, apks, gpu, prepared, durationMs: thermalMs,
+    await writeFile(out, JSON.stringify({schema: 1, kind: 'android-native-w13', runId, source: {commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== ''}, environment, apks, gpu, prepared, power, durationMs: thermalMs,
       windows: thermal.map(window => ({...window, throughputMiBs: window.bytes / 1048576 / (window.windowMs / 1000)})),
-      limits: 'Packaged native app over owned SSH, with per-stream device-side screen verification. No thermal, battery or energy counters are measured; emulator results are mechanics evidence only.'}, null, 2) + '\n', {flag: 'wx'});
+      limits: 'Packaged native app over owned SSH, with per-stream device-side screen verification. The power block says what battery, thermal and energy readings the device exposed, with sample times counted from before the app started; emulator results are mechanics evidence only.'}, null, 2) + '\n', {flag: 'wx'});
     process.exit(0);
   }
   if (xterm && mode !== 'idle' && mode !== 'memory') {
-    await writeFile(out, JSON.stringify({ kind: 'android-packaged-xterm-stream-diagnostic', mode, runId, environment, apks, prepared, displayCapture: display, ...(backgroundSessions ? { sessions: backgroundSessions + 1, backgroundProgress } : {}),
+    await writeFile(out, JSON.stringify({ kind: 'android-packaged-xterm-stream-diagnostic', mode, runId, environment, power, apks, prepared, displayCapture: display, ...(backgroundSessions ? { sessions: backgroundSessions + 1, backgroundProgress } : {}),
       observations: xtermObservations.map((sample, index) => ({ ...sample, ...(!display && { android: samples[index] }) })) }, null, 2) + '\n');
     process.exit(0);
   }
   if (mode !== 'idle' && mode !== 'memory') {
-    await writeFile(out, JSON.stringify({ kind: 'android-native-stream-correctness', mode, runId, environment, gpu, prepared, apks, displayCapture: display, ...(backgroundSessions ? { sessions: backgroundSessions + 1, ...(display && { backgroundProgress }) } : {}), runsPerWorkload: streamRuns,
+    await writeFile(out, JSON.stringify({ kind: 'android-native-stream-correctness', mode, runId, environment, power, gpu, prepared, apks, displayCapture: display, ...(backgroundSessions ? { sessions: backgroundSessions + 1, ...(display && { backgroundProgress }) } : {}), runsPerWorkload: streamRuns,
       submissions: submissions.map((sample, index) => ({ ...sample, ...(!display && { android: samples[index] }) })) }, null, 2) + '\n');
     process.exit(0);
   }
@@ -542,7 +548,7 @@ if (import.meta.main) {
   const measurements = mode === 'memory' ? fromMemoryCheckpoints(memory, adapter) : fromBaseline(workloads, adapter);
   const record: EvidenceRecord = {
     schema: 1, kind: 'android-engine-comparison', runId, label: `${xterm ? 'packaged-xterm' : 'native'}-${mode}`, startedAt, finishedAt: new Date().toISOString(),
-    source: { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== '' }, environment: { ...environment, installedApks: apks }, acceptedRisk: ACCEPTED_RISK,
+    source: { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== '' }, environment: { ...environment, installedApks: apks, power }, acceptedRisk: ACCEPTED_RISK,
     limits: `${mode === 'memory' ? 'W9 memory only, one set of checkpoints per arm.' : 'W0 only.'} A software-rendered emulator run qualifies the harness and does not establish Waydroid targets.`,
     arms: [{ adapter, engine: xterm ? 'Packaged xterm.js' : 'Native terminal', host: packageName, gpu, page: null,
       notes: mode === 'memory'

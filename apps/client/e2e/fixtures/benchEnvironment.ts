@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { powerTrace } from '../../bench/androidPower';
 import { adbFor, androidProbe as makeProbe, WEBVIEW_HOST } from '../../bench/androidProbe';
 import { installNativeBridge } from './nativeBridge';
 
@@ -13,18 +14,21 @@ export const git = (...args: string[]) => { try { return execFileSync('git', arg
 export const read = (file: string) => { try { return readFileSync(file, 'utf8').trim(); } catch { return null; } };
 
 // Chromium counters around a measured window: main-thread time, CPU of every browser process (none without a browser session: an Android WebView has no process list), JS heap and the renderer's resident set.
-export type Snapshot = { metrics: Record<string, number>; cpu: Record<string, number>; rssKiB: number | null };
+export type Snapshot = { metrics: Record<string, number>; cpu: Record<string, number>; rssKiB: number | null; peakRssKiB: number | null };
 export async function snapshot(cdp: CDPSession, browser: CDPSession | null): Promise<Snapshot> {
   await cdp.send('HeapProfiler.collectGarbage');
   const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   const cpu: Record<string, number> = {};
-  let rssKiB: number | null = null;
+  let rssKiB: number | null = null, peakRssKiB: number | null = null;
   for (const proc of browser ? (await browser.send('SystemInfo.getProcessInfo')).processInfo : []) {
     cpu[proc.type] = (cpu[proc.type] ?? 0) + proc.cpuTime;
     // A spare renderer may exist beside the page's; the page's is the largest.
-    if (proc.type === 'renderer') rssKiB = Math.max(rssKiB ?? 0, Number(/VmRSS:\s+(\d+)/.exec(read(`/proc/${proc.id}/status`) ?? '')?.[1]) || 0) || null;
+    if (proc.type !== 'renderer') continue;
+    const status = read(`/proc/${proc.id}/status`) ?? '', kib = (field: string) => Number(new RegExp(`${field}:\\s+(\\d+)`).exec(status)?.[1]) || 0;
+    rssKiB = Math.max(rssKiB ?? 0, kib('VmRSS')) || null;
+    peakRssKiB = Math.max(peakRssKiB ?? 0, kib('VmHWM')) || null;
   }
-  return { metrics, cpu, rssKiB };
+  return { metrics, cpu, rssKiB, peakRssKiB };
 }
 const ms = (after: number, before: number) => (after - before) * 1000;
 export function cost(before: Snapshot, after: Snapshot) {
@@ -36,6 +40,8 @@ export function cost(before: Snapshot, after: Snapshot) {
     processCpuMs: Object.fromEntries(Object.keys(after.cpu).map(type => [type, ms(after.cpu[type], before.cpu[type] ?? 0)])),
     heapUsedMiB: after.metrics.JSHeapUsedSize / 1048576, heapDeltaMiB: (after.metrics.JSHeapUsedSize - before.metrics.JSHeapUsedSize) / 1048576,
     domNodes: after.metrics.Nodes, rendererRssMiB: after.rssKiB === null ? null : after.rssKiB / 1024,
+    // The renderer's high-water mark since it started, so it includes the workloads the same process ran before.
+    rendererPeakRssMiB: after.peakRssKiB === null ? null : after.peakRssKiB / 1024,
   };
 }
 
@@ -55,6 +61,8 @@ const retry = async <T>(attempt: () => Promise<T>, times: number): Promise<T> =>
 };
 /** The guest's own counters for the benchmark WebView host (CPU, thread wakeups, presented frames, PSS), or null on a desktop run. */
 export const androidProbe = () => androidSerial === null ? null : makeProbe(adbFor(androidSerial), WEBVIEW_HOST);
+/** Battery, thermal and energy of the device from now to `finish()`; a desktop run records them as unavailable. */
+export const devicePower = () => powerTrace(androidSerial === null ? null : adbFor(androidSerial));
 /** Whether the benchmark WebView host has the window focus. Another user of a shared guest bringing an app to the front pauses the page (no frames), which disturbs the run: rows are rejected, not recorded. */
 export const androidFocused = () => androidSerial === null || adb('shell', 'dumpsys window | grep mCurrentFocus').includes(`${WEBVIEW_HOST}/`);
 /** The device the Android runs measured on, read when they finish: display, build and which window had the focus (a window of another app means the run was disturbed). */

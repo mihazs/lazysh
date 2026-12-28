@@ -99,6 +99,8 @@ export function gpuPath(gles: string, egl: string): 'software' | 'host-gl' | 'un
 /** The counters over one measured window, for the app process and the WebView renderer processes it started. */
 export type Window = {
   windowMs: number; cpuMs: number;
+  /** Sum of each process's resident high-water mark (VmHWM) since it started: an upper bound of the peak; null if one did not report it. */
+  peakRssKiB: number | null;
   /** Voluntary context switches of every thread: a proxy for wakeups. */
   wakeups: number;
   /** Frames SurfaceFlinger presented for the app's layers (its window and any SurfaceView) in the window. */
@@ -110,7 +112,7 @@ export type Window = {
   /** True when a process the window started with had gone by its end (its CPU is lost, so the figures are a lower bound). */
   processSetChanged: boolean;
 };
-type Reading = { cpuTicks: number; switches: number; pids: number[] };
+type Reading = { cpuTicks: number; switches: number; pids: number[]; peakRssKiB: number | null };
 
 /** Splits the output of a loop that prints `pid <n>` before each process's text into [pid, text] pairs. */
 function sections(dump: string): Array<[pid: number, text: string]> {
@@ -131,12 +133,14 @@ export function androidProbe(adb: Adb, packageName: string, clock: () => number 
     return { uid: app.uid, pids: [app.pid, ...renderers.filter(row => (started.get(row.pid) ?? NaN) >= (started.get(app.pid) ?? 0)).map(row => row.pid)] };
   }
   function read(pids: number[]): Reading {
-    const dump = shell(pids.map(pid => `echo "pid ${pid}"; cat /proc/${pid}/stat 2>/dev/null; grep -h '^voluntary_ctxt_switches' /proc/${pid}/task/*/status 2>/dev/null`).join('; '));
-    const reading: Reading = { cpuTicks: 0, switches: 0, pids: [] };
+    const dump = shell(pids.map(pid => `echo "pid ${pid}"; cat /proc/${pid}/stat 2>/dev/null; grep -h '^VmHWM' /proc/${pid}/status 2>/dev/null; grep -h '^voluntary_ctxt_switches' /proc/${pid}/task/*/status 2>/dev/null`).join('; '));
+    const reading: Reading = { cpuTicks: 0, switches: 0, pids: [], peakRssKiB: 0 };
     for (const [pid, text] of sections(dump)) {
       const stat = parseStat(firstLine(text));
       if (!stat) continue;
       reading.pids.push(pid); reading.cpuTicks += stat.cpuTicks; reading.switches += sumVoluntarySwitches(text);
+      const peak = /^VmHWM:\s+(\d+)/m.exec(text)?.[1];
+      reading.peakRssKiB = peak && reading.peakRssKiB !== null ? reading.peakRssKiB + Number(peak) : null;
     }
     return reading;
   }
@@ -156,7 +160,7 @@ export function androidProbe(adb: Adb, packageName: string, clock: () => number 
         const result = await body();
         const after = read(pids), windowMs = clock() - started, layers = parseTimeStats(shell('dumpsys SurfaceFlinger --timestats -dump')).filter(layer => layer.uid === uid);
         const android: Window = {
-          windowMs, cpuMs: (after.cpuTicks - before.cpuTicks) * TICK_MS, wakeups: after.switches - before.switches,
+          windowMs, cpuMs: (after.cpuTicks - before.cpuTicks) * TICK_MS, wakeups: after.switches - before.switches, peakRssKiB: after.peakRssKiB,
           frames: layers.reduce((sum, layer) => sum + layer.frames, 0),
           frameIntervalMs: layers.some(layer => layer.present2present.some(([, count]) => count > 0)) ? { p50: histogramPercentile(layers, 0.5)!, p95: histogramPercentile(layers, 0.95)! } : null,
           jankyFramePercent: jankyFramePercent(layers),

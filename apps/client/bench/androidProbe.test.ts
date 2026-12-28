@@ -85,7 +85,7 @@ function guest(overrides: { ticks?: [first: number, second: number]; renderersAf
       const [app, renderer] = [ticks[reads === 0 ? 0 : 1], reads === 0 ? 10 : 25], wake = reads === 0 ? 1000 : 1500;
       reads++;
       const present = reads === 1 || (overrides.renderersAfter ?? [200]).includes(200);
-      return `pid 100\n${stat(100, 'sh.webviewbench', app, 0, 1000)}\nvoluntary_ctxt_switches:\t${wake}\nvoluntary_ctxt_switches:\t5\n` + (present ? `pid 200\n${stat(200, 'ocessService0:0', renderer, 0, 1010)}\nvoluntary_ctxt_switches:\t${wake / 10}\n` : '');
+      return `pid 100\n${stat(100, 'sh.webviewbench', app, 0, 1000)}\nVmHWM:\t  200 kB\nvoluntary_ctxt_switches:\t${wake}\nvoluntary_ctxt_switches:\t5\n` + (present ? `pid 200\n${stat(200, 'ocessService0:0', renderer, 0, 1010)}\nVmHWM:\t  100 kB\nvoluntary_ctxt_switches:\t${wake / 10}\n` : '');
     }
     if (script.includes('--timestats -dump')) return global + layer(10151, 'TID:1#app.lazysh.webviewbench/app.lazysh.webviewbench.WebActivity#1', 12, '4ms=10 5ms=2', 3) + layer(10999, 'SurfaceView[other]#2', 99, '16ms=99') + (overrides.extraLayer ?? '');
     if (script.startsWith('shell dumpsys meminfo 100')) return meminfo(100000);
@@ -101,7 +101,7 @@ describe('the probe of one measured window', () => {
     const result = await androidProbe(adb, 'app.lazysh.webviewbench', () => 0).measure(async () => ({ correct: true }));
     expect(result.correct).toBe(true);
     // CPU: app 100 to 160 ticks plus renderer 10 to 25, ten milliseconds a tick. Wakeups: (1500 + 5 + 150) minus (1000 + 5 + 100).
-    expect(result.android).toMatchObject({ cpuMs: (60 + 15) * 10, wakeups: 550, frames: 12, frameIntervalMs: { p50: 4, p95: 5 }, jankyFramePercent: 25, processSetChanged: false });
+    expect(result.android).toMatchObject({ cpuMs: (60 + 15) * 10, wakeups: 550, frames: 12, frameIntervalMs: { p50: 4, p95: 5 }, jankyFramePercent: 25, processSetChanged: false, peakRssKiB: 300 });
     expect(result.android.layers).toEqual([{ name: expect.stringContaining('WebActivity'), frames: 12 }]);
     expect(calls.join('\n')).not.toMatch(/proc\/300\//);
     // SurfaceFlinger's counters are switched on for the window and off again after it, as the guest was found.
