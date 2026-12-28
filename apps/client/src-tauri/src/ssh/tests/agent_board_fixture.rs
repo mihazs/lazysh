@@ -287,6 +287,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         title: None,
         model: None,
         process: None,
+        request_id: None,
     };
     let recorded = chrono::Utc::now() - chrono::TimeDelta::days(8);
     let mut store = lazysh_agent::Store::open(&directory.join("state")).unwrap();
