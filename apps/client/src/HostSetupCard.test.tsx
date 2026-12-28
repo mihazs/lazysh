@@ -127,7 +127,7 @@ describe('a setup that does not finish',()=>{
 
 describe('the companion update question',()=>{
   it('waits for the setup card on a host that needs the companion, so the host is asked once',async()=>{
-    setup.mockResolvedValue({status:'companionTooOld'});vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version:'0.0.1',unix:true});
+    setup.mockResolvedValue({status:'companionTooOld'});vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version:'0.0.1',installable:true});
     render(<><HostSetupCard sessionId="s1" host="host-a" label="Build box" visible/><CompanionUpdateConsent sessionId="s1" host="host-a" ready companionReplied={false} onInstalled={vi.fn()}/></>);
     await title();await act(async()=>{});
     expect(screen.queryByRole('heading',{name:'Update the host companion to match this app?'})).toBeNull();
@@ -135,7 +135,7 @@ describe('the companion update question',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Never'}));
   });
   it('asks as before when the card has nothing to offer',async()=>{
-    setup.mockResolvedValue(report('check','installed'));vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version:'0.0.1',unix:true});
+    setup.mockResolvedValue(report('check','installed'));vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version:'0.0.1',installable:true});
     render(<><HostSetupCard sessionId="s1" host="host-a" label="Build box" visible/><CompanionUpdateConsent sessionId="s1" host="host-a" ready companionReplied={false} onInstalled={vi.fn()}/></>);
     expect(await screen.findByRole('heading',{name:'Update the host companion to match this app?'})).toBeTruthy();
   });

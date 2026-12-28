@@ -25,7 +25,7 @@ export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=fa
   Object.defineProperty(window,'__TAURI_INTERNALS__',{configurable:true,value:{transformCallback:()=>1,unregisterCallback:()=>{},invoke:async(command:string,args:unknown)=>{
     calls.push({command,args});
     if(command==='agent_snapshot')return {schemaVersion:1,sessions:reports,...(update?{update}:{})};
-    if(command==='companion_version')return {schemaVersion:1,version:companion??null,unix:true};
+    if(command==='companion_version')return {schemaVersion:1,version:companion??null,installable:true};
     if(command==='install_companion'){companion=undefined;return {};}
     if(command==='agent_approvals')return {schemaVersion:1,requests:decided?[]:[approval]};
     if(command==='get_companion_settings')return withSchedule?{...hostSettings,autoUpdate:{revision:schedule.revision,policy:schedule.policy}}:hostSettings;

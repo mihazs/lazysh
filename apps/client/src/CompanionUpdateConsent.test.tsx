@@ -17,7 +17,7 @@ beforeEach(async()=>{
   applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++generation),nonce:'a'.repeat(64)});
 });
 afterEach(()=>cleanup());
-const probe=(version:string|null,unix=true)=>vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version,unix});
+const probe=(version:string|null,installable=true)=>vi.mocked(invoke).mockResolvedValue({schemaVersion:1,version,installable});
 const versions=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='companion_version');
 function mount(props:{sessionId?:string;host?:string;companionReplied?:boolean}={},onInstalled=vi.fn()) {
   const view=render(<><CompanionUpdateConsent sessionId={props.sessionId??'s1'} host={props.host??'host-a'} ready companionReplied={props.companionReplied??false} onInstalled={onInstalled}/><CompanionConsentSetting host={props.host??'host-a'}/></>);
@@ -116,8 +116,8 @@ describe('everything else is left alone',()=>{
     ['a companion newer than the app','999.0.0',true],
     ['a host with no companion',null,true],
     ['a host the app cannot install on','0.0.1',false],
-  ] as const)('asks nothing about %s',async(_name,version,unix)=>{
-    probe(version,unix);mount();await waitFor(()=>expect(versions()).toHaveLength(1));
+  ] as const)('asks nothing about %s',async(_name,version,installable)=>{
+    probe(version,installable);mount();await waitFor(()=>expect(versions()).toHaveLength(1));
     await act(async()=>{await Promise.resolve();});
     expect(screen.queryByRole('heading')).toBeNull();expect(install).not.toHaveBeenCalled();
   });
@@ -128,7 +128,7 @@ describe('everything else is left alone',()=>{
     await act(async()=>{await Promise.resolve();});expect(versions()).toHaveLength(0);
   });
   it('ignores a malformed or failed probe instead of asking about a version it cannot read',async()=>{
-    for(const answer of [{schemaVersion:2,version:'0.0.1',unix:true},{schemaVersion:1,version:5,unix:true},null,'0.0.1'])
+    for(const answer of [{schemaVersion:2,version:'0.0.1',installable:true},{schemaVersion:1,version:5,installable:true},null,'0.0.1'])
       {vi.mocked(invoke).mockReset().mockResolvedValue(answer);const {view}=mount();await waitFor(()=>expect(versions()).toHaveLength(1));await act(async()=>{await Promise.resolve();});expect(screen.queryByRole('heading')).toBeNull();view.unmount();}
     vi.mocked(invoke).mockReset().mockRejectedValue(new Error('offline'));mount();await act(async()=>{await Promise.resolve();});expect(screen.queryByRole('heading')).toBeNull();
   });
