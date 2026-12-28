@@ -44,6 +44,7 @@
 .approval-facts > div + div { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
 .approval-facts dt { color: var(--muted); flex-shrink: 0; }
 .approval-facts dd { margin: 0; min-width: 0; text-align: right; font-family: var(--font-mono, ui-monospace, monospace); }
+.approval-facts .approval-usage dd { font-family: inherit; }
 
 @media (max-width: 360px) { .approval-actions { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .approval-allow, .approval-deny, .approval-card { border: 1px solid ButtonText; } }

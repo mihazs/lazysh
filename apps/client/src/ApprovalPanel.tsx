@@ -251,7 +251,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
             <div><dt>{t('approvalsProjectLabel')}</dt><dd>{request.project}</dd></div>
             <div><dt>{t('approvalsSessionLabel')}</dt><dd>{request.sessionId}</dd></div>
             {request.paneId && <div><dt>{t('approvalsPaneLabel')}</dt><dd>{request.paneId}</dd></div>}
-            <div><dt>{t('approvalsUsageLabel')}</dt><dd>{usageSummary(request, usage.response)}</dd></div>
+            <div className="approval-usage"><dt>{t('approvalsUsageLabel')}</dt><dd>{usageSummary(request, usage.response)}</dd></div>
           </dl>
         </article>
         );

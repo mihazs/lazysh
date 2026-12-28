@@ -7085,7 +7085,7 @@ class NativeWorkspaceTest {
             val cards = "Array.from(document.querySelectorAll('.approval-panel:not([hidden]) .approval-card'))"
             // A Zellij or Herdr pane is named by its server (the host's session, pane ids and their numbers vary); a tap that answers the hook proves the exact pane, because the companion refuses any other.
             val paneKind = """x=>x.replace(/^zellij:lazysh-approvals:[0-9]+${'$'}/,'zellij').replace(/^herdr:[A-Za-z0-9._-]+:w[0-9A-Z]+:p[0-9A-Z]+${'$'}/,'herdr')"""
-            val approvals = """$cards.map(card=>Array.from(card.querySelectorAll('.approval-facts dd')).map(x=>($paneKind)(x.textContent)).join('|')+'|'+JSON.parse(card.querySelector('.approval-input')?.textContent||'null')?.command).sort().join(',')"""
+            val approvals = """$cards.map(card=>Array.from(card.querySelectorAll('.approval-facts > div:not(.approval-usage) > dd')).map(x=>($paneKind)(x.textContent)).join('|')+'|'+JSON.parse(card.querySelector('.approval-input')?.textContent||'null')?.command).sort().join(',')"""
             val observe = { remaining: Long -> evaluate(scenario, "JSON.stringify({needs:$rows('needs_attention'),working:$rows('working'),done:$rows('done'),approvals:$approvals,alert:document.querySelector('.approval-panel [role=alert]')?.textContent??''})", remaining) }
             hostHooks("board")
             openReportedActivity()
