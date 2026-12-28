@@ -155,12 +155,12 @@ describe.each<'claude'|'codex'>(['claude','codex'])('%s conversation reference',
 
 describe('bound rmux native ordinary prompts',()=>{
   const labels={backend:'rmux' as const,hostLabel:'host',terminalLabel:'work'};
-  const mount=async(agent:'claude'|'codex',rows:unknown[],program:string=agent)=>{
+  const mount=async(agent:'claude'|'codex',rows:unknown[],program:string=agent,drawn?:string[])=>{
     host(agent,rows,'available',[turn('First prompt','First answer')]);
     const fallback=vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation((command,args,options)=>command==='tmux_chat' && (args as {action:{kind:string}}).action.kind==='snapshot'
       ? Promise.resolve({...tmuxChatSnapshot,paneCommand:program}) : fallback(command,args,options));
-    render(<AgentView sessionId="ssh" shown tmux={false} paneServer="rmux:lab" terminalInput={labels} onShowTerminal={()=>{}}/>);
+    render(<AgentView sessionId="ssh" shown tmux={false} paneServer="rmux:lab" terminalInput={labels} terminal={drawn && fakeTerminal(onTmux(drawn)).terminal} onShowTerminal={()=>{}}/>);
     await advance(0);
   };
   const input=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;input?:object}}).action).filter(action=>action.kind==='input').map(action=>action.input);
@@ -187,6 +187,23 @@ describe('bound rmux native ordinary prompts',()=>{
     expect(calls('tmux_chat').map(args=>(args as {action:{kind:string}}).action.kind)).not.toContain('bind');
     expect(input()).toEqual([]);
     expect(screen.queryByRole('button',{name:'Stage in terminal'})).toBeNull();
+  });
+  it.each([
+    ['codex-0.175.0-async-queued','Answer questions','open_async_question'],
+    ['codex-0.175.0-async-choice','Skip question','skip_async_question'],
+  ])('answers a Codex follow-up question on the bound display (%s)',async(screenName,action,kind)=>{
+    await mount('codex',[{...row('Codex','%3'),paneServer:'rmux:lab'}],'codex',dialogScreen(screenName));
+    await advance(500);
+    fireEvent.click(screen.getByRole('button',{name:action}));await advance(0);
+    expect(input()).toEqual([expect.objectContaining({kind,seen:expect.arrayContaining(['• Queued follow-up inputs'])})]);
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  });
+  it.each(['codex-0.175.0-blocking-choices','codex-0.175.0-blocking-empty'])('sends no key for another Codex dialog on rmux (%s)',async screenName=>{
+    await mount('codex',[{...row('Codex','%3'),paneServer:'rmux:lab'}],'codex',dialogScreen(screenName));
+    await advance(500);
+    for(const button of screen.queryAllByRole('button')) if(!/reconnect/i.test(button.textContent??'')) fireEvent.click(button);
+    await advance(0);
+    expect(input()).toEqual([]);
   });
   it('holds ordinary Send during an unsupported question even when the report is otherwise bound',async()=>{
     await mount('codex',[{...row('Codex','%3','needs_attention'),paneServer:'rmux:lab',waiting:'question'}]);

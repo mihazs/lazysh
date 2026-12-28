@@ -50,6 +50,9 @@ type Problem={key:FailureKey;raw?:string}|{raw:string};
 const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatTerminalStreamUnavailable','chatTerminalOneLineOnly','chatTerminalFirstPromptSpent','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline','chatHerdrPromptRefused'];
 /** The dialog answers a Herdr pane leaves to Herdr's own agent input (one typed line, the composer text going in and out of its box, a Codex rewind key): the guard writes the named dialog keys itself. */
 const stockKinds:readonly string[]=['back','next','type','clear_input','insert','rewind'];
+/** The keys of Codex's asynchronous question, the one dialog a bound Rmux display takes; the host checks the whole frame. */
+const answersAsyncQuestion=(body:{kind:string;space?:boolean;across?:boolean;seen?:readonly string[]})=>['open_async_question','type_async_question','navigate_async_question','skip_async_question','clear_async_question','edit_async_other'].includes(body.kind)
+  || body.kind==='pick' && !body.space && !body.across && body.seen?.[0]==='• Queued follow-up inputs';
 const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh_open_busy','app_locked'];
 const invalid=()=>new InputFailure('chatTerminalInvalidReply');
 const wellFormed=(value:string)=>!/[\uD800-\uDFFF]/u.test(value);
@@ -488,9 +491,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const ready=!!binding,mismatch=auto && !!snapshot && !proven && !binding,refused=!binding && !busy && (!!error || mismatch);
   const problem:TerminalProblem|undefined=error?{key:'key' in error?error.key:'chatHerdrRejected',raw:error.raw,uncertain}:mismatch?{key:'agentComposerWrongPane',uncertain:''}:undefined;
   const problemKey=problem&&JSON.stringify(problem);
+  // tmux and a bound Rmux display take the same guarded keys for Codex's asynchronous question.
+  const paneKeys=labels.backend==='tmux'||labels.backend==='rmux';
   // Zellij's binding is always the host's own pane commands, which read the pane again before every async key; Herdr's are not.
   const asyncQuestions=ready && !noConversation && source.agent==='codex' && (labels.backend==='zellij' ? !!zellij : !binding?.stock &&
-    (labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true)));
+    (paneKeys||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true)));
   const advancedAsyncQuestions=asyncQuestions&&(labels.backend!=='herdr'||binding?.managedFeatures?.advancedAsyncQuestions===true);
   const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend!=='herdr'||binding?.managedFeatures?.asyncOther===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
@@ -547,7 +552,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(body.kind==='submit_mirrored_prompt' && (labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text)||!body.seen.length)){
       onFailed?.('refused');return false;
     }
-    if(labels.backend==='rmux' && (kind!=='send' || body.kind!=='send'))return false;
+    // Rmux takes an ordinary Send and the keys of Codex's asynchronous question, nothing else.
+    if(labels.backend==='rmux' && !(kind==='send' && body.kind==='send') && !(source.agent==='codex' && answersAsyncQuestion(body)))return false;
     if(body.kind==='read_mirrored_prompt'&&(labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock))return false;
     if(body.kind==='discard_claude_input_step'&&(labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock))return false;
     const discard=body.kind==='discard_rejected_codex_input';
@@ -557,11 +563,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(fresh&&(labels.backend!=='tmux'&&labels.backend!=='herdr'||!streamed&&!discard))return false;
     if(streamed&&permission.freshCommit){onFailed?.('refused');return false;}
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
-      (noConversation || source.agent!=='codex' || (labels.backend==='zellij' ? !zellij : permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr')) ||
+      (noConversation || source.agent!=='codex' || (labels.backend==='zellij' ? !zellij : permission.stock || (!paneKeys && labels.backend!=='herdr')) ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
     if((body.kind==='navigate_async_question'||body.kind==='skip_async_question'||body.kind==='clear_async_question')&&
        labels.backend==='herdr'&&!permission.managedFeatures?.advancedAsyncQuestions)return false;
-    if(body.kind==='edit_async_other'&&(source.agent!=='codex'||source.view!=='conversation'||!(labels.backend==='zellij' ? !!zellij : !permission.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.asyncOther)))))return false;
+    if(body.kind==='edit_async_other'&&(source.agent!=='codex'||source.view!=='conversation'||!(labels.backend==='zellij' ? !!zellij : !permission.stock&&(paneKeys||(labels.backend==='herdr'&&permission.managedFeatures?.asyncOther)))))return false;
     if(body.kind==='trust_hook'&&(source.agent!=='codex'||labels.backend!=='tmux'||permission.stock))return false;
     if(body.kind==='pick'&&body.space&&labels.backend==='herdr'&&!permission.stock&&!permission.managedFeatures?.pickSpace)return false;
     if(body.kind==='pick_blocking_question'||body.kind==='navigate_blocking_question'||body.kind==='toggle_blocking_notes'||body.kind==='type_blocking_notes'){
