@@ -12,18 +12,18 @@ the Parakeet model; select Parakeet in Voice to record. Viewing status or select
 the engine never downloads weights. The page owns only the install and remove
 requests it starts: closing it cancels those, never a transcription, and its
 controls stay disabled while Voice records or transcribes or cancelled native work
-is still finishing. The sole archive is 488,251,891 bytes, from
+is still finishing. The sole archive is 488,140,948 bytes, from
 the sherpa-onnx publisher, with the runtime's fixed SHA-256. No caller-selected
 URL, filesystem path, ONNX file, or checksum is accepted. Archive verification
 and extraction validate the pinned files before publishing without replacement.
 To download again, explicitly Remove then Download. Whisper's three-model and
 160 MiB limits remain unchanged.
 
-Allow **1,648,111,173 bytes** of peak disk space: the installed download, private
-verification snapshot, and four extracted files can coexist. The manager checks
+Allow **1,647,929,997 bytes** of peak disk space: the installed download, private
+verification snapshot, and five extracted files can coexist. The manager checks
 the free space of the model's filesystem before it downloads, and again before it
 prepares an archive stored by an earlier run (which needs the peak minus the
-488,251,891 bytes already stored). It refuses with "Parakeet needs about 1.6 GB of
+488,140,948 bytes already stored). It refuses with "Parakeet needs about 1.6 GB of
 free storage to prepare its model" instead of starting; disk-full errors during a
 transfer still fail explicitly. One private native cache lock prevents another app process from
 modifying live model storage. On Linux the cache is private by owner and mode
