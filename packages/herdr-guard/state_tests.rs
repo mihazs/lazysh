@@ -729,6 +729,47 @@ fn a_prompt_stage_is_bound_to_one_receipt_process_and_idle_lease() {
 }
 
 #[test]
+fn a_refused_codex_prompt_stays_recoverable_after_a_long_transfer_while_it_is_watched() {
+    let now = Instant::now();
+    let (mut registry, _, binding, source) =
+        prepared_for(now, prompt_target((DialogAgent::Codex, 4, 5, 6)));
+    let watched = |registry: &mut Registry, at| {
+        registry
+            .observe_rejected_codex_binding(&binding.boot, &binding.receipt, &source, 599, at)
+            .map(|(client, _, has_attempt)| (client, has_attempt))
+    };
+    // The last chunk arrives near the end of its own idle lease, long after preparation.
+    let committed = now + BINDING_TTL * 3;
+    let client = watched(&mut registry, now).unwrap().0;
+    for (sent, last, at) in [
+        ("one", false, now + BINDING_TTL / 2),
+        ("two", true, committed),
+    ] {
+        registry
+            .stage_prompt(
+                client,
+                (DialogAgent::Codex, 4, 5, 6),
+                sent,
+                sent == "one",
+                last,
+                at,
+            )
+            .unwrap();
+    }
+    registry
+        .consume_prompt(client, (DialogAgent::Codex, 4, 5, 6))
+        .unwrap();
+    registry.record_prompt_admission(client, 599, committed);
+    let seen = committed + BINDING_TTL - Duration::from_secs(1);
+    assert_eq!(watched(&mut registry, seen), Ok((client, true)));
+    registry.renew_rejected_codex(client, seen);
+    let later = seen + BINDING_TTL - Duration::from_secs(1);
+    assert_eq!(watched(&mut registry, later), Ok((client, true)));
+    // An unwatched refusal still expires.
+    assert!(watched(&mut registry, seen + BINDING_TTL).is_err());
+}
+
+#[test]
 fn rejected_codex_recovery_is_exclusive_until_the_original_deadline() {
     let now = Instant::now();
     let target = prompt_target((DialogAgent::Codex, 4, 5, 6));
@@ -788,7 +829,7 @@ fn rejected_codex_recovery_is_exclusive_until_the_original_deadline() {
         )
     };
     assert_eq!(start(&mut registry).err(), Some("guard_stale"));
-    registry.record_prompt_admission(7, 599);
+    registry.record_prompt_admission(7, 599, now);
     let challenge = start(&mut registry).unwrap();
     assert_eq!(send(&mut registry, now).err(), Some("guard_busy"));
     let Input::RejectedCodexRecovery(input) = registry

@@ -548,7 +548,7 @@ impl Registry {
     }
 
     /// Called only after the staged prompt was admitted to the original runtime's input queue.
-    pub(crate) fn record_prompt_admission(&mut self, client: u64, characters: usize) {
+    pub(crate) fn record_prompt_admission(&mut self, client: u64, characters: usize, now: Instant) {
         if let Some(binding) = self
             .clients
             .get_mut(&client)
@@ -560,7 +560,21 @@ impl Registry {
                 .is_some_and(|process| process.0 == DialogAgent::Codex)
             {
                 binding.committed_codex_chars = Some(characters);
+                // A large transfer outlasts a lease counted from preparation; the refusal comes after it.
+                binding.prepared = now;
             }
+        }
+    }
+
+    /// Called only after the client's own refused editor was positively observed, so the
+    /// confirmation can wait for the user while their view keeps watching it.
+    pub(crate) fn renew_rejected_codex(&mut self, client: u64, now: Instant) {
+        if let Some(binding) = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+        {
+            binding.prepared = now;
         }
     }
 
