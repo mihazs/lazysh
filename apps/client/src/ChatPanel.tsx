@@ -27,7 +27,7 @@ import RecordedImagePreview from './RecordedImagePreview';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {useTranscriptWatch,type WatchTarget} from './useTranscriptWatch';
 import {applyWatchOp} from './transcriptWatch';
-import {isPlainReceiptText,projectMessages,recordedEventKinds,inlineEventKinds,type InjectedEvent} from './chatInjected';
+import {isPlainReceiptText,projectMessages,activityEventKinds,inlineEventKinds,recordedEventKinds,subAgentEventKinds,type InjectedEvent} from './chatInjected';
 import {ChatRich} from './ChatRich';
 import AgentQueued,{parseQueued,type Queued} from './AgentQueued';
 import {latestPromptDigests,noPromptDigests,promptSha256,receiptMessages,receiptQueue,type PromptDigests,type ReceiptWindow} from './agentPromptDigests';
@@ -144,8 +144,8 @@ export function parseTranscript(value: unknown): Page {
       message.id.length > 4096 ||
       !(["user", "assistant", "tool"].includes(message.role) || (page.agent === "antigravity-jsonl" && message.role === "record")
         || (message.role === "event" && ((page.view === "active_branch" && ["claude", "codex", "opencode", "gemini"].includes(page.agent))
-          // The records readers write only these two lines.
-          || (page.view === "record_stream" && ["unmapped", "compacted"].includes(message.event?.kind as string))))) ||
+          // A records view carries only its "Not shown natively" and compaction lines and Copilot's sub-agent lines.
+          || (page.view === "record_stream" && ["unmapped", "compacted", ...subAgentEventKinds].includes(message.event?.kind as string))))) ||
       !Array.isArray(message.blocks) ||
       message.blocks.length > 1000
     )
@@ -235,20 +235,24 @@ const parseWatchPage = (page: unknown) => parseTranscript(page);
 
 type Turn = {key: string; prompt?: Message; event?: Message; activity: Message[]; answer?: Message};
 const isInlineEvent = (message: Message) => !!message.event && inlineEventKinds.includes(message.event.kind);
+const eventIn = (kinds: readonly string[], message: Message) => !!message.event && kinds.includes(message.event.kind);
+/** A line that stays between the folds of the turn it happened in. */
+const isNoteLine = (message: Message) => isInlineEvent(message) || eventIn(activityEventKinds, message);
+/** An assistant message that only says something: the last one of a turn is its answer. */
+const isReply = (message?: Message) => message?.role === 'assistant' && message.blocks.length > 0 && message.blocks.every(block => block.type === 'text' || block.type === 'thinking');
 /** One block per turn: the prompt, the work in between, and the closing answer. Tool results are not prompts. */
 export function groupTurns(messages: Message[]): Turn[] {
   const turns: Turn[] = [];
   for (const message of messages) {
     // A harness event starts the next turn without being the person's prompt.
     const prompt = message.role === 'user' && !message.event && message.blocks.some(block => block.type === 'text' && !block.card && !block.unmapped);
-    // A sub-agent's or MCP server's line belongs to the turn it happened in.
-    const harness = !!message.event && !isInlineEvent(message);
+    // A sub-agent's, MCP server's or hook's line belongs to the turn it happened in. After the answer, a hook's line starts a block of its own, so it stays below.
+    const harness = !!message.event && (!isNoteLine(message) || (eventIn(activityEventKinds, message) && isReply(turns.at(-1)?.activity.at(-1))));
     if (prompt || harness || !turns.length) turns.push({key: message.id, prompt: prompt ? message : undefined, event: harness ? message : undefined, activity: []});
     if (!prompt && !harness) turns.at(-1)!.activity.push(message);
   }
   for (const turn of turns) {
-    const last = turn.activity.at(-1);
-    if (last?.role === 'assistant' && last.blocks.length > 0 && last.blocks.every(block => block.type === 'text' || block.type === 'thinking')) turn.answer = turn.activity.pop();
+    if (isReply(turn.activity.at(-1))) turn.answer = turn.activity.pop();
   }
   return turns;
 }
@@ -262,9 +266,9 @@ export function foldWork(activity: Message[]): (Message | Message[])[] {
       && message.blocks.every(block => (block.type === 'text' && !block.card) || block.type === 'thinking');
     const run = parts.at(-1);
     const question = message.blocks.some(block => block.card?.kind === 'question');
-    // What a sub-agent said or did, and an MCP server that failed, stay between the folds, where they can be read without opening one.
+    // What a sub-agent or a hook said or did, and an MCP server that failed, stay between the folds, where they can be read without opening one.
     // A message that is only unknown parts stays visible instead of hiding in a fold.
-    if (said || question || isInlineEvent(message) || message.blocks.every(block => block.unmapped)) parts.push(message); else if (Array.isArray(run)) run.push(message); else parts.push([message]);
+    if (said || question || isNoteLine(message) || message.blocks.every(block => block.unmapped)) parts.push(message); else if (Array.isArray(run)) run.push(message); else parts.push([message]);
   }
   return parts;
 }
@@ -1012,7 +1016,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     window.dispatchEvent(new CustomEvent("lazysh-prompt-draft", { detail: { sessionId, text: draft } }));
     setDraftStatus("chatDraftStaged");
   }
-  const eventLabel = ({kind,text,signIn}: InjectedEvent) => <>{t(({task:'chatEventTask',output:'chatEventOutput',interrupted:'chatEventInterrupted',compacted:'chatEventCompacted',answer:'chatEventAnswer',goal:'chatEventGoal',goalMet:'chatEventGoalMet',planMode:'chatEventPlanMode',planModeExit:'chatEventPlanModeExit',recap:'chatEventRecap',hookFailed:'chatEventHookFailed',mcpFailed:'chatEventMcpFailed',mcpSignIn:'chatEventMcpSignIn',unmapped:'chatEventUnmapped',subAgentStarted:'chatEventSubAgentStarted',subAgentAsked:'chatEventSubAgentAsked',subAgentSaid:'chatEventSubAgentSaid',subAgentAnswered:'chatEventSubAgentAnswered',subAgentCompleted:'chatEventSubAgentCompleted',subAgentStopped:'chatEventSubAgentStopped',subAgentWaited:'chatEventSubAgentWaited',subAgentStatus:'chatEventSubAgentStatus'} as const)[kind])}{text && <> · <span>{text}</span></>}{signIn && <> · {t('chatEventMcpSignIn')} · <span>{signIn}</span></>}</>;
+  const eventLabel = ({kind,text,signIn}: InjectedEvent) => <>{t(({task:'chatEventTask',output:'chatEventOutput',interrupted:'chatEventInterrupted',compacted:'chatEventCompacted',answer:'chatEventAnswer',goal:'chatEventGoal',goalMet:'chatEventGoalMet',planMode:'chatEventPlanMode',planModeExit:'chatEventPlanModeExit',recap:'chatEventRecap',hookFailed:'chatEventHookFailed',hookMessage:'chatEventHookMessage',hookProblem:'chatEventHookProblem',hookStopped:'chatEventHookStopped',hookTimedOut:'chatEventHookTimedOut',hookAllowed:'chatEventHookAllowed',hookDenied:'chatEventHookDenied',skillsLoaded:'chatEventSkillsLoaded',skillsAvailable:'chatEventSkillsAvailable',skillsRestored:'chatEventSkillsRestored',memoryLoaded:'chatEventMemoryLoaded',fileRead:'chatEventFileRead',folderListed:'chatEventFolderListed',fileReferenced:'chatEventFileReferenced',mcpFailed:'chatEventMcpFailed',mcpSignIn:'chatEventMcpSignIn',unmapped:'chatEventUnmapped',subAgentStarted:'chatEventSubAgentStarted',subAgentAsked:'chatEventSubAgentAsked',subAgentSaid:'chatEventSubAgentSaid',subAgentAnswered:'chatEventSubAgentAnswered',subAgentCompleted:'chatEventSubAgentCompleted',subAgentStopped:'chatEventSubAgentStopped',subAgentFailed:'chatEventSubAgentFailed',subAgentWaited:'chatEventSubAgentWaited',subAgentStatus:'chatEventSubAgentStatus'} as const)[kind])}{text && <> · <span>{text}</span></>}{signIn && <> · {t('chatEventMcpSignIn')} · <span>{signIn}</span></>}</>;
   const roleName = (message: Message) => t(({user:"chatRoleUser",assistant:"chatRoleAssistant",tool:"chatRoleTool",record:"chatRoleRecord",event:"chatRoleRecord"} as const)[message.role]);
   // The timeline shows prompt and answer as chat bubbles; the role stays the accessible name.
   const paired = (block: Block) => timeline && !!block.id && block.type === 'tool_result' && toolCalls.has(block.id);

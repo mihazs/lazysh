@@ -4,10 +4,9 @@
 Runs INSIDE the network-less sandbox record.sh builds. The CLI and its tools are real; only the model's replies are
 scripted. The session file is trimmed of system prompts and request dumps and written to /out. Stdlib only.
 """
-import glob, json, os, sqlite3, subprocess, sys, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import glob, json, os, sqlite3, subprocess, sys
+from scripted_model import URL, ScriptedModel, jsonl, serve, write
 
-URL = "http://127.0.0.1:18080"
 PROJECT = "/tmp/proj"
 HOME = "/tmp/home"
 PROMPT = "Edit edit.txt, create create.txt, delete delete.txt and rename rename.txt."
@@ -63,28 +62,11 @@ if "gemini" in sys.argv:
     STEPS["gemini"][1][1]["instruction"] = "change beta"
 
 
-class Model(BaseHTTPRequestHandler):
-    """The Anthropic, OpenAI Responses, OpenAI Chat Completions and Gemini endpoints, as far as one tool loop needs."""
-    protocol_version = "HTTP/1.1"
-    log_message = lambda *a: None  # noqa: E731
-
-    def send(self, content_type, body):
-        self.send_response(200)
-        self.send_header("content-type", content_type)
-        self.send_header("content-length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def events(self, *events):
-        self.send("text/event-stream", "".join(
-            (f"event: {name}\n" if name else "") + f"data: {data if isinstance(data, str) else json.dumps(data)}\n\n"
-            for name, data in events).encode())
-
-    def do_GET(self):
-        self.send("application/json", b'{"data":[],"models":[]}')
+class Model(ScriptedModel):
+    """The shared Anthropic and Chat Completions replies, plus the OpenAI Responses and Gemini endpoints."""
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("content-length", "0"))) or b"{}")
+        body = self.body()
         path = self.path.split("?")[0]
         steps = STEPS[sys.argv[1]]
 
@@ -95,19 +77,7 @@ class Model(BaseHTTPRequestHandler):
         if path.endswith("/messages"):
             done = sum(c.get("type") == "tool_result" for m in body.get("messages", [])
                        if isinstance(m["content"], list) for c in m["content"])
-            call = step(body.get("tools"), done)
-            start, delta = (({"type": "tool_use", "id": f"toolu_{done}", "name": call[0], "input": {}},
-                             {"type": "input_json_delta", "partial_json": json.dumps(call[1])}) if call
-                            else ({"type": "text", "text": ""}, {"type": "text_delta", "text": DONE}))
-            message = {"id": f"msg_{time.time_ns()}", "type": "message", "role": "assistant", "model": body.get("model"),
-                       "content": [], "stop_reason": None, "usage": {"input_tokens": 10, "output_tokens": 1}}
-            self.events(*[(e["type"], e) for e in (
-                {"type": "message_start", "message": message},
-                {"type": "content_block_start", "index": 0, "content_block": start},
-                {"type": "content_block_delta", "index": 0, "delta": delta},
-                {"type": "content_block_stop", "index": 0},
-                {"type": "message_delta", "delta": {"stop_reason": "tool_use" if call else "end_turn"}, "usage": {"output_tokens": 3}},
-                {"type": "message_stop"})])
+            self.anthropic(body, step(body.get("tools"), done), DONE, done)
         elif path.endswith("/responses"):
             items = body.get("input", [])
             done = sum(i.get("type", "").endswith("_call_output") for i in items)
@@ -125,13 +95,7 @@ class Model(BaseHTTPRequestHandler):
                 {"type": "response.completed", "response": response})])
         elif path.endswith("/chat/completions"):
             done = sum(m.get("role") == "tool" for m in body.get("messages", []))
-            call = step(body.get("tools"), done)
-            delta = {"role": "assistant", "content": DONE} if not call else {"role": "assistant", "tool_calls": [
-                {"index": 0, "id": f"call_{done}", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}]}
-            base = {"id": "mock", "object": "chat.completion.chunk", "created": int(time.time()), "model": body.get("model")}
-            self.events(("", {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}),
-                        ("", {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}]}),
-                        ("", "[DONE]"))
+            self.chat(body, step(body.get("tools"), done), DONE, done)
         else:  # Gemini: streamGenerateContent, and generateContent for its side questions
             done = sum("functionResponse" in p for c in body.get("contents", []) for p in c.get("parts", []))
             stream = "streamGenerate" in path
@@ -141,12 +105,6 @@ class Model(BaseHTTPRequestHandler):
             reply = {"candidates": [{"content": {"role": "model", "parts": [part]}, "finishReason": "STOP", "index": 0}],
                      "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 3, "totalTokenCount": 13}}
             self.events(("", reply)) if stream else self.send("application/json", json.dumps(reply).encode())
-
-
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as out:
-        out.write(text)
 
 
 def run(agent):
@@ -244,14 +202,13 @@ def main():
     agent = sys.argv[1]
     for name, text in (("edit.txt", "alpha\nbeta\ngamma\n"), ("delete.txt", "obsolete\n"), ("rename.txt", "keep me\n")):
         write(f"{PROJECT}/{name}", text)
-    server = ThreadingHTTPServer(("127.0.0.1", 18080), Model)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    serve(Model)
     env, command = run(agent)
     done = subprocess.run(command, cwd=PROJECT, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
     left = sorted(os.listdir(PROJECT))
     if done.returncode or left != ["create.txt", "edit.txt", "renamed.txt"]:
         raise SystemExit(f"{agent} did not make the four changes: exit {done.returncode}, files {left}\n{done.stderr[-3000:]}")
-    write(f"/out/{agent}.jsonl", "".join(json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n" for r in session(agent)))
+    jsonl(f"/out/{agent}.jsonl", session(agent))
 
 
 if __name__ == "__main__":

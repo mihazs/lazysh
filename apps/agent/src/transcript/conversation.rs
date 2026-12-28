@@ -315,6 +315,9 @@ pub(super) fn project_claude_after(
                                     | "timestamp"
                                     | "attachment"
                                     | "content"
+                                    | "hookErrors"
+                                    | "preventedContinuation"
+                                    | "stopReason"
                             )
                         });
                     super::events::trim(&mut record);
@@ -341,7 +344,7 @@ pub(super) fn project_claude_after(
     let branch_id = chain
         .last()
         .and_then(|index| string(&records[*index].1, "uuid"));
-    let all = chain
+    let all = with_notes(&records, &chain)
         .into_iter()
         .filter_map(|index| {
             let (position, record) = &records[index];
@@ -666,6 +669,36 @@ pub(super) fn active_chain(records: &[(u64, Value)]) -> Result<(Vec<usize>, Opti
         chain.extend(tail.into_iter().rev());
     }
     Ok((chain, Some(leaf)))
+}
+
+/// The chain with the `attachment` and `system` records that hang off it without being on the way to its leaf: the
+/// screen draws them too, as with what a `Stop` hook said after the last answer. Only the messages of a page use this.
+pub(super) fn with_notes(records: &[(u64, Value)], chain: &[usize]) -> Vec<usize> {
+    let mut notes: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, (_, record)) in records.iter().enumerate() {
+        if matches!(record["type"].as_str(), Some("attachment" | "system"))
+            && record["isSidechain"] != true
+        {
+            if let Some(parent) = record["parentUuid"].as_str() {
+                notes.entry(parent).or_default().push(index);
+            }
+        }
+    }
+    let mut seen: HashSet<usize> = chain.iter().copied().collect();
+    let mut result = Vec::with_capacity(chain.len());
+    for index in chain {
+        let mut next = vec![*index];
+        while let Some(index) = next.pop() {
+            result.push(index);
+            if let Some(children) = records[index].1["uuid"]
+                .as_str()
+                .and_then(|id| notes.get(id))
+            {
+                next.extend(children.iter().rev().filter(|child| seen.insert(**child)));
+            }
+        }
+    }
+    result
 }
 
 /// The record before this one in the session. A compaction restarts the chain with `parentUuid`

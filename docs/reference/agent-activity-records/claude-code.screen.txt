@@ -1,0 +1,121 @@
+
+ ▐▛███▛█   Claude Code v2.1.354
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /tmp/proj
+
+  ⎿  SessionStart:startup says: HOOKSTARTMSG
+
+∷ SessionStart:startup hook failed
+  HOOKSTARTFAIL
+
+❯ @a.txt @sub/ look DO:say
+  ⎿  Read a.txt (1 line)
+  ⎿  Listed directory sub/
+
+● Done say.
+
+∷ Ran 1 stop hook
+  ⎿  Stop hook reported a problem
+     HOOKFEEDBACK
+
+● Done say.
+
+✻ Worked for 0s · done 10:03 PM
+
+❯ please DO:read
+
+  Read 1 file
+  ⎿  PostToolUse:Read says: HOOKSYSMSG
+
+∷ PostToolUse:Read hook failed
+  HOOKSOFTFAIL
+
+● Done read.
+
+✻ Brewed for 0s · done 10:03 PM
+
+❯ go DO:deep
+
+  Read 1 file
+  ⎿  PostToolUse:Read says: HOOKSYSMSG
+
+∷ PostToolUse:Read hook failed
+  HOOKSOFTFAIL
+  ⎿  Loaded sub/CLAUDE.md
+  ⎿  Loaded 1 skill from sub/.claude/skills
+  ⎿  1 skill available
+
+● Done deep.
+
+✻ Brewed for 0s · done 10:03 PM
+
+❯ now DO:shell
+
+  Ran 1 shell command
+  ⎿  Allowed by PermissionRequest hook
+
+● Done shell.
+
+✻ Brewed for 0s · done 10:04 PM
+
+❯ make DO:write
+
+● Write(n.txt)
+  ⎿  Wrote 1 line to n.txt
+      1 n
+
+∷ PostToolUse:Write hook reported a problem
+  [/tmp/h/problem.sh]: HOOKBLOCK
+
+● Done write.
+
+✻ Crunched for 0s · done 10:04 PM
+
+❯ change DO:edit
+
+● Update(a.txt)
+  ⎿  Added 1 line, removed 1 line
+      1 -alpha
+      1 +beta
+
+∷ PostToolUse:Edit hook stopped Claude
+  HOOKHALT
+
+✻ Sautéed for 0s · done 10:04 PM
+
+❯ /demo-skill DO:say
+
+● Done say.
+
+✻ Baked for 0s · done 10:04 PM
+
+❯ /compact
+  ⎿  Compacted (ctrl+o to see full summary)
+  ⎿  Referenced file a.txt
+  ⎿  Referenced file n.txt
+  ⎿  Loaded sub/CLAUDE.md
+  ⎿  Referenced file sub/b.txt
+  ⎿  Skills restored (demo-skill)
+
+∷ SessionStart:compact hook failed
+  HOOKSTARTFAIL
+  ⎿  SessionStart:compact says: HOOKSTARTMSG
+
+❯ SLOW DO:say
+
+∷ UserPromptSubmit hook [/tmp/h/gate.sh] timed out after 1s
+  Its output was discarded. Raise the hook's "timeout" to allow more time.
+
+● Done say.
+
+✻ Cogitated for 1s · done 10:04 PM
+
+∷ UserPromptSubmit operation blocked by hook:
+  [/tmp/h/gate.sh]: HOOKPROMPTBLOCK
+
+  Original prompt: BLOCKME DO:say
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ BLOCKME DO:say
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on
