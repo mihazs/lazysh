@@ -2298,6 +2298,17 @@ esac
             list().is_empty(),
             "a host with Zellij and no session lists nothing"
         );
+        // 0.45 names a session's cache directory and server socket after the session, 0.46 after an opaque id.
+        let session_dir = |name: &str| {
+            let line = format!("name \"{name}\"");
+            std::fs::read_dir(root.join("cache/zellij/contract_version_1/session_info"))
+                .ok()?
+                .filter_map(|entry| Some(entry.ok()?.path()))
+                .find(|directory| {
+                    std::fs::read_to_string(directory.join("session-metadata.kdl"))
+                        .is_ok_and(|kdl| kdl.lines().any(|found| found == line))
+                })
+        };
         let config = root.join("cfg/config.kdl");
         for name in ["live-one", "exited-one"] {
             let output = zellij(&[
@@ -2312,12 +2323,7 @@ esac
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            let metadata = root
-                .join("cache/zellij/contract_version_1/session_info")
-                .join(name);
-            wait("its session metadata", &|| {
-                metadata.join("session-metadata.kdl").exists()
-            });
+            wait("its session metadata", &|| session_dir(name).is_some());
         }
         // A command pane is what Zellij serializes, so ending the server of a session with one leaves it to resurrect.
         assert!(zellij(&[
@@ -2335,22 +2341,31 @@ esac
             list() == ["exited-one", "live-one"]
         });
         // Zellij serializes the command pane's layout; ending its server then leaves `exited-one` to resurrect.
-        let layout =
-            root.join("cache/zellij/contract_version_1/session_info/exited-one/session-layout.kdl");
+        let directory = session_dir("exited-one").unwrap();
+        let layout = directory.join("session-layout.kdl");
         wait("a serialized layout", &|| layout.exists());
+        let socket = root
+            .join("sock/contract_version_1")
+            .join(directory.file_name().unwrap());
         let exited: Vec<i32> = servers()
             .into_iter()
             .filter(|pid| {
-                std::fs::read(format!("/proc/{pid}/cmdline"))
-                    .is_ok_and(|line| String::from_utf8_lossy(&line).contains("exited-one"))
+                std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|line| {
+                    line.split(|byte| *byte == 0)
+                        .any(|argument| argument == socket.as_os_str().as_encoded_bytes())
+                })
             })
             .collect();
         assert!(!exited.is_empty());
         for pid in exited {
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
-        wait("exited-one marked exited", &|| {
+        let full_listing = || {
             String::from_utf8_lossy(&zellij(&["list-sessions", "--no-formatting"]).stdout)
+                .into_owned()
+        };
+        wait("exited-one marked exited", &|| {
+            full_listing()
                 .lines()
                 .any(|line| line.starts_with("exited-one") && line.contains("EXITED"))
         });
@@ -2358,6 +2373,11 @@ esac
             list(),
             ["exited-one", "live-one"],
             "an exited session is still listed, and is what an attach would resurrect"
+        );
+        assert_eq!(
+            zellij_live_sessions(&full_listing()).unwrap(),
+            ["live-one"],
+            "a reattach treats only the session with a running server as live"
         );
     }
 }

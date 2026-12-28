@@ -2893,6 +2893,10 @@ jobs:
           # A renamed case must not turn this into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib zellij::tests::real_ -- --list --ignored | grep -c ': test$' | grep -Fx 2
           PATH="$zellij_root:$PATH" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib zellij::tests::real_ -- --ignored
+          # Exited-session discovery runs on 0.46.1 too: its cache and sockets are named by an opaque id (#5410).
+          discovery=multiplexer::tests::real_zellij_discovery_lists_live_and_exited_sessions_and_an_empty_list_for_none
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$discovery" -- --list --ignored --exact | grep -Fx -- "$discovery: test"
+          PATH="$zellij_root:$PATH" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$discovery" -- --ignored --exact
       # Pinned tmux (apt 3.4), rmux 0.10.0, Zellij 0.45.1 and the same-run stock Herdr drive a browser against lazysh's real terminal pane.
       - *playwright-chromium
       - name: Exercise tmux, Zellij and Herdr copies reaching the device clipboard through OSC 52 consent
