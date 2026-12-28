@@ -53,9 +53,10 @@ export function compareImePair(xterm: XtermRecord, native: NativeRecord) {
         throw new Error('Each run must contain 200 valid echo capture timings');
       }
       const ordered = sorted(values);
-      return { p50: percentile(ordered, 0.5), p95: percentile(ordered, 0.95) };
+      return { p50: percentile(ordered, 0.5), p95: percentile(ordered, 0.95), p99: percentile(ordered, 0.99) };
     });
-    return { runs, p50: percentile(sorted(runs.map(run => run.p50)), 0.5), p95: percentile(sorted(runs.map(run => run.p95)), 0.5) };
+    const median = (stat: 'p50' | 'p95' | 'p99') => percentile(sorted(runs.map(run => run[stat])), 0.5);
+    return { runs, p50: median('p50'), p95: median('p95'), p99: median('p99') };
   };
   return {
     kind: 'android-paired-ime-display-diagnostic', runId: xterm.runId, grid: { columns, rows }, inputSha256: sha256.commit,

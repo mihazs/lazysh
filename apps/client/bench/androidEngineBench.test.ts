@@ -70,11 +70,12 @@ const receipt = (values: number[] = Array<number>(200).fill(18)) =>
 const success = 'OK (1 test)\nINSTRUMENTATION_CODE: -1';
 
 describe('packaged Android SSH echo evidence', () => {
-  test('invokes the live fixture and accepts a complete frame receipt', () => {
+  // The class holds other cases: selecting all of it makes the runner report several tests, and the receipt is refused.
+  test('selects the one echo case, invokes the live fixture and accepts a complete frame receipt', () => {
     const adb = vi.fn(() => [receipt(), success].join('\n'));
     expect(packagedSshEcho(adb, fixture, packageName).androidDispatchToFrameCommitMs).toHaveLength(200);
     expect(adb).toHaveBeenCalledWith('shell', 'am', 'instrument', '-w', '-r',
-      '-e', 'waitForActivitiesToComplete', 'false', '-e', 'class', 'app.lazysh.client.NativeTerminalSessionTest',
+      '-e', 'waitForActivitiesToComplete', 'false', '-e', 'class', 'app.lazysh.client.NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart',
       '-e', 'lazyshSshFixture', fixture, '-e', 'lazyshXtermSshEcho', 'true',
       'app.lazysh.client.test/androidx.test.runner.AndroidJUnitRunner');
   });

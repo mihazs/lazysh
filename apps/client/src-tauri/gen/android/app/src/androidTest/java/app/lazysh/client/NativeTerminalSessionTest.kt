@@ -15,7 +15,9 @@ import android.webkit.WebMessagePort
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +25,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,20 +71,13 @@ class NativeTerminalSessionTest {
         )
         assertTrue("The owned device is using SwiftKey", selected?.startsWith("com.touchtype.swiftkey/") == true)
         val id = startNativeSession()
-        fun cursorRow(): String {
-            val snapshot = JSONObject(PageDriver.invoke("terminal_core_snapshot", "{sessionId:${quoted(id)},window:100}"))
-            val state = snapshot.getJSONObject("state")
-            val rows = snapshot.getJSONObject("window")
-            val index = state.getJSONObject("viewport").getInt("top") + state.getJSONObject("cursor").getInt("y") - rows.getInt("first")
-            return rows.getJSONArray("rows").getString(index).trim()
-        }
         val prompt = "probe>"
         val command = "printf 'SWIFTKEY_%s\\n' HISTORY"
         typeIntoTheSurface("exec env ZDOTDIR=. zsh -i")
-        PageDriver.poll("the owned zsh prompt", 30) { cursorRow().takeIf { it == prompt } }
+        PageDriver.poll("the owned zsh prompt", 30) { cursorRow(id).takeIf { it == prompt } }
         typeIntoTheSurface(command)
         PageDriver.poll("the history seed and fresh prompt", 30) {
-            true.takeIf { cursorRow() == prompt && coreText(id).lines().any { it.trim() == "SWIFTKEY_HISTORY" } }
+            true.takeIf { cursorRow(id) == prompt && coreText(id).lines().any { it.trim() == "SWIFTKEY_HISTORY" } }
         }
         if (!ui { SoftKeyboard.visible(it.window) }) click("button[aria-label='Show keyboard'], button[aria-label='Toggle keyboard']")
         PageDriver.poll("the SwiftKey keyboard", 15) { ui { SoftKeyboard.visible(it.window) }.takeIf { it } }
@@ -92,13 +88,83 @@ class NativeTerminalSessionTest {
             tapX in 0 until device.displayWidth && tapY in 0 until device.displayHeight)
         assertTrue(device.click(tapX, tapY))
         PageDriver.poll("the inline history suggestion from a real SwiftKey p tap", 15) {
-            cursorRow().takeIf { it == "$prompt $command" }
+            cursorRow(id).takeIf { it == "$prompt $command" }
         }
         assertTrue(device.pressDPadRight())
         assertTrue(device.pressEnter())
         PageDriver.poll("the accepted history command output and fresh prompt", 15) {
-            true.takeIf { cursorRow() == prompt && coreText(id).lines().count { it.trim() == "SWIFTKEY_HISTORY" } == 2 }
+            true.takeIf { cursorRow(id) == prompt && coreText(id).lines().count { it.trim() == "SWIFTKEY_HISTORY" } == 2 }
         }
+    }
+
+    private fun NativeSessionDriver.cursorRow(id: String): String {
+        val snapshot = JSONObject(PageDriver.invoke("terminal_core_snapshot", "{sessionId:${quoted(id)},window:100}"))
+        val state = snapshot.getJSONObject("state")
+        val rows = snapshot.getJSONObject("window")
+        val index = state.getJSONObject("viewport").getInt("top") + state.getJSONObject("cursor").getInt("y") - rows.getInt("first")
+        return rows.getJSONArray("rows").getString(index).trim()
+    }
+
+    @Test fun ownedRealKeyboardTyping() { driver.verifyRealKeyboardTyping() }
+
+    /**
+     * The keys of the selected Gboard or SwiftKey, tapped and swiped on screen, so the real keyboard process drives the native editor over its remote
+     * `InputConnection` (#1793). The shell's line must hold exactly what was tapped after every step: a lost, doubled or reordered edit shows.
+     * Runs only with `-e lazyshRealKeyboard true`, on a device or an emulator image that has one of the two keyboards.
+     */
+    private fun NativeSessionDriver.verifyRealKeyboardTyping() {
+        org.junit.Assume.assumeTrue("A real keyboard was asked for",
+            InstrumentationRegistry.getArguments().getString("lazyshRealKeyboard") == "true")
+        val keyboard = android.provider.Settings.Secure.getString(
+            instrumentation.targetContext.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD
+        ).orEmpty().substringBefore('/')
+        assertTrue("Gboard or SwiftKey is selected, not $keyboard",
+            keyboard == "com.google.android.inputmethod.latin" || keyboard.startsWith("com.touchtype.swiftkey"))
+        val id = startNativeSession()
+        val prompt = "probe>"
+        typeIntoTheSurface("PS1='$prompt '")
+        PageDriver.poll("the owned prompt", 30) { true.takeIf { cursorRow(id) == prompt } }
+        if (!ui { SoftKeyboard.visible(it.window) }) click("button[aria-label='Show keyboard'], button[aria-label='Toggle keyboard']")
+        PageDriver.poll("the keyboard", 15) { true.takeIf { ui { SoftKeyboard.visible(it.window) } } }
+        val device = UiDevice.getInstance(instrumentation)
+        fun key(label: String) = checkNotNull(
+            device.wait(Until.findObject(By.pkg(keyboard).desc(Pattern.compile(label, Pattern.CASE_INSENSITIVE))), 15_000)
+        ) { "the $label key of $keyboard" }
+        fun tap(vararg labels: String) = labels.forEach { key(it).click() }
+        fun word(text: String) = text.forEach { tap(if (it == ' ') "space.*" else it.toString()) }
+        fun line(expected: String) {
+            var seen = ""
+            try { PageDriver.poll("the line '$expected'", 15) { seen = cursorRow(id); true.takeIf { seen == "$prompt $expected".trim() } } }
+            catch (error: AssertionError) { throw AssertionError("${error.message}; the line read '$seen'", error) }
+        }
+        word("echo git git")
+        line("echo git git")
+        tap("delete.*", "delete.*")
+        line("echo git g")
+        word("it two")
+        line("echo git git two")
+        tap("delete.*", "delete.*", "delete.*", "delete.*")
+        line("echo git git")
+        // The autospace shape: a word, its space, a dot, then one erase.
+        word(" a")
+        tap("\\.|period")
+        line("echo git git a.")
+        tap("delete.*")
+        line("echo git git a")
+        tap("shift.*", "b")
+        line("echo git git aB")
+        tap("delete.*", "delete.*", "delete.*")
+        line("echo git git")
+        tap("enter|return")
+        PageDriver.poll("one run of the command", 30) {
+            true.takeIf { cursorRow(id) == prompt && coreText(id).lines().count { it.trim() == "git git" } == 1 }
+        }
+        tap("delete.*")
+        word("ok ")
+        // A swipe across the keys: the keyboard decides the word and commits it through the same connection.
+        device.swipe("hello".map { key(it.toString()).visibleCenter }.toTypedArray(), 8)
+        line("ok hello")
+        assertEquals("Enter ran the command once", 1, coreText(id).lines().count { it.trim() == "git git" })
     }
 
     private fun NativeSessionDriver.herdrSwitchKeepsKeyboardClosed(id: String, keyboardVisible: () -> Boolean) {

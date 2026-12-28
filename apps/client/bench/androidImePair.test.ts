@@ -25,8 +25,15 @@ function pair(): Parameters<typeof compareImePair> {
 describe('paired Android IME display diagnostics', () => {
   test('summarizes five matched runs for each engine', () => {
     expect(compareImePair(...pair())).toMatchObject({
-      grid: { columns: 49, rows: 12 }, xterm: { p50: 25, p95: 25 }, native: { p50: 20, p95: 20 },
+      grid: { columns: 49, rows: 12 }, xterm: { p50: 25, p95: 25, p99: 25 }, native: { p50: 20, p95: 20, p99: 20 },
     });
+  });
+
+  test('reports the slow tail of each run as p99, then the median run', () => {
+    const [xterm, native] = pair();
+    // Three of 200 echoes are slow: above p95, inside p99.
+    for (const run of native.submissions) run.androidDispatchToDisplayCaptureMs.fill(90, 197);
+    expect(compareImePair(xterm, native).native).toMatchObject({ p50: 20, p95: 20, p99: 90 });
   });
 
   test('rejects mismatched run, guest, app, grid, input and incomplete samples', () => {
