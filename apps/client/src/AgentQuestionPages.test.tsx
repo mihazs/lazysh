@@ -325,4 +325,3 @@ it('answers a Claude Code 2.1.354 dialog page by page instead of stalling after 
   expect(sent.map(key => key.kind)).toEqual(['select', 'back']);
   expect(screen.queryByRole('alert')).toBeNull();
 });
-
