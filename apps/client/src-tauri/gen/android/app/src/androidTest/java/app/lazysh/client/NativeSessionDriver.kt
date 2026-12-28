@@ -53,7 +53,7 @@ internal class NativeSessionDriver {
 
     fun theUnlockedPage() {
         // A first connection asks for the notification permission; a system dialog would cover the page.
-        runCatching { shell("pm grant app.lazysh.client android.permission.POST_NOTIFICATIONS") }
+        runCatching { shell("pm grant ${instrumentation.targetContext.packageName} android.permission.POST_NOTIFICATIONS") }
         PageDriver.awaitStartPage()
         // Wait for the app to load the debug JNI library before enabling the fixture's software renderer.
         if (InstrumentationRegistry.getArguments().getString("lazyshSoftwareGpu") == "true") previousSoftwareGpu = NativeSoftwareGpu.swap(true)
