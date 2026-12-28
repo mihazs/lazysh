@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color ✔   Tools   Size   Submit
+
+  Pick tools, Git or Make?
+  ❯ 1. [ ] Git
+           Choose git
+    2. [ ] Make
+           Choose make
+    3. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel
