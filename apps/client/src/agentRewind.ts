@@ -1,4 +1,5 @@
 import {lastWhere, liftDialog, rule as claudeRule, type LiftedDialog} from './agentDialogLift';
+import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {readInputBox} from './agentInputLift';
 import type {DialogAnswer} from './ChatTerminalInput';
 
@@ -147,4 +148,47 @@ export async function rewindClaude({read, answer, pause = ms => new Promise(reso
     if (page.kind !== 'list' || page.dialog.signature !== before.signature || page.dialog.highlighted !== index) return {ok: false, reason: 'screen'};
   }
   return {ok: true, picker: true};
+}
+
+/** Gemini CLI 0.72.0: `/rewind`, submitted from the idle, empty box, opens the list of prompts (`src/test/agentDialogs/gemini-0.72.0-rewind*.txt`). Esc Esc opens it too, but only
+ * within 500 ms, which a slow link cannot promise. The Enter is a key of its own: Gemini reads a CR that arrives with the text as a new line. */
+type GeminiRewind = {kind: 'idle' | 'command'; rows: readonly string[]} | {kind: 'list'; dialog: LiftedDialog} | {kind: 'draft' | 'other'};
+export function readGeminiRewind(screen: readonly string[]): GeminiRewind {
+  const lift = liftGeminiDialog(screen);
+  if (lift.kind === 'dialog' && lift.dialog.title === 'Rewind') return {kind: 'list', dialog: lift.dialog};
+  const lines = screen.map(line => line.trimEnd());
+  const bottom = lastWhere(lines, line => /^▀{20,}$/.test(line));
+  const top = lastWhere(lines, (line, index) => index < bottom && /^▄{20,}$/.test(line));
+  // The spinner of a running turn sits a few rows above the box.
+  if (lift.kind !== 'none' || top < 0 || lines.slice(Math.max(top - 6, 0), top).some(line => /\(esc to cancel, /.test(line))) return {kind: 'other'};
+  const rows = lines.slice(top, lastWhere(lines, line => !!line.trim()) + 1);
+  // The command list sits between the box and its footer, so the box reader does not read this screen.
+  if (bottom === top + 2 && /^ [>*] \/rewind$/.test(lines[top + 1]) && /^ rewind +Jump back/.test(lines[bottom + 1] ?? '')) return {kind: 'command', rows};
+  const box = readInputBox('Gemini CLI', lines).box;
+  return box.kind === 'empty' ? {kind: 'idle', rows} : {kind: box.kind === 'text' ? 'draft' : 'other'};
+}
+
+/** Open Gemini's list and, when `expected` names one visible prompt, highlight it. No Enter is pressed on the list: the prompt and what to restore are chosen on the native card. */
+export async function rewindGemini({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Readonly<{
+  read: Dependencies['read']; answer: (answer: Extract<DialogAnswer, {kind: 'insert' | 'pick'}>) => Promise<boolean>; pause?: Dependencies['pause'];
+}>, expected?: string): Promise<Rewound> {
+  const screen = async () => readGeminiRewind(await read());
+  const settle = async (test: (screen: GeminiRewind) => boolean) => {for (let attempt = 0; attempt < 60; attempt++) {const now = await screen(); if (test(now)) return now; await pause(150);} return undefined;};
+  const first = await screen();
+  if (first.kind !== 'idle') return {ok: false, reason: first.kind === 'draft' ? 'draft' : 'busy'};
+  if (!await answer({kind: 'insert', text: '/rewind'})) return {ok: false, reason: 'refused'};
+  const typed = await settle(now => now.kind === 'command');
+  if (typed?.kind !== 'command') return {ok: false, reason: 'screen'};
+  if (!await answer({kind: 'pick', rows: 0, enter: true, seen: typed.rows})) return {ok: false, reason: 'refused'};
+  const page = await settle(now => now.kind === 'list');
+  if (page?.kind !== 'list') return {ok: false, reason: 'screen'};
+  if (expected === undefined) return {ok: true, picker: true};
+  const labels = page.dialog.options.map(option => normal(option.label)), target = labels.indexOf(normal(expected));
+  // A clipped, repeated or scrolled-out prompt cannot be proved from the list: leave the highlight where it is.
+  if (target < 0 || labels.lastIndexOf(normal(expected)) !== target) return {ok: false, reason: 'screen'};
+  const {highlighted, signature, rows} = page.dialog;
+  if (target === highlighted) return {ok: true, picker: true};
+  if (!await answer({kind: 'pick', rows: target - highlighted, enter: false, seen: rows})) return {ok: false, reason: 'refused'};
+  const moved = await settle(now => now.kind === 'list' && now.dialog.signature === signature && now.dialog.highlighted === target);
+  return moved ? {ok: true, picker: true} : {ok: false, reason: 'screen'};
 }

@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {dismissRewind, readClaudeRewind, readRewind, rewindClaude, rewindCodex, stepsBack} from './agentRewind';
+import {dismissRewind, readClaudeRewind, readGeminiRewind, readRewind, rewindClaude, rewindCodex, rewindGemini, stepsBack} from './agentRewind';
+import {readInputBox} from './agentInputLift';
 import {dialogScreen, runsOn} from './test/agentDialogScreens';
 
 const idle = dialogScreen('codex-input-empty'), hint = dialogScreen('codex-0.174.0-rewind-hint'), transcript = dialogScreen('codex-0.174.0-rewind-transcript'), reverted = dialogScreen('codex-0.174.0-rewind-reverted');
@@ -202,5 +203,63 @@ describe('rewindClaude on real Claude Code 2.1.326 picker rows', () => {
     const claude = fakeClaude(options);
     expect((await rewindClaude(claude, 1, earlier[0])).ok).toBe(false);
     expect(claude.keys).toEqual(options.draft?[]:options.changed?['claude_open']:options.stale?['claude_open','claude_open','claude_back']:['claude_open','claude_open']);
+  });
+});
+
+describe('Gemini CLI 0.72.0 rewind', () => {
+  const empty = dialogScreen('gemini-0.72.0-input-placeholder'), command = dialogScreen('gemini-0.72.0-rewind-command'), list = dialogScreen('gemini-0.72.0-rewind');
+  it('reads the idle box, also in a phone-wide pane, the typed command and the list', () => {
+    expect(readGeminiRewind(empty).kind).toBe('idle');
+    expect(readGeminiRewind(dialogScreen('gemini-0.72.0-input-phone')).kind).toBe('idle');
+    expect(readInputBox('Gemini CLI', dialogScreen('gemini-0.72.0-input-phone')).box).toEqual({kind: 'empty'});
+    expect(readGeminiRewind(command).kind).toBe('command');
+    expect(readGeminiRewind(list).kind).toBe('list');
+  });
+  it('takes no other screen for one it may act on', () => {
+    expect(readGeminiRewind(dialogScreen('gemini-0.72.0-input-working'))).toEqual({kind: 'other'});
+    expect(readGeminiRewind(dialogScreen('gemini-0.72.0-input-typed'))).toEqual({kind: 'draft'});
+    expect(readGeminiRewind(dialogScreen('gemini-0.72.0-input-slash'))).toEqual({kind: 'other'});
+    expect(readGeminiRewind(dialogScreen('gemini-0.72.0-rewind-confirm'))).toEqual({kind: 'other'});
+    expect(readGeminiRewind([])).toEqual({kind: 'other'});
+  });
+  /** Gemini as recorded: pasted `/rewind` shows the command list, Enter the prompt list, the arrows move its highlight. */
+  const fakeGemini = (start = empty, ignoreEnter = false) => {
+    let screen = start;
+    const sent: unknown[] = [];
+    const move = (by: number) => {
+      const marked = screen.findIndex(row => row.includes('● ')), prompts = screen.flatMap((row, index) => /^│ (● |  )\S/.test(row) && /changed|Cancel rewind/.test(screen[index + 1] ?? '') ? [index] : []);
+      const next = prompts[prompts.indexOf(marked) + by];
+      screen = screen.map((row, index) => index === marked ? row.replace('● ', '  ') : index === next ? row.replace('│   ', '│ ● ') : row);
+    };
+    return {sent, read: async () => screen, pause: async () => undefined, answer: async (input: {kind: 'insert'; text: string} | {kind: 'pick'; rows: number; enter: boolean; seen: readonly string[]}) => {
+      sent.push(input.kind === 'insert' ? input.text : [input.rows, input.enter]);
+      if (input.kind === 'insert') screen = command;
+      else if (input.enter) {if (!ignoreEnter) screen = list;}
+      else move(input.rows);
+      return true;
+    }};
+  };
+  it('types /rewind, presses Enter as a key of its own and leaves the list to the user', async () => {
+    const gemini = fakeGemini();
+    expect(await rewindGemini(gemini)).toEqual({ok: true, picker: true});
+    expect(gemini.sent).toEqual(['/rewind', [0, true]]);
+  });
+  it('highlights the chosen prompt without selecting it', async () => {
+    const gemini = fakeGemini();
+    expect(await rewindGemini(gemini, 'say hello')).toEqual({ok: true, picker: true});
+    expect(gemini.sent).toEqual(['/rewind', [0, true], [-1, false]]);
+  });
+  it('moves nothing for a prompt the list does not show', async () => {
+    const gemini = fakeGemini();
+    expect(await rewindGemini(gemini, 'not there')).toEqual({ok: false, reason: 'screen'});
+    expect(gemini.sent).toEqual(['/rewind', [0, true]]);
+  });
+  it.each([['input-typed', 'draft'], ['input-working', 'busy'], ['rewind-confirm', 'busy']] as const)('presses nothing on the %s screen', async (name, reason) => {
+    const gemini = fakeGemini(dialogScreen(`gemini-0.72.0-${name}`));
+    expect(await rewindGemini(gemini)).toEqual({ok: false, reason});
+    expect(gemini.sent).toEqual([]);
+  });
+  it('stops when the list does not open', async () => {
+    expect(await rewindGemini(fakeGemini(empty, true))).toEqual({ok: false, reason: 'screen'});
   });
 });
