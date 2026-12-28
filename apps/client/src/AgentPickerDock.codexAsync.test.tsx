@@ -210,6 +210,16 @@ it('does not submit when the typed response differs from what the pane shows',as
   expect(answer.mock.calls[0][0].kind).toBe('type_async_question');
 });
 
+it('keeps a refused long answer in the field and says it must fit on one line',async()=>{
+  mountPicker(text,{agent:'Codex'});
+  const answer=vi.fn(async()=>false), long='a long answer '.repeat(10).trim();
+  act(()=>publishComposerControl('s',control(answer)));
+  await submitTextAnswer(long);
+  expect(await screen.findByText('Nothing was submitted. A long answer must fit on one line of the agent’s pane: shorten it and try again.')).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>('textbox',{name:'Your answer'}).value).toBe(long);
+  expect(answer).toHaveBeenCalledTimes(1);
+});
+
 it('keeps the recognized choice in the working-agent view before a guarded binding exists',async()=>{
   mountPicker(choice,{agent:'Codex',asyncOnly:true});
   expect(await screen.findByText('Which color should we choose?')).toBeTruthy();

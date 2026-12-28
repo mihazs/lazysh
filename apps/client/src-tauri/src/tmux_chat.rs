@@ -3361,6 +3361,21 @@ impl Control {
                         self.chat = Some(bound);
                         return Err(screen());
                     }
+                    if let Input::TypeAsyncQuestion { text, .. } = &input {
+                        let width = format!(
+                            "display-message -p -t {} '#{{pane_width}}'",
+                            bound.destination.pane_id
+                        );
+                        let width = self.command(&width, budget).await?;
+                        if !width
+                            .first()
+                            .and_then(|width| width.parse().ok())
+                            .is_some_and(|width| async_editor_text_fits(seen, text, width))
+                        {
+                            self.chat = Some(bound);
+                            return Err(screen());
+                        }
+                    }
                 }
                 bound.owner.check().map_err(|_| stale())?;
                 lease.check()?;
