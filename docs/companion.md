@@ -50,6 +50,12 @@ On Linux, a hook in a terminal lazysh launched (`LAZYSH_TERMINAL`, pane `lazysh:
 
 The snapshot's `liveAgents` lists same-user processes recognized by exact executable name, with each process's id and start time (the pair tells a reused id from the process before it). Linux reads `/proc`, macOS reads libproc and Windows reads a Toolhelp snapshot opened per process. Only Linux also sees an agent run as `node` or `bun` script, because macOS and Windows discovery never reads arguments, environment or command lines. `status` is `available`, `truncated` (the scan or the 100-process list hit its bound), `unavailable` (the process table could not be read) or `unsupported` (any other OS). The Agents page says so for `unavailable` and `unsupported`, naming the host on All hosts; reports are listed either way.
 
+The recognized names are those of Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, OpenCode, Qwen Code, Grok Build, Antigravity CLI, Senpi, Crush, Hermes Agent, Oh My Pi, Pi, Cursor CLI (`cursor-agent`, and its `agent` alias on Linux by the script it runs), Droid, Amp, Cline CLI, Kimi Code, Devin CLI, OpenClaw (its gateway included, Linux) and OpenCode v2 (`opencode2`; its background service is not listed, and it never matches an OpenCode report). Limits:
+
+- Zed is not listed: its agent runs inside the editor process, so a running editor is no evidence of an agent session.
+- The retired Python `kimi-cli` is not listed; its current release only installs Kimi Code.
+- On macOS and Windows an agent that runs as a script of `node`, such as Cursor CLI, Cline CLI or OpenClaw, is not seen.
+
 ### Optional Claude reported-history shortcut
 
 Run `lazysh-agent claude-config --reported-history` to print an explicitly opted-in
