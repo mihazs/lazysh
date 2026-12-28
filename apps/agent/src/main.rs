@@ -1211,8 +1211,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                         )?
                     }
                     lazysh_agent::transcript::TranscriptView::Records => match agent {
-                        lazysh_agent::transcript::TranscriptAgent::Hermes
-                        | lazysh_agent::transcript::TranscriptAgent::Opencode => {
+                        agent if agent.is_database() => {
                             lazysh_agent::transcript::read_database_page(
                                 &path,
                                 agent,
