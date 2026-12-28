@@ -1588,9 +1588,18 @@ fn bounded(command: String) -> Result<String> {
     }
     Ok(command)
 }
+/// A fresh process takes one first prompt from anyone: the admitted paste branch spends it on the pane itself, so no later
+/// binding, display or device pastes another one into the same process. A refused guard spends nothing.
+fn spending(action: String, fresh: Option<u32>, pane: &str, buffer: &str, marker: &str) -> String {
+    let Some(pid) = fresh else { return action };
+    format!(
+        "if-shell -F -t {pane} '#{{==:#{{@lazysh_first_prompt}},{pid}}}' {{ delete-buffer -b {buffer}; {} }} {{ set-option -p -t {pane} @lazysh_first_prompt {pid}; {action} }}",
+        report(marker, "gone")
+    )
+}
 /// Recheck the target before pasting and again before Enter when submitting.
 fn paste_stage(guard: &str, pane: &str, buffer: &str, marker: &str, submit: bool) -> String {
-    paste_stage_with_finish(guard, guard, pane, buffer, marker, submit)
+    paste_stage_with_finish(guard, guard, pane, buffer, marker, submit, None)
 }
 fn paste_stage_with_finish(
     guard: &str,
@@ -1599,6 +1608,7 @@ fn paste_stage_with_finish(
     buffer: &str,
     marker: &str,
     submit: bool,
+    fresh: Option<u32>,
 ) -> String {
     let (guard, finish_guard, pane) = (
         ssh::quote(guard),
@@ -1614,8 +1624,15 @@ fn paste_stage_with_finish(
     } else {
         report(marker, "ok")
     };
+    let paste = spending(
+        format!("paste-buffer -p -r -d -b {buffer} -t {pane}; {finish}"),
+        fresh,
+        &pane,
+        buffer,
+        marker,
+    );
     format!(
-        "if-shell -F {guard} {{ paste-buffer -p -r -d -b {buffer} -t {pane}; {finish} }} {{ delete-buffer -b {buffer}; {} }}",
+        "if-shell -F {guard} {{ {paste} }} {{ delete-buffer -b {buffer}; {} }}",
         report(marker, "gone")
     )
 }
@@ -1822,6 +1839,12 @@ fn stream_unavailable() -> SshError {
     SshError::new(
         "tmux_chat_stream_unavailable",
         "This pane cannot verify bracketed paste",
+    )
+}
+fn first_prompt_spent() -> SshError {
+    SshError::new(
+        "tmux_chat_first_prompt_spent",
+        "This agent process already took its first prompt",
     )
 }
 fn one_line_only() -> SshError {
@@ -2938,6 +2961,7 @@ impl Control {
             &stage.buffer,
             &marker,
             true,
+            bound.source.pane_pid,
         ))?;
         self.marked_dispatch(&command, &marker, budget)
             .await?
@@ -2992,12 +3016,21 @@ impl Control {
             )
         };
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let pane = ssh::quote(&target.pane_id);
+        let paste = spending(
+            format!(
+                "paste-buffer -r -d -b {} -t {pane}; {}",
+                stage.buffer,
+                report(&marker, "ok")
+            ),
+            pid,
+            &pane,
+            &stage.buffer,
+            &marker,
+        );
         let command = bounded(format!(
-            "if-shell -F {} {{ paste-buffer -r -d -b {} -t {}; {} }} {{ delete-buffer -b {}; {} }}",
+            "if-shell -F {} {{ {paste} }} {{ delete-buffer -b {}; {} }}",
             ssh::quote(&guard(&self.identity, caret)),
-            stage.buffer,
-            ssh::quote(&target.pane_id),
-            report(&marker, "ok"),
             stage.buffer,
             report(&marker, "gone")
         ))?;
@@ -3245,6 +3278,26 @@ impl Control {
                             budget,
                         )
                         .await?;
+                    // Another binding already pasted this process's one first prompt: refuse before anything is staged.
+                    if let Some(pid) = bound
+                        .source
+                        .pane_pid
+                        .filter(|_| matches!(input, Input::StagePrompt { .. }))
+                    {
+                        let spent = self
+                            .command(
+                                &format!(
+                                    "display-message -p -t {} '#{{@lazysh_first_prompt}}'",
+                                    bound.destination.pane_id
+                                ),
+                                budget,
+                            )
+                            .await?;
+                        if spent == [pid.to_string()] {
+                            self.chat = Some(bound);
+                            return Err(first_prompt_spent());
+                        }
+                    }
                     let bracketed = matches!(mode.as_slice(), [row] if row.ends_with("|1"));
                     // Only a fresh direct launch on the pinned tmux 3.4 may type one bounded line without that proof.
                     let legacy = self.binary == Binary::Tmux
