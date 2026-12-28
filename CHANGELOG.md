@@ -10,6 +10,28 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.63.0] - 2026-12-28
+
+### New
+
+- **agents:** read Qwen Code, Crush and OpenClaw sessions in Chat ([#5425](https://github.com/mihazs/lazysh/pull/5425))
+- **agents:** list running Claude Code sessions that have no hook reports ([#5416](https://github.com/mihazs/lazysh/pull/5416))
+- **settings:** set the host browser Data saver in Preferences without opening a session ([#5415](https://github.com/mihazs/lazysh/pull/5415))
+- **agents:** share the Terminal draft in Zellij, RMUX and launched agent terminals ([#5424](https://github.com/mihazs/lazysh/pull/5424))
+
+### Improved
+
+- **agents:** keep the app responsive while older turns load in the Agent view ([#5376](https://github.com/mihazs/lazysh/pull/5376))
+
+### Fixed
+
+- **agents:** keep an Antigravity conversation open when the agent reports changes between turns ([#5446](https://github.com/mihazs/lazysh/pull/5446))
+- **agents:** follow Claude Code's new question dialog in the Agent view ([#5433](https://github.com/mihazs/lazysh/pull/5433))
+- **agents:** keep what you typed when switching from the Agent view to the terminal ([#5417](https://github.com/mihazs/lazysh/pull/5417))
+- **mosh:** stop delayed SSH diagnostics from failing Herdr entry over Mosh ([#5443](https://github.com/mihazs/lazysh/pull/5443))
+- **agents:** send no Enter when a prompt changes while the highlight moves to your choice ([#5436](https://github.com/mihazs/lazysh/pull/5436))
+- **agents:** show the Live process label for Cursor CLI, Droid, Amp, Cline and Kimi Code sessions ([#5418](https://github.com/mihazs/lazysh/pull/5418))
+
 ## [2.62.0] - 2026-12-28
 
 ### New

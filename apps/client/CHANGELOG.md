@@ -1,5 +1,87 @@
 # @lazysh/client
 
+## 2.63.0
+
+### Minor Changes
+
+- feat(agents): read Qwen Code, Crush and OpenClaw sessions in Chat ([#5425](https://github.com/mihazs/lazysh/pull/5425))
+
+  <details><summary>Details</summary>
+
+  Choose the agent in Chat, find its recorded sessions on the host and open one. Each is read-only history: there is no live view or input for these agents yet. Update the host companion to get it.
+
+  </details>
+- feat(agents): list running Claude Code sessions that have no hook reports ([#5416](https://github.com/mihazs/lazysh/pull/5416))
+
+  <details><summary>Details</summary>
+
+  On a Linux host, the Agents page now shows Claude Code sessions started without Lazysh hooks, including outside a multiplexer, and drops them when they exit. They come from Claude Code's own session records and never get terminal input. Turning off Transcript discovery hides them. Update the host companion to get this.
+
+  </details>
+- feat(settings): set the host browser Data saver in Preferences without opening a session ([#5415](https://github.com/mihazs/lazysh/pull/5415))
+
+  <details><summary>Details</summary>
+
+  Preferences → Connections holds the same device-wide choice as the host browser settings. It stays off by default.
+
+  </details>
+
+### Patch Changes
+
+- feat(agents): share the Terminal draft in Zellij, RMUX and launched agent terminals ([#5424](https://github.com/mihazs/lazysh/pull/5424))
+
+  <details><summary>Details</summary>
+
+  The Terminal composer now shares its unsent draft with the Agent composer in a Zellij pane (while this terminal is the only client attached to the session), an RMUX pane and a terminal that New agent launched without a multiplexer, as tmux and Herdr panes already do. An image attached in the Agent view can be previewed in the Terminal composer until the app is closed. Sending a shared draft now reads the pane again first, so a pane switched with the multiplexer's own keys no longer receives the previous pane's draft. No default changes.
+
+  </details>
+- fix(agents): keep an Antigravity conversation open when the agent reports changes between turns ([#5446](https://github.com/mihazs/lazysh/pull/5446))
+
+  <details><summary>Details</summary>
+
+  A command list, mode or usage update sent after a turn, or a vendor extension message, no longer ends the conversation. Update the host companion to get the fix.
+
+  </details>
+- fix(agents): follow Claude Code's new question dialog in the Agent view ([#5433](https://github.com/mihazs/lazysh/pull/5433))
+
+  <details><summary>Details</summary>
+
+  Claude Code 2.1.354 draws `AskUserQuestion` with a new header, footer and review page. The question card
+  follows its pages again, so answering several questions no longer stops after the first one. On Zellij,
+  a question behind a status report that stays on working is now shown after 10 seconds, read-only until
+  the agent reports that it is waiting.
+
+  </details>
+- fix(agents): keep what you typed when switching from the Agent view to the terminal ([#5417](https://github.com/mihazs/lazysh/pull/5417))
+
+  <details><summary>Details</summary>
+
+  Text typed in the Agent view just before the switch now reaches the agent's input box at once, and a write already replacing the box is finished instead of stopping with the box empty.
+
+  </details>
+- fix(mosh): stop delayed SSH diagnostics from failing Herdr entry over Mosh ([#5443](https://github.com/mihazs/lazysh/pull/5443))
+
+  <details><summary>Details</summary>
+
+  A Mosh connection that opens a guarded Herdr session no longer fails with "could not establish its selected display binding" when `mosh-server` writes its startup text after the launcher has exited.
+
+  </details>
+- fix(agents): send no Enter when a prompt changes while the highlight moves to your choice ([#5436](https://github.com/mihazs/lazysh/pull/5436))
+
+  <details><summary>Details</summary>
+
+  A dialog with the same title and option label but different text above the options, such as a trust prompt for another folder,
+  is now refused. Scrolling lists work as before. A replacement that looks identical on screen still cannot be detected.
+
+  </details>
+- perf(agents): keep the app responsive while older turns load in the Agent view ([#5376](https://github.com/mihazs/lazysh/pull/5376))
+
+  <details><summary>Details</summary>
+
+  A conversation still shows its newest turn first. The older turns now mount in small slices instead of one long task, and the view stays at the latest message if the host answers meanwhile.
+
+  </details>
+
 ## 2.62.0
 
 ### Minor Changes
