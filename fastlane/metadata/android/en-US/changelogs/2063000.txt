@@ -1,0 +1,7 @@
+- read Qwen Code, Crush and OpenClaw sessions in Chat
+- list running Claude Code sessions that have no hook reports
+- set the host browser Data saver in Preferences without opening a session
+- share the Terminal draft in Zellij, RMUX and launched agent terminals
+- keep an Antigravity conversation open when the agent reports changes between turns
+- follow Claude Code's new question dialog in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.63.0

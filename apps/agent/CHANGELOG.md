@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.63.0
+
+### Patch Changes
+
+- fix(agents): show the Live process label for Cursor CLI, Droid, Amp, Cline and Kimi Code sessions ([#5418](https://github.com/mihazs/lazysh/pull/5418))
+
+  <details><summary>Details</summary>
+
+  The host companion did not recognize these agents' processes on Linux, so their reported sessions never carried the label. Process discovery now also recognizes Devin CLI, OpenClaw and OpenCode v2. Update the host companion to get it.
+
+  </details>
+
 ## 2.62.0
 
 ### Minor Changes
