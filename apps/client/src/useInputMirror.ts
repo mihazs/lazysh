@@ -159,13 +159,13 @@ export function mirrorStep(box: InputBox, draft: string, last: string, {typing =
 /** Takes the text of the agent's own input box into the composer while the Agent view is shown (TUI to Agent): read when the view appears,
  * which is the switch from the terminal, and again about 150 ms after output. `hold` (a dialog, a send in flight) and `paused` (an IME
  * composition) read nothing, and a pause that ends reads again. The caret lands where the terminal cursor was in the box, else at the end of the text taken. */
-export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, paused, typing, adopt, writer}: {
+export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, hold, paused, typing, adopt, writer}: {
   screen?: ScreenSource; agent?: string; active: boolean; mirrorKey: string; draft: string; hold: boolean; paused: boolean;
   /** Where the draft can be written into the box (Agent to TUI); absent when the draft is not exactly the text the agent would get, or no guarded write exists. */
   writer?: BoxWriter;
   /** Whether the person is in the composer now. */ typing?: () => boolean;
   /** Puts the text into the composer, caret where the terminal's caret was (else at its end). */ adopt: (text: string, caret?: number) => void;
-}): {note: MirrorNote; retry?: () => void} | undefined {
+}): {note: MirrorNote; retry?: () => void; /** The view was left with a write still to make: the guarded input stays bound until it ends. */ leaving?: true} | undefined {
   // `taken` is the text last put into the composer, `problem` why the box does not hold the draft, `syncing` that a write is running.
   const [state, setState] = useState<{key: string; taken?: string; problem?: 'other' | 'failed' | 'stuck' | 'unverified' | 'clipped'; syncing?: true}>({key: mirrorKey});
   const retrying = useRef(false);
@@ -179,6 +179,11 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   const latest = useRef({draft, hold, paused, typing, adopt, mirrorKey,screen});
   latest.current = {draft, hold, paused, typing, adopt, mirrorKey,screen};
   const read = useRef<(() => void) | undefined>(undefined);
+  // Leaving the view drops no write: one still settling runs at once, and one running is not cut off between its clear and its paste.
+  const untried = tried.current?.key !== mirrorKey || tried.current.draft !== draft || again.current;
+  const unwritten = !!writer && !hold && !paused && untried && synced.get(mirrorKey)?.sent === undefined && draft !== (synced.get(mirrorKey)?.text ?? '');
+  const leaving = !shown && !!screen?.readRows && !!agent && (writing.current || unwritten);
+  const active = shown || leaving;
   useEffect(() => {
     if (!screen?.readRows || !agent || !active) {read.current = undefined; return;}
     let timer: ReturnType<typeof setTimeout> | undefined, gone = false, appeared = true;
@@ -226,7 +231,7 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   useEffect(() => {
     const triedNow = tried.current?.key === mirrorKey && tried.current.draft === draft ? tried.current : undefined;
     const redo = again.current && !!triedNow;
-    const delay = retrying.current ? 0 : redo ? retryDelayMs : writeDelayMs;
+    const delay = retrying.current ? 0 : redo ? retryDelayMs : leaving ? 0 : writeDelayMs;
     retrying.current = false;
     const previous = synced.get(mirrorKey);
     if (!writable || previous?.sent !== undefined || draft === (previous?.text ?? '') || triedNow && !redo) return;
@@ -271,9 +276,10 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
         });
     }, delay);
     return () => clearTimeout(timer);
-  }, [writable, draft, mirrorKey, written, screen, agent]);
+  }, [writable, draft, mirrorKey, written, screen, agent, leaving]);
   // A composition or a dialog that ends reads the box again.
   useEffect(() => {if (!hold && !paused) read.current?.();}, [hold, paused]);
+  if (leaving) return {note: 'syncing', leaving};
   if (state.key !== mirrorKey) return undefined;
   // Try the write again now, whatever the box holds then: the line goes with the next outcome.
   const retry = () => {tried.current = undefined; retrying.current = true; setState({key: mirrorKey}); setWritten(count => count + 1);};
