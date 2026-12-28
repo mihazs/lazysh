@@ -436,6 +436,28 @@ pub(crate) fn herdr_binding(
         Err("Local terminals are unavailable".into())
     }
 }
+/// Where an adopted local terminal keeps its latest quick-command receipt, and its close signal.
+pub(crate) fn quick_output(
+    state: &LocalState,
+    id: &str,
+    lease: &AccessLease,
+) -> Result<
+    (
+        crate::quick_terminal_output::Slot,
+        tokio::sync::watch::Receiver<bool>,
+    ),
+    String,
+> {
+    #[cfg(desktop)]
+    {
+        desktop::quick_output(state, id, lease)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (state, id, lease);
+        Err("Local terminals are unavailable".into())
+    }
+}
 pub(crate) fn adopt(state: &LocalState, id: &str, request: &AccessLease) -> Result<bool, String> {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     {
@@ -1731,6 +1753,18 @@ mod desktop {
         let session = state.0.session(id).ok()?;
         let process = session.process.lock().ok()?;
         process.as_ref()?.display_identity()
+    }
+    pub(super) fn quick_output(
+        state: &LocalState,
+        id: &str,
+        lease: &AccessLease,
+    ) -> Result<(crate::quick_terminal_output::Slot, watch::Receiver<bool>), String> {
+        live_session(state, id, lease, |session| {
+            Ok((
+                session.bindings.quick_output.clone(),
+                session.cancel.subscribe(),
+            ))
+        })
     }
     /// One of an adopted, live terminal's bindings, if it has one, and its close signal.
     pub(super) fn binding<T: Clone>(

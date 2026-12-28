@@ -656,9 +656,14 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
         if(kind==='refused'&&transfer?.key===stored&&finishStreamReceipt(stored,transfer.id)!==undefined)setSavedStream({key:stored});
         setReceipt(previous=>previous?{...previous,phase:kind}:previous);
       }}/>}
-    {!docked && currentLaunch && quickTerminal && (quickTerminal.multiplexer.kind==='tmux'
-      ? <QuickTerminalOutput key={currentLaunch.outputReceipt} sessionId={sessionId} invoke={invoke} access={access} started={currentLaunch}/>
-      : <QuickTerminalStarted key={quickScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={currentLaunch} onOpenTerminal={onOpenTerminal}/>)}
+    {!docked && currentLaunch && quickTerminal && (()=>{
+      const kind=quickTerminal.multiplexer.kind;
+      const selectable=kind!=='tmux' && <QuickTerminalStarted key={quickScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={currentLaunch} onOpenTerminal={onOpenTerminal}/>;
+      // Herdr keeps Show terminal as its status line above the output of the launched pane.
+      return kind==='tmux'||kind==='herdr'
+        ? <QuickTerminalOutput key={currentLaunch.outputReceipt} sessionId={sessionId} invoke={invoke} access={access} started={currentLaunch}>{selectable}</QuickTerminalOutput>
+        : selectable;
+    })()}
     {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!first&&canRetryCurrentDraft()?retry:undefined} onReconnect={reconnect} reconnectOnly={reconnectEditedDraft}
       onDismiss={()=>setDismissed(problem)}/>}

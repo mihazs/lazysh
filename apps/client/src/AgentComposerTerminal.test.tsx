@@ -211,3 +211,18 @@ it('does not reveal a delayed command output when app access is revoked',async()
   expect(screen.queryByRole('region',{name:'Command output'})).toBeNull();
   expect(screen.queryByText('Private output')).toBeNull();
 });
+
+it('offers View output on a Herdr launch with a receipt, beside Show terminal',async()=>{
+  reply=command=>command==='terminal_tab_run'?Promise.resolve({tab:'w1:t2',outputReceipt:'owned-herdr-run'})
+    :command==='terminal_tab_output'?Promise.resolve({text:'built',truncated:false}):undefined;
+  mount(herdrTarget);
+  fireEvent.change(open(),{target:{value:'make'}});
+  fireEvent.click(run());
+  fireEvent.click(await screen.findByRole('button',{name:'View output'}));
+  expect(await screen.findByText('built')).toBeTruthy();
+  expect(screen.getByRole('button',{name:t('agentTerminalShow')})).toBeTruthy();
+  expect(screen.getAllByText(t('agentTerminalStarted',{name:'make'}),{exact:false})).toHaveLength(1);
+  expect(calls('terminal_tab_output')).toEqual([{sessionId:'ssh',receipt:'owned-herdr-run'}]);
+  expect(calls('terminal_tab_focus')).toEqual([]);
+  expect(shown).not.toHaveBeenCalled();
+});

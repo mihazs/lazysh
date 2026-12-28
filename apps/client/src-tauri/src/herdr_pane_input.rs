@@ -10,6 +10,7 @@
 //! must confirm a destination again and keeps its draft. Nothing here focuses, resizes, attaches or resumes anything.
 use crate::{
     app_lock::AccessLease,
+    host::Host,
     ssh::{self, quote, AccessResult, AppState, Result, Session, SshError},
     tmux_jump::chat::{Input, Source},
 };
@@ -688,8 +689,7 @@ where
     }
 }
 
-pub(crate) async fn open(session: &Session, lease: &AccessLease, name: &str) -> Result<Actor> {
-    let unix = crate::herdr_path::admit(session, lease).await?;
+async fn open(session: &Session, lease: &AccessLease, name: &str) -> Result<Actor> {
     let command = crate::companion::required_command(
         session,
         format!("lazysh-agent herdr-pane-input --session {}", quote(name)),
@@ -697,21 +697,40 @@ pub(crate) async fn open(session: &Session, lease: &AccessLease, name: &str) -> 
         lease,
     )
     .await?;
+    // The companion finds the server through the `herdr` of this connection's own backend.
+    let command = crate::herdr_backend::resolve(session, lease, &command).await?;
     let deadline = tokio::time::Instant::now() + START;
     let channel = ssh::open_owned_channel(&session.handle, lease, deadline).await?;
-    timeout(
-        START,
-        channel.exec(true, crate::herdr_path::select(&command, unix)),
-    )
-    .await
-    .map_err(|_| error("timeout", "Starting Herdr pane input timed out"))?
-    .map_err(SshError::from)?;
+    timeout(START, channel.exec(true, command))
+        .await
+        .map_err(|_| error("timeout", "Starting Herdr pane input timed out"))?
+        .map_err(SshError::from)?;
     Actor::start(
         channel.into_stream(),
         lease.clone(),
         session.cancel.subscribe(),
     )
     .await
+}
+
+/// The actor beside the Herdr that `host` runs: on the SSH host, or this device's own companion, which
+/// pins the server with the same kernel proof. `closed` is the session's close signal.
+#[cfg_attr(not(desktop), allow(unused_variables))]
+pub(crate) async fn open_on(
+    host: &Host,
+    lease: &AccessLease,
+    name: &str,
+    closed: watch::Receiver<bool>,
+) -> Result<Actor> {
+    match host {
+        Host::Remote(session) => open(session, lease, name).await,
+        #[cfg(desktop)]
+        Host::Local(local) => {
+            let line = format!("lazysh-agent herdr-pane-input --session {}", quote(name));
+            let stream = local.companion_duplex(lease, &line).await?;
+            Actor::start(stream, lease.clone(), closed).await
+        }
+    }
 }
 
 #[tauri::command]
