@@ -337,6 +337,9 @@ enum Command {
     AntigravityAcpProbe,
     /// Run one explicit ACP session over newline-delimited stdin and stdout.
     AntigravityAcpStream {
+        /// The app asks for this with `--help` before it sends a prompt as `promptPart` frames.
+        #[arg(long, hide = true)]
+        prompt_parts: bool,
         #[arg(long)]
         permissions: bool,
         #[cfg(feature = "acp-form-test-fixtures")]
@@ -1009,6 +1012,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         }),
         Command::AntigravityAcpProbe => Some(lazysh_agent::antigravity_acp::probe()?),
         Command::AntigravityAcpStream {
+            prompt_parts: _,
             permissions,
             #[cfg(feature = "acp-form-test-fixtures")]
             test_forms,
