@@ -166,9 +166,11 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
         // A typed answer is one validated line: it goes in like a prompt, line and Enter.
         Input::Send { text } | Input::Type { text } => {
             // A multi-line prompt goes in as one bracketed paste, so its newlines are not Enter; a line is typed.
-            // Codex 0.175 leaves literal /status keys in its editor instead of opening the panel; a paste opens it.
+            // Codex takes a line typed just before its Enter as a paste and keeps the Enter as a new line, and leaves literal
+            // /status keys in its editor; a bracketed paste is submitted by the Enter after it (checked on Codex 0.180.0).
             let verb = if text.contains(['\n', '\t'])
-                || (target.agent == "codex" && text.trim_end() == "/status")
+                || (target.agent == "codex"
+                    && (matches!(input, Input::Send { .. }) || text.trim_end() == "/status"))
             {
                 "paste"
             } else {
@@ -388,8 +390,8 @@ mod tests {
             steps(&status, &across(false, 2)).unwrap(),
             ["zellij --session='it'\\''s' action send-keys --pane-id terminal_7 right right"]
         );
-        // Codex 0.175 opens /status only from a paste, with or without the composer's trailing space.
-        for text in ["/status", "/status "] {
+        // Codex keeps the Enter typed after a line as a new line (#4536) and opens /status only from a paste.
+        for text in ["run the tests", "/status", "/status "] {
             assert_eq!(
                 steps(&status, &Input::Send { text: text.into() }).unwrap()[0],
                 format!(

@@ -1522,15 +1522,17 @@ impl Input {
     }
 }
 
-/// The text written as one bracketed paste followed by Enter: a long prompt for every agent, and every prompt for OpenCode,
-/// whose prompt box drops a short prompt written as a burst of keys (checked on OpenCode 2.2.7; a paste arrives whole).
+/// The text written as one bracketed paste followed by Enter: a long prompt for every agent, and every prompt for OpenCode and Codex.
+/// OpenCode's prompt box drops a short prompt written as a burst of keys (checked on OpenCode 2.2.7; a paste arrives whole). Codex takes
+/// text and Enter typed together as a paste and keeps the Enter as a new line, so nothing is submitted (checked on Codex 0.180.0).
 fn pasted<'a>(agent: &Agent, input: &'a Input) -> Option<&'a str> {
     match input {
         Input::Send { text } if *agent == Agent::Opencode => Some(text),
-        // Codex 0.175 can leave a burst of literal /status keys in the editor instead of opening the panel.
+        // Codex opens the status panel only for the exact command.
         Input::Send { text } if *agent == Agent::Codex && text.trim_end() == "/status" => {
             Some("/status")
         }
+        Input::Send { text } if *agent == Agent::Codex => Some(text),
         _ => input.long_text(),
     }
 }
@@ -5582,14 +5584,14 @@ mod tests {
     }
 
     #[test]
-    fn paste_routing_covers_opencode_codex_status_and_long_prompts() {
+    fn paste_routing_covers_opencode_and_codex_prompts_status_and_long_prompts() {
         let short = Input::Send {
             text: "hello".into(),
         };
         let long = Input::SendLong {
             text: "x".repeat(5000),
         };
-        for agent in [Agent::Claude, Agent::Codex, Agent::GrokAcp] {
+        for agent in [Agent::Claude, Agent::GrokAcp] {
             assert_eq!(
                 pasted(&agent, &short),
                 None,
@@ -5602,6 +5604,9 @@ mod tests {
         };
         assert_eq!(pasted(&Agent::Codex, &status), Some("/status"));
         assert_eq!(pasted(&Agent::Claude, &status), None);
+        // Codex keeps the Enter typed with a line as a new line (#4536), so its prompts are pasted.
+        assert_eq!(pasted(&Agent::Codex, &short), Some("hello"));
+        assert_eq!(pasted(&Agent::Codex, &long).map(str::len), Some(5000));
         assert_eq!(pasted(&Agent::Opencode, &short), Some("hello"));
         assert_eq!(pasted(&Agent::Opencode, &long).map(str::len), Some(5000));
         // Keys other than prompts stay keys for every agent.

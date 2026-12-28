@@ -114,8 +114,8 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[first + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: {kind: 'text', text, ...caret !== undefined && {caret}, ...history && {history: true as const}}};
   if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {box: {kind: 'empty'}};
   if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || !width)) return {box: unknown};
-  // Claude wraps at or before the last two columns of its full-width rule (measured on 2.1.326).
-  const {text, starts} = joinRows(parts, rows.map(row => row.length), Math.max(0,(width ?? 0)-(agent==='Claude Code'?3:0)));
+  // Claude wraps at or before the last two columns of its full-width rule (measured on 2.1.326), Codex before the last one (0.180.0).
+  const {text, starts} = joinRows(parts, rows.map(row => row.length), Math.max(0,(width ?? 0)-(agent==='Claude Code'?3:1)));
   return reading(text, cursor && caretAt(parts, starts, cursor.y - first, cursor.x - 2));
 }
 

@@ -28,6 +28,8 @@ const textOf = (box: InputBox) => box.kind === 'text' ? box.text : '';
 export type WriteOutcome = 'synced' | 'skipped' | 'stuck' | 'failed' | 'unreadable' | 'unverified';
 /** The most clear rounds (Ctrl+E, then Ctrl+U for each line and break) one write makes: each one removes at least a line, and a round that changes nothing is tried once more. */
 const clearRounds = 4;
+/** Whether the agent shows one paste of `text` as a token (`[Pasted ~3 lines]`, `[Pasted Content 1001 chars]`) that cannot be read back (measured on OpenCode 2.6.7 and Codex 0.180.0). Claude Code is pasted in chunks. */
+const collapses=(agent:string|undefined,text:string)=>agent==='OpenCode'&&(text.length>150||text.split('\n').length>2)||agent==='Codex'&&text.length>1000;
 // Claude Code 2.1.326 collapses >800 chars or >3 lines. Leave margin, and split inside text, never at a newline or trailing blank.
 const claudeNeedsChunks=(text:string)=>text.length>650||text.split('\n').length>3;
 function claudeChunks(text:string):string[]|undefined {
@@ -63,6 +65,7 @@ function claudeFits(text:string,viewport:{columns:number;rows:number}):boolean {
 
 /** Makes the agent's input box hold `text` (Agent to TUI). Fails closed: a box that cannot be lifted, that shows a recalled history entry, or that holds text
  * typed there since the last sync (`last`), is left as it is; a box that does not empty after the clear rounds is not written to. Nothing is submitted.
+ * A paste the agent would collapse is not made: the box is emptied of the earlier text and the draft stays in the composer (`unverified`), so Send goes as for an unmirrored draft.
  * Text the box already holds, with the caret at its end, is not cleared: only what the composer added is pasted and the box is read back (a mismatch clears and pastes the whole text).
  * Every clear round starts with Ctrl+E (the caret to the end of its line, so the text after it is not left) and is read back: the text that is left is cleared again, as many rounds as it takes.
  * Text that two rounds do not move, or that is not a part of what was cleared and stays, is the agent's own suggestion drawn back into the emptied box (Claude Code does,
@@ -94,7 +97,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   };
   const atEnd = box.kind === 'text' && (box.caret === undefined || box.caret >= shown.length);
   const suffix=text.slice(shown.length);
-  if (shown && atEnd && text.startsWith(shown) && (!claude||!suffix.startsWith('\n'))) {
+  if (shown && atEnd && text.startsWith(shown) && !collapses(agent,suffix) && (!claude||!suffix.startsWith('\n'))) {
     if(claude&&(chunked||claudeNeedsChunks(suffix))){
       const chunks=claudeChunks(suffix);
       if(chunks)return pasteChunks(shown,chunks);
@@ -129,6 +132,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   }
   if (!text) return 'synced';
   if(chunked)return pasteChunks('',full);
+  if(collapses(agent,text))return 'unverified';
   if (!await writer.insert(text)) return 'failed';
   return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
 }
