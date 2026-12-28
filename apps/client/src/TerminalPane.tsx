@@ -46,8 +46,7 @@ import HostSetupCard from "./HostSetupCard";
 import { requestHostBrowserOpen } from "./hostBrowser/openRequest";
 import { signIn } from "./authSignIn";
 import {rgbOf, trackSurfaceAnchor} from "./terminalSurfaceAnchor";
-import {mountScreenReaderMirror, needsScreenReaderMirror} from "./terminalScreenReader";
-import {mountTalkBackXterm} from "./talkBackXterm";
+import {mountTerminalScreenReader} from "./terminalScreenReader";
 import "./TerminalNativeSurface.css";
 
 /** How long a size the transport refused waits before it is sent again. */
@@ -1040,20 +1039,13 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     if (active) requestAnimationFrame(() => fit.current?.());
   }, [preferences, fonts, session, active, screenReader]);
 
-  useEffect(() => {
-    const element = container.current;
-    if (!element || !screenReader || !needsScreenReaderMirror(session.adapter)) return;
-    const mirror = mountScreenReaderMirror(session.adapter, element);
-    return () => mirror.dispose();
-  }, [session.adapter, screenReader]);
-
   const talkBack = systemReader && isAndroidApp();
   useEffect(() => {
     const element = container.current;
-    if (!element || !talkBack) return;
-    const support = mountTalkBackXterm(element);
-    return () => support.dispose();
-  }, [session.adapter, talkBack]);
+    if (!element || !screenReader) return;
+    const reader = mountTerminalScreenReader(session.adapter, element, talkBack);
+    return () => reader.dispose();
+  }, [session.adapter, screenReader, talkBack]);
 
   // Covered output keeps its size and session but leaves focus and the accessibility tree.
   useEffect(() => {container.current?.toggleAttribute('inert', composing && !floatingComposer);}, [composing, floatingComposer]);
