@@ -49,6 +49,24 @@ it('replaceBox fails without inserting when the guarded clear is refused',async(
   expect(calls).toEqual(['clear 1 end']);
 });
 
+// Measured on OpenCode 2.6.7 and Codex 0.180.0: a longer paste shows as a token, so the box could not be read back or emptied for Send.
+it.each([
+  ['OpenCode','x'.repeat(150),'x'.repeat(151)],
+  ['OpenCode','one\ntwo','one\ntwo\nthree'],
+  ['Codex','x'.repeat(1000),'x'.repeat(1001)],
+])('replaceBox never pastes into %s what it would collapse, and takes its earlier text back out (%#)',async(agent,fits,long)=>{
+  for(const [draft,last,outcome,expected] of [
+    [fits,'','synced',[`insert ${fits}`]],
+    [long,'','unverified',[]],
+    [long,'edited','unverified',['clear 1 end']],
+  ] as const){
+    const calls:string[]=[];let box:InputBox=last?text(last):{kind:'empty'};
+    const writer={clear:async(lines:number,end?:true)=>{calls.push(`clear ${lines}${end?' end':''}`);box={kind:'empty'};return true;},insert:async(value:string)=>{calls.push(`insert ${value}`);box=text(value);return true;}};
+    expect(await replaceBox({read:()=>box,writer,text:draft,last,agent,wait:idle})).toBe(outcome);
+    expect(calls).toEqual(expected);
+  }
+});
+
 // A box that answers each key the way the agent would: `on` gives the box after a clear or an insert.
 const live=(box:InputBox,on:{clear?:(lines:number,end?:true)=>InputBox;insert?:(value:string)=>InputBox}) => {
   const calls:string[]=[];
