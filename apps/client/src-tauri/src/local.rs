@@ -2613,7 +2613,7 @@ mod tests {
         let state = LocalState::default();
         let (core, prepared) = ChecksumCore::prepared();
         let (event, mut rx) = events();
-        terminal_core::offer(&event, Box::new(move || Ok(prepared)));
+        terminal_core::offer(&event, Box::new(move |_| Ok(prepared)));
         let mut command = CommandBuilder::new("sh");
         command.args([
             "-c",
@@ -2697,7 +2697,7 @@ mod tests {
         let renderer = access.lease(None).unwrap();
         let (core, prepared, link) = ChecksumCore::linked();
         let (event, _rx) = events();
-        terminal_core::offer(&event, Box::new(move || Ok(prepared)));
+        terminal_core::offer(&event, Box::new(move |_| Ok(prepared)));
         // Raw and without echo the driver passes every byte; `cat` returns them as output the core sees.
         let program = "stty raw -echo; echo READY; exec cat";
         let connected =
@@ -2737,7 +2737,7 @@ mod tests {
         let access = access_lease();
         let (core, prepared) = ChecksumCore::prepared();
         let (event, _rx) = events();
-        terminal_core::offer(&event, Box::new(move || Ok(prepared)));
+        terminal_core::offer(&event, Box::new(move |_| Ok(prepared)));
         let program = "stty raw -echo; echo PID:$$:; exec cat";
         let id = desktop::start_with_access(&state, access.clone(), shell(program), 80, 24, event)
             .await
@@ -2794,7 +2794,7 @@ mod tests {
         use crate::terminal_core::{self, fake::ChecksumCore};
         let (core, prepared) = ChecksumCore::prepared();
         let (event, _rx) = events();
-        terminal_core::offer(&event, Box::new(move || Ok(prepared)));
+        terminal_core::offer(&event, Box::new(move |_| Ok(prepared)));
         let result = desktop::start_with_access(
             &LocalState::default(),
             access_lease(),
@@ -2816,7 +2816,7 @@ mod tests {
         for tag in ["A", "B"] {
             let (events, _rx) = events();
             let (core, prepared) = ChecksumCore::prepared();
-            terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+            terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
             // Output processing is off and the CR LF is written by the program, as in the 60000 line case above.
             let program = format!(
                 "stty -opost; seq 1 3000 | awk -v t={tag} '{{printf \"%s:%s\\r\\n\", t, $0}}'; exec sleep 120"
@@ -2860,7 +2860,7 @@ mod tests {
     ) {
         let (events, _rx) = events();
         let (core, prepared) = crate::terminal_core::fake::ChecksumCore::prepared();
-        crate::terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+        crate::terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
         let connected =
             desktop::start_with_access(state, creation, shell("exec sleep 120"), 80, 24, events)
                 .await

@@ -6625,7 +6625,7 @@ mod tests {
         let (_state_dir, state) = fixture_state();
         let (core, prepared) = ChecksumCore::prepared();
         let events = Channel::new(|_| Ok(()));
-        terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+        terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
         let result = spawn_native_terminal(
             &state,
             access_lease(),
@@ -6713,7 +6713,7 @@ mod tests {
         let (core, prepared) = crate::terminal_core::fake::ChecksumCore::prepared();
         let ipc = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let events = counting_events(&ipc);
-        crate::terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+        crate::terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
         (core, events, ipc)
     }
     #[tokio::test]
@@ -11108,7 +11108,7 @@ mod tests {
         });
         // The old renderer's native core must not outlive it either.
         let (old_core, prepared) = crate::terminal_core::fake::ChecksumCore::prepared();
-        crate::terminal_core::offer(&pending_events, Box::new(move || Ok(prepared)));
+        crate::terminal_core::offer(&pending_events, Box::new(move |_| Ok(prepared)));
         let pending = spawn_native_terminal(
             &state,
             creation.clone(),
