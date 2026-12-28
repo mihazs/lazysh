@@ -130,7 +130,8 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     this.tapLinks();
     // Android types through a native input connection (#1328), not a DOM editor.
     const preferences = () => this.preferences;
-    this.capture = isAndroidApp() ? (target.kind === 'native' && target.surface ? new SurfaceInput(this, target.surface, anchor, preferences) : undefined) : new NativeInputCapture(this, anchor, {intercepts: event => this.interceptor?.(event) === false, preferences});
+    const input = {intercepts: (event: KeyboardEvent) => this.interceptor?.(event) === false, preferences};
+    this.capture = isAndroidApp() ? (target.kind === 'native' && target.surface ? new SurfaceInput(this, target.surface, anchor, input) : undefined) : new NativeInputCapture(this, anchor, input);
   }
 
   async detach() { this.unwatchDensity?.(); this.capture?.dispose(); this.pointer?.dispose(); this.taps?.dispose(); this.pointer = this.capture = this.taps = this.anchor = undefined; }
