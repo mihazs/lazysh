@@ -248,6 +248,7 @@ fn main() {
         "herdr_fresh_agent_screen",
         "zellij_agent_input",
         "zellij_agent_screen",
+        "zellij_agent_other",
         "pty_foreground_proof",
         "pty_agent_input",
         "herdr_tree",
