@@ -7,7 +7,7 @@ import {connectHost} from './fixtures/connectHost';
 import {fitsWidth} from './fixtures/dialogFit';
 import {onAdapter} from './fixtures/terminalState';
 import {tmuxChatBound,tmuxChatSnapshot} from '../src/test/tmuxChat';
-import {dialogScreen} from '../src/test/agentDialogScreens';
+import {dialogScreen,claudeSignInMethodNarrow} from '../src/test/agentDialogScreens';
 import {preview} from './fixtures/recorded-images/browser';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '../src/test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from '../src/test/recordsOnlyRecorded';
@@ -1057,6 +1057,29 @@ test(`answers the wrapped Codex sign-in choices through the first-run Agent card
     {kind:'pick',rows:0,enter:true,seen:selected.slice(1,-1)},
     {kind:'dismiss',seen:alternate.slice(1,-1)},
   ]);
+});
+
+test('signs in a freshly started Claude Code from its cards on a phone-width pane: the method, then the code in a masked field',async({page})=>{
+  await freshPane(page,'claude',[...claudeSignInMethodNarrow]);
+  await page.evaluate(code=>{
+    const draw=(rows:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]});
+    window.agentView.onKeys=input=>{
+      if(input.kind==='pick' && input.enter)draw(code);
+      if(input.kind==='type_secret')draw(['Signed in']);
+    };
+  },dialogScreen('claude-2.1.354-firstrun-login-code-32-cols'));
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await card.getByRole('button',{name:/^Claude account with subscription/}).click();
+  const form=agentView(page).getByRole('region',{name:/^Browser didn't open\?/});
+  await expect(form).toContainText(`https://claude.ai/oauth/authorize?z-${'x'.repeat(43)}`);
+  const field=form.getByLabel('Paste code here if prompted',{exact:true});
+  await expect(field).toHaveAttribute('type','password');
+  await field.fill('fake-code#state');await field.press('Enter');
+  await expect(form).toHaveCount(0);
+  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([
+    {kind:'pick',rows:0,enter:true,seen:expect.any(Array)},{kind:'type_secret',text:'fake-code#state',seen:expect.any(Array)}]);
+  expect((await fixture(page)).stdin).toEqual([]);
 });
 
 test('keeps a complete narrow Codex folder-trust warning and deliberate answer in the native first-run view',async({page})=>{

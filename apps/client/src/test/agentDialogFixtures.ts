@@ -31,6 +31,7 @@ export const fixtures: readonly Fixture[] = [
   choice('claude-2.1.326-export', 'Claude Code', '2.1.326', 'export', 'none', 2, 0),
   input('claude-2.1.354-firstrun-login-code', 'Claude Code', '2.1.354', 'sign-in', true),
   input('claude-2.1.354-firstrun-login-code-narrow', 'Claude Code', '2.1.354', 'sign-in', true),
+  input('claude-2.1.354-firstrun-login-code-32-cols', 'Claude Code', '2.1.354', 'sign-in', true),
   unknown('claude-2.1.354-question-3-page1', 'Claude Code', '2.1.354'), // the question card reads these pages (#2662)
   unknown('claude-2.1.354-question-3-page2', 'Claude Code', '2.1.354'),
   unknown('claude-2.1.354-question-3-page2-next', 'Claude Code', '2.1.354'),
