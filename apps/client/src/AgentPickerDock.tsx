@@ -669,6 +669,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     : dialog?.id === 'codex-hook-list' ? ['agentCodexHooksAbove', 'agentCodexHooksBelow'] as const
     : dialog?.id === 'release-notes' ? ['agentPickerVersionAbove', 'agentPickerVersionBelow'] as const
     : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
+    : dialog?.id === 'kimi-undo' ? ['agentPickerPromptAbove', 'agentPickerPromptBelow'] as const
     : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
   const actions = [
     ...dialog?.listScroll?.previous ? [{id: 'list-previous', label: t(listAbove), disabled: busy, onClick: () => void answer('previous')}] : [],

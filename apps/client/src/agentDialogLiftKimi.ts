@@ -17,6 +17,8 @@ export function liftKimiDialog(screen: readonly string[]): Lift {
   if (highlighted < 0 || lines[at] !== '' || !/^─{20,}$/.test(lines[at + 1]?.trim() ?? '') || lines.slice(at + 2).filter(Boolean).length > 3) return none;
   const heading = lines[title].trim(), hint = [lines[title + 1].trim()];
   return {kind: 'dialog', dialog: Object.freeze({title: heading, body: [], options: Object.freeze(options), highlighted, hint,
+    // No marker says whether more prompts exist: a full list can scroll, and the window keeps the highlight in its middle away from either end.
+    ...options.length === 5 && {listScroll: {previous: highlighted >= 2, next: highlighted <= 2}},
     signature: JSON.stringify([heading, options]), rows: Object.freeze(lines.slice(title, at + 2))})};
 }
 

@@ -2971,6 +2971,8 @@ const translations = {
   agentPickerModelBelow: ["Mais modelos abaixo", "Más modelos abajo"],
   agentPickerThemeAbove: ["Mais temas acima", "Más temas arriba"],
   agentPickerThemeBelow: ["Mais temas abaixo", "Más temas abajo"],
+  agentPickerPromptAbove: ["Mensagens anteriores", "Mensajes anteriores"],
+  agentPickerPromptBelow: ["Mensagens mais recentes", "Mensajes más recientes"],
   agentPickerVersionAbove: ["Mais versões acima", "Más versiones arriba"],
   agentPickerVersionBelow: ["Mais versões abaixo", "Más versiones abajo"],
   agentPickerMore: ["Somente as opções visíveis podem ser selecionadas aqui.", "Solo se pueden seleccionar aquí las opciones visibles."],
