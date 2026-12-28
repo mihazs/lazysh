@@ -3,6 +3,7 @@ import {openAgentView,restoreAgentView} from './fixtures/agentViewHost';
 
 test.describe.configure({timeout:60000});
 const fresh={pid:4242};
+const boundToConversation=()=>window.agentViewDesign.inputs.some(action=>action.kind==='bind'&&JSON.stringify(action).includes('"view":"conversation"'));
 const inputKinds=()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input').map(action=>action.input!.kind);
 
 for(const agent of ['claude','codex'] as const)test(`sends the first ${agent} prompt once from a pane that has reported nothing`,async({page})=>{
@@ -28,7 +29,7 @@ test('keeps the same native field, focus, caret and draft when the process repor
   await field.evaluate((element:HTMLTextAreaElement)=>{element.dataset.same='1';element.focus();element.setSelectionRange(5,5);});
   await page.evaluate(()=>window.agentViewDesign.reportFresh());
   await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
-  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.inputs.some(action=>action.kind==='bind'&&JSON.stringify(action).includes('"view":"conversation"'))),{timeout:15000}).toBe(true);
+  await expect.poll(()=>page.evaluate(boundToConversation),{timeout:15000}).toBe(true);
   await expect(field).toHaveValue('owned unsent draft');
   await expect(field).toBeFocused();
   expect(await field.evaluate((element:HTMLTextAreaElement)=>[element.dataset.same,element.selectionStart,element.selectionEnd])).toEqual(['1',5,5]);
@@ -148,6 +149,38 @@ for(const known of [false,true])test(`opens or discards a draft held for the con
   await expect(field).toHaveValue('theirs');
   await expect.poll(()=>drafts(next)).toEqual(['theirs']);
   expect(await next.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
+for(const known of [false,true])test(`keeps the unsent text in the editor across a reload when another display's draft ${known?'was already read':'is not yet read'} at the first report`,async({page})=>{
+  const view=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'});
+  await field.fill('mine');
+  await expect.poll(()=>drafts(page)).toEqual(['mine']);
+  await drafts(page,{key:reportedKey,text:'theirs'});
+  // A further write of this page reads the other display's draft too.
+  if(known)await field.fill('mine, continued');
+  const mine=known?'mine, continued':'mine';
+  await expect.poll(()=>drafts(page)).toEqual([mine,'theirs']);
+  await page.evaluate(()=>window.agentViewDesign.reportFresh());
+  await expect.poll(()=>page.evaluate(boundToConversation),{timeout:15000}).toBe(true);
+  await expect(field).toHaveValue(mine);
+  await page.reload();await restoreAgentView(page);
+  await expect(field).toHaveValue(mine,{timeout:15000});
+  expect(await drafts(page)).toEqual([mine,'theirs']);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  // A draft the person opens is the one the next load shows, too.
+  const open=view.getByRole('group',{name:'Another unsent draft for this conversation'}).getByRole('button',{name:'Open'});
+  await open.click();
+  await expect(field).toHaveValue('theirs');
+  await page.reload();await restoreAgentView(page);
+  await expect(field).toHaveValue('theirs',{timeout:15000});
+  await open.click();
+  await expect(field).toHaveValue(mine);
+  // Once the held text is gone, the next load shows the conversation's own draft.
+  await field.fill('');
+  await expect.poll(()=>drafts(page)).toEqual(['theirs']);
+  await page.reload();await restoreAgentView(page);
+  await expect(field).toHaveValue('theirs',{timeout:15000});
 });
 
 // The text a launch kept for its new pane: larger than any launch argument, with Unicode and line breaks.

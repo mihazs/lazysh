@@ -2,7 +2,7 @@ import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
 import {useRewind} from './useRewind';
-import {adoptDraft,adoptFreshReceipt,draftKey,freshName as freshDraftName,herdrRuntimeId,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
+import {adoptDraft,adoptFreshReceipt,draftKey,freshName as freshDraftName,herdrRuntimeId,holdDraft,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
@@ -658,7 +658,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     [freshBound,freshName,paneId,freshPid,freshHerdr,terminalInput?.backend]);
   const freshDigests = useMemo(()=>latestPromptDigests({key:'fresh',messages:[],queued:[]}),[]);
   // The first report of the same process keeps the composer, so its field, focus and caret are the ones the person was typing in.
-  const freshComposer = useRef<{id:string;paneId:string;panePid?:number;terminalId?:string;agent:string;stored:string}|undefined>(undefined);
+  const freshComposer = useRef<{id:string;paneId:string;panePid?:number;terminalId?:string;agent:string;stored:string;reported?:boolean}|undefined>(undefined);
   // The launch that started this very pane left its whole first prompt for it: moved once into the pane's own draft, never over one it has, and never sent from here.
   const claims = useRef(0);
   const draftsReady = useDraftHydration()==='ready';
@@ -682,6 +682,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : !selected && kept?.report && anchor.paneId===kept.report.paneId && anchor.panePid===freshPid && anchor.agent===kept.agent ? kept : undefined;
   const promoted = reportedFresh ? anchor : undefined;
   if(!promoted && !freshConversation)freshComposer.current=undefined;
+  // Decided once, at the first report: a later draft elsewhere never takes the text out from under the person typing.
+  if(draftsReady && promoted && reportedFresh && !promoted.reported) {
+    promoted.reported=true;
+    holdDraft(promoted.stored,draftKey(hostKey ?? sessionId,reportedFresh.agent,reportedFresh.report?.sessionId??reportedFresh.path));
+  }
   // The report of exactly that runtime (a tmux pane's process, a managed Herdr pane and terminal) takes the draft, and a committed first prompt's receipt, into its conversation.
   // The runtime names its own draft, so this also holds in a window opened only after the report.
   const bound = reported ?? (!selected && binding.kind==='bound' ? binding.conversation : undefined);
