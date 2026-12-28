@@ -8,6 +8,7 @@ import {reportedSessionCounts} from './HerdrSessionDetails';
 import {parseHerdrAgents} from './useHerdrNavigation';
 import {parseHerdrObserved,parseTerminalSnapshot,type HerdrDestination} from './ChatTerminalInput';
 import type {AgentSession} from './AgentPanel';
+import type {ZellijJumpTabs} from './zellijJump';
 
 const INTERVAL=5000;
 
@@ -17,14 +18,19 @@ export type TerminalPaneIdentity=Readonly<{kind:'tmux';sessionId:string;server:s
   | Readonly<{kind:'herdr';sessionId:string;server:string;generation:string;workspace:string;tab:string;paneId:string;terminal:string}>;
 type Found={sessionId:string;server:string|undefined;epoch:number;identity:TerminalPaneIdentity|null;agent:string|null;draft:string|null};
 type Invoke=ReturnType<typeof bindProtectedInvoke>;
-type Read=(invoke:Invoke,sessionId:string,server:string|undefined,reports:readonly AgentSession[],hostId:string,withAgent:boolean)=>Promise<Omit<Found,'sessionId'|'server'|'epoch'>>;
+type Read=(invoke:Invoke,sessionId:string,server:string|undefined,hostId:string,withAgent:boolean)=>Promise<Omit<Found,'sessionId'|'server'|'epoch'>>;
 
-const readTmux:Read=async(invoke,sessionId,server,reports,hostId)=>{
-  const {destination}=parseTerminalSnapshot(await invoke('tmux_chat',{sessionId,action:{kind:'snapshot'}}));
-  // The Agent view binds a pane only when exactly one report names it, and keys that conversation's draft by the agent's own session.
-  const own=reports.filter(row=>onServer(row,server)&&row.paneId===destination.paneId);
+const readReports=async(invoke:Invoke,sessionId:string)=>parseSnapshot(await invoke('agent_snapshot',{sessionId}));
+/** The stored Agent draft of the conversation the one report in `own` names, under the key the Agent composer uses for it (the agent's own session). The Agent view binds a pane only when exactly one report names it. */
+function reportDraft(own:readonly AgentSession[],hostId:string):string|null {
   const kind=own.length===1?conversationAgents[own[0].agent as keyof typeof conversationAgents]:undefined;
-  return {identity:Object.freeze({kind:'tmux',sessionId,server,generation:destination.generation,tmuxSession:destination.sessionId,windowId:destination.windowId,paneId:destination.paneId}),agent:paneAgent(reports,destination.paneId,server),draft:kind?draftKey(hostId,kind,own[0].sessionId):null};
+  return kind?draftKey(hostId,kind,own[0].sessionId):null;
+}
+const readTmux:Read=async(invoke,sessionId,server,hostId,withAgent)=>{
+  const reports=withAgent?await readReports(invoke,sessionId):[];
+  const {destination}=parseTerminalSnapshot(await invoke('tmux_chat',{sessionId,action:{kind:'snapshot'}}));
+  const own=reports.filter(row=>onServer(row,server)&&row.paneId===destination.paneId);
+  return {identity:Object.freeze({kind:'tmux',sessionId,server,generation:destination.generation,tmuxSession:destination.sessionId,windowId:destination.windowId,paneId:destination.paneId}),agent:paneAgent(reports,destination.paneId,server),draft:reportDraft(own,hostId)};
 };
 /** The stored Agent draft of the conversation Herdr reports for the observed pane, under the key the Agent composer uses for it. Null where nothing links them: no agent session, OpenCode (the Agent view never links it),
  * a session two panes name (neither owns it) or a tree that cannot be read. */
@@ -36,14 +42,29 @@ async function herdrDraft(invoke:Invoke,sessionId:string,server:string,at:HerdrD
   } catch {return null;}
 }
 // Herdr names the display's pane under a runtime generation the host observed; with `withAgent` the conversation Herdr reports for that pane links its draft.
-const readHerdr:Read=async(invoke,sessionId,server,_reports,hostId,withAgent)=>{
+const readHerdr:Read=async(invoke,sessionId,server,hostId,withAgent)=>{
   const at=parseHerdrObserved(await invoke('herdr_chat',{sessionId,action:{kind:'observe'}}),server);
   if(!at||!server)throw new Error('The Herdr pane could not be verified.');
   return {identity:Object.freeze({kind:'herdr',sessionId,server,generation:at.runtimeGeneration,workspace:at.workspace,tab:at.tab,paneId:at.pane,terminal:at.terminal}),agent:null,draft:withAgent?await herdrDraft(invoke,sessionId,server,at,hostId):null};
 };
-const readers={tmux:readTmux,herdr:readHerdr};
+const linked=async(invoke:Invoke,sessionId:string,paneId:string,hostId:string)=>({identity:null,agent:null,draft:reportDraft((await readReports(invoke,sessionId)).filter(row=>row.paneId===paneId),hostId)});
+// Zellij names the focused pane only while this terminal is the one client attached; the report naming that pane links its draft.
+const readZellij:Read=async(invoke,sessionId,name,hostId)=>{
+  const {clients,pane}=await invoke<ZellijJumpTabs>('zellij_jump_tabs',{sessionId,name});
+  return clients===1&&pane!==undefined?linked(invoke,sessionId,`zellij:${name}:${pane}`,hostId):{identity:null,agent:null,draft:null};
+};
+// A terminal New agent launched without a multiplexer has one pane for its whole life, named by its `LAZYSH_TERMINAL` identifier.
+const readLaunched:Read=(invoke,sessionId,terminal,hostId)=>linked(invoke,sessionId,`lazysh:${terminal}`,hostId);
+const readers={tmux:readTmux,herdr:readHerdr,zellij:readZellij,lazysh:readLaunched};
+/** What a terminal shows: the multiplexer it is attached to, or the identifier New agent launched it under (`lazysh`). */
+type Linked={kind:string;name?:string;tmuxServer?:string};
+/** The reader of a terminal's linked draft, and the server or name it reads under; undefined where nothing links a draft. */
+function draftSource(attached:Linked|undefined):{kind:keyof typeof readers;server:string|undefined}|undefined {
+  if(attached?.kind==='tmux'||attached?.kind==='rmux')return {kind:'tmux',server:attachedPaneServer(attached)};
+  if(attached?.kind==='herdr'||attached?.kind==='zellij'||attached?.kind==='lazysh')return {kind:attached.kind,server:attached.name};
+}
 
-/** Reads the pane `sessionId` is attached to, and for tmux optionally the agent a companion hook report records for it. Reads again on a pane focus change, recovered host tools and every few seconds,
+/** Reads the pane `sessionId` is attached to, and optionally the agent a companion hook report records for it. Reads again on a pane focus change, recovered host tools and every few seconds,
  * clears while a read is pending, and drops a reply that a later change overtook. `undefined` until the first read. */
 function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|undefined,withAgent:boolean,hostId=''):Found|undefined {
   const access=useAccessSnapshot();
@@ -59,8 +80,7 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
       const requested=revision;
       let seen:Awaited<ReturnType<Read>>={identity:null,agent:null,draft:null};
       try {
-        const reports=withAgent&&kind==='tmux'?parseSnapshot(await invoke('agent_snapshot',{sessionId})):[];
-        seen=await readers[kind](invoke,sessionId,server,reports,hostId,withAgent);
+        seen=await readers[kind](invoke,sessionId,server,hostId,withAgent);
       } catch { /* An old companion or a pane that cannot be read means nothing is known, so the default account shows. */ }
       finally {flight=false;}
       if(live&&lease.current()&&requested===revision)setFound({sessionId,server,epoch:access.epoch,...seen});
@@ -87,23 +107,25 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
 export const useTmuxPane=(sessionId:string|null,server:string|undefined,withAgent:boolean,hostId='')=>usePane('tmux',sessionId,server,withAgent,hostId);
 
 /** The verified pane a terminal controls, independent of the Agent view: null when the terminal is not in tmux or Herdr or the pane cannot be read, undefined until the first read and again while a pane change is being re-read.
- * Herdr has no focus event: a `herdr_action` run by lazysh announces its change, one made inside Herdr shows on the next periodic read. Zellij has no guarded destination read outside its composer. */
+ * Herdr has no focus event: a `herdr_action` run by lazysh announces its change, one made inside Herdr shows on the next periodic read. Zellij has no provider generation, so it names no identity here. */
 export function useTerminalPaneIdentity(sessionId:string|null,attached:{kind:string;name?:string;tmuxServer?:string}|undefined,enabled:boolean):TerminalPaneIdentity|null|undefined {
   const kind=attached?.kind==='tmux'||attached?.kind==='herdr'?attached.kind:undefined;
   const found=usePane(kind??'tmux',enabled&&kind?sessionId:null,kind==='herdr'?attached?.name:attachedPaneServer(attached),false);
   return kind?found&&found.identity:null;
 }
 
-/** The stored Agent draft the terminal's composer shares: the conversation the verified pane runs, under the key the Agent composer uses for it.
- * A key while the pane and its one reported conversation are verified (tmux through its hook report, Herdr through the session Herdr reports for the pane); null where nothing links them (another multiplexer, no or several
- * conversations, an unreadable pane), so the draft stays the terminal's own; undefined until the first read and again while a pane change is re-read, when no draft may be shown or sent. */
-export function useTerminalDraftOwner(sessionId:string|null,hostId:string,attached:{kind:string;name?:string;tmuxServer?:string}|undefined,enabled:boolean):string|null|undefined {
-  const herdr=attached?.kind==='herdr',shares=attached?.kind==='tmux'||herdr;
-  const found=usePane(herdr?'herdr':'tmux',enabled&&shares?sessionId:null,herdr?attached?.name:attachedPaneServer(attached),true,hostId);
-  return shares?found&&(found.identity&&found.draft):null;
+/** The stored Agent draft the terminal's composer shares: the conversation its pane runs, under the key the Agent composer uses for it.
+ * A key while the pane and its one reported conversation are verified (tmux, RMUX, Zellij and a launched terminal through the hook report, Herdr through the session Herdr reports for the pane); null where nothing links them
+ * (no multiplexer or launch identifier, no or several conversations, a Zellij session with several clients, an unreadable pane), so the draft stays the terminal's own; undefined until the first read and again while a pane change
+ * is re-read, when no draft may be shown or sent. */
+export function useTerminalDraftOwner(sessionId:string|null,hostId:string,attached:Linked|undefined,enabled:boolean):string|null|undefined {
+  const source=draftSource(attached);
+  const found=usePane(source?.kind??'tmux',enabled&&source?sessionId:null,source?.server,true,hostId);
+  return source?found&&found.draft:null;
 }
 
-/** Reads the draft owner of a Herdr terminal once more, for a send: Herdr has no focus event, so the owner a composer shows can be a pane behind. Rejects when the pane cannot be verified. */
-export async function readHerdrDraftOwner(sessionId:string,hostId:string,server:string|undefined):Promise<string|null> {
-  return (await readHerdr(bindProtectedInvoke(captureAccess()),sessionId,server,[],hostId,true)).draft;
+/** Reads the draft owner once more, for a send: a pane switched inside the multiplexer is not announced, so the composer can be a read behind. Rejects when the pane cannot be verified. */
+export async function readDraftOwner(sessionId:string,hostId:string,attached:Linked|undefined):Promise<string|null> {
+  const source=draftSource(attached);
+  return source?(await readers[source.kind](bindProtectedInvoke(captureAccess()),sessionId,source.server,hostId,true)).draft:null;
 }

@@ -349,6 +349,9 @@ pub fn attached_clients(listing: &str) -> Result<usize> {
 pub struct JumpClients {
     pub clients: usize,
     pub current_tab: Option<u32>,
+    /// The terminal pane focused by the one attached client, read from `list-clients`; the companion's snapshot has none.
+    #[serde(default)]
+    pub pane: Option<u32>,
 }
 
 /// What Jump To shows: the tabs and how many clients are attached. Zellij cannot address a client from the command
@@ -357,6 +360,8 @@ pub struct JumpClients {
 pub struct ZellijJumpTabs {
     pub tabs: Vec<ZellijTab>,
     pub clients: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u32>,
 }
 pub fn jump_snapshot(mut tabs: Vec<ZellijTab>, attached: JumpClients) -> Result<ZellijJumpTabs> {
     if let Some(current_tab) = attached.current_tab {
@@ -375,6 +380,7 @@ pub fn jump_snapshot(mut tabs: Vec<ZellijTab>, attached: JumpClients) -> Result<
     Ok(ZellijJumpTabs {
         tabs,
         clients: attached.clients,
+        pane: attached.pane,
     })
 }
 
@@ -800,6 +806,7 @@ mod tests {
             parse_tabs(r#"[{"tab_id":1,"position":0,"name":"Old","active":true},{"tab_id":2,"position":1,"name":"Current","active":false}]"#).unwrap()
         };
         let attached = |id| JumpClients {
+            pane: None,
             clients: 1,
             current_tab: Some(id),
         };
