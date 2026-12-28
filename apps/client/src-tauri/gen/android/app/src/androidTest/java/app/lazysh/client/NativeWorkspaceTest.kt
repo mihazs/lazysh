@@ -10486,7 +10486,8 @@ class NativeWorkspaceTest {
             raw.original()
             val epoch = android.os.SystemClock.uptimeMillis()
             val holdStarted = System.nanoTime()
-            val deadline = holdStarted+TimeUnit.SECONDS.toNanos(5)
+            // Hosted emulators spend 180-430 ms on each guarded readback; five seconds ran out before the last checks (#3342).
+            val deadline = holdStarted+TimeUnit.SECONDS.toNanos(10)
             val phaseTimes = mutableListOf<String>()
             fun elapsedMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-holdStarted)
             fun timeLeftMs() = TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())
@@ -10494,7 +10495,7 @@ class NativeWorkspaceTest {
             val pointer = android.view.MotionEvent.PointerProperties().apply { id=0;toolType=android.view.MotionEvent.TOOL_TYPE_FINGER }
             fun remaining(): Long {
                 val value=timeLeftMs()
-                assertTrue("Owned D-pad gesture exceeded original five-second budget", value>0)
+                assertTrue("Owned D-pad gesture exceeded original ten-second budget", value>0)
                 return value.coerceAtMost(1000)
             }
             // The tap can open the keyboard and move the pad. Never reuse its old screen point.
