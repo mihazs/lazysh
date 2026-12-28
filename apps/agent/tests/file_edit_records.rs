@@ -90,3 +90,26 @@ fn recorded_file_changes_reach_the_agent_view_as_tool_blocks() {
     let expected: Value = serde_json::from_str(&fs::read_to_string(&golden).unwrap()).unwrap();
     assert_eq!(json!(projected), expected);
 }
+
+#[test]
+fn recorded_codex_housekeeping_records_draw_no_line() {
+    for name in ["codex", "codex-shell"] {
+        let path = Path::new(DIRECTORY).join(format!("{name}.jsonl"));
+        let records = fs::read_to_string(&path).unwrap();
+        for kind in [
+            "world_state",
+            "thread_settings_applied",
+            "token_usage_record",
+        ] {
+            assert!(records.contains(&format!("\"type\":\"{kind}\"")), "{kind}");
+        }
+        let page = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
+        let lines: Vec<&Value> = page
+            .messages
+            .iter()
+            .filter(|message| message["event"]["kind"] == "unmapped")
+            .map(|message| &message["event"]["text"])
+            .collect();
+        assert!(lines.is_empty(), "{name}: {lines:?}");
+    }
+}
