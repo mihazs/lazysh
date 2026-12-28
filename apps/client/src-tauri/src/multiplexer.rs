@@ -147,7 +147,9 @@ impl Entry {
                     &target,
                 ]
             }
-            (MultiplexerKind::Herdr, _) => vec!["herdr", "--session", &self.name],
+            (MultiplexerKind::Herdr, true) => vec!["herdr", "--session", &self.name],
+            // Herdr's hidden `client` mode connects to a running server and never starts one (#3457).
+            (MultiplexerKind::Herdr, false) => vec!["herdr", "--session", &self.name, "client"],
             (MultiplexerKind::Zellij, true) => vec!["zellij", "attach", "--create", &self.name],
             (MultiplexerKind::Zellij, false) => vec!["zellij", "attach", &self.name],
         };
@@ -163,6 +165,9 @@ impl Entry {
             )),
             MultiplexerKind::Zellij if !self.create_if_missing => {
                 Ok(format!("zellij attach {}", quote(&self.name)))
+            }
+            MultiplexerKind::Herdr if !self.create_if_missing => {
+                Ok(format!("{} client", attach_command(self.kind, &self.name)?))
             }
             _ => attach_command(self.kind, &self.name),
         }

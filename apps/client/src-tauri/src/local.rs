@@ -1032,6 +1032,10 @@ mod desktop {
             };
         creation.check()?;
         if guarded {
+            // The guarded build never starts a server itself, and drops its flag after `client`.
+            if !entry.create_if_missing {
+                command.get_argv_mut().pop();
+            }
             command.arg(crate::herdr_guard::GUARDED_ATTACH);
         }
         #[cfg(test)]
