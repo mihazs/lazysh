@@ -84,8 +84,10 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
   // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived, and for good: a later
   // change in the TUI back to that value is again the agent's report, not the read-back.
   useEffect(() => { setConfirmed(held => held && held.baseline.model === session.model && held.baseline.effort === session.effort ? held : undefined); }, [session.model, session.effort]);
-  const held = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, state.models, state.hostCurrent),
-    [confirmed, session, state.models, state.hostCurrent]);
+  // A list read from the agent's own screen also says what the session uses, which stands in while nothing else reports it.
+  const reported = lazy && !session.model ? state.hostCurrent ?? session : session;
+  const held = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : reported, state.models, state.hostCurrent),
+    [confirmed, session, reported, state.models, state.hostCurrent]);
   // The next message uses what the agent's screen names, also over a read-back its screen did not take.
   const row = onModelRow(modelRow, state.models, held);
   const current = row ? {model: row.id, effort: row.effort} : held;

@@ -513,7 +513,7 @@ fn a_change_naming_a_model_or_effort_the_list_does_not_have_is_refused_before_an
 fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_failing() {
     let home = claude_home(None);
     // Antigravity documents `agy models` and `/effort` but none was observed (#3928): unchecked, not "cannot".
-    for agent in ["opencode", "antigravity", "copilot", "droid", "pi"] {
+    for agent in ["opencode", "antigravity", "copilot", "droid", "amp"] {
         let reason = if agent == "antigravity" {
             "unsupported_version"
         } else {
@@ -548,6 +548,51 @@ fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_fai
             ],
         ));
         assert_eq!(refused["reason"], reason, "{agent}");
+    }
+}
+
+/// Kimi Code and Pi have a mechanism, so without a pane to type into the reason is the input path, and there is no list.
+#[test]
+fn kimi_code_and_pi_without_a_pane_are_read_only_for_the_input_path() {
+    let home = claude_home(None);
+    for agent in ["kimi", "pi"] {
+        let listed = quota_host::json(&claude(home.path(), &["models", "--agent", agent]));
+        assert_eq!(listed["capability"]["readOnly"], "no_input_path", "{agent}");
+        let args = ["set-model", "--agent", agent, "--model", "x"];
+        let refused = quota_host::json(&claude(home.path(), &args));
+        assert_eq!(refused["reason"], "no_input_path", "{agent}");
+    }
+}
+
+#[test]
+fn a_kimi_code_switch_reaches_alt_s_through_each_multiplexer() {
+    let home = claude_home(None);
+    let stand_in =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kimi-model-dialog-stand-in.sh");
+    for kind in model_panes::KINDS {
+        let Some(rig) = model_panes::start_when(kind, &stand_in, false, "Welcome to Kimi Code!")
+        else {
+            continue;
+        };
+        let pane = rig.pane_args();
+        let mut args = vec![
+            "set-model",
+            "--agent",
+            "kimi",
+            "--model",
+            "mock/Standin%20Alpha",
+        ];
+        args.extend(pane.iter().map(String::as_str));
+        let outcome = quota_host::json(&claude_in(home.path(), &args, &rig.env()));
+        assert_eq!(
+            (outcome["result"].as_str(), outcome["observed"].clone()),
+            (
+                Some("applied"),
+                json!({"model": "mock/Standin%20Alpha", "effort": "on"})
+            ),
+            "{kind:?}: {outcome}, received {}",
+            rig.received()
+        );
     }
 }
 

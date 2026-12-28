@@ -28,7 +28,7 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishBlockingQuestionGuard, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {geminiReport, hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
-import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
+import {fixedModelAgent, listsOnOpen, modelAgent, paneModelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useScreenValue} from './usePromptSuggestion';
@@ -107,6 +107,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const directScope = tmux && !herdrSession && !zellijSession ? JSON.stringify([sessionId,paneServer,tmuxSession]) : undefined;
   const [paneCommand, setPaneCommand] = useState<string>();
   const [paneId, setPaneId] = useState<string>();
+  const [zellijIdle, setZellijIdle] = useState<{command: string; paneId: string}>();
   const [freshPid, setFreshPid] = useState<number>();
   // The last pane read that named a fresh agent's process, and whether a failed read is being waited out since.
   const freshRead = useRef<{scope:string;observed:string}|undefined>(undefined);
@@ -284,6 +285,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
             launchDraft.text='';
           }
         }
+        // Zellij names no pane for an agent that reported nothing: the one pane of the session that runs such an agent is it.
+        let idle: {command: string; paneId: string} | undefined;
+        if (!row && zellijSession) {
+          const panes = await invoke<{id: number; command: string}[]>('zellij_panes', {sessionId, name: zellijSession}).catch(() => undefined);
+          if(!alive||!access.current())return;
+          const running = Array.isArray(panes) ? panes.filter(item => paneModelAgent(item.command)) : [];
+          if (running.length === 1) idle = {command: running[0].command, paneId: `zellij:${zellijSession}:${running[0].id}`};
+        }
+        setZellijIdle(idle);
         setPaneCommand(destination?.paneCommand);
         setPaneId(destination?.destination.paneId);
         setFreshPid(destination?.freshPid);
@@ -510,15 +520,20 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : proof?.kind === 'zellij' ? {paneId: `zellij:${proof.session}:${proof.pane}`, agentSessionId: row?.sessionId}
     : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.report?.sessionId ?? selected.conversation.path}
     : undefined;
+  // Kimi Code and Pi report nothing while idle: the pane that runs one (tmux's or Zellij's program name, Herdr's detected agent) takes the picker.
+  const idleCommand = selected || row || herdrPaneRow ? undefined : herdrSession ? (focus?.agent?.agent === 'kimi' ? 'kimi-code' : focus?.agent?.agent) : binding.kind !== 'none' ? undefined : zellijSession ? zellijIdle?.command : tmux && !rmuxFamily ? paneCommand : undefined;
+  const idleAgent = paneModelAgent(idleCommand);
+  const idlePane = !idleAgent ? undefined : herdrSession ? (navigation.data?.server && focus?.agent ? {paneId: herdrPaneIdentity(navigation.data.server, focus.agent.pane_id)} : undefined)
+    : zellijSession ? {paneId: zellijIdle!.paneId} : paneId ? {paneId, server: paneServer} : undefined;
   // An agent with no way to switch needs no pane: its badge only asks the host for the reason (and Cline for its configured model).
   const fixedRow = herdrSession ? herdrPaneRow : row;
   const fixedKind = !kept && fixedRow ? fixedModelAgent(fixedRow.agent) : undefined;
-  const modelKind = kept ? modelAgent(kept.agent) : fixedKind;
+  const modelKind = idlePane ? idleAgent!.agent : kept ? modelAgent(kept.agent) : fixedKind;
   // OpenCode's `/models` pick reaches its session only with the next message: the row under its box names it at once.
   const modelRowPane = shown && !childOpen && kept?.agent === 'opencode' && proof?.kind === 'tmux' ? proof.paneId : undefined;
   const modelRow = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readOpenCodeModelRow, true);
-  const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
-    target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});
+  const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && !fixedKind && listsOnOpen(modelKind), session: idlePane ? {} : fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
+    target: shown && fresh && !childOpen && modelKind && (idlePane || fixedKind || modelPane) ? {sessionId, agent: modelKind, ...idlePane ?? (!fixedKind && modelPane)} : undefined});
   const pillInfo = modelPicker.onScreen ? {...headerInfo, ...modelPicker.onScreen} : headerInfo;
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = !startup && !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
@@ -759,6 +774,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {(rechecking || freshRechecking && !!freshConversation) && <p role="status">{t('agentViewRecheckingDraft')}</p>}
+    {idlePane && !rechecking && <div className="agent-view-model"><AgentModelChip session={{}} picker={modelPicker} agent={idleAgent!.name}/></div>}
     {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && !freshConversation && <div className="agent-view-fallback">
       {stateBadges}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>

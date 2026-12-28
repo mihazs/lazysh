@@ -316,6 +316,10 @@ pub(super) enum Key {
     Right,
     /// "s to use this session only".
     SessionOnly,
+    /// The literal `/thinking`, which only opens Pi's list of thinking levels.
+    OpenThinking,
+    /// `Alt+S`, Kimi Code's "session-only".
+    SessionOnlyAlt,
 }
 pub(super) trait Pane {
     fn screen(&mut self) -> Result<Vec<String>>;
@@ -375,6 +379,8 @@ impl Pane for TmuxPane<'_> {
             Key::OpenModel => &["send-keys", "-t", pane, "-l", "/model"],
             Key::OpenSubagents => &["send-keys", "-t", pane, "-l", "/subagents"],
             Key::SessionOnly => &["send-keys", "-t", pane, "-l", "s"],
+            Key::OpenThinking => &["send-keys", "-t", pane, "-l", "/thinking"],
+            Key::SessionOnlyAlt => &["send-keys", "-t", pane, "M-s"],
             Key::Enter => &["send-keys", "-t", pane, "Enter"],
             Key::Escape => &["send-keys", "-t", pane, "Escape"],
             Key::ClearLine => &["send-keys", "-t", pane, "C-u"],

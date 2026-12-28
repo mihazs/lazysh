@@ -1,0 +1,18 @@
+ ──────────────────────────────────────
+  Select a model  (type to search)
+  Tab toggle provider · ↑↓ navigate ...
+
+   All   mock
+
+   ❯ Standin Alpha  mock ← current
+     Standin Beta   mock
+     Standin Gamma  mock
+     Standin Delta  mock
+
+  Thinking  (←→ to switch)
+     Off      Low    [ Medium ]    H...
+
+
+ ──────────────────────────────────────
+ Standin Alpha thinking: medium  ~/proj
+                   context: 0% (0/125k)
