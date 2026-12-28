@@ -1225,7 +1225,7 @@ mod tests {
         let mut context = Context::from_waker(std::task::Waker::noop());
         let mut blocked = false;
         for _ in 0..64 {
-            let mut fill = Box::pin(observed.send_keepalive(false));
+            let mut fill = std::pin::pin!(observed.send_keepalive(false));
             match fill.as_mut().poll(&mut context) {
                 std::task::Poll::Ready(Ok(())) => {}
                 std::task::Poll::Pending => {
