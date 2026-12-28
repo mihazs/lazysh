@@ -9,7 +9,9 @@ Replayable byte streams with the screen, cursor, modes, terminal replies and eve
   given xterm.js's default theme (`xterm_theme()` in `tests/support/mod.rs`) so its colour replies can match.
 - **The core** (`lazysh-terminal-runtime` on libghostty-vt): `tests/vt_fixtures.rs`, in the
   `herdr-native` job. The core must produce `expect`, or the fixture carries a `core` block naming
-  why it does not.
+  why it does not. The `native-android-terminal-core` job runs the same file and `tests/conformance.rs` against the
+  core built for x86_64 Android, on its emulator (`.github/scripts/android-vt-conformance.sh build|run <dir>`;
+  `LAZYSH_VT_FIXTURES` names the pushed copy of this directory).
 
 ## Layout
 

@@ -12,6 +12,7 @@ Layers and where they run:
 | Rust renderer and surface host tests | `native-terminal-bridge` | A software GPU; not a required check. |
 | Instrumentation, a placed native session | `native-android-terminal-session` | Dedicated job, new Android UI cases go here. |
 | Instrumentation, the core in the app | `native-android-terminal-core` | `NativeTerminalCoreTest`. |
+| Rust VT conformance on the Android build of the core | `native-android-terminal-core` | `conformance.rs` and `vt_fixtures.rs`, cross-compiled and run on the emulator. |
 | Instrumentation, other classes (`NativeTerminalInputTest`, `NativeScreenReaderTest`, surface host) | `native-android-runtime` | Required but wedge-prone ([#2313](https://github.com/mihazs/lazysh/issues/2313)): no new case goes here. |
 
 ## User-reported bugs

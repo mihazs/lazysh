@@ -10,7 +10,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 | Gap | Known not to work on native. |
 | N/A | No engine dependency, or xterm.js-only machinery. |
 
-**Summary: 54 features. Works 45, Partial 6, Unproven 0, Gap 0, N/A 3.**
+**Summary: 54 features. Works 46, Partial 5, Unproven 0, Gap 0, N/A 3.**
 
 
 ## Input
@@ -38,7 +38,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 | # | Feature | Native | Evidence or issue |
 | --- | --- | --- | --- |
 | 16 | Draws the session on an Android GPU surface | Partial | `NativeTerminalSessionTest` (CI emulator, debug software-GPU switch; #2449) draws the owned shell's prompt and answer. A real device showed nothing: [#2457](https://github.com/mihazs/lazysh/issues/2457) (open, owner retest pending). |
-| 17 | VT conformance: screens, keys, mouse reports | Partial | Cross-engine corpus and reviewed divergences on the host build of the core (`packages/terminal-runtime/tests/conformance.rs`, `fixtures/divergences.json`, all entries decided; `osc52-target-letters` accepted 2026-11-22). No conformance run on the Android build: [#5413](https://github.com/mihazs/lazysh/issues/5413). |
+| 17 | VT conformance: screens, keys, mouse reports | Works | Cross-engine corpus and reviewed divergences on the host build of the core (`packages/terminal-runtime/tests/conformance.rs`, `vt_fixtures.rs`, `fixtures/divergences.json`, all entries decided; `osc52-target-letters` accepted 2026-11-22). The same corpus runs against the x86_64 Android build of the core on the CI emulator, in [`native-android-terminal-core`](../../.github/workflows/checks.yml) (`.github/scripts/android-vt-conformance.sh`, [#5413](https://github.com/mihazs/lazysh/issues/5413)). |
 | 18 | Themes: bundled, custom, imported and QR palettes | Works | `nativeTerminalAdapter.look.test.ts` (look sent once per change, in order, again after a refusal); renderer host tests in `native_terminal_surface/panes.rs`. No on-device pixel check of a non-default theme. |
 | 19 | Font family and size | Works | `nativeTerminalAdapter.look.test.ts`; `nativeTerminalAdapter.fit.test.ts` (the cell follows font size and display density). |
 | 20 | Imported fonts | Works | `nativeTerminalAdapter.fonts.test.ts` (the app hands the fonts over before the look); `panes.rs` `the_look_carries_the_imported_fonts_its_family_list_names_and_no_others`; `terminal-renderer-wgpu/tests/text.rs` `bytes_that_are_not_fonts_are_refused_and_good_ones_register_by_family`. An owned API 36 emulator run imported, selected and deleted primary and CJK fonts ([#2223](https://github.com/mihazs/lazysh/issues/2223), [PR #2579](https://github.com/mihazs/lazysh/pull/2579)). |
@@ -141,4 +141,3 @@ Every row that is not **Works** or **N/A** and the issue that closes it, in prio
 | P1 | [#5270](https://github.com/mihazs/lazysh/issues/5270), [#4617](https://github.com/mihazs/lazysh/issues/4617) | 29 | Grid defects after a resize or keyboard dismissal. |
 | P1 | [#5198](https://github.com/mihazs/lazysh/issues/5198) | 30 (and the emulator check of 47) | Native Mosh resize and Herdr history swipe on the CI emulator. |
 | P1 | [#1329](https://github.com/mihazs/lazysh/issues/1329) | 50 | Screen-reader access to the native surface. |
-| P2 | [#5413](https://github.com/mihazs/lazysh/issues/5413) | 17 | VT conformance on the Android build of the core. |
