@@ -9,9 +9,10 @@
 //!
 //! A draft insert (`Input::Insert`) is the exception: it is one host call, a shell script that re-reads the pane list, checks the
 //! pane with `awk` and only then pastes the text as a bracketed paste with no Enter, so the pane check and the write run
-//! back to back on the host and a pane that is gone, held or no longer the agent receives nothing. Zellij numbers panes up
-//! in a session and refuses `--pane-id` of a pane that went, so what is left is a session killed and recreated under the same
-//! name inside that one script run. Both agents this target admits turn bracketed paste on, which keeps a draft's newlines text.
+//! back to back on the host and a pane that is gone, held or no longer the agent when listed receives nothing. Zellij numbers
+//! panes up in a session and takes `--pane-id` of a pane that went without an error, writing nowhere, so a pane closed inside
+//! that one script run still reads as inserted. Both agents this target admits turn bracketed paste on, which keeps a draft's
+//! newlines text.
 //!
 //! A dialog answer is the keys a person presses (an option's digit, Up, Down, Enter) sent with Zellij's own `send-keys`, which
 //! encodes an arrow for the cursor-key mode of that pane, or one typed line and its Enter. `zellij_agent_screen` reads the
