@@ -14,9 +14,9 @@ function pair(): Parameters<typeof compareImePair> {
   }));
   return [{
     kind: 'android-packaged-xterm-ssh-echo', runId, environment: structuredClone(environment), apks: structuredClone(apks),
-    samples: runs(25).map(run => ({ ...run, ptyColumns: 49, renderedRows: 12, ptyRowsAfterInput: 12, inputSha256: hash })),
+    samples: runs(25).map(run => ({ ...run, transport: 'ssh', ptyColumns: 49, renderedRows: 12, ptyRowsAfterInput: 12, inputSha256: hash })),
   }, {
-    kind: 'android-native-stream-correctness', mode: 'commit', runId, environment, apks,
+    kind: 'android-native-stream-correctness', mode: 'commit', runId, environment, apks, transport: 'ssh',
     prepared: { columns: 49, rows: 12, sha256: { commit: hash } },
     submissions: runs(20).map(run => ({ ...run, workload: 'commit' })),
   }];
@@ -34,6 +34,11 @@ describe('paired Android IME display diagnostics', () => {
     // Three of 200 echoes are slow: above p95, inside p99.
     for (const run of native.submissions) run.androidDispatchToDisplayCaptureMs.fill(90, 197);
     expect(compareImePair(xterm, native).native).toMatchObject({ p50: 20, p95: 20, p99: 90 });
+  });
+
+  test('rejects a native record measured over another transport', () => {
+    const [xterm, native] = pair();
+    expect(() => compareImePair(xterm, { ...native, transport: 'mosh' })).toThrow(/transport/);
   });
 
   test('rejects mismatched run, guest, app, grid, input and incomplete samples', () => {

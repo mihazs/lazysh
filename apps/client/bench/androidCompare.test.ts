@@ -121,17 +121,18 @@ describe('deciding the provisional targets', () => {
     expect(target(verdict(0, 0), 'idle-near-zero').outcome).toBe('met');
   });
 
-  it('compares memory as growth over one session when the engines ran in different host apps, and says so', () => {
-    const pss = (adapter: string, total: number): Measurement => measure(adapter, { workload: 'W9', variant: 'sessions-5', metric: 'pssMiB', values: [total, total, total] });
-    const verdict = compareRecords([
-      record([arm('xterm-dom', 'bench host')], [...tie.map(s => measure('xterm-dom', s)), pss('xterm-dom', 300)]),
-      record([arm('native-wgpu', 'the real app')], [...tie.map(s => measure('native-wgpu', s)), pss('native-wgpu', 900)]),
-    ]);
-    expect(verdict.rows.some(row => row.metric === 'pssMiB')).toBe(false);
-    expect(verdict.caveats).toEqual([expect.stringContaining('absolute PSS is not compared')]);
-    // In the same host app the totals are compared and 900 against 300 MiB is a loss.
-    const same = compareRecords([record([arm('xterm-dom')], [pss('xterm-dom', 300)]), record([arm('native-wgpu')], [pss('native-wgpu', 900)])]);
-    expect(target(same, 'memory-not-worse').outcome).toBe('not met');
+  it('refuses crossed host or transport records, and compares the memory totals of one host app', () => {
+    const spec: Spec = { workload: 'W12', variant: 'keys-idle', metric: 'inputLatencyMs', values: [10, 10, 10], p95: 20 };
+    const one = (arm_: Arm) => record([arm_], [measure(arm_.adapter, spec)]);
+    const over = (adapter: string, transport: Arm['transport'], host?: string) => one({ ...arm(adapter, host), transport });
+    expect(compareRecords([over('xterm-dom', 'ssh'), over('native-wgpu', 'ssh')]).rows).toHaveLength(2);
+    expect(() => compareRecords([over('xterm-dom', 'simulated-echo'), over('native-wgpu', 'ssh')])).toThrow('crossed transport records');
+    expect(() => compareRecords([over('xterm-dom', undefined), over('native-wgpu', 'ssh')])).toThrow('crossed transport records');
+    expect(() => compareRecords([over('xterm-dom', 'ssh', 'bench page'), over('native-wgpu', 'ssh', 'the real app')])).toThrow('crossed host records');
+    const image = (adapter: string, fingerprint: string) => record([arm(adapter)], [], { environment: { device: { serial: 'emulator-5554', fingerprint } } });
+    expect(() => compareRecords([image('xterm-dom', 'api35'), image('native-wgpu', 'api36')])).toThrow('not the same guest image');
+    const pss = (adapter: string, total: number) => record([arm(adapter)], [measure(adapter, { workload: 'W9', variant: 'sessions-5', metric: 'pssMiB', values: [total, total, total] })]);
+    expect(target(compareRecords([pss('xterm-dom', 300), pss('native-wgpu', 900)]), 'memory-not-worse').outcome).toBe('not met');
   });
 
   it('is a loss when native uses more memory per session growth or drifts across churn', () => {
@@ -157,13 +158,13 @@ describe('what the comparison refuses to say', () => {
     expect(new Set(verdict.targets.map(t => t.outcome))).toEqual(new Set(['not measured']));
   });
 
-  it('requires absolute PSS for a shared host but allows growth alone across host apps', () => {
+  it('requires absolute PSS, and refuses to make it optional by running the engines in different host apps', () => {
     const faster = { metric: 'inputLatencyMs' as const, variant: 'keys-idle', values: [6, 6, 6], p95: 12 };
     const natives = tie.filter(spec => spec.metric !== 'pssMiB');
     const same = run([faster], { natives });
     expect(same.status).toBe('incomplete');
     expect(same.caveats).toContain('xterm-dom: missing paired W9 sessions-10 pssMiB');
-    expect(run([faster], { natives, hosts: ['shell A', 'shell B'] }).status).toBe('targets met');
+    expect(() => run([faster], { natives, hosts: ['shell A', 'shell B'] })).toThrow('crossed host records');
   });
 
   it('keeps the improvement target undecided if an unmeasured key metric could still meet it', () => {

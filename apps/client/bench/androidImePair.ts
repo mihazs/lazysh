@@ -9,10 +9,11 @@ type Environment = {
 type Apk = { name: string; sha256: string };
 type LaneRecord = { kind: string; runId: string; environment: Environment; apks: Apk[] };
 type Sample = { androidDispatchToDisplayCaptureMs: number[] };
+type Transport = { transport?: string };
 type XtermRecord = LaneRecord & {
-  samples: (Sample & { ptyColumns: number; renderedRows: number; ptyRowsAfterInput: number; inputSha256: string })[];
+  samples: (Sample & Transport & { ptyColumns: number; renderedRows: number; ptyRowsAfterInput: number; inputSha256: string })[];
 };
-type NativeRecord = LaneRecord & {
+type NativeRecord = LaneRecord & Transport & {
   mode: string;
   prepared: { columns: number; rows: number; sha256: { commit: string } };
   submissions: (Sample & { workload: string })[];
@@ -38,6 +39,7 @@ export function compareImePair(xterm: XtermRecord, native: NativeRecord) {
     || JSON.stringify(xterm.apks) !== JSON.stringify(native.apks)) {
     throw new Error('The records must share the installed APK digests');
   }
+  if (xterm.samples.some(run => run.transport !== native.transport)) throw new Error('The records must share a transport');
   const { columns, rows, sha256 } = native.prepared;
   if (!Number.isSafeInteger(columns) || columns <= 0 || !Number.isSafeInteger(rows) || rows <= 0
     || !/^[a-f0-9]{64}$/.test(sha256.commit) || xterm.samples.length !== 5 || native.submissions.length !== 5
