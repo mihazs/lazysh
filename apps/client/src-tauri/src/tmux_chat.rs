@@ -453,11 +453,15 @@ impl Action {
             Self::Snapshot | Self::Release { .. } | Self::ServerInstance => true,
             Self::Bind { source, .. } => conversation(source),
             // A reported startup is a tmux-only proof: Rmux never offers it.
-            Self::StartupTarget | Self::BindStartup { .. } | Self::ObserveAsyncOther { .. } => {
-                false
+            Self::StartupTarget | Self::BindStartup { .. } => false,
+            Self::ObserveAsyncOther { source, .. } => {
+                conversation(source) && source.agent == Agent::Codex
             }
+            // Of the dialogs, only Codex's asynchronous follow-up question was checked on Rmux.
             Self::Input { source, input, .. } => {
-                conversation(source) && matches!(input, Input::Send { .. } | Input::SendLong { .. })
+                conversation(source)
+                    && (matches!(input, Input::Send { .. } | Input::SendLong { .. })
+                        || source.agent == Agent::Codex && input.answers_async_question())
             }
             #[cfg(test)]
             Self::Gate { .. } => true,
@@ -1431,20 +1435,16 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if matches!(
-            self,
-            Self::OpenAsyncQuestion { .. }
-                | Self::TypeAsyncQuestion { .. }
-                | Self::NavigateAsyncQuestion { .. }
-                | Self::SkipAsyncQuestion { .. }
-                | Self::ClearAsyncQuestion { .. }
-                | Self::EditAsyncOther { .. }
-                | Self::PickBlockingQuestion { .. }
-                | Self::NavigateBlockingQuestion { .. }
-                | Self::ToggleBlockingNotes { .. }
-                | Self::TypeBlockingNotes { .. }
-                | Self::TrustHook { .. }
-        ) && source.agent != Agent::Codex
+        if (self.is_async_question_key()
+            || matches!(
+                self,
+                Self::PickBlockingQuestion { .. }
+                    | Self::NavigateBlockingQuestion { .. }
+                    | Self::ToggleBlockingNotes { .. }
+                    | Self::TypeBlockingNotes { .. }
+                    | Self::TrustHook { .. }
+            ))
+            && source.agent != Agent::Codex
         {
             return Err(invalid());
         }
@@ -1532,6 +1532,23 @@ impl Input {
             Self::ClaudeRewind { text, .. } => text.as_deref(),
             _ => None,
         }
+    }
+    /// The inputs only Codex's asynchronous question takes.
+    fn is_async_question_key(&self) -> bool {
+        matches!(
+            self,
+            Self::OpenAsyncQuestion { .. }
+                | Self::TypeAsyncQuestion { .. }
+                | Self::NavigateAsyncQuestion { .. }
+                | Self::SkipAsyncQuestion { .. }
+                | Self::ClearAsyncQuestion { .. }
+                | Self::EditAsyncOther { .. }
+        )
+    }
+    /// Those, and a `pick`, which counts only on the whole expanded question.
+    fn answers_async_question(&self) -> bool {
+        self.is_async_question_key()
+            || matches!(self, Self::Pick { space: false, across: false, seen, .. } if async_navigation_seen(seen, false))
     }
     fn rewind_requires_program(&self) -> bool {
         matches!(
@@ -5661,13 +5678,60 @@ mod tests {
     }
 
     #[test]
-    fn rmux_refuses_the_async_other_editor_probe() {
-        assert!(!Action::ObserveAsyncOther {
+    fn rmux_admits_only_codex_async_question_actions_beside_ordinary_sends() {
+        let chat = |agent| Source {
+            view: View::Conversation,
+            ..ordinary_source_for(agent)
+        };
+        let observe = |agent| Action::ObserveAsyncOther {
             receipt: "owned".into(),
-            source: ordinary_source_for(Agent::Codex),
+            source: chat(agent),
             seen: Vec::new(),
+        };
+        assert!(observe(Agent::Codex).rmux_allowed());
+        assert!(!observe(Agent::Claude).rmux_allowed());
+
+        // The expanded question as owned Codex 0.180.0 drew it in Rmux 0.11.0.
+        let question = "• Queued follow-up inputs\n\n\n  1 of 2\n  Which color?\n\n  › 1. Red\n    2. Green\n    3. Other\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question";
+        let seen: Vec<String> = question.lines().map(str::to_owned).collect();
+        let allowed = |source, input| {
+            Action::Input {
+                receipt: "owned".into(),
+                source,
+                operation: 1,
+                input,
+            }
+            .rmux_allowed()
+        };
+        let pick = |seen: &[String], space| Input::Pick {
+            rows: 1,
+            enter: false,
+            space,
+            across: false,
+            seen: seen.to_vec(),
+        };
+        for input in [
+            pick(&seen, false),
+            Input::SkipAsyncQuestion { seen: seen.clone() },
+            Input::EditAsyncOther {
+                key: OtherEditKey::End,
+                seen: seen.clone(),
+            },
+        ] {
+            assert!(input.answers_async_question());
         }
-        .rmux_allowed());
+        assert!(allowed(chat(Agent::Codex), pick(&seen, false)));
+        assert!(!allowed(chat(Agent::Claude), pick(&seen, false)));
+        assert!(!allowed(dialog_source(Agent::Codex), pick(&seen, false)));
+        // Any other dialog, a cut frame and a Space toggle stay refused.
+        for input in [
+            pick(&dialog(), false),
+            pick(&seen[..seen.len() - 1], false),
+            pick(&seen, true),
+            Input::Dismiss { seen: seen.clone() },
+        ] {
+            assert!(!allowed(chat(Agent::Codex), input));
+        }
     }
 
     #[test]
