@@ -8,6 +8,8 @@ import { useProtectedInvoke } from './access';
 import { useEffect, useRef, useState } from "react";
 import {ApprovalActions, parseOptions, type Answer, type Suggestion} from './ApprovalChoices';
 import {validPaneIdentity} from './agentPaneIdentity';
+import {useAccountUsage} from './useAccountUsage';
+import {accountUsageHeadline,accountUsageMessages,accountUsageStale,type AccountUsageResponse} from './accountUsageReport';
 
 
 type Approval = {
@@ -19,6 +21,8 @@ type Approval = {
   paneId: string | null;
   paneServer?: string;
   paneServerInstance?: string;
+  /** The usage report entry of the account the hook's agent signs in with; absent when the host could not tell. */
+  usageAccount?: string;
   toolName: string;
   toolInput: unknown;
   options: readonly Suggestion[];
@@ -194,6 +198,8 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
       }
     }
   }
+  // Quota is read only while a request names an account.
+  const usage=useAccountUsage(requests.some(usageAccount) ? sessionId : null,visible);
   const now=useNow(1000,visible && requests.length>0);
   useEffect(()=>{if(!elsewhere)return;const timer=window.setTimeout(()=>setElsewhere(false),8000);return ()=>window.clearTimeout(timer);},[elsewhere]);
   if(compactEmpty && requests.length===0 && !error && !elsewhere)return null;
@@ -245,6 +251,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
             <div><dt>{t('approvalsProjectLabel')}</dt><dd>{request.project}</dd></div>
             <div><dt>{t('approvalsSessionLabel')}</dt><dd>{request.sessionId}</dd></div>
             {request.paneId && <div><dt>{t('approvalsPaneLabel')}</dt><dd>{request.paneId}</dd></div>}
+            <div><dt>{t('approvalsUsageLabel')}</dt><dd>{usageSummary(request, usage.response)}</dd></div>
           </dl>
         </article>
         );
@@ -252,6 +259,25 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
     </section>
     </DockPortal>
   );
+}
+
+/** The request's `usageAccount`, only when it is an account of the request's own provider. */
+function usageAccount({agent, usageAccount}: Approval): string | undefined {
+  const provider = agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai' : null;
+  return provider && typeof usageAccount === 'string' && (usageAccount === provider || usageAccount.startsWith(`${provider}@`)) ? usageAccount : undefined;
+}
+
+/** The quota of that exact account, never another entry of the report; says why when there is none. */
+function usageSummary(request: Approval, response: AccountUsageResponse | null): string {
+  const account = usageAccount(request);
+  if (!account) return t('approvalsUsageNoAccount');
+  const entry = response?.report?.entries.find(item => item.id === account);
+  if (entry) {
+    const stale = accountUsageStale(entry) || response?.state !== 'ready';
+    return `${entry.name} · ${accountUsageHeadline(entry).text}${stale ? ` · ${t('accountUsageStaleShort')}` : ''}`;
+  }
+  if (!response) return t('accountUsageLoading');
+  return t(response.state === 'ready' ? 'approvalsUsageNotReported' : accountUsageMessages[response.state]);
 }
 
 /** The tmux ids (`%N`) are only a destination together with the server that numbered them. */

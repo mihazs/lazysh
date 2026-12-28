@@ -125,6 +125,10 @@ pub struct Request {
     /// Part of the request hash; absent when Claude suggested none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Value>,
+    /// The `CLAUDE_CONFIG_DIR` or `CODEX_HOME` the hook's agent signs in from. Part of the request hash; a listing
+    /// replaces it with the account usage entry that reads it, so the path never leaves the host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_dir: Option<String>,
     pub created_at: String,
     pub expires_at: String,
 }
@@ -160,6 +164,7 @@ impl ApprovalStore {
             "agent TEXT",
             "pane_server TEXT",
             "pane_server_instance TEXT",
+            "account_dir TEXT",
         ] {
             let name = column.split(' ').next().unwrap_or_default();
             let present: i64 = transaction.query_row(
@@ -400,6 +405,7 @@ fn new_request(
         tool_name,
         tool_input,
         options,
+        account_dir: None,
         created_at: now.to_rfc3339_opts(SecondsFormat::Millis, true),
         expires_at: (now + chrono::Duration::seconds(i64::from(timeout)))
             .to_rfc3339_opts(SecondsFormat::Millis, true),
@@ -487,7 +493,7 @@ fn hold(directory: &Path, request: &Request) -> Result<Pending> {
         .map_err(|_| Error::InvalidEvent)?
         .timestamp_millis();
     transaction.execute(
-        "INSERT INTO approvals(id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        "INSERT INTO approvals(id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance,account_dir) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![
             request.id,
             request.expected_hash,
@@ -504,7 +510,8 @@ fn hold(directory: &Path, request: &Request) -> Result<Pending> {
                 .map_err(|_| Error::InvalidEvent)?,
             request.agent,
             request.pane_server,
-            request.pane_server_instance
+            request.pane_server_instance,
+            request.account_dir
         ],
     )?;
     transaction.commit()?;
@@ -577,6 +584,7 @@ pub fn request(
     environment: &dyn Environment,
 ) -> Result<Option<Value>> {
     let mut request = hook_request(input, agent, pane, timeout)?;
+    request.account_dir = crate::approval_account::directory(agent);
     if pane == std::env::var("TMUX_PANE").ok().as_deref()
         && pane.is_some_and(crate::pane_server::valid_pane)
     {
@@ -589,10 +597,10 @@ pub fn request(
             {
                 request.pane_server = Some(server);
                 request.pane_server_instance = Some(instance);
-                request.expected_hash = request_hash(&request)?;
             }
         }
     }
+    request.expected_hash = request_hash(&request)?;
     let admission = notification_policy::admission(directory, agent.lifecycle(), environment);
     if admission == Admission::Skip(Reason::NestedAgent) {
         record(directory, &request, agent, pane, admission)?;
@@ -680,7 +688,7 @@ fn readable(directory: &Path, limit: u16, maximum: u16) -> Result<ApprovalStore>
 
 pub fn list(directory: &Path, limit: u8) -> Result<Value> {
     let store = readable(directory, u16::from(limit), 20)?;
-    let mut statement = store.store.connection.prepare("SELECT id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance FROM approvals WHERE decision IS NULL AND expires>?1 ORDER BY created,id LIMIT ?2")?;
+    let mut statement = store.store.connection.prepare("SELECT id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance,account_dir FROM approvals WHERE decision IS NULL AND expires>?1 ORDER BY created,id LIMIT ?2")?;
     let rows = statement.query_map(params![Utc::now().timestamp_millis(), limit], |row| {
         let tool_input: String = row.get(6)?;
         let options: Option<String> = row.get(9)?;
@@ -707,6 +715,7 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
                 .transpose()
                 .map_err(|_| rusqlite::Error::InvalidQuery)?
                 .unwrap_or_default(),
+            account_dir: row.get(13)?,
             created_at: timestamp(row, 7)?,
             expires_at: timestamp(row, 8)?,
         };
@@ -736,6 +745,7 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
     // An empty `options` is still listed: it tells the client this companion also takes `--message`.
     for request in requests.as_array_mut().into_iter().flatten() {
         request["options"] = request.get("options").cloned().unwrap_or_else(|| json!([]));
+        crate::approval_account::publish(request);
     }
     Ok(json!({"schemaVersion":1,"requests":requests}))
 }

@@ -3,6 +3,7 @@ import {useAccessSnapshot,bindProtectedInvoke,captureAccess} from './access';
 import type {AccountUsageResponse} from './accountUsageReport';
 import {entryForTarget,type UsageTarget} from './usageAgentProvider';
 const INTERVAL=300_000;
+const BUSY_RETRY=5_000;
 /** `target` is the account the status bar follows (null: the host's default account); the details page keeps its own account choice. */
 export function useAccountUsage(sessionId:string|null,active=true,target:UsageTarget|null=null) {
   const access=useAccessSnapshot();
@@ -31,15 +32,18 @@ export function useAccountUsage(sessionId:string|null,active=true,target:UsageTa
       if(!allowed()) return;
       if(inflight.current) {timer=setTimeout(()=>void read(),100);return;}
       inflight.current=true;setRefreshing(true);
+      let busy=false;
       try {
         const response=await invoke<AccountUsageResponse>('account_usage',{sessionId});
+        busy=response.state==='busy';
         if(allowed()) setStored(previous=>({sessionId:sessionId!,response:response.state==='ready'||previous?.sessionId!==sessionId?response:{...response,source:previous.response.source,report:previous.response.report}}));
       } catch {
         if(allowed()) setStored(previous=>({sessionId:sessionId!,response:{schemaVersion:1,state:'unavailable',source:previous?.sessionId===sessionId?previous.response.source:null,report:previous?.sessionId===sessionId?previous.response.report:null}}));
       } finally {
         inflight.current=false;
         if(live) setRefreshing(false);
-        if(allowed()) timer=setTimeout(()=>void read(),INTERVAL);
+        // The host runs one read at a time, so a refused one is asked again soon.
+        if(allowed()) timer=setTimeout(()=>void read(),busy?BUSY_RETRY:INTERVAL);
       }
     };
     if(!active||!visible||sessionId===null)setRefreshing(false);

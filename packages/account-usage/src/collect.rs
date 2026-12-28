@@ -69,7 +69,7 @@ fn builtin_unavailable() -> Response {
     response.source = Some("builtin".into());
     response
 }
-fn config_path() -> Option<PathBuf> {
+pub(crate) fn config_path() -> Option<PathBuf> {
     let own = directories::ProjectDirs::from("", "", "lazysh")?
         .config_dir()
         .join("account-usage.toml");
