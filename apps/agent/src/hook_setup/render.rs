@@ -104,12 +104,17 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
     })
 }
 
-/// The template version a host persists for `agent`. Version 2 is the Windows form. Claude Code runs the
-/// executable itself there (`args` present, no shell) because its default launcher is Git Bash, or PowerShell
-/// without it, and no one quoting is true for both. Gemini CLI always runs the command through PowerShell.
-/// Every other host and provider keeps the POSIX command line of version 1.
+/// The template version a host persists for `agent`. Version 2 is the Windows form: Claude Code runs the
+/// executable itself (`args` present, no shell) because its default launcher there is Git Bash, or PowerShell
+/// without it, and no one quoting is true for both; Gemini CLI, Codex, Droid and Cursor CLI each run a command
+/// line through one known shell. Every other host and provider keeps the POSIX command line of version 1.
 pub(super) fn template_version(agent: Agent) -> u8 {
-    if cfg!(windows) && matches!(agent, Agent::Claude | Agent::Gemini) {
+    if cfg!(windows)
+        && matches!(
+            agent,
+            Agent::Claude | Agent::Gemini | Agent::Codex | Agent::Droid | Agent::Cursor
+        )
+    {
         2
     } else {
         1
@@ -142,34 +147,56 @@ pub(super) fn template_entry(
             );
             Ok(entry)
         }
-        (2, Agent::Gemini) => {
+        (2, Agent::Gemini | Agent::Codex | Agent::Droid | Agent::Cursor) => {
             let mut entry = v1_entry(agent, binary, event)?;
             *entry
                 .group
-                .pointer_mut("/hooks/0/command")
-                .ok_or("HooksInvalidTemplate")? = gemini_powershell(binary)?.into();
+                .pointer_mut(command_pointer(agent))
+                .ok_or("HooksInvalidTemplate")? = windows_command(agent, binary)?.into();
             Ok(entry)
         }
         _ => Err("HooksInvalidTemplate"),
     }
 }
 
-/// The command line Gemini CLI hands to `powershell -Command`. A single-quoted PowerShell string expands
-/// nothing and ends only at a quote character, typographic ones included, each written twice. Gemini CLI
-/// replaces its `$…` placeholders in the text before PowerShell reads it, so such a path is refused.
-fn gemini_powershell(binary: &Path) -> Result<String, &'static str> {
-    let path = binary.to_str().ok_or("HooksInvalidBinary")?;
-    if path.contains("$GEMINI_") || path.contains("$CLAUDE_PROJECT_DIR") {
-        return Err("HooksInvalidBinary");
+/// Where an entry of `agent` keeps its command line.
+fn command_pointer(agent: Agent) -> &'static str {
+    if agent == Agent::Cursor {
+        "/command"
+    } else {
+        "/hooks/0/command"
     }
-    let mut quoted = String::new();
-    for character in path.chars() {
-        if matches!(character, '\'' | '\u{2018}'..='\u{201b}') {
+}
+
+/// The command line in the dialect of the shell the provider starts on Windows.
+fn windows_command(agent: Agent, binary: &Path) -> Result<String, &'static str> {
+    let path = binary.to_str().ok_or("HooksInvalidBinary")?;
+    let program = if agent == Agent::Droid {
+        // Droid runs `cmd.exe /d /s /c`. Inside double quotes only `%NAME%` still expands, which takes two
+        // `%`, and Droid names its project directory `$..._PROJECT_DIR` in command text.
+        if path.matches('%').count() > 1 || path.contains("_PROJECT_DIR") {
+            return Err("HooksInvalidBinary");
+        }
+        format!("\"{path}\"")
+    } else {
+        // Gemini CLI replaces its `$…` placeholders in the text before PowerShell reads it.
+        if agent == Agent::Gemini
+            && (path.contains("$GEMINI_") || path.contains("$CLAUDE_PROJECT_DIR"))
+        {
+            return Err("HooksInvalidBinary");
+        }
+        // Gemini CLI, Codex and Cursor CLI run PowerShell. A single-quoted string there expands nothing and
+        // ends only at a quote character, typographic ones included, each written twice.
+        let mut quoted = String::new();
+        for character in path.chars() {
+            if matches!(character, '\'' | '\u{2018}'..='\u{201b}') {
+                quoted.push(character);
+            }
             quoted.push(character);
         }
-        quoted.push(character);
-    }
-    Ok(format!("& '{quoted}' ingest --agent gemini"))
+        format!("& '{quoted}'")
+    };
+    Ok(format!("{program} ingest --agent {}", agent.name()))
 }
 
 pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'static str> {
@@ -219,11 +246,7 @@ pub(super) fn entries_in(
                 .ok_or("HooksInvalidTemplate")?;
             let entry = template_entry(agent, binary, event, version)?;
             let mut current = groups[0].clone();
-            let pointer = if agent == Agent::Cursor {
-                "/command"
-            } else {
-                "/hooks/0/command"
-            };
+            let pointer = command_pointer(agent);
             *current.pointer_mut(pointer).ok_or("HooksInvalidTemplate")? = entry
                 .group
                 .pointer(pointer)

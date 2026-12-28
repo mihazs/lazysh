@@ -1814,6 +1814,16 @@ jobs:
           npm install --prefix "$prefix" --no-save @github/copilot-win32-x64@1.0.105
           export LAZYSH_TEST_COPILOT_CLI="$prefix/node_modules/@github/copilot-win32-x64/copilot.exe"
           cargo test --locked -p lazysh-agent --test hook_setup_windows the_real_copilot_cli -- --ignored
+      - name: Exercise the Codex and Droid hooks with the real CLIs on Windows, without an account
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/agent-clis"
+          npm install --prefix "$prefix" --no-save @openai/codex@0.180.0 @factory/cli-win32-x64@1.41.0
+          export LAZYSH_TEST_CODEX_CLI="$prefix/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+          export LAZYSH_TEST_DROID_CLI="$prefix/node_modules/@factory/cli-win32-x64/bin/droid.exe"
+          cargo test --locked -p lazysh-agent --test hook_setup_windows -- --ignored the_real_codex_cli the_real_droid_cli
       - name: Build pinned Parakeet runtime and exercise native ACL storage
         run: bunx moon run parakeet-runtime:test-rust parakeet-runtime:lint parakeet-runtime:format-check
       - name: Exercise native desktop launch parsing and original-lease admission
