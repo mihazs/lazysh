@@ -95,6 +95,38 @@ test('v2 default exposes both native loaders and scopes lifecycle metadata to it
   ]);
 });
 
+test('v2 turn events of OpenCode 2.6, which sends no session.status, report working, done and the title', async () => {
+  const spawn = spyOn(Bun, 'spawn').mockImplementation(() => ({ exited: Promise.resolve(0), kill() {} }) as ReturnType<typeof Bun.spawn>);
+  const location = { directory: '/owned/project' };
+  // Shapes captured from a real 2.6.7 turn: the execution events carry no location.
+  async function* events() {
+    yield { type: 'session.created', data: { sessionID: 'ses_owned', location } };
+    yield { type: 'session.execution.started', data: { sessionID: 'ses_owned' } };
+    await Bun.sleep(5);
+    yield { type: 'session.renamed', location, data: { sessionID: 'ses_owned', title: 'Fix the build' } };
+    await Bun.sleep(5);
+    yield { type: 'session.execution.succeeded', data: { sessionID: 'ses_owned' } };
+    await Bun.sleep(5);
+    // A session created before the plugin subscribed is learned from its step, which has a location.
+    yield { type: 'session.step.started', location, data: { sessionID: 'ses_early', agent: 'build' } };
+    await Bun.sleep(5);
+    yield { type: 'session.execution.interrupted', data: { sessionID: 'ses_early' } };
+    yield { type: 'session.execution.started', data: { sessionID: 'ses_elsewhere' } };
+  }
+  const definition = (await import('./opencode.js')).default;
+  const dispose = await definition.setup({ location, event: { subscribe: () => events() } });
+  await Bun.sleep(60);
+  await dispose();
+  const payloads = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text())));
+  expect(payloads.map(({ type, properties }) => [properties.sessionID, type, properties.status?.type ?? properties.title])).toEqual([
+    ['ses_owned', 'session.status', 'busy'],
+    ['ses_owned', 'session.updated', 'Fix the build'],
+    ['ses_owned', 'session.status', 'idle'],
+    ['ses_early', 'session.status', 'busy'],
+    ['ses_early', 'session.status', 'idle'],
+  ]);
+});
+
 test('concurrent native callbacks keep the latest pending state and unload reaps the active writer', async () => {
   let finish!: (code: number) => void;
   const exited = new Promise<number>(resolve => { finish = resolve; });
