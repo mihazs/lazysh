@@ -70,6 +70,7 @@ fn place_in_webview(
     display()?;
     let mtm = MainThreadMarker::new().ok_or("Apple views require the main thread")?;
     if crate::screen_reader::apple_voice_over_active() {
+        // The client matches this text to tell it from a broken engine (`terminalBackends.ts`).
         return Err("VoiceOver requires the accessible terminal backend".into());
     }
     #[cfg(target_os = "ios")]
