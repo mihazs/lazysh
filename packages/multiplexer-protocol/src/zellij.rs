@@ -21,7 +21,7 @@ pub enum ZellijAction {
         id: u32,
         name: String,
     },
-    /// By the terminal pane's number from `list-panes` (`--pane-id terminal_N`), never the focused pane: a pane that went since the list was read is refused by Zellij.
+    /// By the terminal pane's number from `list-panes` (`--pane-id terminal_N`), never the focused pane: Zellij ignores the number of a pane that went since the list was read.
     ClosePane {
         target: u32,
     },
