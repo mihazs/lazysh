@@ -4822,21 +4822,62 @@ async fn managed_herdr_source(
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, Mosh, and sealed LAZYSH_TEST_HERDR_MANAGED"]
 async fn real_managed_existing_attach_never_recreates_after_preflight() {
-    use crate::multiplexer::{Entry, MultiplexerKind};
     let binary = PathBuf::from(std::env::var_os("LAZYSH_TEST_HERDR_MANAGED").unwrap());
+    let outcomes = existing_attach_after_preflight_vanish(&binary, true).await;
+    assert_eq!(
+        outcomes,
+        [(false, false, false, false), (true, false, false, false)]
+    );
+}
+
+/// The host's own Herdr has no guard: an existing-only attach uses its `client` mode, which only connects.
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, Mosh, and an absolute LAZYSH_TEST_HERDR_STOCK binary"]
+async fn real_stock_existing_attach_never_recreates_after_preflight() {
+    let binary = PathBuf::from(std::env::var_os("LAZYSH_TEST_HERDR_STOCK").unwrap());
+    let outcomes = existing_attach_after_preflight_vanish(&binary, false).await;
+    // Herdr itself reports the missing server in the terminal that was opened.
+    assert_eq!(
+        outcomes,
+        [(false, true, false, false), (true, true, false, false)]
+    );
+}
+
+/// Attaches existing-only while the server is running, then again while it stops between the preflight
+/// listing and the attach. Per transport: (mosh, opened a terminal, ran the use-or-create launch, recreated).
+async fn existing_attach_after_preflight_vanish(
+    binary: &std::path::Path,
+    managed: bool,
+) -> Vec<(bool, bool, bool, bool)> {
+    use crate::herdr_backend::HerdrBackend;
+    use crate::multiplexer::{Entry, MultiplexerKind};
     let (_authority, lease) = unlocked_authority();
+    let backend = if managed {
+        HerdrBackend::Managed
+    } else {
+        HerdrBackend::System
+    };
     let mut outcomes = Vec::new();
     for mosh in [false, true] {
-        let (fixture, system_used) = managed_herdr_fixture(&binary, true, mosh).await;
-        let mut servers = HerdrServers::new(&fixture, &binary);
+        let (fixture, system_used) = if managed {
+            managed_herdr_fixture(binary, true, mosh).await
+        } else {
+            let fixture = Fixture::with_mosh_mode_and_user_install(Some(binary), mosh, true).await;
+            owned_herdr_shell_config(&fixture);
+            let unused = fixture.dir.path().join("system-herdr-used");
+            (fixture, unused)
+        };
+        let mut servers = HerdrServers::new(&fixture, binary);
         let name = "owned-vanished";
         start_labeled_server(&mut servers, name, "OWNED_VANISHED").await;
-        let managed = fixture
-            .dir
-            .path()
-            .join(crate::herdr_path::MANAGED_EXECUTABLE);
-        let real = managed.with_file_name("herdr-fixture-real");
-        fs::rename(&managed, &real).unwrap();
+        let installed = fixture.dir.path().join(if managed {
+            crate::herdr_path::MANAGED_EXECUTABLE
+        } else {
+            ".local/bin/herdr"
+        });
+        let real = installed.with_file_name("herdr-fixture-real");
+        fs::rename(&installed, &real).unwrap();
+        let armed = fixture.dir.path().join("vanish-armed");
         let ordinary = fixture.dir.path().join("ordinary-attach");
         let vanished = fixture.dir.path().join("preflight-vanished");
         // The list itself is real. Stop only this owned server after obtaining its list
@@ -4846,6 +4887,7 @@ async fn real_managed_existing_attach_never_recreates_after_preflight() {
 set -eu
 case "$*" in
   "session list --json")
+    [ -e {armed} ] || exec {real} "$@"
     rows=$({real} "$@")
     {real} --session owned-vanished server stop >/dev/null
     i=0
@@ -4866,27 +4908,31 @@ esac
             real = crate::ssh::quote(real.to_str().unwrap()),
             ordinary = crate::ssh::quote(ordinary.to_str().unwrap()),
             vanished = crate::ssh::quote(vanished.to_str().unwrap()),
+            armed = crate::ssh::quote(armed.to_str().unwrap()),
         );
-        fs::write(&managed, wrapper).unwrap();
-        fs::set_permissions(&managed, fs::Permissions::from_mode(0o700)).unwrap();
-        let (app, source) = managed_herdr_source(&fixture, &lease).await;
-        let (events, receiver) = super::test_support::json_events();
-        let result = if mosh {
-            try_mosh_entry_child(
-                &app,
-                &lease,
-                &source,
-                Entry {
+        fs::write(&installed, wrapper).unwrap();
+        fs::set_permissions(&installed, fs::Permissions::from_mode(0o700)).unwrap();
+        let (app, source) = if managed {
+            managed_herdr_source(&fixture, &lease).await
+        } else {
+            let (app, state) = herdr_native_app(&fixture);
+            let (source, _) = herdr_echo_source(&fixture, &state, &lease).await;
+            (app, source)
+        };
+        let attach = || async {
+            if mosh {
+                let entry = Entry {
                     kind: MultiplexerKind::Herdr,
                     name: name.into(),
                     tmux_server: None,
                     create_if_missing: false,
-                    backend: Some(crate::herdr_backend::HerdrBackend::Managed),
-                },
-            )
-            .await
-            .ok()
-        } else {
+                    backend: Some(backend),
+                };
+                return try_mosh_entry_child(&app, &lease, &source, entry)
+                    .await
+                    .ok();
+            }
+            let (events, receiver) = super::test_support::json_events();
             attach_multiplexer(
                 lease.clone(),
                 app.state(),
@@ -4898,13 +4944,21 @@ esac
                 24,
                 events,
                 Some(false),
-                Some(crate::herdr_backend::HerdrBackend::Managed),
+                Some(backend),
             )
             .await
             .ok()
             .and_then(|connected| connected.into_inner().ok())
             .map(|connected| (connected, receiver))
         };
+        // The running session attaches and draws its workspace.
+        let (live, mut events) = attach().await.expect("the running session must attach");
+        owned_terminal_output(&app, &live.session_id, &mut events, b"OWNED_VANISHED").await;
+        disconnect_inner(&app.state::<AppState>(), live.session_id.clone())
+            .await
+            .unwrap();
+        fs::write(&armed, "").unwrap();
+        let result = attach().await;
         assert!(
             vanished.exists(),
             "owned preflight did not retire its original server"
@@ -4946,12 +5000,9 @@ esac
         if let Some((connected, _receiver)) = result.as_ref() {
             let _ = disconnect_inner(&app.state::<AppState>(), connected.session_id.clone()).await;
         }
-        outcomes.push((mosh, result.is_none(), ordinary.exists(), recreated));
+        outcomes.push((mosh, result.is_some(), ordinary.exists(), recreated));
     }
-    assert_eq!(
-        outcomes,
-        [(false, true, false, false), (true, true, false, false)]
-    );
+    outcomes
 }
 
 #[tokio::test]
