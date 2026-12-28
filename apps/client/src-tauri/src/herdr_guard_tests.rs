@@ -852,6 +852,28 @@ async fn rejected_editor_observation_waits_for_the_fresh_poll_without_waiting_fo
     wait_behind_fresh_observation(observe_rejected_codex_prompt(), OBSERVING_FRESH).await;
 }
 
+#[tokio::test]
+async fn a_reported_conversation_binds_after_a_passive_observation_instead_of_being_refused() {
+    let source: Source = serde_json::from_value(json!({
+        "agent":"codex", "path":"00000000-0000-4000-8000-000000000001",
+        "view":"conversation", "inlineImages":false
+    }))
+    .unwrap();
+    for action in [
+        Action::PromptStreamCapability,
+        Action::Prepare {
+            source: source.clone(),
+        },
+        Action::Confirm {
+            candidate: "22345678-1234-4234-8234-123456789abc".into(),
+            source,
+        },
+        Action::Capabilities,
+    ] {
+        wait_behind_fresh_observation(action, EXCLUSIVE).await;
+    }
+}
+
 async fn wait_behind_fresh_observation(action: Action, permit_kind: u8) {
     let (binding, mut queue, lease) = queued_binding();
     let (stop, mut cancel) = watch::channel(false);
@@ -888,7 +910,11 @@ async fn wait_behind_fresh_observation(action: Action, permit_kind: u8) {
                 operation: 1,
                 input: Input::StagePrompt { .. },
                 ..
-            } => {
+            }
+            | Action::PromptStreamCapability
+            | Action::Prepare { .. }
+            | Action::Confirm { .. }
+            | Action::Capabilities => {
                 assert_eq!(permit_kind, EXCLUSIVE);
             }
             Action::ObserveRejectedCodex {
