@@ -184,6 +184,7 @@ export const fixtures: readonly Fixture[] = [
   none('opencode-caret-typed-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-wrapped-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-wrapped-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
+  ...['narrow', 'picked', 'variant'].map(name => none(`opencode-2.6.7-model-row-${name}`, 'OpenCode', '2.6.7', 'the box and its model row after a model or variant change, no dialog (#4137)')),
   none('opencode-2.3.2-stream-editor', 'OpenCode', '2.3.2', 'OpenCode: the composer box holding a long streamed prompt, no dialog (#4607)'),
   // OpenCode marks the highlighted row by colour only: its `.ansi` screens (tmux `capture-pane -e`) are read with their styles, the plain ones without, which is `unknown`.
   unknown('opencode-2.3.2-models', 'OpenCode', '2.3.2'),

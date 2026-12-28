@@ -95,7 +95,7 @@ fn copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_
     records(
         &path,
         &[
-            json!({"type":"session.model_change","data":{"newModel":"BOOKKEEPING"}}),
+            json!({"type":"session.model_change","data":{"previousModel":"BOOKKEEPING"}}),
             json!({"type":"assistant.turn_start","data":{"turnId":"BOOKKEEPING"}}),
             json!({"type":"tool.execution_progress","data":{"progressMessage":"BOOKKEEPING"}}),
             json!({"id":"warn","timestamp":"2026-10-24T20:00:00Z","type":"session.warning","data":{"message":"PRIVATE"}}),
@@ -398,6 +398,21 @@ fn kimi_code_follows_a_model_and_effort_switch_made_in_the_terminal() {
     let session = serde_json::to_value(page).unwrap()["session"].take();
     assert_eq!(session["model"], "gamma");
     assert_eq!(session["effort"], "high");
+}
+
+#[test]
+fn copilot_follows_a_model_switch_before_the_next_reply() {
+    // Recorded from Copilot CLI 1.0.129: one reply on `alpha`, then `/model beta` and nothing sent.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("events.jsonl");
+    std::fs::write(
+        &path,
+        include_str!("fixtures/model-change/copilot-1.0.129.jsonl"),
+    )
+    .unwrap();
+    let page = read_page(&path, TranscriptAgent::Copilot, 0, 50).unwrap();
+    let session = serde_json::to_value(page).unwrap()["session"].take();
+    assert_eq!(session["model"], "beta");
 }
 
 #[test]

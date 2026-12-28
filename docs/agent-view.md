@@ -368,11 +368,14 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing. The model picker shortcut (Alt+P) writes no record: its change shows with the next reply (observed 2.1.326), and the status line, which has the model at once, is not the companion's to read. A model-only change keeps the effort of the last reply until the next one |
   | Codex | `model` of the newest `turn_context` or `thread_settings_applied` event, whichever is later in the rollout | `effort` of the `turn_context` (0.174; older versions `collaboration_mode.settings.reasoning_effort`), `reasoning_effort` of the `thread_settings_applied` event | A change from `/model` is recorded as `thread_settings_applied` at once (observed 0.174.0), so it shows before the next turn; versions that do not write it show it from the next `turn_context` |
   | Gemini CLI | newest message's model | not reported | Next message |
-  | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message. A `/models` pick in the TUI is not in the session before that (observed 2.6.7, below) |
+  | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | The database: next message. A `/models` pick on tmux: at once, from the row under the box (below) |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
   | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` or `config.update` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3; `config.update` from a `/model` switch observed on 2.11.0), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of the newest of those records that has one (`off` shown as recorded) | A later `profile.bind` or `config.update` record |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
+  | GitHub Copilot CLI | `data.model` of the newest main-agent `assistant.message`, or `data.newModel` of the newest `session.model_change` (Copilot CLI 1.0.129) | not reported | A `/model` switch writes `session.model_change` at once |
+  | Droid, Cursor CLI, Amp | not reported | not reported | Not observable here: Droid 1.41.0 and Amp stop at their sign-in, Cursor CLI needs an account ([picker specification](ux/agent-model-effort-picker.md#per-agent-capability-table)) |
+  | Pi | not reported | not reported | Pi 1.12.0 appends `model_change` and `thinking_level_change` to its session file at once (stand-in model, after one reply); the Agent view has no Pi conversation to show them in |
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
@@ -385,10 +388,13 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
 
   OpenCode 2.6.7 (standalone TUI, free models, one reply, then `/models` and another pick, nothing sent): the pick
   was written only to `state/opencode/model.json` (`recent`, newest first). The session row (`session_v2.model`) and
-  its messages kept the previous model. That file holds one list for the whole user and names no session, so the
-  companion cannot tell which session a pick belongs to and does not read it. The composer footer on screen does show
-  the new display name at once (`Build · Iceman Free OpenCode`, provider name dimmed); the companion does not read it
-  yet ([#4137](https://github.com/mihazs/lazysh/issues/4137)). The effort variant was not switched in this run.
+  its messages kept the previous model. That file holds one list for the whole user and names no session, so it is not
+  read. The row under the prompt box names the pick at once (`Build · Beta Model Stand In · high`; provider name
+  dimmed, the variant only when one is set; `Beta Model · low` in a narrow pane). Where the Agent view reads that pane
+  (tmux), the client takes the model and variant from the row when the name matches a model of the host's list. Seen
+  with the background service and a stand-in model: the row also follows a switch made through the service, except one
+  to the model the session row already held, which leaves a TUI pick in place. Of two providers' models with one name,
+  only the one the session already reports is taken.
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.
