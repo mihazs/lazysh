@@ -460,9 +460,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     [proof?.kind === 'zellij' ? proof.session : undefined, proof?.kind === 'zellij' ? proof.pane : undefined, kept?.agent]);
   // The model chip's picker: the host lists the agent's models for this pane and switches one by typing into it, so the pane is named the way the
   // companion's own report names it: a tmux pane with its server, a Zellij pane (`zellij:<session>:<n>`) or the Herdr pane the conversation is linked to.
-  // OpenCode needs no pane: its own service switches a session by its id, so it is listed and switched in any terminal.
+  // OpenCode needs no pane: its own service switches a session by its id, so it is listed and switched in any terminal. A Zellij or
+  // Herdr pane its report names is still passed, so the host can read back what that screen names.
   const modelPane = tmux && !selected && row?.paneId ? {paneId: row.paneId, server: paneServer, agentSessionId: row.sessionId}
-    : !selected && kept?.agent === 'opencode' && row?.sessionId ? {agentSessionId: row.sessionId}
+    : !selected && kept?.agent === 'opencode' && row?.sessionId ? {agentSessionId: row.sessionId, paneId: /^(zellij|herdr):/.test(row.paneId ?? '') ? row.paneId! : undefined}
     : proof?.kind === 'zellij' ? {paneId: `zellij:${proof.session}:${proof.pane}`, agentSessionId: row?.sessionId}
     : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.path}
     : undefined;

@@ -7,20 +7,27 @@
 //! The service reports a model as a provider and an id; the list here names one `provider/id` (a provider has no `/`), so
 //! the same model offered by two providers stays two rows. A turn that is running finishes on its old model and the change
 //! applies from the next one, which is `queued`.
+//!
+//! A `/models` pick not yet sent stays over the session's model in the TUI (observed 2.6.7), so with a pane the row under its
+//! prompt box is read after the POST: a row that names something else is `not_confirmed`.
+use super::claude::Pane as _;
 use super::{
-    Capability, Change, Effort, Model, ModelAdapter, ModelAgent, ModelList, Observed, Outcome,
-    Target,
+    multiplexers, Capability, Change, Effort, Model, ModelAdapter, ModelAgent, ModelList, Observed,
+    Outcome, Target,
 };
 use crate::opencode_service::{discover, exclusive, id_like, pane_shows, Refusal, Service};
 use crate::Result;
 use chrono::Utc;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 const MECHANISM: &str = "openCodeService";
 const MAX_MODELS: usize = 300;
 const MAX_VARIANTS: usize = 12;
 const MAX_ID: usize = 128;
 const MAX_VARIANT: usize = 64;
+/// How long the TUI gets to redraw its model row after a switch.
+const SHOWN_WITHIN: Duration = Duration::from_secs(2);
 
 /// A model as the service lists it, reduced to what the picker shows.
 struct Entry {
@@ -138,6 +145,71 @@ fn selected(service: &Service, session: &str) -> std::result::Result<Option<Sele
         (200, body) => Ok(selected_in(&body["data"])),
         (404, _) => Ok(None),
         _ => Err("unsupported"),
+    }
+}
+
+/// The model row of OpenCode's prompt box: above `╹▀▀▀` and under a blank `┃` row.
+fn model_row(screen: &[String]) -> Option<&str> {
+    let floor = screen.iter().rposition(|line| {
+        line.trim_start()
+            .strip_prefix('╹')
+            .is_some_and(|rest| rest.chars().count() >= 10 && rest.chars().all(|c| c == '▀'))
+    })?;
+    let bar = format!("{}┃", " ".repeat(screen[floor].find('╹')?));
+    if screen[floor.checked_sub(2)?] != bar {
+        return None;
+    }
+    screen[floor - 1].strip_prefix(&bar).map(str::trim)
+}
+
+/// The name the TUI writes after a model's name.
+fn provider_name(service: &Service, provider: &str) -> Option<String> {
+    let (200, body) = service.call("GET", "/api/provider", None).ok()? else {
+        return None;
+    };
+    let listed = body["data"].as_array()?;
+    let found = listed.iter().find(|item| item["id"] == provider)?;
+    found["name"].as_str().map(str::to_owned)
+}
+
+/// Whether the TUI in the pane still names another model or variant than the one asked. Its row reads
+/// `Build · Name Provider · high`, or `Name · high` in a narrow pane, where only a name no other provider lists can be told
+/// apart. A pane with no model row to read proves neither.
+fn tui_keeps_another(
+    target: &Target,
+    service: &Service,
+    entries: &[Entry],
+    entry: &Entry,
+    effort: Option<&str>,
+) -> bool {
+    let Ok(Some(mut pane)) = multiplexers::open(target) else {
+        return false;
+    };
+    let full = provider_name(service, &entry.provider)
+        .map(|provider| format!("{} {provider}", entry.name));
+    let alone = entries.iter().filter(|one| one.name == entry.name).count() == 1;
+    let deadline = Instant::now() + SHOWN_WITHIN;
+    loop {
+        let Ok(screen) = pane.screen() else {
+            return false;
+        };
+        let Some(row) = model_row(&screen) else {
+            return false;
+        };
+        let parts: Vec<&str> = row.split(" · ").collect();
+        let named = parts
+            .iter()
+            .position(|part| full.as_deref() == Some(*part) || (alone && *part == entry.name));
+        if named.is_some_and(|at| {
+            let variant = parts.get(at + 1).copied();
+            variant.filter(|shown| entry.variants.iter().any(|known| known == shown)) == effort
+        }) {
+            return false;
+        }
+        if Instant::now() >= deadline {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -288,6 +360,10 @@ impl ModelAdapter for Opencode {
         // Another client may have switched in between: say what the session holds, not what was asked.
         if now != want {
             return Ok(Outcome::refused("not_confirmed", Some(now.observed())));
+        }
+        let effort = change.effort.as_deref();
+        if tui_keeps_another(target, &service, &entries, entry, effort) {
+            return refuse("not_confirmed");
         }
         Ok(if service.running(session) == Ok(true) {
             Outcome::queued(now.observed())

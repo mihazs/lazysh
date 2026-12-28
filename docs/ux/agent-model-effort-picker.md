@@ -97,6 +97,13 @@ Fixed failure reasons the host may give (#2238), with their copy: `not_confirmed
 `dialog_closed` "the agent's menu closed", `unknown_model` "that model is not available", `unsupported_effort` "that
 model has no such effort", `pane_busy` "the agent is answering a prompt", `timeout` "no answer in time".
 
+An attached OpenCode TUI can keep a `/models` pick over the session's model until the next message (observed 2.6.7: its
+model row does not move when the service switches the session, and the message uses the pick). With a tmux, Zellij or
+Herdr pane, the host reads the row under the prompt box after a switch and answers `not_confirmed` when it still names
+another model or effort. A narrow pane omits the provider, so a name two providers list is not confirmed there, and
+neither is a name cut with `…`. A plain terminal, or a screen with no model row, leaves the service's read-back as the
+answer.
+
 ## Copy
 
 | Key | English | Português (Brasil) | Español |
