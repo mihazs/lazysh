@@ -13,6 +13,8 @@ use std::time::Duration;
 
 const REPOSITORY: &str = "https://api.github.com/repos/mihazs/lazysh/";
 const MAX_RETRY_AFTER: u64 = 86_400;
+/// Pauses before trying again after a connection that was never established.
+const CONNECT_RETRIES: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
 
 pub struct Config {
     pub user_agent: String,
@@ -121,6 +123,22 @@ fn status(response: &Response) -> Result<()> {
         500..=599 => Err(Error::network(Detail::Http)),
         _ => Err(Error::unavailable()),
     }
+}
+/// Send a publisher GET, retrying only a failed connection: no request reached the server, and
+/// every attempt passes the same TLS and redirect checks. A timeout already waited long enough.
+async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<Response> {
+    for pause in CONNECT_RETRIES {
+        let Some(attempt) = request.try_clone() else {
+            break;
+        };
+        match attempt.send().await {
+            Err(error) if error.is_connect() && !error.is_timeout() => {
+                tokio::time::sleep(pause).await;
+            }
+            answer => return answer,
+        }
+    }
+    request.send().await
 }
 fn interrupted(error: reqwest::Error) -> Error {
     Error::network(if error.is_timeout() {
@@ -322,11 +340,7 @@ impl Publisher {
         expected: Option<u64>,
         binary: bool,
     ) -> Result<Body> {
-        let response = self
-            .request(path, binary)?
-            .send()
-            .await
-            .map_err(transport)?;
+        let response = send(self.request(path, binary)?).await.map_err(transport)?;
         Body::new(response, maximum, expected)
     }
     /// A JSON GET that may carry `If-None-Match`. `None` is GitHub's `304 Not Modified` to the
@@ -342,7 +356,7 @@ impl Publisher {
         if let Some(etag) = etag {
             request = request.header("If-None-Match", etag);
         }
-        let response = request.send().await.map_err(transport)?;
+        let response = send(request).await.map_err(transport)?;
         if etag.is_some() && response.status().as_u16() == 304 {
             return Ok(None);
         }
@@ -473,7 +487,7 @@ impl Publisher {
         let request = self
             .request(&format!("git/ref/tags/v{}", selection.version), false)
             .map_err(|_| "transport:request".to_owned())?;
-        let response = request.send().await.map_err(recheck_transport)?;
+        let response = send(request).await.map_err(recheck_transport)?;
         recheck_reference(recheck_body(response).await?, selection)
     }
 }

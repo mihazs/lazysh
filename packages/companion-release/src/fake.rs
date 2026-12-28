@@ -127,6 +127,8 @@ pub struct Logged {
 struct Inner {
     releases: Vec<Release>,
     fault: Option<Fault>,
+    /// How many of the next TCP connections are closed before the TLS handshake.
+    drops: usize,
     log: Vec<Logged>,
 }
 type Shared = Arc<Mutex<Inner>>;
@@ -414,6 +416,7 @@ impl Server {
         let state: Shared = Arc::new(Mutex::new(Inner {
             releases,
             fault: None,
+            drops: 0,
             log: Vec::new(),
         }));
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -452,11 +455,19 @@ impl Server {
             TcpListener::from_std(listener).unwrap()
         };
         let port = listener.local_addr().unwrap().port();
+        let accepted = state.clone();
         runtime.spawn(async move {
             loop {
                 let Ok((tcp, _)) = listener.accept().await else {
                     continue;
                 };
+                {
+                    let mut inner = accepted.lock().unwrap();
+                    if inner.drops > 0 {
+                        inner.drops -= 1;
+                        continue;
+                    }
+                }
                 let (acceptor, router) = (acceptor.clone(), router.clone());
                 tokio::spawn(async move {
                     let Ok(stream) = acceptor.accept(tcp).await else {
@@ -504,6 +515,10 @@ impl Server {
     }
     pub fn fault(&self, fault: Option<Fault>) {
         self.state.lock().unwrap().fault = fault;
+    }
+    /// Close the next `count` connections before they can carry a request.
+    pub fn drop_connections(&self, count: usize) {
+        self.state.lock().unwrap().drops = count;
     }
     pub fn requests(&self) -> Vec<Logged> {
         self.state.lock().unwrap().log.clone()
