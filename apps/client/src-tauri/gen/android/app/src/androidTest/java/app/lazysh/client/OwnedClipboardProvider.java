@@ -20,10 +20,13 @@ import java.util.Objects;
 public final class OwnedClipboardProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
+    /** The app this test APK instruments: its own package id without ".test", whatever debug suffix the build added. */
+    static String appUnderTest(Context testContext) { return testContext.getPackageName().replaceFirst("[.]test$", ""); }
+
     static void requireTargetCaller(Context context) {
         int target;
         try {
-            target = context.getPackageManager().getApplicationInfo("app.lazysh.client", 0).uid;
+            target = context.getPackageManager().getApplicationInfo(appUnderTest(context), 0).uid;
         } catch (PackageManager.NameNotFoundException missing) {
             throw new IllegalStateException("Clipboard fixture target unavailable");
         }
@@ -34,7 +37,7 @@ public final class OwnedClipboardProvider extends ContentProvider {
     private String kind(Uri uri) {
         requireTargetCaller(Objects.requireNonNull(getContext()));
         String path = uri.getPath();
-        if (!"content".equals(uri.getScheme()) || !"app.lazysh.client.test.clipboardfixture".equals(uri.getAuthority())
+        if (!"content".equals(uri.getScheme()) || !(getContext().getPackageName() + ".clipboardfixture").equals(uri.getAuthority())
                 || uri.getQuery() != null || uri.getFragment() != null
                 || !("/png".equals(path) || "/jpg".equals(path) || "/oversize".equals(path) || "/large-png".equals(path)))
             throw new IllegalStateException("Clipboard fixture URI rejected");

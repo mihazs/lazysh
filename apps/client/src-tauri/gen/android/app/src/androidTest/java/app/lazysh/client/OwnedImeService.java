@@ -50,7 +50,7 @@ public final class OwnedImeService extends InputMethodService {
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
         InputConnection connection = getCurrentInputConnection();
-        current = "app.lazysh.client".equals(info.packageName) && connection != null
+        current = OwnedClipboardProvider.appUnderTest(this).equals(info.packageName) && connection != null
                 ? new Snapshot(connection, info) : null;
     }
     @Override public void onFinishInput() { current = null; super.onFinishInput(); }
