@@ -1383,7 +1383,7 @@ conversation binds and the view used to say only "No agent conversation for this
   Captured from Claude Code 2.1.326 and Codex 0.174.0 in a throwaway home (`src/test/agentDialogs/*firstrun*`, `codex-0.174.0-*`). The Claude login list has no footer, the project MCP approval is
   a multi-select, and Codex's browser link and API key pages take text: unsupported ones stay native read-only; secure entry and uncovered startup types remain tracked. Codex's update prompt of an npm install (`Update available · 0.174.0 → 0.175.0`, recorded with
   `CODEX_MANAGED_BY_NPM=1` and a `version.json` that names a newer release in a throwaway `CODEX_HOME`, also at 40 columns, where the command wraps and still reads as one label) is a list
-  whose first option names the command it runs (`Update now (runs `npm install -g @openai/codex`)`, a `brew` install names its own command) with **Skip** and **Skip until next version**; Update now is a `caution`, is never preselected
+  whose first option names the command it runs (`Update now (runs `npm install -g @openai/codex`)`; Codex 0.180.0 names `bun`, `pnpm` or the standalone installer's `sh -c` line instead, as recorded at 100 and 40 columns, and a macOS `brew` install names `brew upgrade --cask codex`, read from its source) with **Skip** and **Skip until next version**; Update now is a `caution`, is never preselected
   by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) offers **More themes above** and **More themes below** when the picker shows those directions.
   Browsing moves the highlight to reveal new themes, and a separate choice confirms a theme. The card handles both the side-by-side and narrow diff previews.
   Native filter input is tracked in #4114. Codex's hook review (`Hooks need review`, recorded with 0.179.0 at 100 and 40 columns) is a list of **Review hooks**, **Trust all and continue** (`dangerous`: it takes a second tap) and
@@ -1479,7 +1479,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |
 | Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
 
-Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (only the npm wording was recorded), any
+Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (macOS only; its command comes from the source of 0.180.0), any
 permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI, Grok Build and Cline. The epic is
 [#4111](https://github.com/mihazs/lazysh/issues/4111).
 

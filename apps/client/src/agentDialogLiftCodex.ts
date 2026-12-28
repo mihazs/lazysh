@@ -242,7 +242,8 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
     for (const row of more) {
       const [piece, ...tail] = row.trim().split(/ {2,}/);
       // An option with no description column that wraps (the update command on a phone's width) is a longer label.
-      if (detailAt === undefined) name += ` ${row.trim()}`;
+      // ... and the standalone installer's address wraps after a slash, where there is no space to restore.
+      if (detailAt === undefined) name += /\S\/$/.test(name) ? row.trim() : ` ${row.trim()}`;
       else if (row.length - row.trimStart().length < detailAt) {name += ` ${piece}`; detail.push(...tail);}
       else detail.push(row.trim().replace(/ {2,}/g, ' '));
     }

@@ -295,4 +295,7 @@ describe('liftCodexDialog on the /theme picker and the update prompt (Codex 0.17
     expect(found.options.map(option => [option.label, option.detail])).toEqual([['Update now (runs `npm install -g @openai/codex`)', undefined], ['Skip', undefined], ['Skip until next version', undefined]]);
     expect(found.body).toEqual(['Release notes:', 'https://github.com/openai/codex/rele', 'ases/latest']);
   });
+  it.each(['codex-0.180.0-update-standalone', 'codex-0.180.0-update-standalone-narrow'])('shows the standalone installer command exactly, without a space inside its wrapped address (%s)', name => {
+    expect(dialog(name).options[0].label).toBe(`Update now (runs \`sh -c 's=$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_INTERACTIVE=1 eval "$s"'\`)`);
+  });
 });

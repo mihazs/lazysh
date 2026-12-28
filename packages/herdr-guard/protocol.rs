@@ -759,7 +759,15 @@ fn dialog_content_rows(seen: &[String]) -> Vec<&str> {
 
 fn fresh_codex_update(seen: &[String]) -> bool {
     const RELEASE_NOTES: &str = "https://github.com/openai/codex/releases/latest";
-    const INSTALL: &str = "1. Update now (runs `npm install -g @openai/codex`)";
+    // Codex 0.180.0 names the command for how it was installed (`tui/src/update_action.rs`).
+    const COMMANDS: [&str; 6] = [
+        "npm install -g @openai/codex",
+        "bun install -g @openai/codex",
+        "pnpm add -g @openai/codex",
+        "vp install -g @openai/codex",
+        "brew upgrade --cask codex",
+        r#"sh -c 's=$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_INTERACTIVE=1 eval "$s"'"#,
+    ];
     let rows = dialog_content_rows(seen);
     let [title, notes, body @ .., skip, defer, "enter continue · esc skip"] = rows.as_slice()
     else {
@@ -791,17 +799,26 @@ fn fresh_codex_update(seen: &[String]) -> bool {
     let [first, continuation @ ..] = install else {
         return false;
     };
+    let mut shown = unmark_codex_update_choice(first).to_owned();
+    for row in continuation {
+        // A phone-width terminal wraps the installer's address after a slash, with no space there.
+        let inside_address = shown
+            .strip_suffix('/')
+            .is_some_and(|rest| !rest.ends_with(' '));
+        if !inside_address {
+            shown.push(' ');
+        }
+        shown.push_str(row);
+    }
     version(current)
         && version(available)
         && std::iter::once(notes.trim())
             .chain(release.iter().copied())
             .collect::<String>()
             == RELEASE_NOTES
-        && std::iter::once(unmark_codex_update_choice(first))
-            .chain(continuation.iter().copied())
-            .collect::<Vec<_>>()
-            .join(" ")
-            == INSTALL
+        && COMMANDS
+            .iter()
+            .any(|command| shown == format!("1. Update now (runs `{command}`)"))
         && unmark_codex_update_choice(skip) == "2. Skip"
         && unmark_codex_update_choice(defer) == "3. Skip until next version"
         && [first, skip, defer]
@@ -1122,6 +1139,37 @@ mod tests {
             let altered = seen.iter().map(|row| row.replace(from, to)).collect();
             assert!(!dismiss(altered).fresh_dialog_action(DialogAgent::Codex));
         }
+    }
+
+    #[test]
+    fn fresh_codex_skip_accepts_each_install_method_and_no_other_command() {
+        let skip = |screen: &str| {
+            let seen = screen
+                .trim_matches('\n')
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            Input::Dismiss { seen }.fresh_dialog_action(DialogAgent::Codex)
+        };
+        // Recorded with the standalone installer's Codex 0.180.0 at 100 and 40 columns.
+        assert!(skip(include_str!(
+            "fixtures/codex-0.180.0-update-standalone.txt"
+        )));
+        assert!(skip(include_str!(
+            "fixtures/codex-0.180.0-update-standalone-narrow.txt"
+        )));
+        let npm = include_str!("fixtures/codex-0.174.0-update.txt");
+        for command in [
+            "bun install -g @openai/codex",
+            "pnpm add -g @openai/codex",
+            "vp install -g @openai/codex",
+            "brew upgrade --cask codex",
+        ] {
+            assert!(skip(&npm.replace("npm install -g @openai/codex", command)));
+        }
+        assert!(!skip(
+            &npm.replace("npm install -g @openai/codex", "rm -rf ~")
+        ));
     }
 
     #[test]
