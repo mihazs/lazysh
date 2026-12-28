@@ -95,6 +95,7 @@ export const fixtures: readonly Fixture[] = [
   none('claude-input-long-visible-140', 'Claude Code', '2.1.326', '2,000-character synthetic prose fully visible at 140 columns (#4372)'),
   none('claude-input-typed', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-wrapped', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
+  none('codex-0.180.0-empty-wrapped-status', 'Codex', '0.180.0', 'an empty composer above a wrapped status line, no dialog'),
   choice('codex-0.172.0-model-scrolled', 'Codex', '0.172.0', 'model', 'none', 8, 7),
   none('codex-0.174.0-rewind-hint', 'Codex', '0.174.0', 'the idle input box after the first Esc of a rewind, read by the rewind plan (#4141)'),
   none('codex-0.174.0-rewind-reverted', 'Codex', '0.174.0', 'the chosen prompt back in the input box after a rewind, read by the rewind plan (#4141)'),

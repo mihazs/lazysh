@@ -90,31 +90,45 @@ fn codex_prompt_block(
     Some((first, end))
 }
 
-/// Positive proof of the normal idle footer below a Codex editor.
+/// Positive proof of the normal idle footer below a Codex editor: the status line, which Codex 0.180.0 wraps onto
+/// indented rows in a narrow pane, and the hint row. A wrapped status line counts only with the hint row that ends it.
 pub fn codex_idle_footer(rows: &[String], footer: usize) -> Option<usize> {
     let last = rows.iter().rposition(|row| !row.trim().is_empty())?;
     if last < footer
-        || last > footer + 1
+        || last > footer + 4
         || rows[footer..=last].iter().any(|row| {
             row.contains("esc to interrupt") || row.contains("question") || row.contains("queued")
         })
     {
         return None;
     }
-    let shortcuts = |row: &str| {
-        row.trim() == "? for shortcuts" || row.trim() == "← for agents · ? for shortcuts"
+    let shortcuts = |row: &str| row == "? for shortcuts" || row == "← for agents · ? for shortcuts";
+    // A warning count shares the hint row and, in a narrow pane, takes the place of the shortcuts.
+    let hint = |row: &str| match row.trim().split_once('⚠') {
+        None => shortcuts(row.trim()),
+        Some((left, warning)) => {
+            let left = left.trim_end();
+            (shortcuts(left) || left == "← for agents" || left.is_empty())
+                && warning.ends_with("· f2 to view")
+        }
     };
-    let model = |row: &str| {
-        row.starts_with("  ")
-            && row
-                .trim()
+    let status = |rows: &[String]| {
+        let indented = |row: &String| {
+            row.strip_prefix("  ")
+                .is_some_and(|rest| rest.starts_with(|c: char| !c.is_whitespace()))
+        };
+        let joined = rows.iter().map(|row| row.trim()).collect::<Vec<_>>();
+        rows.first().is_some_and(|row| row.starts_with("  "))
+            && rows[1..].iter().all(indented)
+            && joined
+                .join(" ")
                 .split_once(" · ")
                 .is_some_and(|(left, right)| !left.is_empty() && !right.is_empty())
     };
     let recognized = if last == footer {
-        shortcuts(&rows[footer]) || model(&rows[footer])
+        shortcuts(rows[footer].trim()) || status(&rows[footer..=last])
     } else {
-        model(&rows[footer]) && shortcuts(&rows[last])
+        status(&rows[footer..last]) && hint(&rows[last])
     };
     recognized.then_some(last + 1)
 }
@@ -288,6 +302,37 @@ fn refusal_warning_end(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Codex 0.180.0 in a 45x20 tmux pane: the status line wraps, and a warning takes the place of the shortcuts.
+    #[test]
+    fn real_codex_wrapped_status_line_is_an_idle_footer() {
+        for ansi in [
+            include_str!("../tests/fixtures/codex-0.180.0-empty-wrapped-status.ansi"),
+            include_str!("../tests/fixtures/codex-0.180.0-empty-wrapped-status-warning.ansi"),
+        ] {
+            let mut screen = HostScreen::parse(ansi);
+            screen.rows.resize(20, String::new());
+            screen.ink.resize(20, String::new());
+            let caret = VirtualCaret {
+                x: 2,
+                y: 15,
+                width: 45,
+                height: 20,
+            };
+            let seen = screen.rows[14..].to_vec();
+            assert!(codex_empty_prompt(
+                &screen.rows,
+                &screen.ink,
+                &[],
+                &seen,
+                caret
+            ));
+            // A wrapped status line counts only with the hint row that ends it.
+            let mut rows = screen.rows.clone();
+            rows[19] = "  Press enter to confirm".into();
+            assert!(codex_empty_prompt_block(&rows, &screen.ink, &[], caret).is_none());
+        }
+    }
+
     #[test]
     fn literal_placeholder_and_changed_footers_are_not_empty() {
         let rule = "─".repeat(100);

@@ -197,6 +197,12 @@ it.each([['Claude Code','claude-input-empty','❯'],['Codex','codex-input-empty'
   expect(emptyAgentPromptSeen(screen,agent)).toEqual(rows.slice(first,first+4));
 });
 
+// Codex 0.180.0 in a 45x20 tmux pane: the status line wraps, and a warning takes the place of the shortcuts.
+it.each(['← for agents · ? for shortcuts','← for agents      ⚠ 1 warning · f2 to view'])('takes the whole wrapped status line under the Codex empty editor, over %s',hint=>{
+  const rows=dialogScreen('codex-0.180.0-empty-wrapped-status').map(row=>row.replace('← for agents · ? for shortcuts',hint)),screen=fakeTerminal(onTmux(rows)).terminal;
+  expect(liftInputBox('Codex',onTmux(rows))).toEqual({kind:'empty'});
+  expect(emptyAgentPromptSeen(screen,'Codex')).toEqual(rows.slice(14,20));
+});
 
 it('takes only OpenCode’s recorded empty normal Build editor, never a home or pasted placeholder',()=>{
   const rows=dialogScreen('opencode-2.3.2-stream-editor'),screen=fakeTerminal(onTmux(rows)).terminal;
