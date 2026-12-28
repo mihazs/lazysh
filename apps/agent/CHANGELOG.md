@@ -1,5 +1,27 @@
 # @lazysh/agent
 
+## 2.62.0
+
+### Minor Changes
+
+- feat(agents): show unknown records as Not shown natively lines in every remaining transcript reader ([#5395](https://github.com/mihazs/lazysh/pull/5395))
+
+  <details><summary>Details</summary>
+
+  The Pi, OMP, OmO, Senpi, Droid, Cursor, Kimi CLI, Kimi Code, Qoder IDE, Hermes, jcode and Amp readers, and Codex completed items of an unknown type, now show a labelled line instead of dropping what they do not know. Pi-family extension messages, `!` commands, compaction and branch summaries show too, and Kimi Code tool calls and thinking show by name. Amp reads that failed on a new role now succeed.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): open Codex sessions that used /review or /side in the Agent view ([#5386](https://github.com/mihazs/lazysh/pull/5386))
+
+  <details><summary>Details</summary>
+
+  The Agent view refused such a session as a whole (older apps showed `Remote command exited with status Some(1)`). A review now shows its work and result, and a side chat shows its own messages. Update the host companion to get the fix.
+
+  </details>
+
 ## 2.61.0
 
 ### Minor Changes

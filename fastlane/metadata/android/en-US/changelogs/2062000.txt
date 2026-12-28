@@ -1,0 +1,7 @@
+- offer to update an older companion on 64-bit Windows hosts
+- Jump To in a tmux terminal of a WSL distribution
+- show a Codex reply in the Agent view while it is being written
+- show the GitHub Copilot CLI autopilot objective in the Agent view
+- keep the Agent view's mode chips current, and show them for GitHub Copilot CLI
+- keep lazysh running when Windows resets the graphics device under the Native terminal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.62.0
