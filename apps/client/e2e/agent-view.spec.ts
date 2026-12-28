@@ -1366,8 +1366,8 @@ test('navigates and answers native Codex blocking pages including the explicit u
     {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
 });
 
-test('answers the live Codex follow-up queue entirely inside Agent view',async({page})=>{
-  await open(page);
+for(const family of ['tmux','rmux'] as const)test(`answers the live Codex follow-up queue entirely inside Agent view (${family})`,async({page})=>{
+  await open(page,family);
   const agent=await showAgent(page);
   await drawForm(page,codexAsyncCapture('queued'),`
     if(input.kind==='open_async_question')draw(${JSON.stringify(codexAsyncCapture('choice'))});
@@ -1473,8 +1473,8 @@ test('submits literal Other only when the native style proof changes',async({pag
   ]);
 });
 
-test('navigates and skips live Codex follow-up questions entirely inside Agent view',async({page})=>{
-  await open(page);
+for(const family of ['tmux','rmux'] as const)test(`navigates and skips live Codex follow-up questions entirely inside Agent view (${family})`,async({page})=>{
+  await open(page,family);
   const agent=await showAgent(page);
   await drawForm(page,codexAsyncCapture('choice'),`
     if(input.kind==='open_async_question')draw(${JSON.stringify(codexAsyncCapture('choice'))});
