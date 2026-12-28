@@ -11,6 +11,7 @@ mod claude;
 mod cline;
 pub(crate) mod codex;
 mod gemini;
+mod grok;
 mod multiplexers;
 mod opencode;
 
@@ -298,6 +299,7 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
         ModelAgent::Opencode => Box::new(opencode::Opencode),
         ModelAgent::Cline => Box::new(cline::Cline),
         ModelAgent::Gemini => Box::new(gemini::Gemini),
+        ModelAgent::Grok => Box::new(grok::Grok),
         other => Box::new(ReadOnly(other)),
     }
 }
