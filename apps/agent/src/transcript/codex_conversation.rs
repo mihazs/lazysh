@@ -526,6 +526,24 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
     };
     Ok(message(id, role, blocks, timestamp))
 }
+/// Whether a canonical item belongs in the thread's conversation. `/review` runs on its own thread but records into this
+/// rollout, between the two review mode items; its prompt is not something the user sent.
+fn admits_item(event: &Value, thread: &str, reviewing: &mut bool) -> Result<bool> {
+    let kind = event["item"]["type"].as_str();
+    if required(event, "thread_id")? == thread {
+        match kind {
+            Some("EnteredReviewMode") => *reviewing = true,
+            Some("ExitedReviewMode") => *reviewing = false,
+            _ => {}
+        }
+        return Ok(true);
+    }
+    if !*reviewing {
+        return Err(Error::InvalidEvent);
+    }
+    Ok(kind != Some("UserMessage"))
+}
+
 fn canonical_event(event: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let item = &event["item"];
     let mut projected = canonical(item, timestamp, images)?;
@@ -785,6 +803,7 @@ fn project(
     let mut session = super::session_info::Session::default();
     let mut goal_seen: Option<(Option<&str>, Option<&str>)> = None;
     let mut agents = super::work::CodexAgents::default();
+    let mut reviewing = false;
     for record in &history.records {
         let value = &record.value;
         session.codex(value);
@@ -898,8 +917,8 @@ fn project(
                 continue;
             }
             required(event, "turn_id")?;
-            if required(event, "thread_id")? != record.thread {
-                return Err(Error::InvalidEvent);
+            if !admits_item(event, &record.thread, &mut reviewing)? {
+                continue;
             }
             canonical_event(event, &value["timestamp"], images)?
         } else {

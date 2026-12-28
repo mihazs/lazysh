@@ -649,9 +649,6 @@ fn load(
     {
         return Err(Error::InvalidEvent);
     }
-    if meta["attached_thread"] == true {
-        return Err(Error::InvalidEvent);
-    }
     if !matches!(mode, "legacy" | "paginated") {
         return Err(Error::InvalidEvent);
     }
@@ -681,7 +678,17 @@ fn load(
         .and_then(|n| n.to_str())
         .unwrap_or(&thread)
         .to_owned();
-    let start = meta["subagent_history_start_ordinal"].as_u64();
+    // A `/side` chat is attached to its parent: what it inherited is model context, not this conversation.
+    let attached = meta["attached_thread"] == true;
+    let start = if attached {
+        Some(
+            meta["forked_from_ordinal_exclusive"]
+                .as_u64()
+                .ok_or(Error::InvalidEvent)?,
+        )
+    } else {
+        meta["subagent_history_start_ordinal"].as_u64()
+    };
     if cutoff.is_none() {
         history.selected_start = start;
     }
@@ -709,13 +716,16 @@ fn load(
         if records.first().and_then(|(_, r)| r["ordinal"].as_u64()) != Some(end) {
             return Err(Error::InvalidEvent);
         }
-        load(
-            &referenced(path, &id, &history.access)?,
-            Some((end, length, id)),
-            history,
-            visited,
-            charged,
-        )?;
+        // A side chat never shows its parent, so only its own earlier segments (after a rewind) are read.
+        if !attached || start.is_some_and(|start| end > start) {
+            load(
+                &referenced(path, &id, &history.access)?,
+                Some((end, length, id)),
+                history,
+                visited,
+                charged,
+            )?;
+        }
     } else if mode == "paginated"
         && records.first().and_then(|(_, r)| r["ordinal"].as_u64()) != Some(0)
     {
