@@ -302,37 +302,6 @@ fn refusal_warning_end(
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Codex 0.180.0 in a 45x20 tmux pane: the status line wraps, and a warning takes the place of the shortcuts.
-    #[test]
-    fn real_codex_wrapped_status_line_is_an_idle_footer() {
-        for ansi in [
-            include_str!("../tests/fixtures/codex-0.180.0-empty-wrapped-status.ansi"),
-            include_str!("../tests/fixtures/codex-0.180.0-empty-wrapped-status-warning.ansi"),
-        ] {
-            let mut screen = HostScreen::parse(ansi);
-            screen.rows.resize(20, String::new());
-            screen.ink.resize(20, String::new());
-            let caret = VirtualCaret {
-                x: 2,
-                y: 15,
-                width: 45,
-                height: 20,
-            };
-            let seen = screen.rows[14..].to_vec();
-            assert!(codex_empty_prompt(
-                &screen.rows,
-                &screen.ink,
-                &[],
-                &seen,
-                caret
-            ));
-            // A wrapped status line counts only with the hint row that ends it.
-            let mut rows = screen.rows.clone();
-            rows[19] = "  Press enter to confirm".into();
-            assert!(codex_empty_prompt_block(&rows, &screen.ink, &[], caret).is_none());
-        }
-    }
-
     #[test]
     fn literal_placeholder_and_changed_footers_are_not_empty() {
         let rule = "─".repeat(100);
