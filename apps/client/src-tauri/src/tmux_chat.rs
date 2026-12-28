@@ -3,9 +3,8 @@ use super::*;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
 use lazysh_common::claude_mirrored_prompt::{
-    claude_discard_editor, claude_editor_window, claude_mirrored_layout, claude_mirrored_prompt,
-    mirrored_caret_checks, ClaudeClippedReadback, ClaudeEditorWindow, EditorCell,
-    MirroredCaretCheck, VirtualCaret, VisibleMirrorLayout,
+    claude_editor_window, claude_mirrored_layout, claude_mirrored_prompt, ClaudeEditorWindow,
+    EditorCell, VirtualCaret, VisibleMirrorLayout,
 };
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
@@ -19,6 +18,9 @@ use lazysh_common::codex_blocking_question::{
 };
 use lazysh_common::codex_empty_prompt::RejectedCodexEditor;
 use lazysh_common::opencode_stream_prompt::{opencode_stream_editor, PasteMarker};
+use lazysh_common::tmux_prompt_editor::{
+    claude_discard_editor, mirrored_caret_checks, ClaudeClippedReadback, MirroredCaretCheck,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 #[path = "claude_rewind.rs"]
@@ -2400,7 +2402,7 @@ impl Control {
                     )
                     .then_some((true, None))
                 } else {
-                    lazysh_common::codex_empty_prompt::codex_typed_prompt(
+                    lazysh_common::tmux_prompt_editor::codex_typed_prompt(
                         rows, ink, inverse, seen, caret, text,
                     )
                     .then_some((true, None))
