@@ -28,6 +28,8 @@ const WHOLE_FILE_AGENTS: [record::Agent; 5] = [
     record::Agent::Grok,
 ];
 use serde_json::{json, Value};
+#[path = "support/antigravity_cli.rs"]
+mod antigravity_cli;
 #[path = "support/binary.rs"]
 mod binary;
 #[path = "support/exec_hook.rs"]
@@ -3753,6 +3755,43 @@ fn antigravity_managed_command_reports_from_selected_binary() {
     let state = snapshot(&fixture.companion, &fixture.state());
     assert_eq!(state["sessions"][0]["agent"], "Antigravity");
     assert_eq!(state["sessions"][0]["paneId"], "%7");
+}
+
+/// The real Antigravity CLI, without an account: CI downloads the pinned release and names it in
+/// `LAZYSH_TEST_ANTIGRAVITY_CLI`. It loads the global `hooks.json` the managed setup wrote into.
+#[test]
+#[ignore = "needs a real Antigravity CLI"]
+fn the_real_antigravity_cli_starts_and_reports_through_the_installed_block() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let cli = std::path::PathBuf::from(std::env::var_os("LAZYSH_TEST_ANTIGRAVITY_CLI").unwrap());
+    let mut fixture = ProfileFixture::new(record::Agent::Antigravity);
+    let root = fixture._root.path().to_owned();
+    let (home, project) = (root.join("home"), root.join("project"));
+    fixture.target.profile = home.join(".gemini/config");
+    fs::create_dir_all(&fixture.target.profile).unwrap();
+    fs::set_permissions(&fixture.target.profile, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(&project).unwrap();
+    let foreign_ran = root.join("foreign-ran");
+    let foreign = format!(
+        "echo > '{}'; echo '{{\"decision\":\"\"}}'",
+        foreign_ran.display()
+    );
+    fs::write(
+        fixture.provider(),
+        json!({"other":{"Stop":[{"type":"command","command":foreign}]}}).to_string(),
+    )
+    .unwrap();
+    fixture.apply_current(files::Action::Install);
+    antigravity_cli::turn(&cli, &home, &fixture.state(), &project);
+    let report = snapshot(&fixture.companion, &fixture.state());
+    let session = &report["sessions"][0];
+    assert_eq!(session["agent"], "Antigravity", "{report}");
+    assert_eq!(session["state"], "done", "{report}");
+    assert_eq!(session["model"], antigravity_cli::MODEL, "{report}");
+    assert_eq!(session["project"], project.to_str().unwrap(), "{report}");
+    // PreInvocation, PostToolUse, PreInvocation and Stop: every event of the installed block ran.
+    assert_eq!(session["eventCount"], 4, "{report}");
+    assert!(foreign_ran.exists(), "the foreign hook did not run");
 }
 
 #[test]
