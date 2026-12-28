@@ -2,11 +2,11 @@ import {createHash,randomBytes,randomInt} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {chmod,lstat,mkdir,mkdtemp,readFile,readdir,readlink,realpath,rm,stat,writeFile} from 'node:fs/promises';
 import {createServer,type Socket} from 'node:net';
-import {userInfo} from 'node:os';
+import {networkInterfaces,userInfo} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {OwnedProcess,descendants,identity,type OwnedPid} from '../../../tests/support/ownedProcess';
-import {assertDirectDriverEnvironment,guiEnvironment,hostRootArguments,inputMethodEnvironment,listenerInode,namespaceArguments} from './policy';
+import {assertDirectDriverEnvironment,assertIsolatedNetwork,guiEnvironment,hostRootArguments,inputMethodEnvironment,listenerInode,namespaceArguments} from './policy';
 import {OwnedInputMethod} from './inputMethod';
 import {acceptedConnectionOwner,describePeerEvidence,peerEvidence,socketInventory} from './socketOwner';
 import {ClientTargetObserver} from './clientObserver';
@@ -100,6 +100,8 @@ export class NativeGui {
   private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer,testRoot?:{file:string;pem:Buffer|string},profile='release') {
     if(process.platform!=='linux'||!process.getuid||process.getuid()===0)throw new Error('Native GUI acceptance requires an unprivileged Linux account');
     assertDirectDriverEnvironment(process.env);
+    // The published-companion lane downloads from GitHub on a disposable hosted runner, so it keeps the host network.
+    if(process.env.LAZYSH_PUBLISHED_NATIVE_GUI!=='1')assertIsolatedNetwork(networkInterfaces());
     const binary=await executable(join(ROOT,'target',profile,'lazysh'),'fresh bundled application','lazysh');
     const testWorker=await identity(process.pid);if(!testWorker)throw new Error('Native GUI test worker identity unavailable');
     const directory=await mkdtemp('/tmp/lazysh-native-gui-');

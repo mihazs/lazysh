@@ -22,7 +22,7 @@ Answering an agent dialog on a guarded Herdr pane is covered below the GUI by th
 
 ## Isolation and process ownership
 
-The entire Vitest process runs in an outer private user/network namespace with loopback only. The target listener, test worker and GUI drivers therefore share that private network; host processes cannot reach its listener. A controlled case verifies that a nested namespace cannot reach its parent listener while its own loopback still works. This removes ambient host traffic from the test boundary; it does not identify the source of historical failures.
+The entire Vitest process runs in an outer private user/network namespace with loopback only. The target listener, test worker and GUI drivers therefore share that private network; host processes cannot reach its listener. The fixture refuses to start on a network with any non-loopback interface, so a direct `vitest run` needs the same `bwrap --unshare-user --unshare-net --dev-bind / / --` prefix; only the published-companion lane is exempt. A controlled case verifies that a nested namespace cannot reach its parent listener while its own loopback still works. This removes ambient host traffic from the test boundary; without it, a host daemon that probes every new loopback port reached the sentinel listener and failed the zero-connection assertion ([#3410](https://github.com/mihazs/lazysh/issues/3410): `moshi-hook` on the machine that reported it).
 
 Every run creates a mode-0700 directory under `/tmp`, an authenticated fresh Xvfb display, and its own D-Bus daemon with no installed activation directories. Child-only environment values point HOME, XDG storage and both bus addresses into this directory. Wayland, user bus, SSH-agent, loader and desktop variables are not inherited. No user desktop, existing application or saved host is used.
 
@@ -98,6 +98,7 @@ The Ubuntu 22.04 producer in [run 40827931880, job 123295170436](https://github.
 cargo build --release --no-default-features -p lazysh --features tauri/custom-protocol,sync-tls-acceptance
 cd apps/client && LAZYSH_DESKTOP_SYNC=1 LAZYSH_NATIVE_GUI_DRIVER=/absolute/path/to/tauri-driver \
   LAZYSH_NATIVE_GUI_SECRET_SERVICE=/usr/bin/gnome-keyring-daemon \
+  bwrap --unshare-user --unshare-net --dev-bind / / -- \
   bunx vitest run --config vitest.native-gui.config.ts native-e2e/sync.spec.ts
 ```
 
