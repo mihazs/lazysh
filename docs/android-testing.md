@@ -332,7 +332,17 @@ single tap and phone dialog assertion. A passive, case/token-owned observer reta
 only finite geometry and trusted/target flags for pointer down/up/click; counts
 are capped at 2 with an overflow flag. It records no field values, text or event
 objects, changes no event behavior, and removes only its own listeners. Capture
-and cleanup failures remain separate from the original assertion. Chromium's
+and cleanup failures remain separate from the original assertion.
+
+An asynchronous `UiAutomation.injectInputEvent` returns true even for an event the
+InputDispatcher then drops (no window under the point), so "Android accepted" says
+nothing about delivery. The transport tap queues DOWN asynchronously and waits for
+UP: `Android dispatched the owned transport tap` failing means the dispatcher
+refused the tap, and the `InputDispatcher` lines in logcat name the reason. A tap
+that passes it but never reaches the activity's window observer went to another
+window. `ownedTransportTapReportsADropByTheInputDispatcher` holds that verdict.
+
+Chromium's
 [phone popup contract](https://github.com/chromium/chromium/blob/49ec12cc413ffec766028509968b31d7d65fa0b7/content/public/android/java/src/org/chromium/content/browser/input/SelectPopup.java#L137)
 does not justify replacing the dialog matcher without an observed cause.
 
