@@ -15,15 +15,9 @@ pub(super) fn normalize(record: &Value, offset: u64) -> Option<Value> {
             .then(|| super::event_adapters::unknown(record, role, offset))
             .flatten();
     }
-    let parts = record["message"]["content"].as_array()?;
-    let supported = Value::Array(
-        parts
-            .iter()
-            .filter(|part| matches!(part["type"].as_str(), Some("text" | "tool_use")))
-            .cloned()
-            .collect(),
-    );
-    let blocks = content(&supported);
+    let parts = &record["message"]["content"];
+    parts.as_array()?;
+    let blocks = content(parts);
     if blocks.is_empty() {
         return None;
     }

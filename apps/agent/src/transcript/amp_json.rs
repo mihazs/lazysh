@@ -63,9 +63,6 @@ fn normalize(message: &Value) -> Result<Option<Value>> {
     let mut blocks = Vec::new();
     for part in parts {
         match part["type"].as_str() {
-            Some("text" | "thinking" | "tool_use" | "image") => {
-                blocks.extend(content(&json!([part])))
-            }
             Some("tool_result") => {
                 let run = &part["run"];
                 if run["status"] == "done" {
@@ -80,7 +77,7 @@ fn normalize(message: &Value) -> Result<Option<Value>> {
                     }
                 }
             }
-            _ => {}
+            _ => blocks.extend(content(&json!([part]))),
         }
     }
     if blocks.is_empty() {

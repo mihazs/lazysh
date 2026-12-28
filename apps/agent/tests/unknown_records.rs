@@ -1,5 +1,5 @@
 //! Every records reader shows a record it does not know as a labelled line, and keeps its payload private.
-use lazysh_agent::transcript::{read_database_page, read_page, TranscriptAgent};
+use lazysh_agent::transcript::{conversation, read_database_page, read_page, TranscriptAgent};
 use serde_json::{json, Value};
 
 #[path = "support/jsonl.rs"]
@@ -34,6 +34,34 @@ fn lines(messages: &[Value]) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// A Hermes session `s` holding one row per role and content.
+fn hermes_database(directory: &std::path::Path, rows: &[(&str, &str)]) -> std::path::PathBuf {
+    let database = directory.join("state.db");
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute_batch("CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,tool_call_id TEXT,tool_calls TEXT,tool_name TEXT,timestamp REAL,active INTEGER DEFAULT 1,compacted INTEGER DEFAULT 0);")
+        .unwrap();
+    for row in rows {
+        connection
+            .execute(
+                "INSERT INTO messages(session_id,role,content,timestamp) VALUES('s',?1,?2,1)",
+                [row.0, row.1],
+            )
+            .unwrap();
+    }
+    database
+}
+
+/// The messages of a one-document export, which must not carry the private payload.
+fn read_export(agent: TranscriptAgent, export: &Value) -> Vec<Value> {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("export.json");
+    std::fs::write(&path, export.to_string()).unwrap();
+    let page = read_page(&path, agent, 0, 50).unwrap();
+    assert!(!serde_json::to_string(&page).unwrap().contains("SECRET"));
+    page.messages
 }
 
 #[test]
@@ -133,14 +161,10 @@ fn droid_cursor_kimi_and_qoder_label_what_they_do_not_know() {
 #[test]
 fn hermes_amp_and_jcode_label_a_role_they_do_not_know() {
     let directory = tempfile::tempdir().unwrap();
-    let database = directory.path().join("state.db");
-    rusqlite::Connection::open(&database)
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,tool_call_id TEXT,tool_calls TEXT,tool_name TEXT,timestamp REAL,active INTEGER DEFAULT 1,compacted INTEGER DEFAULT 0);
-             INSERT INTO messages(id,session_id,role,content,timestamp) VALUES(1,'s','system','SECRET',1),(2,'s','plugin','SECRET',1);",
-        )
-        .unwrap();
+    let database = hermes_database(
+        directory.path(),
+        &[("system", "SECRET"), ("plugin", "SECRET")],
+    );
     let hermes = read_database_page(&database, TranscriptAgent::Hermes, "s", 0, 50).unwrap();
     assert_eq!(lines(&hermes.messages), ["plugin"]);
 
@@ -154,9 +178,162 @@ fn hermes_amp_and_jcode_label_a_role_they_do_not_know() {
             json!({"messages":[{"id":"1","role":"notice","content":"SECRET"}]}),
         ),
     ] {
-        let path = directory.path().join("export.json");
-        std::fs::write(&path, export.to_string()).unwrap();
-        let page = read_page(&path, agent, 0, 50).unwrap();
-        assert_eq!(lines(&page.messages), ["notice"], "{agent:?}");
+        assert_eq!(lines(&read_export(agent, &export)), ["notice"], "{agent:?}");
+    }
+}
+
+/// Every block of the page, as its unknown-part label, else its type.
+fn parts(messages: &[Value]) -> Vec<String> {
+    messages
+        .iter()
+        .flat_map(|message| message["blocks"].as_array().unwrap())
+        .map(|block| {
+            let part = block["unmapped"].as_str().map(|label| format!("?{label}"));
+            part.unwrap_or_else(|| block["type"].as_str().unwrap().to_owned())
+        })
+        .collect()
+}
+
+/// A known text part, a part no reader maps and the private ones, which leave no trace.
+fn mixed() -> Value {
+    json!([
+        {"type":"text","text":"Searching"},
+        {"type":"server_tool_use","id":"SECRET","name":"SECRET","input":{"query":"SECRET"}},
+        {"type":"redacted_thinking","data":"SECRET"},
+        {"type":"encrypted_content","encrypted_content":"SECRET"},
+        {"type":"signature","signature":"SECRET"},
+    ])
+}
+
+const MIXED: [&str; 2] = ["text", "?server_tool_use"];
+
+#[test]
+fn jsonl_readers_label_an_unknown_part_inside_a_known_message() {
+    for (agent, record) in [
+        (
+            TranscriptAgent::Claude,
+            json!({"type":"assistant","uuid":"a","message":{"content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::QoderIde,
+            json!({"type":"assistant","uuid":"a","message":{"content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Codex,
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Pi,
+            json!({"type":"message","id":"a","message":{"role":"assistant","content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Omp,
+            json!({"type":"message","id":"a","message":{"role":"assistant","content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Omo,
+            json!({"type":"message","id":"a","message":{"role":"assistant","content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Senpi,
+            json!({"type":"message","id":"a","message":{"role":"assistant","content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Droid,
+            json!({"type":"message","id":"a","message":{"role":"assistant","content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Cursor,
+            json!({"role":"assistant","message":{"content":mixed()}}),
+        ),
+        (
+            TranscriptAgent::Kimi,
+            json!({"role":"assistant","content":mixed()}),
+        ),
+    ] {
+        assert_eq!(parts(&read(agent, &[record])), MIXED, "{agent:?}");
+    }
+}
+
+#[test]
+fn an_unknown_part_of_a_tool_result_is_labelled_after_it_and_tool_references_stay_quiet() {
+    let output = json!([
+        {"type":"text","text":"done"},
+        {"type":"future_output","data":"SECRET"},
+        {"type":"tool_reference","tool_name":"SECRET"},
+    ]);
+    for (agent, record) in [
+        (
+            TranscriptAgent::Claude,
+            json!({"type":"user","uuid":"u","message":{"content":[{"type":"tool_result","tool_use_id":"c","content":output}]}}),
+        ),
+        (
+            TranscriptAgent::Codex,
+            json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":output}}),
+        ),
+        (
+            TranscriptAgent::Pi,
+            json!({"type":"message","id":"a","message":{"role":"toolResult","toolCallId":"c","content":output}}),
+        ),
+        (
+            TranscriptAgent::Kimi,
+            json!({"role":"tool","tool_call_id":"c","content":output}),
+        ),
+    ] {
+        let messages = read(agent, &[record]);
+        assert_eq!(
+            parts(&messages),
+            ["tool_result", "?future_output"],
+            "{agent:?}"
+        );
+        assert_eq!(messages[0]["blocks"][0]["text"], "done", "{agent:?}");
+    }
+}
+
+#[test]
+fn a_codex_conversation_labels_an_unknown_part_of_a_message_item() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rollout.jsonl");
+    let id = "11111111-1111-4111-8111-111111111111";
+    let item = json!({"type":"AgentMessage","id":"a","content":[
+        {"type":"Text","text":"Searching"},
+        {"type":"future_part","data":"SECRET"},
+        {"type":"encrypted_content","data":"SECRET"},
+        {"type":"skill","name":"SECRET"},
+    ]});
+    let at = "2026-01-02T03:04:05Z";
+    jsonl::write(
+        &path,
+        &[
+            json!({"ordinal":0,"timestamp":at,"type":"session_meta","payload":{"id":id,"history_mode":"paginated"}}),
+            json!({"ordinal":1,"timestamp":at,"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}),
+            json!({"ordinal":2,"timestamp":at,"type":"event_msg","payload":{"type":"item_completed","thread_id":id,"turn_id":"t","completed_at_ms":1,"item":item}}),
+        ],
+    );
+    let page = conversation(&path, TranscriptAgent::Codex, 50).unwrap();
+    assert!(!serde_json::to_string(&page).unwrap().contains("SECRET"));
+    assert_eq!(parts(&page.messages), ["text", "?future_part"]);
+}
+
+#[test]
+fn hermes_amp_and_jcode_label_an_unknown_part() {
+    let directory = tempfile::tempdir().unwrap();
+    let content = format!("\0json:{}", mixed());
+    let database = hermes_database(directory.path(), &[("assistant", &content)]);
+    let hermes = read_database_page(&database, TranscriptAgent::Hermes, "s", 0, 50).unwrap();
+    assert!(!serde_json::to_string(&hermes).unwrap().contains("SECRET"));
+    assert_eq!(parts(&hermes.messages), MIXED);
+
+    for (agent, export) in [
+        (
+            TranscriptAgent::AmpJson,
+            json!({"id":"T-1","v":1,"messages":[{"messageId":1,"role":"assistant","content":mixed()}]}),
+        ),
+        (
+            TranscriptAgent::Jcode,
+            json!({"messages":[{"id":"1","role":"assistant","content":mixed()}]}),
+        ),
+    ] {
+        assert_eq!(parts(&read_export(agent, &export)), MIXED, "{agent:?}");
     }
 }
