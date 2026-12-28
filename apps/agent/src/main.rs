@@ -1449,10 +1449,17 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             let now = chrono::Utc::now();
             let _ = store.observe_relay_boot(now.timestamp());
             let mut snapshot = store.snapshot(limit, now)?;
-            lazysh_agent::background::annotate(&mut snapshot, chrono::Utc::now());
             lazysh_agent::correlate::annotate_snapshot(&store, &mut snapshot);
+            let live = lazysh_agent::live_agents::discover();
+            // Reading an agent's own session records is what "Transcript discovery" allows.
+            if lazysh_agent::settings::read(&directory)
+                .is_ok_and(|settings| settings.transcript_discovery_enabled)
+            {
+                lazysh_agent::background::add_discovered(&mut snapshot, &live, limit);
+            }
+            lazysh_agent::background::annotate(&mut snapshot, chrono::Utc::now());
             lazysh_agent::vendor_background::annotate(&mut snapshot, chrono::Utc::now());
-            snapshot.live_agents = Some(lazysh_agent::live_agents::discover());
+            snapshot.live_agents = Some(live);
             // A check that is due starts after the reply is built, detached, so it never delays it;
             // an update a newer app just started already holds the host.
             if !update.as_ref().is_some_and(|update| {

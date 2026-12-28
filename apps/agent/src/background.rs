@@ -11,10 +11,11 @@
 //!
 //! The stored hook state is never rewritten: when the evidence is gone the row is what the hooks said.
 use crate::{
+    live_agents::LiveAgents,
     rejected_dialog::{claude_config_dir, conversation_in, read_tail},
-    SessionState, Snapshot,
+    Event, SessionState, SessionSummary, Snapshot, Title, Waiting,
 };
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, io::Read, path::Path};
@@ -57,6 +58,9 @@ struct Entry {
     session_id: String,
     status: String,
     status_at: Option<DateTime<Utc>>,
+    cwd: Option<String>,
+    name: Option<String>,
+    interactive: bool,
 }
 
 /// The live registry entries, or `None` when the agent keeps no registry here (an older Claude Code, another config
@@ -94,6 +98,9 @@ fn read_entry(path: &Path) -> Option<Entry> {
         session_id: record["sessionId"].as_str()?.to_owned(),
         status: record["status"].as_str()?.to_owned(),
         status_at,
+        cwd: record["cwd"].as_str().map(str::to_owned),
+        name: record["name"].as_str().map(str::to_owned),
+        interactive: record["kind"] == "interactive",
     })
 }
 
@@ -237,6 +244,74 @@ pub fn annotate(snapshot: &mut Snapshot, now: DateTime<Utc>) {
             None => {}
         }
     }
+}
+
+/// Adds a row for each running Claude Code session that no hook reported (#2541). The only proof used is the registry
+/// file Claude Code keeps for the very process the inventory recognized (same PID and `/proc` start time), so nothing
+/// is inferred from a name or a directory, and no pane or input target is attached. `limit` still bounds the rows.
+pub fn add_discovered(snapshot: &mut Snapshot, live: &LiveAgents, limit: u8) {
+    // shortcut: Linux only, where `procStart` is known to be comparable, and only the companion's own Claude
+    // configuration directory; read other platforms' formats when they are captured.
+    let Some(root) = claude_config_dir().filter(|_| cfg!(target_os = "linux")) else {
+        return;
+    };
+    for process in live.processes.iter().filter(|p| p.agent == AGENT) {
+        let file = root.join("sessions").join(format!("{}.json", process.pid));
+        let Some(row) = read_entry(&file).and_then(discovered_row) else {
+            continue;
+        };
+        if !snapshot.sessions.iter().any(|known| {
+            known.event.agent == AGENT && known.event.session_id == row.event.session_id
+        }) {
+            snapshot.sessions.push(row);
+        }
+    }
+    // Stable, so stored rows keep their order.
+    snapshot
+        .sessions
+        .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    snapshot.sessions.truncate(limit.into());
+}
+
+/// An interactive session with a known state and project; anything else is left out rather than guessed.
+fn discovered_row(entry: Entry) -> Option<SessionSummary> {
+    if !entry.interactive {
+        return None;
+    }
+    let (state, waiting) = match entry.status.as_str() {
+        "busy" | "shell" => (SessionState::Working, None),
+        "idle" => (SessionState::Done, None),
+        "waiting" => (SessionState::NeedsAttention, Some(Waiting::Unknown)),
+        _ => return None,
+    };
+    let project = entry.cwd?;
+    crate::text(&project, 1024).ok()?;
+    crate::reported_history::validate_session_id(&entry.session_id).ok()?;
+    let updated_at = entry
+        .status_at?
+        .to_rfc3339_opts(SecondsFormat::Micros, true);
+    Some(SessionSummary {
+        event: Event {
+            session_id: entry.session_id,
+            agent: AGENT.into(),
+            project,
+            state,
+            summary: "Running; not reported by hooks".into(),
+            pane_id: None,
+            pane_server: None,
+            pane_server_instance: None,
+            pane_tty: None,
+            waiting,
+            title: entry.name.as_deref().and_then(Title::vendor),
+            model: None,
+            process: None,
+        },
+        waiting_since: waiting.map(|_| updated_at.clone()),
+        updated_at,
+        event_count: 1,
+        background: None,
+        live_process: Some(true),
+    })
 }
 
 /// Whether a Claude Code session whose turn the hooks reported ended at `reported` still has background work or a turn

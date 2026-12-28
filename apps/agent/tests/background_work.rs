@@ -374,3 +374,86 @@ fn a_row_without_a_registry_entry_or_a_conversation_keeps_the_hook_state() {
     );
     assert_eq!(host.row()["state"], "done");
 }
+
+/// Sessions no hook reported (#2541): owned stand-in processes named as the agent, each with its registry file.
+#[cfg(target_os = "linux")]
+mod unreported_sessions {
+    use super::*;
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Child, Command, Stdio},
+    };
+
+    struct Running(Child);
+    impl Running {
+        /// A shell that waits on its input, seen in the process table under `name`.
+        fn start(name: &str) -> Self {
+            Self(
+                Command::new("/bin/sh")
+                    .arg0(name)
+                    .args(["-c", "read _", "secret-argument"])
+                    .stdin(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+    }
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn ids(sessions: &Value) -> Vec<&str> {
+        let mut ids: Vec<_> = sessions
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["sessionId"].as_str().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn appear_without_hooks_stay_separate_and_disappear_when_they_exit() {
+        let host = Host::new();
+        let first = Running::start("claude");
+        let second = Running::start("claude");
+        let lookalike = Running::start("claude-helper");
+        host.register(first.0.id(), "first", "busy", Duration::seconds(-20));
+        host.register(second.0.id(), "second", "waiting", Duration::seconds(-10));
+        host.register(lookalike.0.id(), "lookalike", "busy", Duration::zero());
+
+        let sessions = host.sessions();
+        assert_eq!(ids(&sessions), ["first", "second"]);
+        assert_eq!(sessions[0]["sessionId"], "second");
+        assert_eq!(sessions[0]["state"], "needs_attention");
+        assert_eq!(sessions[1]["state"], "working");
+        assert_eq!(sessions[1]["agent"], "Claude Code");
+        assert_eq!(sessions[1]["project"], "/work");
+        assert_eq!(sessions[1]["paneId"], Value::Null);
+        assert_eq!(sessions[1]["liveProcess"], true);
+        assert!(!sessions.to_string().contains("secret-argument"));
+
+        drop(first);
+        assert_eq!(ids(&host.sessions()), ["second"]);
+    }
+
+    #[test]
+    fn a_hook_report_wins_and_transcript_discovery_off_lists_none() {
+        let host = Host::new();
+        let reported = Running::start("claude");
+        let silent = Running::start("claude");
+        host.hook("Stop", None);
+        host.register(reported.0.id(), SESSION, "idle", Duration::seconds(-30));
+        host.register(silent.0.id(), "silent", "idle", Duration::seconds(-30));
+
+        let sessions = host.sessions();
+        assert_eq!(ids(&sessions), [SESSION, "silent"]);
+        assert_eq!(sessions[0]["summary"], "Turn finished");
+
+        lazysh_agent::settings::update(host.state.path(), 0, false, true, true).unwrap();
+        assert_eq!(ids(&host.sessions()), [SESSION]);
+    }
+}
