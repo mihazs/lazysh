@@ -1,7 +1,7 @@
 import type {TmuxJumpSnapshot} from './bridge';
 
 /** `zellij_jump_tabs`' answer: the tabs (a tab without a stable id cannot be a destination) and how many clients are attached. */
-export type ZellijJumpTabs={tabs:{id?:number;position:number;name:string;active:boolean}[];clients:number};
+export type ZellijJumpTabs={tabs:{id?:number;position:number;name:string;active:boolean}[];clients:number;/** The terminal pane focused by the one attached client. */pane?:number};
 
 /**
  * Jump To's snapshot of one Zellij session: its tabs as the windows of a single session, numbered from 1 like the tab strip.

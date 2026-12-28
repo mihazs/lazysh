@@ -3,7 +3,7 @@ import {composerTokenText,type ComposerAttachment} from './composerTokens';
 import {openObjectStore} from './indexedDbOpen';
 import {parseStreamReceipt,type StreamReceipt,type StoredStreamReceipt} from './agentStreamReceipt';
 
-/** An uploaded file a draft refers to; the preview image is not kept. */
+/** An uploaded file a draft refers to; the preview image is not stored. */
 export type DraftAttachment=Omit<ComposerAttachment,'preview'>;
 export type Draft=Readonly<{text:string;attachments:readonly DraftAttachment[];streamReceipt?:StoredStreamReceipt}>;
 type Stored=Draft&Readonly<{at:number}>;
@@ -16,6 +16,8 @@ const maxDrafts=50;
 const maxAge=30*24*60*60*1000;
 const maxAttachments=64;
 const delay=300;
+/** Preview images of this run's uploads by host path: never stored, kept while a draft refers to the file so that both composers show it. */
+const previews=new Map<string,Blob>();
 
 /** Last durable snapshot, also used if legacy storage throws. */
 let memory:Record<string,Stored>={};
@@ -200,7 +202,9 @@ export async function saveInitialDraft(key:string,text:string):Promise<boolean> 
 
 export function readDraft(key:string):Draft|undefined {
   const row=current(key);
-  return row && {text:row.text,attachments:row.attachments,...row.streamReceipt&&{streamReceipt:row.streamReceipt}};
+  if(!row)return;
+  const attachments=row.attachments.map((file):ComposerAttachment=>{const preview=previews.get(file.path);return preview?{...file,preview}:file;});
+  return {text:row.text,attachments,...row.streamReceipt&&{streamReceipt:row.streamReceipt}};
 }
 
 /** Updates the given parts of a draft; storage is written shortly after, and at once when the page is hidden. */
@@ -209,6 +213,8 @@ export function saveDraft(key:string,patch:Partial<Draft>) {
   const existing=base?.streamReceipt;
   const streamReceipt=Object.hasOwn(patch,'streamReceipt')?patch.streamReceipt:existing && existing.phase!=='unverified'?{...existing,edited:true}:existing;
   const next={text:base?.text??'',attachments:base?.attachments??[],...patch,streamReceipt};
+  for(const file of next.attachments as readonly ComposerAttachment[])if(file.preview)previews.set(file.path,file.preview);
+  for(const {path} of base?.attachments??[])if(!next.attachments.some(file=>file.path===path))previews.delete(path);
   pending.set(key,next.text || next.attachments.length || streamReceipt ? {text:next.text,attachments:next.attachments.map(({kind,number,name,path})=>({kind,number,name,path})),...streamReceipt&&{streamReceipt},at:Date.now()} : null);
   clearTimeout(timer);timer=setTimeout(flushDrafts,delay);
   if(database&&existing)void flushDrafts();
