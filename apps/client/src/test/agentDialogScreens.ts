@@ -6,7 +6,7 @@ import {rewindRestoreCapture} from './claudeRewindFrames';
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 export const sharedGuardDialogCaptures = join(testDirectory, '../../../../packages/herdr-guard/fixtures');
 /** The recorded screens that live with the Herdr guard fixtures and are read by both test suites. */
-export const sharedGuardDialogName = /^codex-0\.174\.0-update(?:-narrow)?$/;
+export const sharedGuardDialogName = /^codex-0\.(?:174\.0-update|180\.0-update-standalone)(?:-narrow)?$/;
 /** Captured terminal rows shared by the renderer and guard tests. */
 const capturedRows = (name: string) => {
   const directory = sharedGuardDialogName.test(name) ? sharedGuardDialogCaptures : join(testDirectory, 'agentDialogs');
