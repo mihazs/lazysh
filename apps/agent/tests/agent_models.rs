@@ -513,7 +513,7 @@ fn a_change_naming_a_model_or_effort_the_list_does_not_have_is_refused_before_an
 fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_failing() {
     let home = claude_home(None);
     // Antigravity documents `agy models` and `/effort` but none was observed (#3928): unchecked, not "cannot".
-    for agent in ["opencode", "antigravity", "grok", "copilot", "droid", "pi"] {
+    for agent in ["opencode", "antigravity", "copilot", "droid", "pi"] {
         let reason = if agent == "antigravity" {
             "unsupported_version"
         } else {
@@ -684,4 +684,65 @@ fn gemini_cli_without_a_tmux_pane_is_read_only_and_never_takes_an_effort() {
             "{args:?}"
         );
     }
+}
+
+/// A Grok home as 1.0.116 writes it: the fetched list, the configured models and one session's record.
+fn grok_home() -> tempfile::TempDir {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grok-model");
+    let home = tempfile::tempdir().unwrap();
+    let session = home.path().join("sessions/%2Fwork%2Ffixture/s-1");
+    fs::create_dir_all(&session).unwrap();
+    for (from, to) in [
+        ("models_cache.json", home.path().join("models_cache.json")),
+        ("config.toml", home.path().join("config.toml")),
+        ("summary-switched.json", session.join("summary.json")),
+    ] {
+        fs::copy(fixtures.join(from), to).unwrap();
+    }
+    home
+}
+fn grok(home: &Path, args: &[&str]) -> serde_json::Value {
+    let output = Command::new(binary::path())
+        .args(["models", "--agent", "grok"])
+        .args(args)
+        .env("GROK_HOME", home)
+        .env("LAZYSH_STATE_DIR", home.join("state"))
+        .output()
+        .unwrap();
+    quota_host::json(&output)
+}
+
+#[test]
+fn grok_lists_its_own_models_and_switches_only_a_recorded_session_of_a_checked_version() {
+    let home = grok_home();
+    let listed = grok(home.path(), &["--pane-id", "%1", "--session-id", "s-1"]);
+    assert_eq!(listed["capability"]["canModel"], true);
+    assert_eq!(listed["capability"]["mechanism"], "grokModelCommand");
+    assert_eq!(
+        listed["current"],
+        json!({"model": "alpha", "effort": "low"})
+    );
+    assert_eq!(listed["models"].as_array().unwrap().len(), 6);
+    assert_eq!(listed["models"][3]["reportedAs"], "fixture-alpha");
+    for args in [
+        &["--pane-id", "%1"][..],
+        &["--pane-id", "%1", "--session-id", "unknown"],
+        &["--session-id", "s-1"],
+    ] {
+        assert_eq!(
+            grok(home.path(), args)["capability"]["readOnly"],
+            "no_input_path",
+            "{args:?}"
+        );
+    }
+    let cache = home.path().join("models_cache.json");
+    let older = fs::read_to_string(&cache)
+        .unwrap()
+        .replace("\"1.0.116\"", "\"1.0.39\"");
+    fs::write(cache, older).unwrap();
+    let listed = grok(home.path(), &["--pane-id", "%1", "--session-id", "s-1"]);
+    assert_eq!(listed["capability"]["readOnly"], "unsupported_version");
+    let empty = tempfile::tempdir().unwrap();
+    let listed = grok(empty.path(), &["--pane-id", "%1"]);
+    assert_eq!(listed["capability"]["readOnly"], "catalog_missing");
 }

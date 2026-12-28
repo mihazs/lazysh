@@ -1,0 +1,7 @@
+    ⠴ Waiting for response… 1.8s                                                   1.8s ⇣13 [stop]
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                            │
+  ╰─────────────────────────────────────────────────────── Fixture Alpha (low) · always-approve ─╯
+
+  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts
