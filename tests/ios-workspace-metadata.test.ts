@@ -259,3 +259,31 @@ test('iOS handback observation forwards both transports and probes only the capt
   ipc.invoke=async()=>{throw new Error('private host detail');};
   expect(await observe.coreProbe()).toBe('refused-or-unavailable');
 });
+
+test('a stalled iOS handback reports what the app main thread was doing', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'lazysh-ios-samples-'));
+  temporary.push(directory);
+  const bin = join(directory, 'bin'), samples = join(directory, 'samples');
+  await mkdir(bin);
+  // Only the two macOS process tools are replaced; the fake writes the layout of a sample(1) report.
+  await writeFile(join(bin, 'pgrep'), '#!/bin/sh\necho 4242\n');
+  await writeFile(join(bin, 'sample'), '#!/bin/sh\ntest "$1" = 4242 || exit 1\nwhile [ "$1" != -file ]; do shift; done\n' +
+    'printf "%s\\n" "Date/Time: noon" "Call graph:" "  200 Thread_1   DispatchQueue_1: com.apple.main-thread" "    200 stalled_on_main" ' +
+    '"  200 Thread_2: worker" "    200 other_work" "Total number in stack:" > "$2.part"\nmv "$2.part" "$2"\n');
+  await Promise.all(['pgrep', 'sample'].map(name => chmod(join(bin, name), 0o755)));
+  const script = join(root, '.github/scripts/ios-main-thread-samples.sh');
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH };
+  const report = async () => new Response(Bun.spawn(['sh', script, 'report', samples], { env }).stdout).text();
+  expect(await report()).toBe('No main-thread sample was taken.\n');
+  const watcher = Bun.spawn(['sh', script, 'watch', samples, 'app'], { env });
+  try {
+    for (let attempt = 0; attempt < 200 && !await Bun.file(join(samples, '1.txt')).exists(); attempt++) await Bun.sleep(25);
+  } finally {
+    watcher.kill();
+    await watcher.exited;
+  }
+  const printed = await report();
+  expect(printed).toContain('sample 1: Date/Time: noon');
+  expect(printed).toContain('stalled_on_main');
+  expect(printed).not.toContain('other_work');
+});
