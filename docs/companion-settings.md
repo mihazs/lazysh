@@ -145,9 +145,9 @@ The Agent view and **Companion updates** in Host settings show the host companio
 
 See the [settings reference](reference/companion-settings.md) for defaults, gated commands, strict response schema, filesystem protections and verification limits. See [documentation](README.md) for other tasks.
 
-## Host setup (planned)
+## Host setup
 
-Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). Not implemented yet. Host settings will show one row per setup item (companion, browser shim, hooks, skills, managed Herdr) with its state and the actions **Repair** and **Remove**, and will replace the shim's command instructions below ([#3940](https://github.com/mihazs/lazysh/issues/3940), [#3942](https://github.com/mihazs/lazysh/issues/3942)).
+The app sets up a host after one consent: the companion, the browser shim, and the lifecycle hooks and product skills of detected agents (see [the Set up this host card](companion.md#the-set-up-this-host-card)). Managed Herdr is a separate box that is off by default. **Repair** and **Remove lazysh from this host** are under Settings, General, Sign-in on hosts ([repair and remove](companion.md#repair-and-remove-from-the-app)). Design and consent matrix: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup).
 
 ## Host browser shim
 
