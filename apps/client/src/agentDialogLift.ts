@@ -2,6 +2,7 @@ import {liftFolderTrust} from './agentDialogLiftTrust';
 import {liftClaudeHooks} from './agentDialogLiftHooks';
 import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig} from './claudeSettingsScreen';
 import type {StyledRun} from './terminalAdapter';
+import {claudeAskHeader} from './agentQuestionPage';
 
 /** A read-only lift of the list dialog Claude Code has open, from the rows of the terminal screen.
  *
@@ -53,6 +54,8 @@ const editorHint = /\bctrl\+g to edit in\b/g;
 const enterTakesRow = [/\bEnter to (?:select|confirm|continue|set as default)\b/, /\bType to search\b/, /\bctrl\+g to edit in\b/];
 // These belong to a question dialog, which has its own card.
 const questionRows = /Type something|Chat about this/;
+// 2.1.354 replaces "Type something" with the typed text and has no "Chat about this": its header still says whose dialog this is.
+const isQuestion = (rows: readonly string[]) => rows.some(row => questionRows.test(row) || claudeAskHeader.test(row));
 // Claude Code 2.1.326 draws the top of a dialog as a row of ▔ (older versions: ─), and a tip drawn over it leaves one ▔ at the end.
 export const rule = /^(?:[─▔]{20,}|.*\S ▔)$/;
 const marker = /^ {0,3}❯ \S/;
@@ -152,7 +155,7 @@ function liftList(screen: readonly string[]): Lift {
   });
   const hint = lines.slice(footer, esc + 1).map(line => line.trim()).filter(Boolean);
   if (options.length < 2 || options.length > limits.options || options.some(option => checkbox.test(option.label)) || body.length > limits.body
-    || hint.length > limits.hint || !enterTakesRow.some(pattern => pattern.test(hint.join(' '))) || questionRows.test(lines.slice(top, esc).join('\n'))) return unliftable;
+    || hint.length > limits.hint || !enterTakesRow.some(pattern => pattern.test(hint.join(' '))) || isQuestion(lines.slice(top, esc))) return unliftable;
   const title = clip(lines[titleRow].trim());
   return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint: hint.map(clip),
     signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, esc + 1))})};

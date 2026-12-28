@@ -1,0 +1,11 @@
+────────────────────────────────────────────
+  Ask  Color ✔   Size   Submit
+
+  Pick a size.
+  ❯ 1. Small
+       Use the small size.
+    2. Large
+       Use the large size.
+    3. Type something else
+
+  enter to select · esc to cancel

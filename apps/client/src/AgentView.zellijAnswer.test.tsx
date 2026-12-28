@@ -62,6 +62,21 @@ describe('a dialog open in the pane of the agent followed in Zellij',()=>{
     host.state='done';await advance(5000);await advance(3000);
     expect(within(dialog()).getByRole('heading',{name:'Select model'})).toBeTruthy();
   });
+  it('shows a Claude Code question drawn behind a working report that stopped moving, with nothing to send', async()=>{
+    const host=zellij({state:'working',screen:dialogScreen('claude-2.1.354-question-single')});
+    const reportedAt=new Date().toISOString(),answer=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>command!=='agent_snapshot'?answer(command,args)
+      :{schemaVersion:1,sessions:[{sessionId:'the-session',agent:host.agent,project:'/work',state:host.state,updatedAt:reportedAt,summary:'Working',paneId:host.paneId,eventCount:3}]});
+    await settle();
+    expect(calls('zellij_agent_screen')).toEqual([]);
+    await advance(10000);await advance(3000);
+    expect(dialog().textContent).toContain('Which color do you pick?');
+    expect(within(dialog()).queryByRole('button',{name:/Red|Blue/})).toBeNull();
+    // Anything else on a quiet working pane stays unshown: it may be output, not a question.
+    host.screen=modelScreen(5);await advance(3000);await advance(400);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+    expect(keys()).toEqual([]);
+  });
   it('keeps an unrecognized dialog native without a terminal handoff and sends no key',async()=>{
     zellij({state:'done',screen:dialogScreen('permissions-tabs')});
     await settle();
