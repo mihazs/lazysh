@@ -295,7 +295,14 @@ Cost with the board shown, against the same connections with the sidebar on Conn
 | 50 reports, 300 ms, 20 min, shown | 362 KB | 4.9 % | 327 % | 18 % |
 | 50 reports, 300 ms, 20 min, idle | 2.8 KB | 0.1 % | 0.6 % | 0 % |
 
-Most of the WebKit cost is the spinning status ring of working rows, not the polling ([#5277](https://github.com/mihazs/lazysh/issues/5277)): in a one-off 60 s run that paused the page's 32 `status-ring-spin` animations, WebKit used 3.5 % (app 0.4 %). Xvfb renders in software, so a desktop with a GPU can differ.
+Most of the WebKit cost in the shown rows above is the status ring of working rows, which then spun without end, not the polling ([#5277](https://github.com/mihazs/lazysh/issues/5277)). The ring now turns three times and then stands still, and it never turns under reduced motion. On the same machine (source `e3c03c3e5`, release build with `CARGO_PROFILE_RELEASE_LTO=off` and 16 codegen units, Xvfb with software rendering), the 1 report, loopback, 60 s case measured:
+
+| Board shown, 32 working rows | App CPU | WebKit CPU |
+| --- | ---: | ---: |
+| before (endless spin) | 4.5 % | 205 % |
+| after (three turns) | 0.5 % | 3.8 % |
+
+Xvfb renders in software, so a desktop with a GPU can differ.
 
 Memory over the 20 minutes with 50 reports per host showed no upward trend: WebKit processes 727–956 MiB resident with the board shown (617–696 MiB idle), the app process 50–71 MiB. In the 60 s run with one report they were 880 MiB and 238 MiB. Resident size leaves out swapped pages, and the machine had swap in use, so read these as what stayed resident.
 
