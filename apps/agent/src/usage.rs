@@ -117,7 +117,7 @@ pub fn read(
         return Ok(snapshot);
     }
     let page = match agent {
-        TranscriptAgent::Hermes | TranscriptAgent::Opencode => transcript::read_database_page(
+        agent if agent.is_database() => transcript::read_database_page(
             path,
             agent,
             session_id.ok_or(Error::InvalidArgument)?,

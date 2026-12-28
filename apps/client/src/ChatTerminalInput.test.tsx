@@ -4,7 +4,7 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/reac
 import {useLayoutEffect,type ComponentProps} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {applyAccessStatus,bindProtectedInvoke,captureAccess} from './access';
-import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
+import {databaseAgents,isDatabaseAgent,transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {t,uiI18n} from './i18n/core';
 import ChatTerminalInput,{type TerminalControl,parseAsyncOtherEditor,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
 
@@ -254,7 +254,7 @@ it.each([
 });
 
 it.each(Object.keys(transcriptAgents))('admits explicit Records context for the supported %s adapter',agent=>{
-  const value={...source,agent,...(['hermes','opencode'].includes(agent)?{transcriptSessionId:'literal-session'}:{})};
+  const value={...source,agent,...(isDatabaseAgent(agent)?{transcriptSessionId:'literal-session'}:{})};
   expect(validTerminalSource(value)).toBe(true);
 });
 
@@ -268,7 +268,7 @@ it.each(Object.keys(transcriptAgents) as TranscriptAgentId[])('enforces the nati
 it('rejects unknown agents and extra selector fields, retaining strict UTF-8 database selectors',()=>{
   for(const agent of ['qwen','future','constructor','__proto__','qoder_ide'])expect(validTerminalSource({...source,agent})).toBe(false);
   for(const transcriptSessionId of [null,undefined,'','invented'])expect(validTerminalSource({...source,transcriptSessionId})).toBe(false);
-  for(const agent of ['hermes','opencode'] as const){
+  for(const agent of databaseAgents){
     expect(validTerminalSource({...source,agent})).toBe(false);
     for(const transcriptSessionId of [null,undefined,'','😀'.repeat(65),'a'.repeat(257),'id\n','id\u0085','\ud800'])expect(validTerminalSource({...source,agent,transcriptSessionId})).toBe(false);
     for(const transcriptSessionId of ['  literal $t(id) 界  ','😀'.repeat(64),'a'.repeat(256)])expect(validTerminalSource({...source,agent,transcriptSessionId})).toBe(true);
