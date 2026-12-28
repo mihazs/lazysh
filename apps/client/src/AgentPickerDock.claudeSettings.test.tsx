@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {readFileSync} from 'node:fs';
 import {act, cleanup, fireEvent, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {publishComposerControl} from './agentDialogAnswer';
@@ -160,4 +161,22 @@ it('moves up to the tabs before closing a 2.1.354 Config pane whose keyboard is 
   await clickWhenReady('Close settings');
   await waitFor(() => expect(screen.queryByRole('region', {name: 'Claude Settings'})).toBeNull(), {timeout: 4000});
   expect(keys(inputs)).toEqual([[-1, false], ['dismiss']]);
+});
+
+// Claude Code 2.1.354 at 40 columns, read as plain rows the way a managed Herdr pane is.
+it('leaves the narrow 2.1.354 Config tab that /config opens for Usage', async () => {
+  const live = (name: string) => readFileSync(`src/test/agentDialogs/claude-settings/claude-2.1.354-live-${name}-40.txt`, 'utf8').replace(/\n+$/, '').split('\n');
+  const search = live('slash-config'), tabs = [...search.slice(0, -1), '  ←/→ to switch · esc to close'];
+  const {screenOf: term} = mountPicker(search);
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {
+    inputs.push(action);
+    term.set(inputs.length === 1 ? tabs : live('usage'));
+    return true;
+  });
+  expect(screen.queryByRole('switch')).toBeNull();
+  await clickWhenReady('Usage');
+  await waitFor(() => expect(button('Usage').getAttribute('aria-current')).toBe('true'), {timeout: 4000});
+  expect(keys(inputs)).toEqual([[-1, false], [1, false]]);
+  expect(screen.queryByRole('alert')).toBeNull();
 });

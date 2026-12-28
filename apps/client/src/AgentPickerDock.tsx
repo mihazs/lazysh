@@ -696,7 +696,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const live = !!control?.claudeSettingsTabs, config = dialog.settingsConfig, available = live && (!dialog.noCancel || config?.focus === 'search');
     return <DialogDock sessionId={sessionId} dialog={{
       id: 'claude-settings', title: t('agentClaudeSettingsTitle'), label: t('agentClaudeSettingsTitle'), fresh,
-      children: <div className="agent-dialog-body">{config ? <>
+      children: <div className="agent-dialog-body">{config?.rows.length ? <>
         {config.rows.map((row, index) => isConfigSwitch(row)
           ? <label key={index} className="agent-dialog-row"><input type="checkbox" role="switch" aria-label={row.label} checked={row.value === 'on'} disabled={busy || !available || config.focus === 'list'} onChange={() => void toggleClaudeConfig(index)}/>{row.label}</label>
           : <p key={index} className="agent-dialog-row">{row.label}: {row.value}</p>)}

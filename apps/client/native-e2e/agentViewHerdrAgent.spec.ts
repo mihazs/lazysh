@@ -3,10 +3,9 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
 import {dialogScreen} from '../src/test/agentDialogScreens';
-import {NativeGui} from './fixture';
 import {answerLayoutQuestion,openWithFirstPrompt,reportingAgentCases} from './agentViewScenarios';
 import {HerdrReportingAgent} from './reportingAgent';
-import {expectManagedHerdrClient,openOwnedSsh,ownedSshGui,withUiState} from './sshUi';
+import {openManagedHerdrGui,ownedSshGui,withUiState} from './sshUi';
 
 const fixture=ownedSshGui();
 reportingAgentCases('a reporting agent in a real guarded Herdr pane',()=>HerdrReportingAgent.start(fixture));
@@ -37,9 +36,7 @@ it.skipIf(!managedBinary)('shows native folder trust in an unreported managed He
   const drawing='\x1b[?1049h'+codexTrustScreen();
   await writeFile(editor,`import os, signal, tty\ntty.setraw(0)\ndef draw(*_): os.write(1, ${JSON.stringify(drawing)}.encode())\nsignal.signal(signal.SIGWINCH, draw)\ndraw()\nwhile True: signal.pause()\n`,{flag:'wx',mode:0o600});
   const {root_pane:{pane_id:pane}}=JSON.parse(await herdr.run(['workspace','create','--focus','--label','OWNED_TRUST','--cwd',ssh.directory])).result;
-  const gui=fixture.gui=await NativeGui.start();
-  const {browser,terminal}=await openOwnedSsh(gui,ssh,'ssh',ssh.port,{kind:'herdr',name:herdr.name,backend:'managed'});
-  await expectManagedHerdrClient(browser,herdr,managed);
+  const {gui,browser,terminal}=await openManagedHerdrGui(fixture,herdr,managed);
   await herdr.run(['pane','run',pane,`exec bash -c "exec -a codex /usr/bin/python3 '${editor}'"`]);
   await vi.waitFor(async()=>{
     const agents=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
@@ -85,9 +82,7 @@ with open('received-bytes','ab',buffering=0) as log:
             draw()
 `,{flag:'wx',mode:0o600});
   await writeFile(join(ssh.directory,'bin/codex'),`#!/bin/bash\nexec -a codex /usr/bin/python3 '${editor}' codex\n`,{flag:'wx',mode:0o700});
-  const gui=fixture.gui=await NativeGui.start();
-  const {browser,terminal}=await openOwnedSsh(gui,ssh,'ssh',ssh.port,{kind:'herdr',name:herdr.name,backend:'managed'});
-  await expectManagedHerdrClient(browser,herdr,managed);
+  const {gui,browser,terminal}=await openManagedHerdrGui(fixture,herdr,managed);
   const received=()=>readFile(join(folder,'received-bytes')).catch(()=>Buffer.alloc(0));
   const draft='owned initial draft 😀\n'.repeat(4000);
   await withUiState(gui,async()=>{
