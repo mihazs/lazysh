@@ -162,7 +162,7 @@ and this table is updated then. Until a row is confirmed, the chip is read-only 
 | Droid | Read-only, not observed past sign-in | Read-only, not observed past sign-in | — | — | 1.41.0 stops at "Please login with your Factory account", also with a `customModels` entry |
 | Cursor CLI | Read-only, not run: needs an account | Read-only, not run | — | — | State only |
 | Amp | Read-only, not observed past sign-in | Read-only, not observed past sign-in | — | — | 0.0.1798041645 asks to log in before anything else |
-| Cline | Read-only: no list command and no documented live switch. *To observe* `/model` on 3.0.74 before any switch | Read-only, `none`, `low`, `medium`, `high`, `xhigh` | The configured model and effort from `providers.json` (`lastUsedProvider`), shown as configured, not as the running session's | — | [#3931](https://github.com/mihazs/lazysh/issues/3931); run on 3.0.77 with a stand-in model: a model picked under `/settings` is written to `providers.json` at once |
+| Cline | Read-only, decided ([#3954](https://github.com/mihazs/lazysh/issues/3954)): the agent can switch in its own terminal, but the view does not drive it (see [Why Cline stays read-only](#why-cline-stays-read-only)) | Read-only, `none`, `low`, `medium`, `high`, `xhigh` | The configured model and effort from `providers.json` (`lastUsedProvider`), shown as configured, not as the running session's | `/model` also opens during a turn; a switch there drops the running turn | 3.0.74, private tmux without network, placeholder keys and a loopback stand-in model: `src/test/agentDialogs/cline-3.0.74-*.txt`. Not observed: a signed-in Cline account, so its live model catalog. [#3931](https://github.com/mihazs/lazysh/issues/3931), on 3.0.77 with a stand-in model: a model picked under `/settings` is also written to `providers.json` at once |
 | Pi | The agent can; the app does not yet ([#5398](https://github.com/mihazs/lazysh/issues/5398)): no hook setup, so no pane to drive | Same: `/thinking` lists only the current model's levels | `/model` selector (Enter for this session, `Ctrl+S` saves the default), `/thinking` or `Shift+Tab`, footer `<model> • <level>` | *To observe* | 1.11.0, loopback stand-in model, private tmux: `settings.json` byte-identical after switching |
 | OMP, Hermes | *To observe* | *To observe* | *To observe* | — | State only |
 
@@ -173,6 +173,19 @@ the pane is named as the agent's hook report names it (`%7`, `zellij:<session>:<
 safety rules hold on each: the closed key set, an empty prompt box and no running turn, `s` for this session only, and
 `applied` only after the screen is read back. rmux (a tmux-family binary that was never run against the dialog) and a terminal
 with no multiplexer (only the app can write to its bytes, not the companion) show the read-only chip with `no_input_path`.
+
+## Why Cline stays read-only
+
+Observed on Cline CLI 3.0.74 ([#3954](https://github.com/mihazs/lazysh/issues/3954)):
+
+- `/model` opens "Choose a model" (the `cline` provider) or "Select Model" (other providers), then "Thinking Level for
+  <model>" when the model reasons. Neither offers a session-only choice.
+- The last Enter writes `providers.json` at once (the level, or the model when it has no levels), so every switch also
+  changes the default of new sessions, which the picker never does (see [Out of scope](#out-of-scope)).
+- `/model` opens while a turn runs. Picking a model there drops that turn without a notice: its pending tool call never
+  runs and no follow-up request is sent. Esc closes the list and the turn goes on.
+- Esc on the level step goes back without saving, yet the running session already uses the new model, so the footer and
+  `providers.json` can disagree. This is why the badge says "configured".
 
 ## Out of scope
 

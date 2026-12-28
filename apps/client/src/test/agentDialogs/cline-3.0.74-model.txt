@@ -1,0 +1,30 @@
+
+ ❯ hello             Choose a model
+
+ * Error: getaddrinf    Provider: Cline Usage-Billing (tab to change provider)
+
+                      Recommended
+                      ❯ Claude Sonnet 5.5 NEW (current)
+                        Gemini 4 Argon NEW
+                        Claude Opus 5.5 NEW
+                        GPT-6 Astra NEW
+                        GPT-6.1 Sol NEW
+                        Kimi K3 NEW
+
+                      Free
+                        Beam 1.0
+                        Nemotron 3.5 Super VL
+                        Nemotron 3.5 Lightning Free
+                        Laguna S 2.1 Free
+                        Solar Mini 4
+
+                        Browse all models...
+
+                     ↑/↓ navigate, Enter to select, Tab to change provider,
+                     Esc to go back
+────────────────────                                                            ────────────────────
+❯ Ask anything...
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Claude Sonnet 5.5 ██████ (0) $0.00                                              ○ Plan ● Act (Tab)
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)
