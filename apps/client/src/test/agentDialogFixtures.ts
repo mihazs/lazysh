@@ -8,9 +8,9 @@ import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScr
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
 /** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
-export type UnreadAgent = 'Grok Build' | 'Cline CLI';
-/** The styled screens of OpenCode (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
-export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => entry.agent === 'OpenCode' && entry.file.endsWith('.ansi');
+export type UnreadAgent = 'Cline CLI';
+/** The styled screens of OpenCode and Grok Build (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
+export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => (entry.agent === 'OpenCode' || entry.agent === 'Grok Build') && entry.file.endsWith('.ansi');
 export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
   | {kind: 'choice' | 'multi' | 'tabs'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
@@ -26,6 +26,12 @@ const unknown = (...[file, agent, version]: Where): Fixture => ({file, agent, ve
 const none = (...[file, agent, version, note]: [...Where, string]): Fixture => ({file, agent, version, kind: 'none', note});
 
 export const fixtures: readonly Fixture[] = [
+  choice('grok-1.0.116-rewind.ansi', 'Grok Build', '1.0.116', 'rewind', 'none', 15, 0),
+  choice('grok-1.0.116-rewind-moved.ansi', 'Grok Build', '1.0.116', 'rewind', 'none', 15, 1),
+  choice('grok-1.0.116-rewind-narrow.ansi', 'Grok Build', '1.0.116', 'rewind', 'none', 9, 0),
+  choice('grok-1.0.116-rewind-confirm.ansi', 'Grok Build', '1.0.116', 'rewind-confirm', 'caution', 3, 0),
+  choice('grok-1.0.116-rewind-confirm-moved.ansi', 'Grok Build', '1.0.116', 'rewind-confirm', 'caution', 3, 1),
+  none('grok-1.0.116-rewind-idle.ansi', 'Grok Build', '1.0.116', 'the idle message box after Esc on the rewind list'),
   unknown('ask-single', 'Claude Code', 'unrecorded'),
   input('claude-2.1.326-add-dir', 'Claude Code', '2.1.326', 'add-directory', false),
   choice('claude-2.1.326-export', 'Claude Code', '2.1.326', 'export', 'none', 2, 0),
