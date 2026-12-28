@@ -725,6 +725,17 @@ autocorrect, Backspace, erased composing words, swipes) and requires the termina
 equal; the emulator case adds a `dropWord` transaction to `OwnedImeService`. Without the fix 4 of the 14 swiftkey specs and the
 fuzz fail with a terminal line that stays behind the editor.
 
+**Real SwiftKey traces.** `e2e/fixtures/swiftkeyRealTraces.json` holds the same event tuples recorded while SwiftKey
+9.13.18.4 itself typed into the terminal: an x86_64 Android 15 emulator (WebView 124), the debug app's WebView pointed at a
+page that mounts `TerminalImeHarness` from the dev server with a `$ ` prompt written first, key taps and swipes injected with
+`adb shell input`, and the DOM listeners registered on `window` in the capture phase before the terminal opens. Only
+synthetic words were typed. `lazysh-ime-trace` shows how SwiftKey drops a composition: after Backspace has emptied the
+editor, the next dot is `setComposingRegion(0, 0)`, `setComposingText("")`, `finishComposingText()`, `commitText(".")`.
+Blink starts a composition for the empty region and never ends it. With the fix disabled, 4 of the 8 real traces fail: the
+two that erase everything with Backspace (`long`, `eraseall`) lose or skip text, and `suggest` and `swipe` repeat words.
+Typing words and a dot without erasing first did not stall. Print the prompt first: xterm.js leaves the editor zero pixels
+wide until the cursor has moved, and Blink then keeps the caret at the start of it, so the text arrives reversed.
+
 Run the same probe on a local guest: a scratch IME that executes a fixed script of `InputConnection` calls and logs
 `getTextBeforeCursor`/`getExtractedText` (not part of the repository), the Vite dev server for `apps/client` forwarded with
 `adb reverse tcp:PORT tcp:PORT`, and a debuggable WebView host driven through its DevTools socket.

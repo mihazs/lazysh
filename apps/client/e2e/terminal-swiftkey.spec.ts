@@ -6,7 +6,8 @@ import {fingerDrag,rowHeight} from './fixtures/terminalHistory';
 import {onAdapter,terminalBounds} from './fixtures/terminalState';
 import {touchscreen} from './fixtures/touchscreen';
 import {esc,keyboard,line,open,state,swiftkeyUserAgent,typeWord,type Ime} from './fixtures/swiftkeyKeyboard';
-import {recordedTraces,type RecordedEvent} from './fixtures/swiftkeyTraces';
+import {recordedTraces,type RecordedEvent,type RecordedTrace} from './fixtures/swiftkeyTraces';
+import realTraces from './fixtures/swiftkeyRealTraces.json' with {type:'json'};
 
 /**
  * SwiftKey edits the editor through InputConnection calls, derived from its shipped code (REA, 9.13.18.4):
@@ -285,7 +286,8 @@ test('a gesture resumes when the keyboard erases its whole preedit without compo
   await expect.poll(wire).toBe('hi \x1b');
 });
 
-for(const [name,trace] of Object.entries(recordedTraces))
+// `realTraces`: the DOM events of real SwiftKey 9.x key taps in the app's WebView (docs/android-testing.md, #1505).
+for(const [name,trace] of Object.entries({...recordedTraces,...realTraces as unknown as Record<string,RecordedTrace>}))
   test(`recorded Android WebView trace ${name} (${trace.calls}) puts exactly the typed line on the wire`,async({page})=>{
     await open(page);
     await replay(page,trace.events);
