@@ -553,6 +553,41 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     expect(actions().filter(action=>action.kind==='prepare')).toHaveLength(1);
   });
 
+  it('keeps the editor, focus, caret and draft while the tree read fails, holding Send until the runtime is read again',async()=>{
+    fresh();
+    await mount();await advance(3400);
+    const box=field();
+    fireEvent.change(box,{target:{value:'Keep this draft'}});box.focus();box.setSelectionRange(2,5);await advance(0);
+    const host=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{if(command==='herdr_tree')throw new Error('Tree read unavailable');return host(command,args);});
+    await advance(3400);
+    expect(field()).toBe(box);expect(document.activeElement).toBe(box);
+    expect(box.value).toBe('Keep this draft');expect([box.selectionStart,box.selectionEnd]).toEqual([2,5]);
+    expect(send().disabled).toBe(true);
+    vi.mocked(invoke).mockImplementation(host);
+    await advance(3400);
+    expect(field()).toBe(box);expect(document.activeElement).toBe(box);
+    expect(send().disabled).toBe(false);
+    expect(inputs()).toEqual([]);
+  });
+
+  it('keeps the editor that was carried into the reported conversation while the tree read fails',async()=>{
+    const reported=fresh();
+    await mount();await advance(3400);
+    const box=field();
+    fireEvent.change(box,{target:{value:'Keep this draft'}});box.focus();
+    reported.session=SESSION;reported.waiting=false;
+    await advance(3400);await advance(3400);
+    expect(field()).toBe(box);
+    const host=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{if(command==='herdr_tree')throw new Error('Tree read unavailable');return host(command,args);});
+    await advance(3400);
+    expect(field()).toBe(box);
+    vi.mocked(invoke).mockImplementation(host);
+    await advance(3400);
+    expect(field()).toBe(box);expect(document.activeElement).toBe(box);
+  });
+
   it('gives a replaced runtime its own empty editor and never sends the earlier draft to it',async()=>{
     const host=fresh();
     await mount();await advance(3400);
