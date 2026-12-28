@@ -47,6 +47,8 @@ classify() {
       .github/release_pull_request_template.md | .github/TEMPLATES.md) add docs ;;
     # A standalone prototype crate with its own lock file and its own workflow: no checks.yml job builds it.
     packages/terminal-runtime/prototypes/windows-surface/* | .github/workflows/windows-surface-probe.yml) add none ;;
+    # Its own workflow builds and runs the arm64 Parakeet case (#1606).
+    .github/workflows/android-arm64-parakeet.yml) add none ;;
     # The probe's harness also drives the real app's surface host in native-terminal-bridge.
     packages/terminal-runtime/prototypes/linux-surface/scripts/*) add linux_surface terminal_bridge ;;
     packages/*/*) package "$1" ;;
