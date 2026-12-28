@@ -39,6 +39,16 @@ class NativeScrollFrameTest {
         }
     }
 
+    /** The app's own cost per presented frame since the last read: the renderer thread's wall time, not GPU time. */
+    private fun rendererCost(session: String): JSONObject {
+        val micros = checkNotNull(NativeBenchmark.frameCosts(session)) { "The session has no renderer" }.sorted()
+        assertTrue("the gesture presented at least ten frames", micros.size >= 10)
+        fun percentile(p: Double) = micros[kotlin.math.ceil(micros.size * p).toInt() - 1]
+        return JSONObject().put("scope", "app-renderer-thread-wall-time-per-presented-frame").put("samples", micros.size)
+            .put("p50Us", percentile(0.50)).put("p95Us", percentile(0.95)).put("p99Us", percentile(0.99))
+            .put("maxUs", micros.last()).put("framesUs", JSONArray(micros))
+    }
+
     @Test fun touchDragCrossesAResizeWhileCompositorFramesAreMeasured() {
         val session = try { driver.startNativeSession() } catch (error: AssertionError) {
             val alert = driver.js("JSON.stringify([...document.querySelectorAll('[role=alert]')].map(node => node.textContent?.slice(0, 200)))")
@@ -54,6 +64,7 @@ class NativeScrollFrameTest {
         val previous = driver.js("document.querySelector(${driver.quoted(driver.nativePane)}).style.maxHeight")
         val finger = Finger(bounds)
         driver.shell("dumpsys SurfaceFlinger --timestats -clear -enable")
+        NativeBenchmark.frameCosts(session)
         var downSent = false
         var topBeforeResize = 0
         var topAfterResize = 0
@@ -94,6 +105,7 @@ class NativeScrollFrameTest {
                 .put("topBeforeResize", topBeforeResize).put("topAfterResize", topAfterResize)
                 .put("afterTop", after.getJSONObject("viewport").getInt("top"))
                 .put("histogram", JSONArray(buckets.map { JSONArray(listOf(it.first, it.second)) }))
+            evidence.put("renderer", rendererCost(session))
             evidence.put("runId", InstrumentationRegistry.getArguments().getString("lazyshRunId"))
             Evidence.record("native-scroll-frames", evidence)
         } finally {
@@ -139,6 +151,7 @@ class NativeScrollFrameTest {
             val originalBounds = bounds()
             assertTrue("The native surface is tall enough for the drag", originalBounds.height() > 240)
             val finger = Finger(originalBounds)
+            NativeBenchmark.frameCosts(session)
             finger.event(MotionEvent.ACTION_DOWN, position)
             held = finger
             fun move(end: Double) {
@@ -178,6 +191,7 @@ class NativeScrollFrameTest {
             finger.event(MotionEvent.ACTION_UP, position)
             held = null
             Evidence.record("native-scroll-ime", JSONObject()
+                .put("renderer", rendererCost(session))
                 .put("runId", InstrumentationRegistry.getArguments().getString("lazyshRunId"))
                 .put("keyboard", imePackage).put("imeBottomPx", finalImeBottom)
                 .put("beforeHeightPx", originalBounds.height()).put("afterHeightPx", resizedBounds.height())

@@ -270,6 +270,30 @@ fn the_presented_byte_watermark_advances_only_when_output_is_drawn() {
 }
 
 #[test]
+fn a_frame_cost_is_recorded_for_each_presented_frame_and_none_while_nothing_is_drawn() {
+    let text = format!("{STEADY}before");
+    let shown = Shown::new(&text, look());
+    let taken = || {
+        shown
+            .host
+            .ask(|state| std::mem::take(&mut state.costs))
+            .unwrap()
+    };
+    shown.shows(&reference(&text, &look(), None), "the initial frame");
+    let first = taken();
+    assert!(!first.is_empty() && first.iter().all(|cost| !cost.is_zero()));
+
+    shown.host.set_active(false).unwrap();
+    prints(&shown.session, "\r\nwhile away");
+    assert!(taken().is_empty(), "what was not drawn has no cost");
+
+    shown.host.set_active(true).unwrap();
+    let all = format!("{text}\r\nwhile away");
+    shown.shows(&reference(&all, &look(), None), "the resumed frame");
+    assert!(!taken().is_empty());
+}
+
+#[test]
 fn a_lost_surface_detaches_and_a_newer_generation_draws_the_same_pixels_from_a_snapshot() {
     let text = format!("{STEADY}surface \x1b[32mone\x1b[0m");
     let shown = Shown::new(&text, look());
