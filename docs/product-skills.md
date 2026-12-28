@@ -8,6 +8,8 @@ Codex hook trust review. Installing a skill
 does not install hooks, change provider settings, start a service or make a
 recorded transcript into a live terminal association.
 
+The app's [Set up this host card](companion.md#the-set-up-this-host-card) installs both skills with the lifecycle hooks of Claude Code and Codex, and removes them with **Remove lazysh from this host**. The commands below do the same by hand.
+
 Preview the packaged content without reading or writing an agent profile:
 
 ```sh

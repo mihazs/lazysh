@@ -36,20 +36,22 @@ describe('the first connect to a host',()=>{
     expect(screen.getAllByRole('listitem').map(item=>item.textContent)).toEqual([
       'The lazysh companion, in your user data folder',
       'The browser shim: links in your user data folder and one marked block in your shell startup files',
+      'Lifecycle hooks for every agent found on this host, and lazysh skills for Claude Code and Codex. Untick to choose them one by one.',
     ]);
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
     expect(['Always','Not now','Never'].map(name=>screen.getByRole('button',{name}).textContent)).toEqual(['Always','Not now','Never']);
     expect(requests()).toEqual([{action:'check'}]);expect(install).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toMatch(/run lazysh-agent|install-companion/i);
   });
   it('Always installs the companion through the host, enables the shim, tells the user to restart the shell and remembers the host',async()=>{
-    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('apply','installed'));
+    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed')).mockResolvedValueOnce(report('check','installed'));
     install.mockResolvedValue(installed);
     const heard=vi.fn();window.addEventListener(companionUpdatedEvent,heard);
     mount();await title();
     fireEvent.click(screen.getByRole('button',{name:'Always'}));
     expect(await screen.findByText('Build box is set up. Restart your shell there to use the browser shim.')).toBeTruthy();
     expect(install).toHaveBeenCalledExactlyOnceWith('s1',expect.any(Function));expect(device).not.toHaveBeenCalled();
-    expect(requests()).toEqual([{action:'check'},{action:'apply',shim:true},{action:'check'}]);
+    expect(requests()).toEqual([{action:'check'},{action:'check'},{action:'apply',shim:true},{action:'check'}]);
     expect(setupConsent.read('host-a')).toBe('always');
     expect((heard.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'s1'});
     window.removeEventListener(companionUpdatedEvent,heard);
@@ -101,14 +103,14 @@ describe('the first connect to a host',()=>{
 
 describe('a setup that does not finish',()=>{
   it('names the failure and offers the install through this device only when the host cannot download',async()=>{
-    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('apply','installed'));
+    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','installed')).mockResolvedValueOnce(report('check','installed'));
     install.mockRejectedValue({kind:'companion_host_network'});device.mockResolvedValue(installed);
     mount();await title();fireEvent.click(screen.getByRole('button',{name:'Always'}));
     expect((await screen.findByRole('alert')).textContent).toMatch(/download/i);
     expect(requests()).toEqual([{action:'check'}]);
     fireEvent.click(screen.getByRole('button',{name:'Install through this device'}));
     expect(await screen.findByText(/is set up/)).toBeTruthy();
-    expect(device).toHaveBeenCalledExactlyOnceWith('s1',expect.any(Function));expect(requests()).toEqual([{action:'check'},{action:'apply',shim:true},{action:'check'}]);
+    expect(device).toHaveBeenCalledExactlyOnceWith('s1',expect.any(Function));expect(requests()).toEqual([{action:'check'},{action:'check'},{action:'apply',shim:true},{action:'check'}]);
   });
   it('shows no device fallback for another failure, and tries again on request without asking twice',async()=>{
     setup.mockResolvedValueOnce(report('check','absent')).mockResolvedValueOnce(report('apply','absent',false)).mockResolvedValueOnce(report('apply','installed'));
@@ -147,7 +149,7 @@ describe('the hooks of detected agents',()=>{
     setup.mockResolvedValueOnce(report('check','absent',true,detected)).mockResolvedValueOnce(report('apply','installed'));
     mount();await title();
     expect(screen.getAllByRole('checkbox').map(box=>[box.parentElement?.textContent,(box as HTMLInputElement).checked])).toEqual([
-      ['Lifecycle hooks for Claude Code, in its profile folder',true],['Lifecycle hooks for Codex, in its profile folder',true]]);
+      ['Lifecycle hooks and lazysh skills for Claude Code, in its profile folder',true],['Lifecycle hooks and lazysh skills for Codex, in its profile folder',true]]);
     expect(screen.getByText('Gemini CLI already has hooks of its own there. They stay as they are.')).toBeTruthy();
     expect(requests()).toEqual([{action:'check'}]);
     fireEvent.click(screen.getByRole('checkbox',{name:/Codex/}));
@@ -156,10 +158,19 @@ describe('the hooks of detected agents',()=>{
     expect(requests()).toEqual([{action:'check'},{action:'apply',shim:true,hooks:['claude']}]);
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
-  it('after a fresh install asks the new companion which agents it sees, and applies the hooks only on a second answer',async()=>{
-    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('apply','installed')).mockResolvedValueOnce(report('check','installed',true,[['claude','absent']])).mockResolvedValueOnce(report('apply','installed',true,[['claude','installed']]));
+  it('on a host without the companion, one answer sets up the shim and the hooks of every agent the new companion finds',async()=>{
+    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('check','absent',true,detected)).mockResolvedValueOnce(report('apply','installed')).mockResolvedValueOnce(report('check','installed',true,[['claude','installed'],['codex','installed'],['gemini','conflict']]));
     install.mockResolvedValue(installed);
     mount();await title();fireEvent.click(screen.getByRole('button',{name:'Always'}));
+    expect(await screen.findByText('Hooks are set up on Build box: Claude Code, Codex.')).toBeTruthy();
+    expect(screen.getByText('Gemini CLI already has hooks of its own there. They stay as they are.')).toBeTruthy();
+    expect(requests()).toEqual([{action:'check'},{action:'check'},{action:'apply',shim:true,hooks:['claude','codex']},{action:'check'}]);
+    expect(screen.queryByRole('button',{name:'Set up hooks'})).toBeNull();
+  });
+  it('with that box unticked, sets up no hook and offers them agent by agent once the companion can see them',async()=>{
+    setup.mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce(report('apply','installed')).mockResolvedValueOnce(report('check','installed',true,[['claude','absent']])).mockResolvedValueOnce(report('apply','installed',true,[['claude','installed']]));
+    install.mockResolvedValue(installed);
+    mount();await title();fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(screen.getByRole('button',{name:'Always'}));
     expect(await screen.findByRole('heading',{name:'Set up agent hooks on Build box'})).toBeTruthy();
     expect(screen.getByText('Build box is set up. Restart your shell there to use the browser shim.')).toBeTruthy();
     expect(requests()).toEqual([{action:'check'},{action:'apply',shim:true},{action:'check'}]);

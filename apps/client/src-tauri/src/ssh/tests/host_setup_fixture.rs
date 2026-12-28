@@ -108,6 +108,8 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         json!({"shim": true, "hooks": ["claude"]})
     );
     let set_up = files(directory);
+    let skill = directory.join(".claude/skills/lazysh-host-setup/SKILL.md");
+    assert!(skill.is_file(), "the product skills come with the hooks");
 
     // Wrappers resolve in a new shell; a plain `ssh host command` does not read the startup block (the documented limit), and they lead to the companion the client installed.
     let plain = exec(&session, &lease, "bash -lc 'command -v xdg-open'".into())
@@ -183,6 +185,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     .unwrap();
     assert_eq!(removed["complete"], true, "{removed}");
     assert_eq!(files(directory), fresh);
+    assert!(!directory.join(".claude/skills").exists());
     let resolved = shell("command -v xdg-open").await;
     assert!(
         !resolved.contains(directory.to_str().unwrap()),
