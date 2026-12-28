@@ -140,7 +140,7 @@ describe('screen reader mirror', () => {
     const {adapter, emit} = fakeAdapter(state);
     mountScreenReaderMirror(adapter, host, {maxLines: 2, msPerChar: 100});
     const step = (line: string) => { write(state, [state.rows[1]!, line]); emit({type: 'output'}); vi.advanceTimersByTime(150); };
-    const long = 'compiling module 1 of the project';
+    const long = 'compiling the first module of it';
     step(long);
     for (const line of ['two', 'three', 'build finished']) step(line);
     vi.advanceTimersByTime(long.length * 100 - 3 * 150 - 1);
@@ -171,13 +171,30 @@ describe('screen reader mirror', () => {
     }
     write(state, [...state.rows.slice(1), 'build finished']);
     emit({type: 'output'});
-    vi.advanceTimersByTime(15_150);
+    vi.advanceTimersByTime(30_150);
     expect(spoken().at(-1)).toContain('step 2399\nbuild finished');
     // 100 bursts in 15 s are spoken as a few announcements, and nothing is left waiting.
     expect(spoken().length).toBeLessThan(10);
     const count = spoken().length;
     vi.advanceTimersByTime(60_000);
     expect(spoken()).toHaveLength(count);
+  });
+
+  it('waits longer for numbers and symbols than for letters, and drops the oldest lines that would not fit', () => {
+    const state = screen(['', '']);
+    const {adapter, emit} = fakeAdapter(state);
+    mountScreenReaderMirror(adapter, host, {maxLines: 4, msPerChar: 100, maxSpeechMs: 4000});
+    const step = (lines: string[]) => { write(state, lines); emit({type: 'output'}); vi.advanceTimersByTime(150); };
+    // Eight characters, three of them digits: 2.3 s, where eight letters are 0.8 s.
+    step(['', 'step 119']);
+    step(['step 119', 'next']);
+    vi.advanceTimersByTime(2300 - 150 - 1);
+    expect(spoken()).toEqual(['step 119']);
+    vi.advanceTimersByTime(1);
+    expect(spoken()).toEqual(['step 119', 'next']);
+    step(['1234 5678', 'the end']);
+    vi.advanceTimersByTime(1000);
+    expect(spoken().at(-1)).toBe('the end');
   });
 
   it('lays the rows of a TalkBack native session over the drawn ones, so that a touch finds them', () => {
