@@ -891,6 +891,19 @@ mod runtime {
         .map(|reply| serde_json::to_value(reply).unwrap())
         .map_err(|error| error.kind().to_owned())
     }
+    /// Prepares and confirms one turn for `context`; returns the bound reply.
+    async fn bound_turn(
+        app: &AppState,
+        state: &LocalState,
+        id: &str,
+        lease: &crate::app_lock::AccessLease,
+        context: &serde_json::Value,
+    ) -> serde_json::Value {
+        let prepare = json!({"kind":"prepare","source":context});
+        let prepared = guard(app, state, id, lease, prepare).await.unwrap();
+        let confirm = json!({"kind":"confirm","candidate":prepared["candidate"],"source":context});
+        guard(app, state, id, lease, confirm).await.unwrap()
+    }
     /// Closes the terminal and waits for its guard to report unavailable.
     async fn guard_ends_with_the_terminal(
         app: &AppState,
@@ -1339,6 +1352,13 @@ case "$*" in
   *"api guarded"*)
     body=$(cat)
     case "$body" in
+      *lazysh.guard.prepare*)
+        at=$(printf '%s' "$body" | sed 's/.*"preparation":\([0-9]*\).*/\1/')
+        source=$(printf '%s' "$body" | sed 's/.*"source":"\([0-9a-f]*\)".*/\1/')
+        printf '{{"id":"guard","result":{{"type":"guard_prepared","guard":{{"boot":"{boot}","receipt":"{ownership}","preparation":%s,"source":"%s","target":{{"workspace":"w1","tab":"w1:t1","pane":"w1:p1","terminal":"term1","runtime_generation":1,"viewport":{{"x":0,"y":0,"width":80,"height":24}}}}}}}}}}' "$at" "$source";;
+      *lazysh.guard.release*)
+        echo release >> "$HOME/releases"
+        printf '{{"id":"guard","result":{{"type":"ok"}}}}';;
       *cancel_preparation*)
         printf '{{"id":"guard","error":{{"code":"guard_invalid","message":"guard_invalid"}}}}' >&2; exit 1;;
       *lazysh.guard.claim*)
@@ -1348,6 +1368,7 @@ case "$*" in
     body='{{"boot":"{boot}","ticket":"{ticket}"}}'
     printf '\036LAZYSH-GUARD-1:%08x:%s\037PUBLIC_SCREEN\n' "${{#body}}" "$body"
     exec sleep 30;;
+  *" focus "*|*" close "*) ;;
   *) printf 'ORDINARY_SCREEN\n'; exec sleep 30;;
 esac
 "#
@@ -1422,6 +1443,53 @@ esac
             ["--version", "--session scripted --guarded-attach"]
         );
         guard_ends_with_the_terminal(&app, &state, &id, &lease).await;
+    }
+
+    #[tokio::test]
+    async fn a_local_focus_or_close_retires_the_guarded_herdr_turn() {
+        use crate::herdr::{herdr_action, HerdrAction};
+        use tauri::Manager;
+        let (home, state, connected, mut rx, lease) =
+            attach_scripted(&guarded_herdr_script(&"ab".repeat(32))).await;
+        let id = connected.unwrap();
+        desktop::adopt(&state, &id, &lease).unwrap();
+        until(&mut rx, "PUBLIC_SCREEN").await;
+        let (_directory, app_state) = app_state();
+        let app = tauri::test::mock_app();
+        app.manage(app_state);
+        app.manage(state);
+        let (app_state, state) = (app.state::<AppState>(), app.state::<LocalState>());
+        let guard = |action| guard(&app_state, &state, &id, &lease, action);
+        let context = source("A");
+        for action in [
+            HerdrAction::FocusWorkspace {
+                target: "w1".into(),
+            },
+            HerdrAction::CloseTab {
+                target: "w1:t1".into(),
+            },
+        ] {
+            let bound = bound_turn(&app_state, &state, &id, &lease, &context).await;
+            crate::host::tests::local::ok(herdr_action(
+                app.state(),
+                app.state(),
+                id.clone(),
+                "scripted".into(),
+                action,
+                lease.clone(),
+            ))
+            .await;
+            let sent = guard(
+                json!({"kind":"input","receipt":bound["receipt"],"source":context,"operation":1,
+                "input":{"kind":"send","text":"late"}}),
+            )
+            .await;
+            assert_eq!(sent.unwrap_err(), "herdr_chat_stale");
+        }
+        // The host was told to drop both turns.
+        let releases = std::fs::read_to_string(home.temp.path().join("releases")).unwrap();
+        assert_eq!(releases.lines().count(), 2);
+        desktop::disconnect(&state, &id);
     }
 
     #[tokio::test]
@@ -1566,13 +1634,7 @@ esac
             pid.exists().then_some(())
         })
         .await;
-        let prepared = guard(json!({"kind":"prepare","source":context}))
-            .await
-            .unwrap();
-        let bound =
-            guard(json!({"kind":"confirm","candidate":prepared["candidate"],"source":context}))
-                .await
-                .unwrap();
+        let bound = bound_turn(&app, &state, &id, &lease, &context).await;
         assert_eq!(
             bound["destination"]["pane"],
             inspected["destination"]["pane"]
@@ -1609,13 +1671,7 @@ esac
             .is_err());
         captured(&bytes, &expected).await;
         // A released receipt delivers nothing either.
-        let prepared = guard(json!({"kind":"prepare","source":context}))
-            .await
-            .unwrap();
-        let fresh =
-            guard(json!({"kind":"confirm","candidate":prepared["candidate"],"source":context}))
-                .await
-                .unwrap();
+        let fresh = bound_turn(&app, &state, &id, &lease, &context).await;
         guard(json!({"kind":"release","receipt":fresh["receipt"]}))
             .await
             .unwrap();
