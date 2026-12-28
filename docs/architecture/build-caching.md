@@ -1,9 +1,58 @@
 # Build caching: sccache, Zig and the GitHub Actions caches
 
-- Status: measured 2026-11-26, workstream 2 of [#2736](https://github.com/mihazs/lazysh/issues/2736), tracked in [#2742](https://github.com/mihazs/lazysh/issues/2742).
+- Status: measured 2026-11-26, every layer re-measured 2026-12-24, workstream 2 of [#2736](https://github.com/mihazs/lazysh/issues/2736), tracked in [#2742](https://github.com/mihazs/lazysh/issues/2742).
 - Related: [ADR 0006](adr-0006-dagger-for-ci.md) (Dagger, rejected; it also found the 10 GB budget too small) · [release artifacts](../release-artifacts.md) · #2529, #384, #2098 (slow Zig package downloads)
 
+## Cache layers in use, and what a hit saves
+
+Every cache in the workflows, measured on 2026-12-24 from the step timings and logs of hosted `checks.yml`,
+`release-artifacts.yml` and companion jobs of 2026-12-10 to 2026-12-24. "Hit" and "miss" are the log's own
+`Cache hit` / `No cache found` lines; values are medians, with the sample sizes in brackets. Hosted numbers carry
+about 10 % of runner noise, and `client` job totals are dominated by Playwright, so compile steps are compared there.
+
+| Layer | Hit | Miss | Kept because |
+| --- | --- | --- | --- |
+| `rust-cache`: `agent` | job 686 s (28) | 860 s (28) | 3 minutes |
+| `rust-cache`: `client` (builds the agent for Playwright) | agent build 22 s (7) | 51 s (9) | about 25 s after the 5 s longer restore |
+| `rust-cache`: `native-linux` | `verify-native` step 1301 s (9) | 1644 s (22) | 6 minutes |
+| `rust-cache`: `native-linux-runtimes` | job 1098 s (17) | 1369 s (11) | 4.5 minutes |
+| `rust-cache`: `native-terminal-bridge` | job 906 s (22) | 1075 s (5) | 3 minutes |
+| `rust-cache`: `native-linux-surface` | job 147 s (19) | 210 s (13) | 1 minute |
+| `rust-cache`: `native-android` | build step 531 s (23) | 586 s (4) | under 1 minute, the smallest gain kept |
+| `rust-cache`: shared `android-emulator` | `native-android-biometric` job 802 s (22) | 999 s (5) | 3 minutes in each of about ten jobs |
+| `rust-cache`: `native-desktop` (macOS, Windows) | job 1920 s, 3652 s (4, 4) | 2577 s, 4985 s (12, 10) | 11 and 22 minutes |
+| `rust-cache`: `native-ios-simulator` | job 2273 s (13) | 2418 s (9) | 2.5 minutes |
+| `rust-cache`: companion candidates | release build: Linux 148 and 151 s, macOS 209 and 371 s, Windows 259 s (16, 17, 15, 5, 7) | 200, 215, 290, 718, 311 s (15, 15, 16, 24, 21) | 50 s to 6 minutes |
+| Gradle downloads | restore 6 s for 450 MB | cold download of the plugin classpath and direct dependencies alone (199 files, 144 MB): 33 and 37 s, warm 4 and 5 s, on a developer machine; no hosted miss in 30 sampled jobs | at least 30 s, and Maven Central stays off the critical path |
+| Pinned downloads (Zig and fixtures) | Zig step about 8 s | 100 to 450 s on stalls ([below](#what-a-pinned-download-miss-costs)) | the slow downloads of #2529 |
+| Herdr Zig packages | same Zig step | same | same |
+| Herdr crate downloads, macOS only | libghostty and runtime build 131 s (9) | 166 s (7) | 35 s |
+| ONNX Runtime and Eigen archives | step 2 s (7) | 3 s (7) | 1 s; the direct downloads have failed on hosted runners (#3533, #4926) |
+| `tauri-driver` binary (Linux and Windows) | Linux install step 0 to 1 s (13) | Linux 11 to 18 s (17), Windows 25 to 45 s (15; no Windows hit was sampled, the entry had been evicted) | 15 s on Linux for an entry under 1 MB |
+| `cargo-edit` binary (version jobs) | restore only | about 70 s to compile | 70 s in each of three jobs a release |
+
+## Removed on 2026-12-24
+
+| Layer | What the measurement showed |
+| --- | --- |
+| Bun package store (`~/.bun/install/cache`, 130 to 190 MB an OS) | Windows: restore plus install 62.5 s on a hit against 39.5 s on a miss (18, 6). macOS arm64: 13 s against 10 s (11, 13). Linux: install 2 s with (x64, 24) and without (arm64, 24) a restored store; on a developer machine 0.7 and 3.5 s warm against 2.3 and 2.8 s cold. |
+| Bun executable (`oven-sh/setup-bun`, about 48 MB an OS) | Step time on a hit against a download: macOS arm64 1.8 and 1.7 s, macOS x64 4.1 and 2.9 s, Linux arm64 1.0 and 1.4 s, Windows 3.6 and 2.7 s. |
+| Cargo registry downloads (126 MB an OS and architecture) | On cold companion builds, restoring (2 to 12 samples) took as long as a miss that also ran `cargo fetch` and uploaded the entry (7 to 12): Linux 10 s against 9 s, Linux arm64 7 s against 9 s, Windows 60 s against 56 s, macOS x64 35 s against 38 s, macOS arm64 15 s against 20 s. |
+| `rust-cache` in `native-windows-linux-host` | No hit in 17 runs, while each run uploaded 1.2 GB (94 s) into an over-budget store. |
+| `rust-cache` in `native-android-mosh` | A hit left 1 crate to compile and a miss 23, and the job was no faster: 327 s with a hit (7), 288 s without (9). |
+| `rust-cache` in the two Herdr navigation jobs, the Gotify job, and the terminal core and session jobs | Never a hit: `CARGO_BUILD_JOBS`, or a second Rust toolchain, is part of the key, and no job that saves has it. |
+| CJK font cache | Restore 0 to 3 s (56) for a 16 MiB file that downloads in 0.3 to 1.8 s. |
+| Herdr crate downloads on Linux | No difference (1 s either way). |
+
+`CARGO_INCREMENTAL=0` is now set for the whole `checks.yml` workflow, because `rust-cache` set it for the jobs that lost the step.
+
+Not done, and worth a measurement of its own: letting the five never-hit Android jobs share the emulator entry
+(their key would have to match) could be worth the 3 minutes a hit saves the sibling jobs, but the Gotify job is
+already tight on disk. The before and after of the removals on hosted runners shows on the first runs after merge.
+
 ## Decisions
+
+The first pass, 2026-11-26. The later removals are [above](#removed-on-2026-12-24).
 
 | Option | Decision | Why, in one line |
 | --- | --- | --- |
@@ -11,7 +60,7 @@
 | Playwright browser cache (293 MB) | Removed | A hit (restore 2 to 7 s + install 8 to 13 s) was no faster than a miss (install 8 to 17 s). |
 | moon cache of the `client` job | Removed | The entry is 45 KB and its key ends in the commit SHA, so a pull request never hits it exactly. |
 | Windows Parakeet model cache (487 MB) | Removed | 0 hits in 5 runs; the download takes 3.6 s; saving it took 36 s a run. |
-| Herdr crate download cache (32 MB, 4 jobs) | Kept | Linux fetches the locked crates in 1 s without it, but its macOS and iOS use was not measured. |
+| Herdr crate download cache | macOS only | Linux fetches the locked crates in 1 s without it; macOS saves 35 s ([above](#cache-layers-in-use-and-what-a-hit-saves)). |
 | Pinned downloads cache (Zig, fixtures) | Kept | A miss made the Zig step 133 to 1138 s instead of about 14 s; the one layer that protects against #2529. |
 | sccache in CI | Rejected | See [sccache](#sccache). |
 | sccache locally | Documented, opt-in | See [Using sccache locally](#using-sccache-locally). |
@@ -161,8 +210,8 @@ A cache is an input of the job that restores it. A job that signs or publishes m
 What the repository already does, and this change keeps:
 
 - A pull request writes only to its own `refs/pull/N/merge` scope. Entries there are unreadable by `main`, by release workflows and by other pull requests, so a pull request cannot plant bytes that a release restores.
-- `release-artifacts.yml` restores no `target/` and no Gradle `build/`; every release binary compiles from source. It restores only download caches in `restore-only` mode (`setup-bun`, `cargo-registry`, `ghostty-zig`, the Gradle dependency cache) and never saves.
-- Restored downloads are checked against a pin before use: Zig against the package hash in `build.zig.zon`, `pinned-download.sh` and the ORT step against a SHA-256, Cargo against the `Cargo.lock` checksums, `bun install --frozen-lockfile` against `bun.lock` integrity.
+- `release-artifacts.yml` restores no `target/` and no Gradle `build/`; every release binary compiles from source. It restores only download caches (`ghostty-zig` in `restore-only` mode, the ONNX Runtime archive and the Gradle dependency cache) and never saves.
+- Downloads are checked against a pin before use: Zig against the package hash in `build.zig.zon`, `pinned-download.sh` and the ORT step against a SHA-256, Cargo against the `Cargo.lock` checksums, `bun install --frozen-lockfile` against `bun.lock` integrity.
 - `companion-artifacts.yml` restores `rust-cache` only for candidates (`!inputs.stage`), never for release staging.
 
 Findings and rules for new caches:
@@ -176,6 +225,6 @@ Findings and rules for new caches:
 
 - Make the `native-linux` Rust cache exist: seed it from the nightly run, or let `main` push runs finish. Worth 7 to 11 min a run; costs one extra hour-long job a night, a CI-minutes trade for the owner.
 - Gradle dependency verification, so the Gradle cache can reach signing jobs without trusting its contents.
-- Windows saves a bun cache (82 s) and a Rust cache (96 s) that 4 of 5 runs did not find; stop saving them or find out why they are evicted.
+- `native-desktop` hits its Rust cache in only a quarter to a third of runs; the entries are evicted by the 10 GB budget.
 - Shrink the 1.1 to 1.5 GB Rust cache entries, a Cargo profile question for the profile workstream.
 - Let `main` save the pinned-downloads cache whenever it is missing, so pull requests stop paying 133 to 1138 s on a cold `ziglang.org`.

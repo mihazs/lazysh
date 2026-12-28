@@ -1,35 +1,11 @@
 name: Set up the pinned Bun
-description: Install the pinned Bun and restore its package install cache keyed by bun.lock
-inputs:
-  restore-only:
-    description: Restore main's install cache without ever saving one (release jobs)
-    default: 'false'
+description: Install the pinned Bun without caching the executable or the package store
 runs:
   using: composite
   steps:
+    # No cache: on hosted runners a restored entry was never faster than the download it replaced
+    # (docs/architecture/build-caching.md).
     - uses: oven-sh/setup-bun@v2
       with:
         bun-version: 1.4.5
-    # One cache identity for both modes below.
-    - id: cache
-      shell: bash
-      env:
-        LOCK_HASH: ${{ hashFiles('bun.lock') }}
-      run: |
-        prefix="bun-install-$RUNNER_OS-$RUNNER_ARCH-"
-        printf 'key=%s\nprefix=%s\n' "$prefix$LOCK_HASH" "$prefix" >> "$GITHUB_OUTPUT"
-    # `bun install --frozen-lockfile` checks every cached package against bun.lock's integrity
-    # hashes. An exact hit saves nothing; a pull request saves only when it changes bun.lock.
-    - if: inputs.restore-only != 'true'
-      uses: actions/cache@v4
-      with:
-        path: ~/.bun/install/cache
-        key: ${{ steps.cache.outputs.key }}
-        restore-keys: ${{ steps.cache.outputs.prefix }}
-    # Release jobs run on main, so they can restore only main-saved entries; they never save.
-    - if: inputs.restore-only == 'true'
-      uses: actions/cache/restore@v4
-      with:
-        path: ~/.bun/install/cache
-        key: ${{ steps.cache.outputs.key }}
-        restore-keys: ${{ steps.cache.outputs.prefix }}
+        no-cache: true

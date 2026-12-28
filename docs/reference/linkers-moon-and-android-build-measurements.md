@@ -15,8 +15,9 @@ Read the numbers with the limits at the end.
 | Plain nightly toolchain | Rejected | Faster on this crate, but forces nightly on contributors and F-Droid has no use for it; see the table |
 | Skip the browser suites when the change cannot reach the client | **Adopted** ([#2741](https://github.com/mihazs/lazysh/pull/2741)) | 2977 s of the `client` job's 52 minutes |
 | Drop `check-rust` from the `agent` job | **Adopted** ([#2748](https://github.com/mihazs/lazysh/pull/2748)) | clippy already compiles everything check does; 18 percent CPU and 40 percent wall on the agent crate |
-| One cargo run per verb instead of one per crate in the moon tasks | Follow-up [#2759](https://github.com/mihazs/lazysh/issues/2759) | 17 percent less CPU on the companion crates, needs a runner measurement |
-| Build the x86_64 emulator APK once and share it | Follow-up [#2760](https://github.com/mihazs/lazysh/issues/2760) | about ten jobs rebuild it; needs a workflow change that cannot be exercised locally |
+| One cargo run per verb instead of one per crate in the moon tasks | Rejected ([#2759](https://github.com/mihazs/lazysh/issues/2759)) | about 15 to 25 s on the non-critical `agent` job, at the price of feature unification; [numbers](#rejected-after-evaluation) |
+| Build the x86_64 emulator APK once and share it | Rejected ([#2760](https://github.com/mihazs/lazysh/issues/2760)) | saves runner minutes but roughly doubles the critical path while jobs queue 40 to 58 minutes; [numbers](#rejected-after-evaluation) |
+| Consolidate the agent's integration test binaries | Rejected ([#2744](https://github.com/mihazs/lazysh/issues/2744)) | at most 18 percent of one clean build's CPU and about 20 s a job; [numbers](#rejected-after-evaluation) |
 | Gradle parallel, daemon heap, configuration cache | Rejected | Gradle is under 100 s of a 14.7 minute job and a local rerun shows no difference |
 | Per-ABI builds in test jobs | Nothing to change | No job compiles all four ABIs |
 | R8 and minification | Not touched | Release behaviour; out of scope by the release guarantees |
@@ -114,7 +115,7 @@ available) and on local replays.
 | --- | --- | --- |
 | The `client` job runs `client:test-e2e` (Playwright) on every pull request, whatever it changes | 2977 s of 52.3 minutes | [#2741](https://github.com/mihazs/lazysh/pull/2741): the three Playwright suites follow the `client` area of `native-changes.sh`; replay of the last 40 first-parent commits on `main` selects the client area for 28 and skips it for 12 |
 | `agent` runs `check-rust` and then `lint` (clippy `--all-targets`, same features) | check then clippy 39.0, 39.8 s wall, 193.4, 196.3 CPU-s; clippy alone 23.4, 24.6 s wall, 158.5, 159.7 CPU-s on `lazysh-agent` | [#2748](https://github.com/mihazs/lazysh/pull/2748): `check-rust` left out of the `agent` job; `verdict-agent` still runs it on `main` |
-| moon runs each Cargo verb once per crate | per-crate: 221.8 s wall, 999.9 CPU-s (17 GB); one cargo run per verb: 124.3 s, 832.8 CPU-s (16 GB) on the companion crates | follow-up [#2759](https://github.com/mihazs/lazysh/issues/2759) (the wall difference was measured under different load; the 17 percent CPU difference is the firm part) |
+| moon runs each Cargo verb once per crate | per-crate: 221.8 s wall, 999.9 CPU-s (17 GB); one cargo run per verb: 124.3 s, 832.8 CPU-s (16 GB) on the companion crates | [rejected](#rejected-after-evaluation) (the wall difference was measured under different load; the 17 percent CPU difference is the firm part) |
 | `client-native:verify-native` depends on `^:test-rust`, `^:lint`, `^:format-check`, so `native-linux` re-runs the agent crate's checks that the `agent` job just ran | 62 tasks in the action graph for `client:build client-native:verify-native` | Left as is: `native-linux` builds on a different glibc baseline and is a required check of its own |
 | Rust tasks are `cache: false` | by design (`.moon/tasks/cargo.yml`) | Left as is: their outputs are not declared and Cargo's own incremental cache (rust-cache in CI) does the work; moon's cache is restored only for the `client` job |
 | Affected-area selection cost | `moon-areas.mjs` 0.63 s per path warm (1.14 s cold) | Negligible against the 1.4 minute mean of `changes` |
@@ -141,10 +142,19 @@ Step timings from run 45856165676 (one run; the jobs queued 25 to 131 minutes be
 - **Gradle settings.** `org.gradle.parallel` is commented out, the daemon heap is 2 GB and the configuration cache is on. Rerunning that unit-test invocation locally
   (warm dependency cache, three rounds each of `-Dorg.gradle.parallel=false` and `true`) took 2.8 to 3.2 s wall and 9 to 9.4 CPU-seconds in every round except the first (11.3 s, daemon and
   configuration cold). The tuning options cannot show a difference when the work is that small, and Gradle is under 100 s of the 14.7 minutes. Rejected.
-- **The real cost is the Rust build of the APK** and the fact that about ten emulator jobs build the same x86_64 debug APK. Sharing one build is [#2760](https://github.com/mihazs/lazysh/issues/2760).
-  It changes workflow structure and needs a hosted-runner measurement, so it is a follow-up, not part of this change.
+- **The real cost is the Rust build of the APK** and the fact that about ten emulator jobs build the same x86_64 debug APK. Sharing one build was [rejected](#rejected-after-evaluation).
 - **Waydroid and the x86_64 lane** consume the same APK as the emulator jobs (`docs/architecture/waydroid-lane.md`); no change.
 - **R8 and minification** are release settings and were not touched.
+
+## Rejected after evaluation
+
+Evaluated 2026-11-27 and closed as not planned on 2026-11-29. Reopen on the condition named in each row.
+
+| Option | Numbers | Why not | Reopen when |
+| --- | --- | --- | --- |
+| Consolidate the 62 agent integration test crates ([#2744](https://github.com/mihazs/lazysh/issues/2744)) | `cargo test -p lazysh-agent --no-run`: 470 CPU-s, of which 87 s is kernel time (linking), so at most 18 percent; the `agent` job's median is 236 s (30 runs), so at most about 20 s | 50 test files spawn processes and would need a one-by-one isolation review; 16 `--test` names in two workflows and the moon tasks would move together. The dev profile (11 to 6.1 GB target, 834 to 749 CPU-s) and opt-in mold already cut the same link cost. No consolidated build was run. | the `agent` job grows, or a quiet-machine measurement beats the 18 percent bound |
+| One Cargo run per verb instead of one per crate ([#2759](https://github.com/mihazs/lazysh/issues/2759)) | companion crates: 999.9 to 832.8 CPU-s (-17 percent), about 15 to 25 s of the `agent` job's 236 s median | a pull request would compile all seven crates instead of the affected ones, and unified features can hide a crate-specific compile failure | a `native-linux` measurement on a quiet runner shows more than the 17 percent |
+| One shared x86_64 emulator APK ([#2760](https://github.com/mihazs/lazysh/issues/2760)) | 30 runs: each of eight emulator jobs queues 40 to 58 minutes (up to 127) in parallel and then runs 11 to 36 minutes; sharing saves about 90 runner-minutes a run | consumers would queue again after the producer's own queue and 10-minute build, roughly doubling the critical path, and they need the earlier build's Gradle outputs, not only the APK | the hosted queue is under 10 minutes |
 
 ## CI jobs that ship nothing build without fat LTO ([#2768](https://github.com/mihazs/lazysh/issues/2768))
 
@@ -189,6 +199,18 @@ The `native-desktop` second build (444 and 541 s) is large for a step that shoul
 that link is the dominant cost, which is why the relaxed profile helps it most. Risks: the relaxed binaries are 10 to 17 percent larger and 1 to 7 percent slower, so a timing-sensitive
 case in these two jobs would see it (none of the listed cases measures speed); the first run after the change recompiles the release dependencies once, because the profile is part of
 their fingerprint, and `main` then saves the new cache.
+
+Observed on `main` after [#2776](https://github.com/mihazs/lazysh/pull/2776) merged, median step times (samples in brackets). Cache state
+and runner load varied, so these are observations, not a controlled pair: desktop steps fell, the Linux step did not.
+
+| Step | Before | After |
+| --- | --- | --- |
+| Linux owned companion Cargo build | 172 s (5) | 187 s (3) |
+| Linux owned companion transfer step, with tests | 226 s (5) | 252 s (3) |
+| macOS native build | 865.5 s (8) | 538.5 s (8) |
+| macOS package and localization validation | 469.5 s (8) | 214 s (8) |
+| Windows native build | 1132 s (8) | 903 s (8) |
+| Windows NSIS packaging | 536.5 s (8) | 218 s (7) |
 
 ## Limits of these numbers
 
