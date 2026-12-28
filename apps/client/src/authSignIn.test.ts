@@ -600,3 +600,30 @@ it('cancels an automatic page tunnel if the saved host policy is revoked while i
   expect(deps.openAuth).not.toHaveBeenCalled();
   expect(signIn.snapshot()).toEqual([]);
 });
+
+it('names the two ports of a page that needs both, even under Always, and tunnels and opens nothing', async () => {
+  vi.useFakeTimers();
+  setHostAuthChoice('host-1', 'browser', 'always');
+  setHostAuthChoice('host-1', 'tunnel', 'always');
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([5556, 8000], '127.0.0.1'));
+  await signIn.browserOpen(context, frame('r1', 'http://127.0.0.1:5556/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fcallback'));
+  expect(only(signIn)).toMatchObject({phase: 'unopenable', visible: true, ports: [5556, 8000]});
+  signIn.allow(only(signIn).key);
+  expect(deps.start).not.toHaveBeenCalled();
+  expect(deps.openAuth).not.toHaveBeenCalled();
+  expect(authAuditSnapshot().entries).toMatchObject([{page: '127.0.0.1', port: 0, decision: 'asked', outcome: 'failed'}]);
+  // The address carries the sign-in's `state`: it does not stay in memory for ever.
+  await vi.advanceTimersByTimeAsync(EXPIRE_MS);
+  expect(signIn.snapshot()).toEqual([]);
+});
+
+it('counts one port reached over both loopback families as one, and tunnels it', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([8000, 8000]));
+  await signIn.browserOpen(context, frame());
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(deps.start).toHaveBeenCalledTimes(1);
+  expect(deps.openAuth).toHaveBeenCalledTimes(1);
+});
