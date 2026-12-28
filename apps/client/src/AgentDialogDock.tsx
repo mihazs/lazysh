@@ -59,6 +59,14 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
     const active = document.activeElement;
     if (docked && (!active || active === document.body || active.closest('.agent-composer'))) section.current?.focus({preventScroll: true});
   }, [docked, id, firstReady]);
+  // A soft keyboard opens after the field takes focus and shrinks the dock, which scrolls: the field being typed in is brought back into it.
+  useEffect(() => {
+    const dock = docked ? section.current?.parentElement : undefined;
+    if (!dock || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {if (typing(document.activeElement) && section.current?.contains(document.activeElement)) document.activeElement?.scrollIntoView?.({block: 'nearest'});});
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [docked, id]);
   const digit = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typing(event.target)) return;
     const option = /^[1-9]$/.test(event.key) ? options[Number(event.key) - 1] : undefined;
