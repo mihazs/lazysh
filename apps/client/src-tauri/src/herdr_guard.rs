@@ -228,6 +228,9 @@ enum WireResult {
     GuardCapabilities {
         capabilities: GuardCapabilities,
     },
+    GuardClaudeRewindCapability {
+        supported: bool,
+    },
     GuardBlockingQuestionCapability {
         supported: bool,
     },
@@ -972,6 +975,7 @@ pub enum Action {
     FreshCodexUpdateSkipCapability,
     FreshThemeCapability,
     ClaudeSettingsTabsCapability,
+    ClaudeRewindCapability,
     PromptStreamCapability,
     ObserveAsyncOther {
         receipt: String,
@@ -1038,6 +1042,7 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::ClearAsyncQuestion { .. }
         | Input::EditAsyncOther { .. }
         | Input::DiscardRejectedCodex { .. }
+        | Input::ClaudeRewind { .. }
         | Input::Dismiss { .. } => {}
         _ if input.is_blocking_question()
             || input.prompt_stage() && source.prompt_agent().is_some() => {}
@@ -1058,6 +1063,7 @@ impl Action {
             | Self::FreshCodexUpdateSkipCapability
             | Self::FreshThemeCapability
             | Self::ClaudeSettingsTabsCapability
+            | Self::ClaudeRewindCapability
             | Self::PromptStreamCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
@@ -1152,6 +1158,9 @@ pub enum Reply {
     ClaudeSettingsTabsCapability {
         supported: bool,
     },
+    ClaudeRewindCapability {
+        supported: bool,
+    },
     PromptStreamCapability {
         supported: bool,
         discard_rejected_codex: bool,
@@ -1203,6 +1212,7 @@ struct Control {
     async_other: bool,
     prompt_stream: bool,
     discard_rejected_codex: bool,
+    claude_rewind: bool,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -1489,6 +1499,7 @@ impl Control {
         self.capabilities.supports(input)
             && (self.blocking_notes || !input.is_blocking_question())
             && (self.blocking_pages || !input.requires_blocking_pages())
+            && (self.claude_rewind || !matches!(input, Input::ClaudeRewind { .. }))
     }
     fn affects_binding(&self, action: &Action) -> bool {
         match action {
@@ -1509,6 +1520,7 @@ impl Control {
             | Action::FreshCodexUpdateSkipCapability
             | Action::FreshThemeCapability
             | Action::ClaudeSettingsTabsCapability
+            | Action::ClaudeRewindCapability
             | Action::PromptStreamCapability
             | Action::ObserveAsyncOther { .. }
             | Action::ObserveRejectedCodex { .. }
@@ -1631,6 +1643,7 @@ impl Control {
             | Action::FreshCodexUpdateSkipCapability
             | Action::FreshThemeCapability
             | Action::ClaudeSettingsTabsCapability
+            | Action::ClaudeRewindCapability
             | Action::PromptStreamCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
@@ -1647,6 +1660,7 @@ impl Control {
                     Action::ClaudeSettingsTabsCapability => {
                         "lazysh.guard.claude_settings_tabs_capability"
                     }
+                    Action::ClaudeRewindCapability => "lazysh.guard.claude_rewind_capability",
                     // Recovery implies streaming; the legacy probe below keeps older hosts working.
                     Action::PromptStreamCapability => {
                         "lazysh.guard.rejected_codex_recovery_capability"
@@ -1691,6 +1705,15 @@ impl Control {
                             result,
                             Ok(WireResult::GuardClaudeSettingsTabsCapability { supported: true })
                         ),
+                    });
+                }
+                if matches!(action, Action::ClaudeRewindCapability) {
+                    self.claude_rewind = matches!(
+                        result,
+                        Ok(WireResult::GuardClaudeRewindCapability { supported: true })
+                    );
+                    return Ok(Reply::ClaudeRewindCapability {
+                        supported: self.claude_rewind,
                     });
                 }
                 if matches!(action, Action::PromptStreamCapability) {
@@ -2145,6 +2168,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             async_other: false,
             prompt_stream: false,
             discard_rejected_codex: false,
+            claude_rewind: false,
         };
         loop {
             if *cancel.borrow() {

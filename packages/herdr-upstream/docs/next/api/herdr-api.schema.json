@@ -2689,6 +2689,31 @@
             },
             {
               "additionalProperties": false,
+              "description": "One key of Claude Code's rewind, written only while the pane's screen and caret prove the row it was read from.",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "claude_rewind",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "Escape, written only while the screen shows `seen` once.",
               "properties": {
                 "kind": {
@@ -5751,6 +5776,22 @@
           "properties": {
             "method": {
               "const": "lazysh.guard.claude_settings_tabs_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.claude_rewind_capability",
               "type": "string"
             },
             "params": {
@@ -10672,6 +10713,22 @@
                 },
                 "type": {
                   "const": "guard_claude_settings_tabs_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_claude_rewind_capability",
                   "type": "string"
                 }
               },

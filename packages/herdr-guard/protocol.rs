@@ -2,6 +2,7 @@
 //! Proposed optional protocol, not a stock Herdr API. Secret-bearing values
 //! use redacted Debug; errors contain finite codes only.
 
+use super::claude_rewind::{self, ClaudeRewindAction};
 use super::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
     async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
@@ -304,6 +305,12 @@ pub enum Input {
     /// Literal text in an empty blocking notes field, never Enter.
     TypeBlockingNotes {
         text: String,
+        seen: Vec<String>,
+    },
+    /// One key of Claude Code's rewind, written only while the pane's screen and caret prove the row it was read from.
+    ClaudeRewind {
+        #[schemars(with = "String")]
+        key: ClaudeRewindAction,
         seen: Vec<String>,
     },
     /// Escape, written only while the screen shows `seen` once.
@@ -631,6 +638,9 @@ impl Input {
                 seen_valid(seen) && blocking_question_toggle_seen(seen)
             }
             Self::Dismiss { seen } => seen_valid(seen),
+            Self::ClaudeRewind { key, seen } => {
+                seen_valid(seen) && claude_rewind::selected(seen, *key).is_some()
+            }
         }
     }
 
@@ -658,6 +668,15 @@ impl Input {
                 }];
             }
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
+            // Dismiss is Escape, which the server writes itself.
+            Self::ClaudeRewind { key, .. } => {
+                return match key {
+                    ClaudeRewindAction::Up => vec![DialogKey::Up],
+                    ClaudeRewindAction::Down => vec![DialogKey::Down],
+                    ClaudeRewindAction::Dismiss => Vec::new(),
+                    _ => vec![DialogKey::Enter],
+                };
+            }
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
             Self::NavigateBlockingQuestion { next, .. } => {
                 return vec![if *next {
@@ -735,6 +754,25 @@ impl Input {
             _ => None,
         }
     }
+}
+
+/// Claude Code's rewind block must end the live screen with its hidden caret on the chosen row.
+pub(crate) fn observed_claude_rewind(
+    snapshot: crate::pane::VisibleCaretSnapshot,
+    key: ClaudeRewindAction,
+    seen: &[String],
+) -> bool {
+    let height = usize::from(snapshot.height);
+    let mut rows = super::terminal_ink::HostScreen::parse(&snapshot.text).rows;
+    if rows.len() > height {
+        return false;
+    }
+    rows.resize(height, String::new());
+    let caret = (
+        usize::from(snapshot.cursor.x),
+        usize::from(snapshot.cursor.y),
+    );
+    !snapshot.cursor.visible && claude_rewind::proved(&rows, seen, key, caret, height)
 }
 
 /// Whether `screen` shows `seen` as one run of rows exactly once (rows compared without trailing blanks): a dialog that is gone,
@@ -1798,6 +1836,7 @@ macro_rules! probe_methods {
             | Method::GuardFreshCodexUpdateSkipCapability(_)
             | Method::GuardFreshThemeCapability(_)
             | Method::GuardClaudeSettingsTabsCapability(_)
+            | Method::GuardClaudeRewindCapability(_)
             | Method::GuardPromptStreamCapability(_)
             | Method::GuardRejectedCodexRecoveryCapability(_)
     };

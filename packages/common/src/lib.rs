@@ -52,6 +52,8 @@ mod hex_digest;
 pub use hex_digest::valid_sha256;
 
 pub mod claude_mirrored_prompt;
+#[cfg(feature = "claude-rewind")]
+pub mod claude_rewind;
 pub mod codex_async_question;
 pub mod codex_blocking_question;
 pub mod codex_empty_prompt;

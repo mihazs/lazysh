@@ -163,10 +163,11 @@ impl HeadlessServer {
 }
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
+use crate::guarded_input::claude_rewind::ClaudeRewindAction;
 use crate::guarded_input::protocol::{
-    dialog_at_end, observed_async_other, observed_empty_other_for_text, shows_once, Cancellation,
-    ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess, Input, OtherEditKey,
-    PreparedReply, PromptDigest, CHALLENGE_KIND, CHALLENGE_TTL,
+    dialog_at_end, observed_async_other, observed_claude_rewind, observed_empty_other_for_text,
+    shows_once, Cancellation, ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess,
+    Input, OtherEditKey, PreparedReply, PromptDigest, CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -326,6 +327,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardClaudeSettingsTabsCapability(_)
         );
+        let claude_rewind_probe = matches!(
+            &message.request.method,
+            Method::GuardClaudeRewindCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -357,6 +362,7 @@ impl HeadlessServer {
             | Method::GuardFreshCodexUpdateSkipCapability(params)
             | Method::GuardFreshThemeCapability(params)
             | Method::GuardClaudeSettingsTabsCapability(params)
+            | Method::GuardClaudeRewindCapability(params)
             | Method::GuardPromptStreamCapability(params)
             | Method::GuardRejectedCodexRecoveryCapability(params) => self
                 .guarded_input
@@ -380,6 +386,11 @@ impl HeadlessServer {
                         ResponseResult::GuardFreshThemeCapability { supported: true }
                     } else if claude_settings_probe {
                         ResponseResult::GuardClaudeSettingsTabsCapability { supported: true }
+                    } else if claude_rewind_probe {
+                        // The platform whose live-process and caret proof the owned acceptance exercises.
+                        ResponseResult::GuardClaudeRewindCapability {
+                            supported: cfg!(target_os = "linux"),
+                        }
                     } else if async_other_probe {
                         ResponseResult::GuardAsyncOtherCapability { supported: true }
                     } else if blocking_pages_probe {
@@ -849,6 +860,18 @@ impl HeadlessServer {
                 if editor.value.is_empty() || (*key != OtherEditKey::End && !editor.at_end) {
                     return Err("guard_stale");
                 }
+            } else if let Input::ClaudeRewind { key, seen } = &input {
+                // A restore is destructive: the pane's live process must be Claude and its caret on that exact row now.
+                let claude = runtime
+                    .child_pid()
+                    .and_then(|shell| dialog_process(shell, DialogAgent::Claude));
+                if claude.is_none()
+                    || !runtime
+                        .visible_caret_snapshot()
+                        .is_some_and(|snapshot| observed_claude_rewind(snapshot, *key, seen))
+                {
+                    return Err("guard_stale");
+                }
             } else if let Some((seen, text)) = input.other_text() {
                 if !runtime
                     .visible_caret_snapshot()
@@ -884,7 +907,12 @@ impl HeadlessServer {
                     }
                     text.into_bytes()
                 }
-                Input::RequestStop | Input::Dismiss { .. } => vec![0x1b],
+                Input::RequestStop
+                | Input::Dismiss { .. }
+                | Input::ClaudeRewind {
+                    key: ClaudeRewindAction::Dismiss,
+                    ..
+                } => vec![0x1b],
                 _ if !keys.is_empty() => keys
                     .into_iter()
                     .flat_map(|key| dialog_key_bytes(runtime, key))

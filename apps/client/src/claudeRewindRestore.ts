@@ -1,8 +1,9 @@
 import {rule} from './agentDialogLift';
 
-/** Claude Code 2.1.326, captured at 100×40 and 42×24. A restore changes its explanatory text as the highlight moves. */
+/** Claude Code 2.1.326 and 2.1.354, captured at 100 and 42 columns. A restore changes its explanatory text as the highlight moves. */
 const heading='Restore to the point before you sent this message:';
 const warning='⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone.';
+const footer='enter to confirm · esc to go back';
 const before='The conversation goes back to before this message.';
 const keepConversation='The conversation will be unchanged.';
 const keepCode='The code will be unchanged.';
@@ -33,7 +34,8 @@ export function readClaudeRestore(screen:readonly string[]):ClaudeRestoreFrame|u
   const nums=parsed.map(match=>Number(match[2])),marks=parsed.map(match=>match[1]);
   const selected=marks.indexOf('❯');
   if(selected<0||marks.lastIndexOf('❯')!==selected)return;
-  const code=nums.join(',')==='1,2,3,4,5'||nums.join(',')==='2,3,4,5,6';
+  // 2.1.326 scrolls its six code choices five at a time; 2.1.354 draws them all.
+  const code=['1,2,3,4,5','2,3,4,5,6','1,2,3,4,5,6'].includes(nums.join(','));
   const expected=code?withCode:simple;
   if(!code&&nums.join(',')!=='1,2,3,4')return;
   if(marks.some((mark,index)=>mark==='↑'&&(!code||index!==0||nums[0]!==2)||mark==='↓'&&(!code||index!==marks.length-1||nums.at(-1)!==5)))return;
@@ -57,6 +59,9 @@ export function readClaudeRestore(screen:readonly string[]):ClaudeRestoreFrame|u
     fullWarning=warningText===warning;
     if(!fullWarning&&!(warningText.endsWith(' ↓')&&warning.startsWith(warningText.slice(0,-2))))return;
   }
+  // 2.1.354 ends the chooser with its own footer, part of the guarded block.
+  const next=body.findIndex((row,index)=>index>=last&&!!row);
+  if(body[next]?.trim()===footer)last=next+1;
   // A status line may follow the pane in a display, never part of the guarded block.
   if(body.slice(last).filter(Boolean).some(row=>!/^\s*\[.+\]\s/.test(row)))return;
   return {kind:'restore',prompt,effect,options,selected,code,warning:warningText,fullWarning,rows:lines.slice(start,start+1+last)};
