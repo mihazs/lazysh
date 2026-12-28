@@ -58,6 +58,16 @@ const PROVIDERS: &[(&str, &str)] = &[
     ("hermes", "Hermes Agent"),
     ("omp", "Oh My Pi"),
     ("pi", "Pi"),
+    ("cursor-agent", "Cursor CLI"),
+    ("droid", "Droid"),
+    ("amp", "Amp"),
+    ("cline", "Cline CLI"),
+    // Kimi Code renames its process to this.
+    ("kimi-code", "Kimi Code"),
+    ("devin", "Devin CLI"),
+    ("openclaw", "OpenClaw"),
+    // Its own label: an OpenCode report must never be matched to a v2 process.
+    ("opencode2", "OpenCode v2"),
 ];
 
 /// The agent whose executable is called exactly `basename`.
@@ -257,6 +267,12 @@ pub(crate) mod linux {
                 }
             }
             Path::new(script).file_name()?.to_str()?
+        } else if basename == "agent" {
+            // Cursor CLI's `agent` alias runs its bundled node under the name it was started by.
+            let script = args.find(|argument| !argument.starts_with(b"-"))?;
+            let script = std::str::from_utf8(script).ok()?;
+            return (script.contains("/cursor-agent/versions/") && script.ends_with("/index.js"))
+                .then_some("Cursor CLI");
         } else {
             basename
         };
@@ -738,6 +754,39 @@ pub(crate) mod tests {
                 uid
             })
         );
+    }
+
+    #[test]
+    fn the_command_lines_of_hook_reporting_agents_are_listed_and_claimed_by_their_hooks() {
+        // Recorded from the installed CLIs (#2540).
+        let agents: [(&[u8], &str); 9] = [
+            (b"/h/.local/bin/cursor-agent\0--use-system-ca\0/h/.local/share/cursor-agent/versions/1/index.js\0", "Cursor CLI"),
+            (b"/h/.local/bin/agent\0--disable-sigusr1\0--use-system-ca\0/h/.local/share/cursor-agent/versions/1/index.js\0", "Cursor CLI"),
+            (b"droid\0", "Droid"),
+            (b"amp\0", "Amp"),
+            (b"node\0/opt/npm/bin/cline\0", "Cline CLI"),
+            (b"kimi-code\0", "Kimi Code"),
+            (b"/opt/devin/bin/devin\0", "Devin CLI"),
+            (b"node\0/opt/npm/bin/openclaw\0gateway\0", "OpenClaw"),
+            (b"opencode2\0", "OpenCode v2"),
+        ];
+        for (command, label) in agents {
+            let (root, uid) = proc_tree(&[
+                (10, 1, 'S', command, 700),
+                (20, 10, 'S', b"lazysh-agent\0ingest\0", 800),
+            ]);
+            assert_eq!(
+                ancestor(root.path(), 20, uid, label).map(|found| found.pid),
+                Some(10),
+                "{label}"
+            );
+        }
+        // Another program called `agent` is not Cursor's.
+        let (root, uid) = proc_tree(&[
+            (10, 1, 'S', b"/usr/bin/agent\0/srv/index.js\0", 700),
+            (20, 1, 'S', b"/usr/bin/ssh-agent\0", 700),
+        ]);
+        assert!(scan(root.path(), uid).processes.is_empty());
     }
 
     #[test]
