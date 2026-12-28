@@ -77,6 +77,18 @@ describe('coming back to a conversation',()=>{
     expect(screen.queryByText('Cached answer 4')).toBeNull();
   });
 
+  it('stays at the latest message when the host answers while the older turns are still mounting',async()=>{
+    host([cachedTurns()]);open();await settle();cleanup();
+    host([cachedTurns()],true);open();await settle();
+    const list=document.querySelector<HTMLElement>('.chat-messages')!;
+    // Every mounted bubble takes 100px of a 100px high list.
+    Object.defineProperty(list,'clientHeight',{configurable:true,value:100});
+    Object.defineProperty(list,'scrollHeight',{configurable:true,get:()=>list.querySelectorAll('.agent-bubble').length*100});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(64);release!();await vi.advanceTimersByTimeAsync(0);});
+    expect(screen.getByText('Cached prompt 0')).toBeTruthy();
+    expect(list.scrollTop).toBe(list.scrollHeight);
+  });
+
   it('does not mount the deferred cached turns after an access epoch closes',async()=>{
     host([cachedTurns()]);open();await settle();cleanup();
     host([pageOf()],true);open();await settle();
