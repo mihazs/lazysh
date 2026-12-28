@@ -5,6 +5,9 @@ use std::{fs::OpenOptions, io::Write};
 mod json_output;
 #[path = "support/jsonl.rs"]
 mod jsonl;
+#[path = "support/user_prompts.rs"]
+mod user_prompts;
+use user_prompts::user_prompts;
 
 fn event(tag: &str, fields: Value) -> Value {
     let mut update = fields;
@@ -682,4 +685,32 @@ fn a_large_agent_or_tool_record_is_shown_clipped_and_the_rest_stays_readable() {
         chunk("end"),
     ]);
     assert_eq!(page["messages"][1]["blocks"][1]["text"], "tail end");
+}
+
+#[test]
+fn a_captured_1_0_116_rewind_shows_what_the_tui_shows_at_each_step() {
+    // Grok Build 1.0.116 wrote this `updates.jsonl` offline against a local stand-in model: three prompts, `/rewind` to
+    // the second, then a new prompt. No record was edited.
+    let records: Vec<Value> = include_str!("fixtures/grok-rewind.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let marker = records
+        .iter()
+        .position(|r| r["params"]["update"]["sessionUpdate"] == "rewind_marker")
+        .unwrap();
+    let shown = |upto: usize| user_prompts(&run(&records[..upto]));
+    assert_eq!(
+        shown(marker),
+        [
+            "first prompt alpha",
+            "second prompt bravo",
+            "third prompt charlie"
+        ]
+    );
+    assert_eq!(shown(marker + 1), ["first prompt alpha"]);
+    assert_eq!(
+        shown(records.len()),
+        ["first prompt alpha", "replacement prompt delta"]
+    );
 }
