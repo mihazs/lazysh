@@ -1,5 +1,9 @@
 # @lazysh/push-registration
 
+## 2.62.0
+
+No changes in this release.
+
 ## 2.61.0
 
 No changes in this release.

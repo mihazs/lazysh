@@ -1,5 +1,101 @@
 # @lazysh/client
 
+## 2.62.0
+
+### Minor Changes
+
+- feat(companion): offer to update an older companion on 64-bit Windows hosts ([#5356](https://github.com/mihazs/lazysh/pull/5356))
+
+  <details><summary>Details</summary>
+
+  The app now asks **Update the host companion to match this app?** (Always, Not now or Never) on a Windows OpenSSH host whose companion cannot update itself, as it already does on Linux and macOS. Installing over a Windows companion too old to have `lazysh-agent update` now works instead of failing, and the new copy is used without reconnecting.
+
+  </details>
+- feat(desktop): Jump To in a tmux terminal of a WSL distribution ([#5383](https://github.com/mihazs/lazysh/pull/5383))
+
+  <details><summary>Details</summary>
+
+  A tmux session attached in a Windows WSL target now has Jump To, navigation and the tab strip, and its Agent view lists the reports of the attached tmux server. Both are read inside the distribution.
+
+  </details>
+- feat(agents): show a Codex reply in the Agent view while it is being written ([#5369](https://github.com/mihazs/lazysh/pull/5369))
+
+  <details><summary>Details</summary>
+
+  When the Codex terminal uses the Codex app-server daemon, the Agent view now shows the reply as it grows instead of only after Codex records it. It needs the daemon to be running and a host companion from this release on Linux or macOS. The companion only reads: approvals and questions are still answered as before, and without the daemon nothing changes.
+
+  </details>
+- feat(agents): show the GitHub Copilot CLI autopilot objective in the Agent view ([#5384](https://github.com/mihazs/lazysh/pull/5384))
+
+  <details><summary>Details</summary>
+
+  The goal row shows the `/autopilot` objective of a Copilot CLI session with its status and follows updates, pause, completion and clearing. The empty turns that each autopilot continuation added are gone. This needs an updated companion on the host.
+
+  </details>
+- feat(agents): keep the Agent view's mode chips current, and show them for GitHub Copilot CLI ([#5390](https://github.com/mihazs/lazysh/pull/5390))
+
+  <details><summary>Details</summary>
+
+  The header showed an old or no mode in several cases found by driving the real CLIs. It now follows the mode each Claude Code prompt was sent in and the one the mode button reads back, a Codex Shift+Tab or `/permissions` change before the next turn, Kimi Code's Plan mode and Grok Build's always-approve. GitHub Copilot CLI panes now show their mode, permission mode and model. Update the companion to get these.
+
+  </details>
+
+### Patch Changes
+
+- fix(terminal): keep lazysh running when Windows resets the graphics device under the Native terminal ([#5362](https://github.com/mihazs/lazysh/pull/5362))
+
+  <details><summary>Details</summary>
+
+  A driver reset or update no longer freezes the Native terminal or closes the app. The terminal is drawn again on a new device, also with other terminals open in the background.
+
+  </details>
+- fix(agents): show the model Kimi Code switched to in the Agent view ([#5399](https://github.com/mihazs/lazysh/pull/5399))
+
+  <details><summary>Details</summary>
+
+  After `/model` in the terminal, the Agent view header and model badge for Kimi Code kept the model and thinking effort the session started with. They now follow the switch. This needs the updated host companion.
+
+  </details>
+- fix(agents): show Codex renames and shell edits, and Kimi Code tool calls, in the Agent view ([#5387](https://github.com/mihazs/lazysh/pull/5387))
+
+  <details><summary>Details</summary>
+
+  A file Codex renames now draws a rename card. Codex shell commands are shown as the command itself, without the
+  `bash -lc` wrapper, so the files they change are listed. The Kimi Code records view now shows tool calls and their
+  results, including the file cards. Hosts need the updated companion.
+
+  </details>
+- fix(accessibility): let TalkBack read terminal rows by touch and stop it repeating old output ([#5347](https://github.com/mihazs/lazysh/pull/5347))
+
+  <details><summary>Details</summary>
+
+  With TalkBack on, touching a terminal row now reads it, steady output is read once instead of from the start each time, and lines added together are read in order. A session that uses the Native engine also waits for long output to be spoken before queuing more.
+
+  </details>
+- fix(companion): install the companion from the Windows app again ([#5383](https://github.com/mihazs/lazysh/pull/5383))
+
+  <details><summary>Details</summary>
+
+  Install companion failed from the Windows app on Linux and macOS hosts and in WSL distributions, because the app carried its install scripts with Windows line endings. Managed Herdr install was affected the same way.
+
+  </details>
+- fix(android): use app shortcuts from a hardware keyboard on the native terminal ([#5336](https://github.com/mihazs/lazysh/pull/5336))
+
+  <details><summary>Details</summary>
+
+  With the Native terminal engine, hardware shortcuts such as Ctrl+Shift+P, A, W and F went to the program instead of the app.
+  Shift+PageUp and Shift+PageDown now scroll the history, and the toolbar's Ctrl and Alt apply to hardware keys.
+
+  </details>
+- fix(agents): show a running workflow's tokens and tool calls in the Agent view ([#5397](https://github.com/mihazs/lazysh/pull/5397))
+
+  <details><summary>Details</summary>
+
+  A running Claude Code workflow showed 0 tokens and 0 tool calls until it ended. Each agent's figures now come from
+  its own conversation file while the run is in progress. Update the host companion to get the fix.
+
+  </details>
+
 ## 2.61.0
 
 ### Minor Changes

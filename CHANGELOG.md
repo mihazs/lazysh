@@ -10,6 +10,28 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.62.0] - 2026-12-28
+
+### New
+
+- **companion:** offer to update an older companion on 64-bit Windows hosts ([#5356](https://github.com/mihazs/lazysh/pull/5356))
+- **desktop:** Jump To in a tmux terminal of a WSL distribution ([#5383](https://github.com/mihazs/lazysh/pull/5383))
+- **agents:** show a Codex reply in the Agent view while it is being written ([#5369](https://github.com/mihazs/lazysh/pull/5369))
+- **agents:** show the GitHub Copilot CLI autopilot objective in the Agent view ([#5384](https://github.com/mihazs/lazysh/pull/5384))
+- **agents:** keep the Agent view's mode chips current, and show them for GitHub Copilot CLI ([#5390](https://github.com/mihazs/lazysh/pull/5390))
+- **agents:** show unknown records as Not shown natively lines in every remaining transcript reader ([#5395](https://github.com/mihazs/lazysh/pull/5395))
+
+### Fixed
+
+- **terminal:** keep lazysh running when Windows resets the graphics device under the Native terminal ([#5362](https://github.com/mihazs/lazysh/pull/5362))
+- **agents:** show the model Kimi Code switched to in the Agent view ([#5399](https://github.com/mihazs/lazysh/pull/5399))
+- **agents:** show Codex renames and shell edits, and Kimi Code tool calls, in the Agent view ([#5387](https://github.com/mihazs/lazysh/pull/5387))
+- **accessibility:** let TalkBack read terminal rows by touch and stop it repeating old output ([#5347](https://github.com/mihazs/lazysh/pull/5347))
+- **companion:** install the companion from the Windows app again ([#5383](https://github.com/mihazs/lazysh/pull/5383))
+- **android:** use app shortcuts from a hardware keyboard on the native terminal ([#5336](https://github.com/mihazs/lazysh/pull/5336))
+- **agents:** show a running workflow's tokens and tool calls in the Agent view ([#5397](https://github.com/mihazs/lazysh/pull/5397))
+- **agents:** open Codex sessions that used /review or /side in the Agent view ([#5386](https://github.com/mihazs/lazysh/pull/5386))
+
 ## [2.61.0] - 2026-12-24
 
 ### New
