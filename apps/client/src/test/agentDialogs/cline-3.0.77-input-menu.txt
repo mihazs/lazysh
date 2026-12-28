@@ -1,0 +1,8 @@
+                       ───────────────────────────────────────────────────────
+                        Manage Plugins                                  Opt+G
+──────────────────────  Open plugin settings                                   ─────────────────────
+❯ Ask anything...
+────────────────────── Type to search, arrow keys navigate, Enter to run, Esc  ─────────────────────
+ fixture-alpha (10) $0 to close                                                  ○ Plan ● Act (Tab)
+ work
+ Auto-approve all disabled (Shift+Tab)

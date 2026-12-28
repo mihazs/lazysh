@@ -1,0 +1,6 @@
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx │
+  │   xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx                                                   │
+  ╰───────────────────────────────────────────────────────────────── Fixture Beta · auto-review ─╯
+
+  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts

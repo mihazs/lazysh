@@ -1,0 +1,5 @@
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ queued while busy                                                                          │
+  ╰───────────────────────────────────────────────────────────────── Fixture Beta · auto-review ─╯
+
+  Enter:queue  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+c:cancel  │  Enter Enter:send now

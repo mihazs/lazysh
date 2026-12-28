@@ -84,7 +84,7 @@ Use **Load earlier messages** to expand the transcript.
 
 ## Input box mirroring
 
-Text typed in the agent's own input box (Claude Code, Codex, OpenCode, Gemini CLI) is taken into the Agent
+Text typed in the agent's own input box (Claude Code, Codex, OpenCode, Gemini CLI, Grok Build) is taken into the Agent
 view composer, so a message started in the terminal can be continued from the Agent
 view. This is the "input-box draft" the terminal screen is allowed to supply.
 
@@ -238,7 +238,20 @@ read in the normal, auto-accept and YOLO modes, between its `▄` and `▀` rows
 `workspace (/directory)` footer directly below. The slash and `@` lists, shell mode, a
 `[Pasted Text: N lines]` token, a wrapped row filled to the last column and a hidden footer are not
 read. Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
-endpoint (#4108); other versions were not captured. Grok Build and Cline have no profile yet.
+endpoint (#4108); other versions were not captured.
+
+Grok Build is read only too, for the same reason. Its box is the rounded frame with `❯` and the
+model on the bottom border. The placeholder and the suggested next prompt (`Tab/→:accept
+suggestion`) are read as empty; the suggestion is not offered in the composer. Shell mode, a
+`[Pasted: N lines]` token, a box that scrolls, a wrapped row filled to the last column, a dialog
+over the frame and a slash command whose caret is not at its end (its argument hint and completion
+are drawn like typed text) are not read. Captured from Grok Build 1.0.116.
+
+Cline CLI has a reader for its box (between two rules, above the `Plan`/`Act` row), but the Agent
+view reads no Cline conversation, so nothing shows it yet. An overlay above the box, a pasted-text
+token and a box of five rows (Cline scrolls it with no mark) are not read. Captured from Cline CLI
+3.0.77. Both were run in a private tmux with a scratch `HOME`, a stand-in key and a local stand-in
+model on a loopback-only network (#4108); no account took part.
 
 **Checked against real agents.** The runs below were made on 2026-12-08 in a private tmux server
 (`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in

@@ -1,0 +1,7 @@
+  ╭──────────────────────────────────────╮
+  │ ❯ a narrow draft that has to wrap    │
+  │   over several rows of this small    │
+  │   box here                           │
+  ╰───────── Fixture Beta · auto-review ─╯
+
+  Enter:send  │  Alt+Enter:newline
