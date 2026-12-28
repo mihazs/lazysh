@@ -2,6 +2,8 @@ import {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, ChevronDown, ChevronRight} from 'lucide-react';
 import {fromWork, type StatusItem} from './agentBackgroundWork';
 import type {WorkItem, WorkflowAgent} from './agentWork';
+import AgentTaskStop from './AgentTaskStop';
+import type {TaskStopper} from './agentDialogAnswer';
 import {AgentRow, BoundedText, stateText} from './AgentWorkflow';
 import {WorkflowBar} from './AgentWorkflowBadge';
 import {isFinished, workflowName} from './agentWorkflowProgress';
@@ -15,7 +17,7 @@ const matches = (filter: Filter, agent: WorkflowAgent) => filter === 'all' || (f
 
 /** A workflow opened full-panel, as the TUI's workflow view: header with the bar and totals, the phases (only the running one open),
  * and each phase's agents. It reads the live `work` list, so it updates in place while running and stops when the run ends. */
-export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen}: {work: readonly WorkItem[]; id: string; /** Kept mounted but out of sight while one of its agents is open, so its place survives. */ hidden?: boolean; onBack: () => void; onOpen?: (item: StatusItem) => void}) {
+export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen, stop}: {work: readonly WorkItem[]; id: string; /** Kept mounted but out of sight while one of its agents is open, so its place survives. */ hidden?: boolean; onBack: () => void; onOpen?: (item: StatusItem) => void; /** Sends the agent one message, for the running workflow's Stop. */ stop?: TaskStopper}) {
   const running = work.some(item => item.id === id && item.state === 'running');
   const now = useNow(1000, running);
   const item = useMemo(() => fromWork(work, now).find(candidate => candidate.id === id), [work, now, id]);
@@ -33,6 +35,7 @@ export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen}
       {item && <>
         <p className="agent-workflow-totals">{[t(stateText[item.state]), elapsed, tree && t('agentWorkflowTotals', {agents: tree.totals.agents, tools: tree.totals.toolCalls, tokens: formatNumber(tree.totals.tokens)})].filter(Boolean).join(' · ')}</p>
         <WorkflowBar item={item} />
+        {stop && <AgentTaskStop key={id} item={item} send={stop} />}
         {(raw?.runId || started) && <p className="agent-workflow-detail">{[raw?.runId && t('agentWorkflowRun', {id: raw.runId}), started].filter(Boolean).join(' · ')}</p>}
         {raw?.resumedFromRunId && <p className="agent-workflow-detail">{t('agentWorkflowResumed', {id: raw.resumedFromRunId})}</p>}
         {tree?.scriptPath && <p className="agent-workflow-detail"><strong>{t('agentWorkflowScript')}</strong> <span>{tree.scriptPath.split(/[\\/]/).pop()}</span></p>}
