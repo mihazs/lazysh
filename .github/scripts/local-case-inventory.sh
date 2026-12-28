@@ -38,6 +38,7 @@ else
     host::tests::local::acp_duplex_runs_real_companion_with_synthetic_provider
     host::tests::local::acp_form_real_companion_negotiates_validates_and_expires
     host::tests::local::local_run_status_returns_a_failing_exit_as_data_where_run_refuses_it
+    host::tests::local::wsl::a_long_acp_prompt_is_sent_in_parts_only_to_a_companion_that_takes_them
     host::tests::local::wsl::a_distribution_reports_files_and_repository_only_when_git_starts_inside_it
     host::tests::local::wsl::a_host_whose_companion_cannot_resolve_relay_events_owns_none
     host::tests::local::wsl::a_link_resolves_to_a_path_of_the_distribution_and_never_outside_it
