@@ -17,6 +17,9 @@ const RECOVERY_TTL: Duration = Duration::from_secs(10);
 pub(crate) struct Registry {
     boot: Secret,
     clients: HashMap<u64, Owner>,
+    // shortcut: held by this server only, so a live handoff forgets it (the app's durable receipt still blocks
+    // its own repeat); persist it with the handoff state if a second app must stay refused across one.
+    spent_first_prompts: Vec<DialogProcess>,
 }
 struct Owner {
     nonce: Secret,
@@ -97,6 +100,7 @@ impl Registry {
         Ok(Self {
             boot: Secret::generate()?,
             clients: HashMap::new(),
+            spent_first_prompts: Vec::new(),
         })
     }
     #[cfg(test)]
@@ -532,6 +536,15 @@ impl Registry {
         let characters = stage.characters;
         let (frame, digest) = stage.finish()?;
         Ok((frame, digest, characters))
+    }
+
+    /// A process whose agent has reported no session takes one first prompt, whichever display sends it.
+    pub(crate) fn first_prompt_spent(&self, process: DialogProcess) -> bool {
+        self.spent_first_prompts.contains(&process)
+    }
+
+    pub(crate) fn spend_first_prompt(&mut self, process: DialogProcess) {
+        self.spent_first_prompts.push(process);
     }
 
     /// Called only after the staged prompt was admitted to the original runtime's input queue.
