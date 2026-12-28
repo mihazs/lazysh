@@ -41,6 +41,53 @@ fn copilot_persisted_events_skip_deltas_hidden_context_and_subagents() {
     }
 }
 
+/// The state files are the ones GitHub Copilot CLI 1.0.129 wrote on `/autopilot` against a local model.
+#[test]
+fn copilot_goal_follows_the_objective_file_through_set_update_pause_achieve_and_clear() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    let objective = dir.path().join("autopilot-objective.json");
+    fs::write(
+        &path,
+        include_str!("fixtures/copilot-autopilot-events.jsonl"),
+    )
+    .unwrap();
+    let states: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/copilot-goal-states.json")).unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/copilot-goal-projection.json")).unwrap();
+    let goal = |limit: u8| {
+        let page = read_page(&path, TranscriptAgent::Copilot, 0, limit).unwrap();
+        serde_json::to_value(page).unwrap()["session"]["goal"].clone()
+    };
+    for step in ["set", "updated", "paused", "achieved"] {
+        fs::write(&objective, states[step].to_string()).unwrap();
+        assert_eq!(goal(50), expected[step], "{step}");
+    }
+    // Only the page that reaches the end of the records carries the current state.
+    assert!(goal(1).is_null());
+    // The autopilot continuation is the harness, not a turn of the user's.
+    let page = read_page(&path, TranscriptAgent::Copilot, 0, 50).unwrap();
+    assert_eq!(
+        page.messages.iter().filter(|m| m["role"] == "user").count(),
+        1
+    );
+    // Not recorded: the two budget limits, as the CLI's source names them.
+    for (status, reason) in [("paused", "max_ai_credits"), ("cap_reached", "")] {
+        let mut state = states["set"].clone();
+        state["current"]["status"] = json!(status);
+        state["current"]["pauseReason"] = json!(reason);
+        fs::write(&objective, state.to_string()).unwrap();
+        assert_eq!(goal(50)["status"], "budget_limited", "{status}");
+    }
+    for unreadable in ["{", r#"{"version":1,"nextId":2,"current":null}"#] {
+        fs::write(&objective, unreadable).unwrap();
+        assert!(goal(50).is_null(), "{unreadable}");
+    }
+    fs::remove_file(&objective).unwrap();
+    assert!(goal(50).is_null() && expected["cleared"].is_null());
+}
+
 #[test]
 fn copilot_record_of_an_unknown_type_is_a_label_only_line_and_bookkeeping_stays_hidden() {
     let dir = tempfile::tempdir().unwrap();

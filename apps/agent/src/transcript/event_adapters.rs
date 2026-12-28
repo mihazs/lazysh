@@ -1,5 +1,6 @@
 use super::{block, content, string};
 use serde_json::{json, Value};
+use std::{io::Read, path::Path};
 
 /// Copilot record types, and prefixes of them, that are bookkeeping: they stay hidden instead of showing as `unmapped`.
 const COPILOT_QUIET: [&str; 9] = [
@@ -31,10 +32,12 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
     }
     let (role, blocks) = match record["type"].as_str()? {
         "user.message" => {
-            if data["source"]
-                .as_str()
-                .is_some_and(|source| source.starts_with("skill-") || source.starts_with("agent-"))
-            {
+            // `autopilot` is the harness continuing an objective, with no text of its own.
+            if data["source"].as_str().is_some_and(|source| {
+                source == "autopilot"
+                    || source.starts_with("skill-")
+                    || source.starts_with("agent-")
+            }) {
                 return None;
             }
             let mut blocks = vec![block("text", string(data, "content")?, None, None)];
@@ -94,6 +97,27 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
         }
     }
     Some(message)
+}
+
+/// The autopilot objective of a Copilot session, from the state file beside its `events.jsonl`. The file
+/// holds the current objective only and is deleted when that is cleared; an unreadable one reads as none.
+pub(super) fn copilot_goal(events: &Path) -> Option<Value> {
+    let file = super::open_transcript(&events.with_file_name("autopilot-objective.json")).ok()?;
+    let state: Value = serde_json::from_reader(file.take(super::MAX_LINE)).ok()?;
+    let current = &state["current"];
+    let objective = string(current, "objective").filter(|text| !text.trim().is_empty())?;
+    let status = match (current["status"].as_str()?, current["pauseReason"].as_str()) {
+        ("cap_reached", _) | ("paused", Some("max_ai_credits")) => "budget_limited",
+        (status, _) => status,
+    };
+    let mut goal = json!({"objective":objective,"status":status});
+    if let Some(updated) = string(current, "updatedAt") {
+        goal["updatedAt"] = json!(updated);
+    }
+    if let Some(tokens) = current["tokenCount"].as_u64() {
+        goal["tokensUsed"] = json!(tokens);
+    }
+    Some(goal)
 }
 
 /// A record of a type neither mapped nor bookkeeping: a label-only line, its payload stays private.

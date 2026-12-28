@@ -1,0 +1,72 @@
+{
+  "set": {
+    "version": 1,
+    "nextId": 2,
+    "current": {
+      "id": 1,
+      "objective": "Make the parser tests pass",
+      "status": "active",
+      "autopilotOrigin": "objective",
+      "continuationCount": 0,
+      "turnCount": 1,
+      "tokenCount": 0,
+      "creditCountNanoAiu": "0",
+      "resumeCount": 0,
+      "createdAt": "2026-12-24T01:31:23.245Z",
+      "updatedAt": "2026-12-24T01:31:28.274Z"
+    }
+  },
+  "updated": {
+    "version": 1,
+    "nextId": 3,
+    "current": {
+      "id": 2,
+      "objective": "Make the lexer tests pass",
+      "status": "active",
+      "autopilotOrigin": "user",
+      "continuationCount": 0,
+      "turnCount": 1,
+      "tokenCount": 0,
+      "creditCountNanoAiu": "0",
+      "resumeCount": 0,
+      "createdAt": "2026-12-24T01:32:07.578Z",
+      "updatedAt": "2026-12-24T01:32:07.604Z"
+    }
+  },
+  "paused": {
+    "version": 1,
+    "nextId": 2,
+    "current": {
+      "id": 1,
+      "objective": "Make the parser tests pass",
+      "status": "paused",
+      "autopilotOrigin": "objective",
+      "continuationCount": 0,
+      "turnCount": 1,
+      "tokenCount": 0,
+      "creditCountNanoAiu": "0",
+      "resumeCount": 0,
+      "createdAt": "2026-12-24T01:31:23.245Z",
+      "updatedAt": "2026-12-24T01:31:49.555Z",
+      "pauseReason": "autopilot_off"
+    }
+  },
+  "achieved": {
+    "version": 1,
+    "nextId": 4,
+    "current": {
+      "id": 3,
+      "objective": "Make the docs build pass",
+      "status": "completed",
+      "autopilotOrigin": "user",
+      "continuationCount": 0,
+      "turnCount": 1,
+      "tokenCount": 15,
+      "creditCountNanoAiu": "0",
+      "resumeCount": 0,
+      "createdAt": "2026-12-24T01:32:26.648Z",
+      "updatedAt": "2026-12-24T01:32:26.706Z",
+      "completionSummary": "The lexer tests pass."
+    }
+  }
+}

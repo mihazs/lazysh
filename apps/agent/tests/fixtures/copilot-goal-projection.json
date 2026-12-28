@@ -1,0 +1,27 @@
+{
+  "set": {
+    "objective": "Make the parser tests pass",
+    "status": "active",
+    "updatedAt": "2026-12-24T01:31:28.274Z",
+    "tokensUsed": 0
+  },
+  "updated": {
+    "objective": "Make the lexer tests pass",
+    "status": "active",
+    "updatedAt": "2026-12-24T01:32:07.604Z",
+    "tokensUsed": 0
+  },
+  "paused": {
+    "objective": "Make the parser tests pass",
+    "status": "paused",
+    "updatedAt": "2026-12-24T01:31:49.555Z",
+    "tokensUsed": 0
+  },
+  "achieved": {
+    "objective": "Make the docs build pass",
+    "status": "completed",
+    "updatedAt": "2026-12-24T01:32:26.706Z",
+    "tokensUsed": 15
+  },
+  "cleared": null
+}
