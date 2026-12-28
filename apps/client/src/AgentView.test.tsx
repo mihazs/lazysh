@@ -2088,6 +2088,8 @@ describe('answering the open question of the agent',()=>{
   it.each([
     ['declined',`${rejected} STOP what you are doing and wait for the user to tell you how to proceed.`,'You declined this question.'],
     ['declined with a reply',`${rejected} To tell you how to proceed, the user said:\nUse the theme color\n\nNote: The user's next message may contain a correction.`,'You declined this question. Use the theme color'],
+    // Captured from Claude Code 2.1.326 after "Chat about this" on the second page of two.
+    ['set aside to chat about',`${rejected} To tell you how to proceed, the user said:\nThe user wants to clarify these questions.\n    This means they may have additional information, context or questions for you.\n    Take their response into account and then reformulate the questions if appropriate.\n    Start by asking them what they would like to clarify.\n\n    Questions asked:\n- "Pick a color"\n  (No answer provided)`,'You chose to chat about this instead of answering.'],
     ['not answered in time',"No response after 60s — the user may be away from keyboard. Proceed using your best judgment.",'No answer in time. The agent continued without one.'],
   ])('says a question was %s instead of showing the note written for the agent',async(_name,result,shown)=>{
     await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:result,isError:true}]}]);await bind();await advance(400);
