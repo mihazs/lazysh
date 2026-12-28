@@ -122,6 +122,11 @@ unknown. A wrapped row is joined with one space when the next word would not hav
 on it, and a row that would have fitted is a typed new line. Trailing spaces are not on
 the screen, so a caret past the last character is placed on it.
 
+**A wrapped Codex status line.** Codex 0.180.0 wraps the status line under the box onto rows indented by two
+spaces when it does not fit the pane, a thread title included, and a warning count (`⚠ 1 warning · f2 to view`)
+shares the hint row or takes the place of the shortcuts. The empty editor that a staged send and a fresh pane's
+first prompt need is recognised with up to four such rows, and a wrapped status line only when the hint row ends it.
+
 **Codex without rules.** Codex 0.174.0 draws the box between two rules only on a terminal that has
 color. With `NO_COLOR` set, or a `TERM` without 256 colors (`xterm`, no `COLORTERM`), it draws no rules:
 the `› ` row (and the rows that follow it, indented by two spaces), one blank row, the model row

@@ -1,0 +1,20 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /home/owned/.cache/tmp/p57/w/p
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────
+› Ask Codex to do anything
+─────────────────────────────────────────────
+  gpt-5.4 default · /home/owned/.cache/tmp/
+  p57/w/p
+  ← for agents · ? for shortcuts
