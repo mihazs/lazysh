@@ -1,0 +1,29 @@
+ ⠼ New session                   +
+
+     Switched model to Beta Model (high)
+
+  ┃
+  ┃  hello there/models
+  ┃
+
+     Build · Beta Model · 14.3s · interrupted
+
+  ┃
+  ┃  Alpha
+  ┃
+
+     ⚠ Retrying in 2s · attempt 7 · ECONNREFUSED: Unable to connect. Is the computer able to
+     access the url?
+
+     Build · Beta Model
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · Alpha Model Stand In
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝■■■■■■ esc interrupt                                        shift+tab agents  ctrl+p commands
