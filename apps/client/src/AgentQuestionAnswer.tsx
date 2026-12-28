@@ -92,8 +92,13 @@ export function QuestionReadOnly({questions, dock}: {questions: readonly Questio
  * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it.
  * With the pane's `screen` the card follows the page the terminal shows (also one the person moved in the terminal), sends nothing to a page it is not on,
  * and stops with a message when a key leaves the terminal on the same page. Without one it counts the pages itself. */
-export default function QuestionAnswers({questions, answerer, blockingAnswerer, keys = 'claude', screen, dock, onClosed}: {questions: readonly Question[]; answerer?: DialogAnswerer; blockingAnswerer?:DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string; onClosed?:()=>void}) {
+export default function QuestionAnswers({questions, answerer: paneAnswerer, blockingAnswerer: paneBlockingAnswerer, keys = 'claude', screen, dock, onClosed}: {questions: readonly Question[]; answerer?: DialogAnswerer; blockingAnswerer?:DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string; onClosed?:()=>void}) {
   const control=useComposerControl(dock??'');
+  // The card is gone once its call no longer owns the dialog (a second unanswered call, or its result): an answer's remaining keys stop with it.
+  const owns=useRef(true);
+  useEffect(()=>{owns.current=true;return()=>{owns.current=false;};},[]);
+  const owned=(send?:DialogAnswerer):DialogAnswerer|undefined=>send&&(async answer=>owns.current&&send(answer));
+  const answerer=owned(paneAnswerer),blockingAnswerer=owned(paneBlockingAnswerer);
   const available=!!answerer&&!control?.busy;
   const connectionStatus=!answerer?nativeDialogStatus(control,!control?.ready,false):control?.busy?t('agentAsyncQuestionBusy'):undefined;
   const reconnect=reconnectDialog(control);

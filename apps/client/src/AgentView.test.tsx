@@ -2107,6 +2107,28 @@ describe('answering the open question of the agent',()=>{
     expect(within(cards[1]).queryByRole('button',{name:'Small'})).toBeNull();
     expect(sent()).toEqual([]);
   });
+  // The keys of one answer must not outlive the card that sends them: with a second unanswered call, even an identical one, neither call owns the dialog.
+  it('stops the keys of an answer when an identical second call arrives, and leaves both cards read-only',async()=>{
+    let messages:object[]=question([multi]);
+    await open(messages);
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    let release=()=>{};const held=new Promise<void>(resolve=>{release=resolve;});
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>{
+      if(command==='agent_reported_conversation')return {...page('claude',messages),activity:'waiting'};
+      if(command==='tmux_chat'&&(args as {action:{kind:string}}).action.kind==='input')await held;
+      return fallback(command,args,options);
+    });
+    await bind();await advance(400);
+    fireEvent.click(within(card()).getByLabelText('Apple'));
+    await click('Send answer');
+    expect(sent()).toEqual([{kind:'select',option:1,of:3}]);
+    messages=[...messages,{id:'b',role:'assistant',blocks:[{type:'tool_use',id:'q2',name:'AskUserQuestion',text:'{}',card:{kind:'question',questions:[multi]}}]}];
+    await advance(5000);
+    expect(screen.getAllByRole('region',{name:'Question'})).toHaveLength(2);
+    await act(async()=>{release();await vi.advanceTimersByTimeAsync(2000);});
+    expect(sent()).toEqual([{kind:'select',option:1,of:3}]);
+    expect(screen.queryByRole('button',{name:'Send answer'})).toBeNull();
+  });
   it('offers the next Claude question once the earlier call has a recorded result',async()=>{
     const messages=[...question([single],'q1'),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'answered'}]},
       {id:'b',role:'assistant',blocks:[{type:'tool_use',id:'q2',name:'AskUserQuestion',text:'{}',card:{kind:'question',questions:[{...single,question:'Pick a size',options:[{label:'Small'},{label:'Large'}]}]}}]}];
