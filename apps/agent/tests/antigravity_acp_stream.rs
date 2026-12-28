@@ -296,3 +296,30 @@ fn production_binary_does_not_expose_test_form_negotiation() {
         .unwrap();
     assert!(!status.success());
 }
+
+#[tokio::test]
+async fn prompt_parts_reach_the_provider_as_one_message() {
+    // Three 30 KiB parts and a tail: more than any one client frame, in order, then one prompt.
+    let (_dir, child, mut input, mut output) = start(
+        r##"IFS= read -r prompt
+case "$prompt" in *'"text":"Aaaa'*'aaaaBbbbb'*'bbbbCcccc'*'ccccZ"'*) ;; *) exit 2 ;; esac
+[ "${#prompt}" -gt 90000 ] || exit 3
+printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+IFS= read -r end
+"##,
+    )
+    .await;
+    for head in ['a', 'b', 'c'] {
+        let text = head.to_uppercase().to_string() + &head.to_string().repeat(30 * 1024);
+        let part = json!({"type":"promptPart","sessionId":"owned-session","text":text});
+        input
+            .write_all(format!("{part}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    input
+        .write_all(b"{\"type\":\"prompt\",\"sessionId\":\"owned-session\",\"text\":\"Z\"}\n")
+        .await
+        .unwrap();
+    finish_prompt(child, input, &mut output).await;
+}

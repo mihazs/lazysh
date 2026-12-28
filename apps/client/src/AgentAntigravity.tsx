@@ -9,8 +9,8 @@ type Handle = {id:string;sessionId:string;entries?:Entry[]};
 type Entry = {role:'user'|'agent'|'tool';text:string};
 type Permission = {token:string;title:string;toolCallId:string;input:unknown;options:{id:string;name:string;kind:'allow_once'|'reject_once'}[];expiresInSeconds:number};
 const LIMIT = 200_000;
-// The host refuses a larger prompt (half of one ACP frame, in UTF-8 bytes) and the conversation ends.
-const PROMPT_BYTES = 32 * 1024;
+// One ACP frame carries this much (UTF-8 bytes); the native side sends a longer prompt in parts.
+const FRAME_PROMPT_BYTES = 32 * 1024;
 type RestoreReceipt = {id:string;expires:number};
 const remembered = new Map<string,Promise<RestoreReceipt|undefined>>();
 
@@ -20,12 +20,15 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
   const [state,setState]=useState<'idle'|'starting'|'ready'|'busy'|'cancelling'|'reconnecting'|'error'>('idle');
   const [draft,setDraft]=useState('');
   const [restoreReceipt,setRestoreReceipt]=useState<RestoreReceipt>();
-  const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'replayed'|'unavailable'|'historyUnavailable'>();
+  const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'replayed'|'unavailable'|'historyUnavailable'|'companionOutdated'>();
   const [entries,setEntries]=useState<Entry[]>([]);
   const [permission,setPermission]=useState<Permission>();
   const [form,setForm]=useState<FormRequest>();
   const [formBusy,setFormBusy]=useState(false),[formError,setFormError]=useState(false);
   const pending=useRef<string|undefined>(undefined),deciding=useRef(false);
+  // The last prompt, to give back if its turn fails. A long one also rules out reloading history:
+  // the provider may replay it as one line that no frame can hold.
+  const sent=useRef(''), long=useRef(false), [longSent,setLongSent]=useState(false);
   const alive=useRef(false), handle=useRef<Handle|undefined>(undefined), opening=useRef(false), flight=useRef(false), cancelling=useRef(false), reconnecting=useRef<"resume"|"history"|undefined>(undefined);
   const historyKey=JSON.stringify([accessSnapshot().epoch,hostSession,owner,cwd]);
   useEffect(()=>{
@@ -46,7 +49,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
       const current=handle.current;
       handle.current=undefined;pending.current=undefined;
       if(!current)return;
-      const remember=access.current()&&!flight.current&&!reconnecting.current;
+      const remember=access.current()&&!flight.current&&!reconnecting.current&&!long.current;
       const closed=invoke<number|null>('acp_close',{hostSession,id:current.id,...(remember?{remember:true}:{})});
       if(remember) {
         remembered.delete(historyKey);
@@ -69,6 +72,10 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
       let remaining=LIMIT;
       return next.reverse().filter(item=>{remaining-=item.text.length;return remaining>=0;}).reverse();
     });
+  }
+  function fail() {
+    if(flight.current)setDraft(sent.current);
+    handle.current=undefined;flight.current=false;setState('error');
   }
   async function follow(current:Handle) {
     try {
@@ -105,12 +112,12 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
         } else if(frame.type!=='accepted')throw new Error('invalid frame');
       }
     } catch {
-      if(owns(current.id)){handle.current=undefined;pending.current=undefined;setPermission(undefined);setForm(undefined);flight.current=false;setState('error');void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}
+      if(owns(current.id)){fail();pending.current=undefined;setPermission(undefined);setForm(undefined);void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}
     }
   }
   async function start(restore=false) {
     if(!alive.current || !access.current() || opening.current || (state!=='idle' && state!=='error'))return;
-    opening.current=true;pending.current=undefined;setPermission(undefined);setForm(undefined);setEntries([]);setDraft('');setNotice(undefined);flight.current=false;cancelling.current=false;reconnecting.current=undefined;setState('starting');
+    opening.current=true;pending.current=undefined;setPermission(undefined);setForm(undefined);setEntries([]);setNotice(undefined);long.current=false;setLongSent(false);flight.current=false;cancelling.current=false;reconnecting.current=undefined;setState('starting');
     try {
       remembered.delete(historyKey);
       const previous=restore && restoreReceipt && restoreReceipt.expires>Date.now()?restoreReceipt.id:undefined;
@@ -133,13 +140,21 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     } catch {if(alive.current && access.current())setState('error');}
     finally {opening.current=false;}
   }
-  const tooLong=new TextEncoder().encode(draft.trim()).length>PROMPT_BYTES;
   async function submit() {
     const current=handle.current, text=draft.trim();
     if(!current || !owns(current.id) || flight.current || !text)return;
-    flight.current=true;setNotice(undefined);setState('busy');setDraft('');append('user',text);
-    try {await invoke('acp_prompt',{hostSession,id:current.id,text});}
-    catch {if(owns(current.id)){handle.current=undefined;flight.current=false;setState('error');void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}}
+    const whole=draft, parts=new TextEncoder().encode(text).length>FRAME_PROMPT_BYTES;
+    flight.current=true;sent.current=whole;setNotice(undefined);setState('busy');setDraft('');append('user',text);
+    try {
+      await invoke('acp_prompt',{hostSession,id:current.id,text});
+      if(parts){long.current=true;setLongSent(true);}
+    } catch (error) {
+      if(!owns(current.id))return;
+      // Refused before anything was sent: the conversation and the message both stay.
+      if(error && typeof error==='object' && 'kind' in error && error.kind==='companion_outdated'){
+        flight.current=false;setEntries(previous=>previous.slice(0,-1));setDraft(whole);setNotice('companionOutdated');setState('ready');
+      } else {fail();void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}
+    }
   }
   async function reconnect(history=false) {
     const current=handle.current;
@@ -194,7 +209,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
       {restoreReceipt && <button type="button" onClick={()=>void start(true)}>{t('agentAcpRestore')}</button>}
     </>}
     {state==='starting' && <p role="status">{t('agentAcpStarting')}</p>}
-    {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':notice==='historyUnavailable'?'agentAcpHistoryUnavailable':'agentAcpEnded')}</p>}
+    {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':notice==='historyUnavailable'?'agentAcpHistoryUnavailable':notice==='companionOutdated'?'agentAcpCompanionOutdated':'agentAcpEnded')}</p>}
     {state==='reconnecting' && <p role="status">{t('agentAcpReconnecting')}</p>}
     {state==='ready' && <p>{t('agentAcpResumeNote')}</p>}
     {state==='error' && <><p role="alert">{t('agentAcpError')}</p><p>{t('agentAcpSetupHint')}</p><button type="button" onClick={()=>void start()}>{t('agentAcpRetry')}</button></>}
@@ -203,11 +218,10 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     {form && <AgentAcpForm key={form.token} request={form} busy={formBusy} submitError={formError} onAnswer={(action,content)=>void answerForm(action,content)}/>}
     {(state==='ready'||state==='busy'||state==='cancelling') && <div className="button-row">
       <label>{t('agentAcpMessage')}<textarea value={draft} onChange={event=>setDraft(event.target.value)} disabled={state!=='ready'}/></label>
-      <button type="button" disabled={state!=='ready'||!draft.trim()||tooLong} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
-      {tooLong && <p role="alert">{t('agentAcpTooLong')}</p>}
+      <button type="button" disabled={state!=='ready'||!draft.trim()} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
       {state==='ready' && <>
         <button type="button" onClick={()=>void reconnect()}>{t('agentAcpReconnect')}</button>
-        <button type="button" onClick={()=>void reconnect(true)}>{t('agentAcpReloadHistory')}</button>
+        {!longSent && <button type="button" onClick={()=>void reconnect(true)}>{t('agentAcpReloadHistory')}</button>}
       </>}
       {(state==='busy'||state==='cancelling') && <button type="button" disabled={state==='cancelling'} onClick={()=>void cancel()}>{t('agentAcpCancel')}</button>}
     </div>}

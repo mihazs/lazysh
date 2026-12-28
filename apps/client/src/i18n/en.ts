@@ -2858,7 +2858,7 @@ export const english = {
   agentAcpYou: "You",
   agentAcpAgent: "Antigravity",
   agentAcpMessage: "Message",
-  agentAcpTooLong: "This message is over the 32 KB Antigravity can take. Shorten it to send; nothing was cut.",
+  agentAcpCompanionOutdated: "The companion on this host is too old to send a message over 32 KB. Update it, then send again; nothing was sent or cut.",
   agentAcpSend: "Send",
   agentAcpCancel: "Cancel turn",
   agentViewTitle: "Agent view",

@@ -2856,7 +2856,7 @@ const translations = {
   agentAcpYou: ["Você", "Tú"],
   agentAcpAgent: ["Antigravity", "Antigravity"],
   agentAcpMessage: ["Mensagem", "Mensaje"],
-  agentAcpTooLong: ["Esta mensagem passa dos 32 KB que o Antigravity aceita. Encurte para enviar; nada foi cortado.", "Este mensaje supera los 32 KB que admite Antigravity. Acórtalo para enviarlo; no se ha cortado nada."],
+  agentAcpCompanionOutdated: ["O companion neste host é antigo demais para enviar uma mensagem com mais de 32 KB. Atualize-o e envie de novo; nada foi enviado nem cortado.", "El companion de este host es demasiado antiguo para enviar un mensaje de más de 32 KB. Actualízalo y vuelve a enviarlo; no se ha enviado ni cortado nada."],
   agentAcpSend: ["Enviar", "Enviar"],
   agentAcpCancel: ["Cancelar rodada", "Cancelar turno"],
   agentViewTitle: ["Visualização do agente", "Vista del agente"],
