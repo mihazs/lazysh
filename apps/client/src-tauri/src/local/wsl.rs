@@ -14,6 +14,15 @@ const UNC_HOST: &str = "wsl.localhost";
 const PATH_LIMIT: usize = 4096;
 /// A distribution that has not started yet needs a moment; `git --version` needs no more.
 const PROBE_DEADLINE: Duration = Duration::from_secs(10);
+/// A just-started tmux client needs a moment to appear in its server's client list.
+const CLIENT_DEADLINE: Duration = Duration::from_secs(5);
+/// An attached tmux client carries this, so it can be found again inside the distribution.
+pub(crate) const CLIENT_MARK: &str = "LAZYSH_TMUX_CLIENT";
+/// `$1` is the server label and `$2` the whole `NAME=value` mark: prints `pid tty` of the client that carries it.
+const TMUX_CLIENT: &str = r#"tmux -L "$1" list-clients -F '#{client_pid} #{client_tty}' | while read -r pid tty; do tr '\0' '\n' <"/proc/$pid/environ" | grep -qxF "$2" && echo "$pid $tty"; done; true"#;
+/// `lazysh_common::tmux_server_instance::identify` for the server labelled `$1`, with the same evidence and
+/// checks, computed where that server runs: the digest a hook in the distribution records for its reports.
+const TMUX_SERVER: &str = r#"row=$(tmux -L "$1" display-message -p '#{pid} #{socket_path}') || exit; pid=${row%% *}; sock=${row#* }; me=$(id -u); [ "$(stat -c %u "/proc/$pid")" = "$me" ] && [ -S "$sock" ] && [ "$(stat -L -c %u "$sock")" = "$me" ] || exit; read -r boot </proc/sys/kernel/random/boot_id || exit; line=$(cat "/proc/$pid/stat") || exit; set -- ${line##*\) }; case $1 in Z|X) exit;; esac; shift 19; start=$1; ns=$(stat -L -c %d:%i "/proc/$pid/ns/pid") || exit; id=$(stat -L -c %d:%i "$sock") || exit; printf %s "$boot:$pid:$ns:$start:$id" | sha256sum"#;
 
 /// One distribution: the `wsl.exe` that starts it and the UNC root its files are read through.
 #[derive(Clone, Debug)]
@@ -210,6 +219,41 @@ impl Wsl {
         .await
         .ok()??;
         String::from_utf8(bytes).ok()
+    }
+    /// Runs one of the fixed scripts above with `args` as its positional parameters.
+    async fn script(&self, script: &str, args: &[&str]) -> Option<String> {
+        let argv = ["sh", "-c", script, "sh"]
+            .iter()
+            .chain(args)
+            .map(|word| (*word).to_owned())
+            .collect::<Vec<_>>();
+        self.capture(&argv, 256).await
+    }
+    /// The tmux client attached with `mark`, by the PID and tty the distribution gives it.
+    pub(crate) async fn tmux_client(
+        &self,
+        server: &str,
+        mark: &str,
+    ) -> Option<crate::tmux_jump::Identity> {
+        let mark = format!("{CLIENT_MARK}={mark}");
+        tokio::time::timeout(CLIENT_DEADLINE, async {
+            loop {
+                let row = self.script(TMUX_CLIENT, &[server, &mark]).await?;
+                if let Some((pid, tty)) = row.trim_end().split_once(' ') {
+                    return crate::tmux_jump::Identity::from_pty(pid.parse().ok()?, Path::new(tty));
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .ok()?
+    }
+    /// The identity of the live tmux server labelled `server`; `None` when its evidence cannot be read.
+    pub(crate) async fn tmux_server_instance(&self, server: &str) -> Option<String> {
+        let output = self.script(TMUX_SERVER, &[server]).await?;
+        let digest = output.split_whitespace().next()?;
+        (digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then(|| digest.to_owned())
     }
     async fn runs(&self, argv: &[String]) -> bool {
         self.capture(argv, 8192).await.is_some()
