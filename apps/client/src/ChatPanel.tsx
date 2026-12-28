@@ -16,7 +16,7 @@ import {formatCountdown,formatRelativeTime,useNow} from './relativeTime';
 import { transcriptAgents as agents, isDiscoveredTranscript } from "./transcriptSources";
 import { bindProtectedInvoke, captureAccess, useAccessSnapshot } from './access';
 import {createPortal} from 'react-dom';
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, startTransition, type MouseEvent } from "react";
 
 import {publishQuestionCard, useAnswerScreen, useDialogAnswerer, useBlockingQuestionAnswerer, useDockSlot, useTaskStopper} from './agentDialogAnswer';
 import {ChatActivity,ChatCard,RecordedAsyncQuestionCard,parseActivity,parseCard,parseRecordedAsyncQuestions,type Activity,type Card,type RecordedAsyncQuestion} from './ChatInteraction';
@@ -604,6 +604,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       if(key && box.height>0 && box.bottom>top){anchor.current={key,top:box.top-top};return;}
     }
   }
+  // The older turns of a staged open mount in a transition, so that commit can come after other updates.
+  const revealing=useRef(false);
+  const keepPlace=()=>{if(atLatestRef.current)scrollTo.current='bottom';else holdPosition();};
   useLayoutEffect(()=>{
     const held=anchor.current;anchor.current=null;
     const list=messageList.current;
@@ -611,6 +614,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(held && list && element)list.scrollTop+=element.getBoundingClientRect().top-list.getBoundingClientRect().top-held.top;
     if(scrollTo.current==='top' && list){scrollTo.current=undefined;atLatestRef.current=false;setAtLatest(false);list.scrollTop=0;}
     else if(scrollTo.current==='bottom' && list && !historyRef.current.newer){scrollTo.current=undefined;scrollToLatest();}
+    if(stagedCache===undefined)revealing.current=false;
+    else if(revealing.current)keepPlace();
   },[messages,stagedCache]);
   useLayoutEffect(()=>{
     const list=messageList.current;
@@ -912,9 +917,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     let next=0;
     const first=requestAnimationFrame(()=>{next=requestAnimationFrame(()=>{
       if(!mounted.current || !access.current())return;
-      if(atLatestRef.current)scrollTo.current='bottom';
-      else holdPosition();
-      setStagedCache(undefined);
+      revealing.current=true;keepPlace();
+      // Sliced by React, so mounting their Markdown does not hold the main thread in one long task.
+      startTransition(()=>setStagedCache(undefined));
     });});
     return()=>{cancelAnimationFrame(first);cancelAnimationFrame(next);};
   },[staged,stagedCache]);
