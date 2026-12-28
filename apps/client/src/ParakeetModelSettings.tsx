@@ -4,7 +4,7 @@ import { useProtectedCallback } from './access';
 import { useOwnedNativeRequest } from './useOwnedNativeRequest';
 import { formatNumber, t, useUi } from './i18n/core';
 import { uiErrorText } from './i18n/localError';
-import { PARAKEET_BYTES, parakeetStatus, type ParakeetStatus } from './voiceParakeet';
+import { PARAKEET_BYTES, PARAKEET_PEAK_DISK_BYTES, parakeetStatus, type ParakeetStatus } from './voiceParakeet';
 
 /**
  * Session-free Parakeet model download and removal. It owns only the request ids it creates, so closing it
@@ -65,7 +65,7 @@ export default function ParakeetModelSettings({ disabled }: { disabled: boolean 
   return <section className="tool-panel voice-panel" aria-label={t('voiceParakeetSettingsTitle')}>
     <h3>{t('voiceParakeetSettingsTitle')}</h3>
     <p>{t('voiceParakeetHint')}</p>
-    <p>{t('voiceParakeetWarning',{bytes:formatNumber(PARAKEET_BYTES),mib:formatNumber(PARAKEET_BYTES/1024/1024,{minimumFractionDigits:1,maximumFractionDigits:1}),diskBytes:formatNumber(1644999670),gib:formatNumber(1644999670/1024/1024/1024,{minimumFractionDigits:2,maximumFractionDigits:2})})}</p>
+    <p>{t('voiceParakeetWarning',{bytes:formatNumber(PARAKEET_BYTES),mib:formatNumber(PARAKEET_BYTES/1024/1024,{minimumFractionDigits:1,maximumFractionDigits:1}),diskBytes:formatNumber(PARAKEET_PEAK_DISK_BYTES),gib:formatNumber(PARAKEET_PEAK_DISK_BYTES/1024/1024/1024,{minimumFractionDigits:2,maximumFractionDigits:2})})}</p>
     {error && <p role="alert" className="inline-error">{uiErrorText(error)}</p>}
     {status && <>
       {!status.available && <p>{status.reason}</p>}
