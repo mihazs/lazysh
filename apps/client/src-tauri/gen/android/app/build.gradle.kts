@@ -309,6 +309,8 @@ android {
 
 // Per variant: a `packaging` block inside `buildTypes` configures the whole android block, release included.
 androidComponents {
+    // The test APK's manifest names the app under test, whose id the debug suffix changes.
+    onVariants { variant -> variant.androidTest?.manifestPlaceholders?.put("appUnderTest", variant.applicationId) }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.packaging.jniLibs.keepDebugSymbols.add("**/*.so")
     }

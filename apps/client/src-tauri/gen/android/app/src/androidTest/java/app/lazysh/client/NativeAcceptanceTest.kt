@@ -100,7 +100,7 @@ class NativeAcceptanceTest {
         device.waitForIdle()
         if (device.hasObject(preview)) Log.i("lazysh-acceptance", "waiting for the system clipboard preview")
         check("the system clipboard preview has left the screen", device.wait(Until.gone(preview), 15_000))
-        check("the app still owns the foreground", device.currentPackageName == "app.lazysh.client")
+        check("the app still owns the foreground", device.currentPackageName == instrumentation.targetContext.packageName)
         fingerTap(".terminal-keys button", "paste")
     }
 
