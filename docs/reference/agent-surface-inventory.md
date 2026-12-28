@@ -8,12 +8,12 @@ The Agent view's reported-session binding and the manual transcript picker are d
 | --- | --- | --- | --- |
 | Claude Code | Bound conversation | Main branch, tool calls and results, plan/question and work projections ([tests](../../apps/agent/tests/conversation.rs)) | Sidechains and unsupported provider fields are not a generic TUI fallback; workflow coverage is separately tracked in #2095 and #2096. |
 | Codex | Bound conversation | Rollbacks, file changes, subagents and recorded goal events ([tests](../../apps/agent/tests/conversation.rs)) | Public reasoning summaries are distinct from hidden reasoning; exact live mode and further file coverage remain #2086 and #2088. |
-| OpenCode | Session-selected conversation | Text, thinking, tools and selected-session projection ([tests](../../apps/agent/tests/opencode_conversation.rs)) | Synthetic parts and unknown content are excluded; subtask descriptions are pending in #3560. |
+| OpenCode | Session-selected conversation | Text, thinking, tools and selected-session projection ([tests](../../apps/agent/tests/opencode_conversation.rs)) | Synthetic parts stay hidden; an unknown part is labelled; subtask descriptions are shown. |
 | Gemini CLI | Bound conversation | Recorded message replacements, plans, subagents and background shell work ([tests](../../apps/agent/tests/gemini_conversation.rs)) | The default silent background completion does not record an end; these fixtures do not prove a live provider session. |
 | Grok Build | Bound conversation | Streamed chunks, tool updates, plans and rewinds ([tests](../../apps/agent/tests/grok_conversation.rs)) | Unsupported or ambiguous histories fail; the separate records view is a physical stream, not the active branch. |
 | GitHub Copilot CLI | Session-selected partial records | Persisted user/assistant text, thinking and executed tools ([tests](../../apps/agent/tests/additional_adapters.rs)) | Hidden sources, ephemeral deltas and subagents are omitted. |
 | Kimi CLI | Session-selected partial records | Context text, plaintext thinking and function tools ([tests](../../apps/agent/tests/additional_adapters.rs)) | This is legacy Kimi CLI, not Kimi Code; newer journals are tracked in #3562. |
-| Droid | Session-selected partial records | Visible persisted messages and tools ([tests](../../apps/agent/tests/droid_transcript.rs)) | Hidden messages and unverified metadata are omitted; active branches are not reconstructed. |
+| Droid | Session-selected partial records | Visible persisted messages and tools ([tests](../../apps/agent/tests/droid_transcript.rs)) | Hidden messages stay hidden; active branches are not reconstructed. |
 
 Other transcript readers are available through the picker or explicit path; their presence does not establish a binding to a reported live Agent view session. Their known surfaces also need a vendor-by-vendor TUI audit.
 
@@ -30,9 +30,30 @@ Other transcript readers are available through the picker or explicit path; thei
 | Antigravity | [step records](../../apps/agent/tests/antigravity_transcript.rs) | Explicit records, not a live conversation; ACP interaction is tracked in #3207. |
 | Cline | No transcript reader in the current [reader list](../../apps/client/src/transcriptSources.ts) | Account-usage support does not establish Agent-view history. Its TUI surfaces remain unverified. |
 
-## Remaining inventory and fallback work
+## Unknown records and surfaces, per adapter
+
+What each reader does today with what the agent records. A **label** is a muted **Not shown natively** line naming the record's type or role; unless the cell says so, the payload stays private. **Not mapped** means lazysh reads no such record: it does not mean the agent's screen lacks the feature. Every label is covered by [`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs) or the adapter's own test.
+
+| Adapter | A record it does not know | Plug-in and extension messages | Hooks and skills | MCP and background jobs | Notices and recaps |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | Label with the record's text | Unknown record types labelled | Failed hooks shown; other `attachment` records hidden ([#5391](https://github.com/mihazs/lazysh/issues/5391)) | MCP calls as tool cards; background-work panel; server state [#5392](https://github.com/mihazs/lazysh/issues/5392) | Recaps shown |
+| Codex | Label; an unknown completed item too | Unknown items and events labelled | Unknown hook events labelled; skill listings hidden | MCP calls as tool cards; MCP startup hidden ([#5392](https://github.com/mihazs/lazysh/issues/5392)); background terminals [#1285](https://github.com/mihazs/lazysh/issues/1285) | Unknown notice events labelled |
+| OpenCode | Label for an unknown part or role | Unknown parts labelled; synthetic parts hidden | Unknown parts labelled | Tool cards; running tasks in the work list | Compaction shown |
+| Gemini CLI | Label with the text marked for display | Unknown message types labelled | Not mapped | Background shell work listed | `info`, `warning`, `error` shown |
+| Grok Build | Label in the conversation; an unknown `_x.ai` update refuses the read; the records view omits it | Unknown updates labelled | Not mapped | Background tasks listed | Not mapped |
+| GitHub Copilot CLI | Label | Unknown types labelled | `hook.*`, `skill.*`, `subagent.*` hidden ([#5391](https://github.com/mihazs/lazysh/issues/5391)) | Tool cards | `session.info`, `session.warning`, `session.error` labelled |
+| Pi, OMP, OmO, Senpi | Label | Messages marked `display` shown with their text; `!` commands, compaction and branch summaries shown; `custom` state hidden | Unknown types labelled | Not mapped | Unknown types labelled |
+| Droid, Cursor IDE, Kimi CLI, Qoder IDE, Hermes, jcode | Label | Unknown types or roles labelled | Unknown types or roles labelled | Recorded tool calls only | Unknown types or roles labelled; Droid compaction shown |
+| Amp export | Label for an unknown role; a `system` message refuses the export | Unknown roles labelled | Not mapped | Recorded tool calls only | `info` messages hidden |
+| Kimi Code | A conversation loop event other than text is labelled; the journal's other record types are its own bookkeeping | Not mapped | Not mapped | Tool calls and results by name only ([#5394](https://github.com/mihazs/lazysh/issues/5394)) | Not mapped |
+| Antigravity | Every record is listed with its source, type and status | Listed as recorded | Listed as recorded | Listed as recorded | Listed as recorded |
+| Devin ATIF export | The schema version is checked; an unknown step source refuses the export | Not in the schema | Not in the schema | Recorded tool calls | System steps hidden |
+| Cline | No transcript reader | Not mapped | Not mapped | Not mapped | Not mapped |
+
+A new content part inside a known message is still dropped by most readers ([#5393](https://github.com/mihazs/lazysh/issues/5393)). Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
+
+## Remaining inventory work
 
 - [ ] Compare each supported vendor's current documented TUI elements and installed versions with the recorded formats above; link every mapped element to its fixture and UI test. A missing row here means **unknown**, not that the vendor lacks the feature.
-- [ ] Record plug-in status, slash-command output, hooks, skills, MCP state, background jobs, notices and recaps per agent. Map each verified gap and track it in #2089.
-- [ ] Design and implement the requested visible unknown-record fallback. Current adapters deliberately omit unknown or hidden data, including synthetic OpenCode parts ([test](../../apps/agent/tests/opencode_conversation.rs)) and hidden Droid messages ([test](../../apps/agent/tests/droid_transcript.rs)). A fallback must distinguish user-visible content from system context and secrets and preserve the existing bounds; an arbitrary JSON dump would expose data the current readers intentionally exclude. The desired visibility and safe classification are not yet established for unknown provider shapes.
+- [ ] Check the fallback and the hidden bookkeeping lists against sessions recorded from each real, signed-in agent. The fixtures above are synthetic, shaped after documented or published formats.
 - [ ] Qualify physical devices and installed-provider behavior separately from synthetic fixture and browser evidence, and verify published releases for completed slices.

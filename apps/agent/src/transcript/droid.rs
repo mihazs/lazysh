@@ -4,8 +4,14 @@ use serde_json::{json, Value};
 /// Factory Droid 0.249.0 persisted message envelope, independently normalized.
 /// Outer token metadata has no verified per-message accounting contract.
 pub(super) fn normalize(record: &Value, offset: u64) -> Option<Value> {
-    if record["type"] != "message" {
-        return None;
+    match record["type"].as_str()? {
+        "message" => {}
+        "session_start" | "session_end" | "agent_turn_outcome" => return None,
+        "compaction_state" => {
+            let id = string(record, "id").unwrap_or_else(|| format!("record-{offset}"));
+            return Some(super::events::compacted(&id, &record["timestamp"]));
+        }
+        kind => return super::event_adapters::unknown(record, kind, offset),
     }
     let message = record.get("message")?;
     if message["hiddenFromUserViews"] == true
@@ -16,7 +22,9 @@ pub(super) fn normalize(record: &Value, offset: u64) -> Option<Value> {
     }
     let role = message["role"].as_str()?;
     if !matches!(role, "user" | "assistant") {
-        return None;
+        return (role != "system")
+            .then(|| super::event_adapters::unknown(record, role, offset))
+            .flatten();
     }
     let blocks = content(message.get("content")?);
     if blocks.is_empty() {

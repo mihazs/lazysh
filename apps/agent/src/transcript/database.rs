@@ -151,8 +151,16 @@ pub fn read_database_page(
 
 fn hermes_message(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let role: String = row.get(1)?;
-    if !matches!(role.as_str(), "user" | "assistant" | "tool") {
+    if matches!(role.as_str(), "system" | "session_meta") {
         return Ok(None);
+    }
+    if !matches!(role.as_str(), "user" | "assistant" | "tool") {
+        return Ok(super::events::labelled(
+            &format!("hermes-{}", row.get::<_, i64>(0)?),
+            &role,
+            "",
+            &json!(timestamp(row.get(6)?)?),
+        ));
     }
     let raw: Option<String> = row.get(2)?;
     let decoded = raw

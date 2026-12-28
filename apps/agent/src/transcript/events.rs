@@ -138,6 +138,12 @@ pub(super) fn unmapped_message(id: &str, kind: &str, display: &str, timestamp: &
     message(id, event, timestamp)
 }
 
+/// A records-view or unknown-item fallback: the record's own type or role as the label. `display` is only what the agent marks for the screen.
+pub(super) fn labelled(id: &str, kind: &str, display: &str, timestamp: &Value) -> Option<Value> {
+    let label: String = kind.chars().filter(|c| !c.is_control()).collect();
+    (!label.trim().is_empty()).then(|| unmapped_message(id, &label, display, timestamp))
+}
+
 /// The conversation was summarized: a Codex `compacted` record or an OpenCode `compaction` part.
 pub(super) fn compacted(id: &str, timestamp: &Value) -> Value {
     message(id, json!({"kind":"compacted","text":""}), timestamp)

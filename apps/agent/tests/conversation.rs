@@ -1110,6 +1110,14 @@ fn codex_records_of_an_unknown_type_are_label_only_lines_and_housekeeping_stays_
                 json!({"turn_id":"one","text":"PRIVATE BODY"}),
             ),
             codex_record("future_record", json!({"text":"PRIVATE BODY"})),
+            codex_event(
+                "item_completed",
+                json!({"turn_id":"one","item":{"type":"FutureItem","id":"item-1","text":"PRIVATE BODY"},"completed_at_ms":1}),
+            ),
+            codex_event(
+                "item_completed",
+                json!({"turn_id":"one","item":{"type":"ContextCompaction","id":"item-2"},"completed_at_ms":1}),
+            ),
             if mode == "legacy" {
                 codex_event("agent_message", json!({"message":"done"}))
             } else {
@@ -1138,7 +1146,8 @@ fn codex_records_of_an_unknown_type_are_label_only_lines_and_housekeeping_stays_
                 labels,
                 [
                     json!({"kind":"unmapped","text":"plugin_status"}),
-                    json!({"kind":"unmapped","text":"future_record"})
+                    json!({"kind":"unmapped","text":"future_record"}),
+                    json!({"kind":"unmapped","text":"FutureItem"})
                 ],
                 "{mode}"
             );
