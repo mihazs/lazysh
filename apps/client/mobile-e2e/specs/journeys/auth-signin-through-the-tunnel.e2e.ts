@@ -4,10 +4,10 @@ import {browser, expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../pageobjects/connect-owned-host';
 import Banner from '../../pageobjects/components/auth-signin-banner.component';
 import Terminal from '../../pageobjects/terminal.page';
-import {resetApp} from '../../support/app';
+import {resetApp, stopForeignApps} from '../../support/app';
 import {inNative} from '../../support/contexts';
 import {deviceListeners, installFakeCli, startFakeIdp, type FakeIdp} from '../../support/authSignin';
-import {adbFor} from '../../support/device';
+import {adbFor, APP_PACKAGE} from '../../support/device';
 import {readEndpoint, runNonce} from '../../support/hosts';
 
 // The whole sign-in of ADR 0004 on the device (#1515): a fake `aws sso login`-shaped CLI runs in the terminal of an owned SSH host,
@@ -19,6 +19,8 @@ import {readEndpoint, runNonce} from '../../support/hosts';
 describe('Sign-in through the tunnel with a fake identity provider', () => {
   const adb = adbFor(process.env.ANDROID_SERIAL ?? '');
   let idp: FakeIdp, cli: string, name: string, directory: string;
+  // The device browser the link opened. Left alive, its WebView froze the CI emulator when the next spec started the app (#5219).
+  const foreign = new Set<string>();
   const exists = (path: string) => stat(path).then(() => true, () => false);
   /** Types the fake CLI's command in the host shell, as a person would, and returns the file it writes when it finishes. */
   async function startSignIn(label: string, seconds: number) {
@@ -36,7 +38,11 @@ describe('Sign-in through the tunnel with a fake identity provider', () => {
       name = await connectOwnedHost();
     } catch (error) { await idp.stop(); throw error; }
   });
-  after(async () => { try { await resetApp(); } finally { await idp.stop(); } });
+  after(async () => {
+    try { await stopForeignApps(foreign); } finally {
+      try { await resetApp(); } finally { await idp.stop(); }
+    }
+  });
 
   it('tunnels nothing when the sign-in is denied, and the CLI gives up on its own', async () => {
     const result = await startSignIn('denied', 20);
@@ -60,7 +66,12 @@ describe('Sign-in through the tunnel with a fake identity provider', () => {
 
     // The link is the one the CLI printed (its first terminal row holds the provider's authorize path, the typed command does not).
     await Terminal.tapLinkRow('/authorize?');
-    await browser.waitUntil(() => exists(result), {timeout: 60_000, interval: 500, timeoutMsg: 'The fake CLI never finished: the browser did not reach it through the tunnel'});
+    try {
+      await browser.waitUntil(() => exists(result), {timeout: 60_000, interval: 500, timeoutMsg: 'The fake CLI never finished: the browser did not reach it through the tunnel'});
+    } finally {
+      const opened = await inNative(() => browser.getCurrentPackage());
+      if (opened !== APP_PACKAGE) foreign.add(opened);
+    }
     const done = JSON.parse(await readFile(result, 'utf8')) as {access_token: string; redirect_uri: string};
     expect(done.access_token).toMatch(/^TOKEN-/);
     // The redirect URI at the token endpoint is the unchanged one: the device listened on the same port number as the host's server.
