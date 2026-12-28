@@ -1127,6 +1127,25 @@ it('takes the Grok Build box into the composer and never writes the composer tex
   expect(box().value).toBe('hello world again');
 });
 
+// A draft over several lines asks no bracketed-paste proof of the clear: Gemini CLI's box is never written back.
+it.each(['taken','taken, then edited over lines','typed since'] as const)('empties Gemini CLI’s box before sending an edited prompt, only while it holds the text %s',async held=>{
+  const draft=held==='taken, then edited over lines' ? 'hello\nworld' : 'hello world';
+  const rows=dialogScreen('gemini-0.72.0-input-typed'),pane=paneScreen(rows);
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    if((args as {action:{input?:{kind:string}}}).action.input?.kind==='clear_input')pane.show(dialogScreen('gemini-0.72.0-input-placeholder'));
+    return tmuxChatReply(command,args);
+  });
+  await bound({screen:pane.source,conversation:{...mirrorOf(`/mirror/gemini-send-${held}.jsonl`),agent:'gemini' as const}});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type(draft);
+  if(held==='typed since'){act(()=>pane.show(rows.map(row=>row.replace('hello wor','typed in the terminal'))));await settled();}
+  fireEvent.click(sendButton());
+  if(held==='typed since'){
+    expect(await screen.findByText(t('agentMirrorSubmitUnverified'))).toBeTruthy();
+    expect(inputs()).toEqual([]);
+  }else await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'send',text:draft}]));
+});
+
 it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed paste and keeps the Agent draft',async(action)=>{
   const target=mirrorOf(`/mirror/opaque-${action}.jsonl`);
   const draft='Review the parser';

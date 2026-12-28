@@ -89,20 +89,22 @@ function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
 /** Gemini CLI 0.72.0 draws its box between a `▄` row and a `▀` row: ` > ` (` * ` in YOLO mode), and continuation rows indented three columns. Its footer is the row
  * directly under the box: a submitted prompt is echoed in the same box without it, and the slash and `@` lists sit between the two, so both are not read. Shell mode (`!`) is not text.
  * A row holds the columns of the box less six; a row that wraps also counts the space after its last word. A full row is a split word or an exact fit, which look the same. */
-function liftGeminiBox(screen: readonly string[], cursor?: Cursor): InputBox {
+function liftGeminiBox(screen: readonly string[], cursor?: Cursor): BoxReading {
   const lines = screen.map(line => line.trimEnd());
   const bottom = lines.flatMap((line, index) => /^▀{20,}$/.test(line) ? [index] : []).at(-1) ?? -1;
-  if (bottom < 0 || !/^ workspace \(\/directory\) .*\/model$/.test(lines[bottom + 1] ?? '') || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
+  if (bottom < 0 || !/^ workspace \(\/directory\) .*\/model$/.test(lines[bottom + 1] ?? '') || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return {box: unknown};
   let top = bottom - 1;
   while (top >= 0 && !/^▄{20,}$/.test(lines[top])) top--;
   const rows = lines.slice(top + 1, bottom), width = lines[bottom].length;
-  if (top < 0 || lines[top].length !== width || !/^ [>*](?: |$)/.test(rows[0] ?? '') || rows.slice(1).some(row => row !== '' && !row.startsWith('   '))) return unknown;
-  if (rows.some(row => hidden.test(row) || /\[Pasted Text: /.test(row))) return unknown;
+  if (top < 0 || lines[top].length !== width || !/^ [>*](?: |$)/.test(rows[0] ?? '') || rows.slice(1).some(row => row !== '' && !row.startsWith('   '))) return {box: unknown};
+  if (rows.some(row => hidden.test(row) || /\[Pasted Text: /.test(row))) return {box: unknown};
   const parts = rows.map(row => row.slice(3));
-  if (parts.length === 1 && (!parts[0] || parts[0] === '  Type your message or @path/to/file')) return {kind: 'empty'};
-  if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || parts.slice(0, -1).some(part => part.length >= width - 6))) return unknown;
+  // The box shows ten rows of a longer draft and scrolls: ten rows may not be the whole text.
+  if (rows.length >= 10) return {box: unknown, clipped: screen.slice(top, bottom + 1)};
+  if (parts.length === 1 && (!parts[0] || parts[0] === '  Type your message or @path/to/file')) return {box: {kind: 'empty'}};
+  if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || parts.slice(0, -1).some(part => part.length >= width - 6))) return {box: unknown};
   const {text, starts} = joinRows(parts, rows.map((row, index) => row.length + (parts[index + 1]?.trim().includes(' ') ? 1 : 0)), width - 3);
-  return withCaret(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - 3));
+  return {box: withCaret(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - 3))};
 }
 
 /** The rows of a Grok Build or Cline box as text. Trailing blank rows are the caret's. A full row before another one is a split word or an exact fit, which look the same, so neither is read. */
@@ -159,7 +161,7 @@ export const liftInputBox = (agent: string, screen: readonly string[], cursor?: 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
 export function readInputBox(agent: string, screen: readonly string[], faint?: readonly boolean[], cursor?: Cursor, columns?: number): BoxReading {
   if (agent === 'OpenCode') return {box: liftOpenCodeBox(screen, cursor)};
-  if (agent === 'Gemini CLI') return {box: liftGeminiBox(screen, cursor)};
+  if (agent === 'Gemini CLI') return liftGeminiBox(screen, cursor);
   if (agent === 'Grok Build') return {box: liftGrokBox(screen, cursor)};
   if (agent === 'Cline CLI') return {box: liftClineBox(screen, cursor)};
   const profile = profiles[agent];

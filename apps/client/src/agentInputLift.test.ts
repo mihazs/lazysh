@@ -233,6 +233,14 @@ describe('Gemini CLI input box', () => {
     const echo = rows('recalled');
     expect(liftInputBox('Gemini CLI', [...echo.slice(0, echo.findIndex(row => row.startsWith('▀')) + 1), '', '✦ Working'])).toEqual({kind: 'unknown'});
   });
+  it('does not take ten rows, all the box shows of a longer draft, for the whole text', () => {
+    const typed = rows('typed'), at = typed.findIndex(row => row.startsWith(' > '));
+    const tall = (count: number) => [...typed.slice(0, at + 1), ...Array.from({length: count - 1}, (_, line) => `   line ${line}`), ...typed.slice(at + 1)];
+    expect(liftInputBox('Gemini CLI', tall(9)).kind).toBe('text');
+    const reading = readInputBox('Gemini CLI', tall(10));
+    expect(reading.box).toEqual({kind: 'unknown'});
+    expect(reading.clipped).toHaveLength(12);
+  });
   it('reads its own screens only, and no other agent reads them', () => {
     for (const name of ['claude-input-typed', 'codex-input-typed', 'opencode-input-typed-s']) expect(liftInputBox('Gemini CLI', dialogScreen(name)), name).toEqual({kind: 'unknown'});
     for (const agent of ['Claude Code', 'Codex', 'OpenCode']) for (const name of ['typed', 'multiline', 'placeholder', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});

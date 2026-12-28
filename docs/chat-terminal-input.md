@@ -105,6 +105,12 @@ commit's own rejected editor, and is released once the editor is verified empty.
 Clearing never renews the first Send. A reload or reconnect keeps the draft held
 without the control; an older host releases the binding on the commit.
 
+Gemini CLI reads a CR that arrives within 30 ms of typed or pasted text as a new
+line, so for a Gemini conversation the text (typed, or pasted for LF, TAB or a
+long prompt) goes first and the CR follows 200 ms later as its own command under
+the same guard. A guard that no longer holds by then leaves the text in the box,
+sends no CR and retires the actor as uncertain.
+
 Text containing LF or TAB instead uses native tmux `paste-buffer -p -r -d`,
 followed by one fixed CR outside any paste brackets. `-r` preserves LF; this
 differs intentionally from ordinary xterm paste's LF/CRLF-to-CR normalization.

@@ -1344,7 +1344,10 @@ impl Input {
             return Err(invalid());
         }
         if matches!(self, Self::Clear { .. })
-            && !matches!(source.agent, Agent::Claude | Agent::Codex | Agent::Opencode)
+            && !matches!(
+                source.agent,
+                Agent::Claude | Agent::Codex | Agent::Opencode | Agent::Gemini
+            )
         {
             return Err(invalid());
         }
@@ -1569,6 +1572,17 @@ fn pasted<'a>(agent: &Agent, input: &'a Input) -> Option<&'a str> {
         Input::Send { text } if *agent == Agent::Codex => Some(text),
         _ => input.long_text(),
     }
+}
+
+/// Gemini CLI's Ctrl+U stops at the start of a line: Backspace joins that line to the one above, and Ctrl+K takes the rest of
+/// the caret's line and then joins the one below, so the box empties wherever the caret is.
+fn gemini_clear_keys(pane: &str, lines: u8) -> String {
+    let lines = usize::from(lines);
+    format!(
+        "send-keys -t {pane}{}{}",
+        " C-u BSpace".repeat(lines),
+        " C-k".repeat(2 * lines)
+    )
 }
 
 /// Every payload byte is decoded once by tmux from `\ooo`, never read as a shell/control-line token.
@@ -2123,6 +2137,10 @@ impl Control {
         let delivered = if let Input::Insert { text } = input {
             self.paste_long(&guard, &target.pane_id, text, false, None, budget)
                 .await
+        } else if bound.source.agent == Agent::Gemini
+            && matches!(input, Input::Send { .. } | Input::SendLong { .. })
+        {
+            self.submit_apart(bound, &guard, input, budget).await
         } else if let Some(text) =
             pasted(&bound.source.agent, input).or_else(|| proof.and_then(|_| input.paste_text()))
         {
@@ -2134,7 +2152,12 @@ impl Control {
             // Partial/error/cancelled streams still retire; never resync to clean a buffer.
             self.marked_dispatch(&command, &marker, budget).await
         } else {
-            let keys = input.keys(&target.pane_id)?;
+            let keys = match input {
+                Input::Clear { lines, .. } if bound.source.agent == Agent::Gemini => {
+                    gemini_clear_keys(&target.pane_id, *lines)
+                }
+                _ => input.keys(&target.pane_id)?,
+            };
             if let Some(proof) = proof {
                 let action = guarded_command(&guard, &keys, &marker);
                 let command = proof.dispatch(&guard, &action, &report(&marker, "gone"))?;
@@ -2144,6 +2167,40 @@ impl Control {
             }
         };
         delivered?.then_some(()).ok_or_else(stale)
+    }
+    /// Gemini CLI 0.72.0 reads a CR that arrives within 30 ms of typed or pasted text as a new line (`FAST_RETURN_TIMEOUT`),
+    /// so its Enter is a key of its own, after a gap and behind the same guard.
+    /// shortcut: a fixed gap; a Gemini stalled for longer reads both at once and keeps the text in its box.
+    async fn submit_apart(
+        &mut self,
+        bound: &Receipt,
+        guard: &str,
+        input: &Input,
+        budget: &mut usize,
+    ) -> Result<bool> {
+        let pane = &bound.destination.pane_id;
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let typed = match input.long_text().or_else(|| input.paste_text()) {
+            Some(text) => {
+                self.paste_long(guard, pane, text, false, None, budget)
+                    .await?
+            }
+            None => {
+                let keys = input.keys(pane)?;
+                let text = keys.strip_suffix(" 0d").ok_or_else(invalid)?;
+                self.marked_command(guard, text, &marker, budget).await?
+            }
+        };
+        if !typed {
+            return Ok(false);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        bound.owner.check()?;
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let enter = format!("send-keys -t {pane} -H 0d");
+        // The text is in the box by now, so a refused Enter is not "nothing was written".
+        let entered = self.marked_command(guard, &enter, &marker, budget).await?;
+        entered.then_some(true).ok_or_else(protocol)
     }
     /// Fill and paste a private buffer, rechecking the destination at each step.
     /// `false` means a step found the destination changed and nothing was pasted.
@@ -4607,6 +4664,12 @@ mod tests {
         assert!(clear(1).validate_for(&source).is_ok());
         source.agent = Agent::Gemini;
         source.transcript_session_id = None;
+        assert!(clear(1).validate_for(&source).is_ok());
+        assert_eq!(
+            gemini_clear_keys("%12", 2),
+            "send-keys -t %12 C-u BSpace C-u BSpace C-k C-k C-k C-k"
+        );
+        source.agent = Agent::GrokAcp;
         assert!(clear(1).validate_for(&source).is_err());
     }
     #[test]
