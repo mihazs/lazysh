@@ -34,6 +34,14 @@ async fn finish_prompt(
         .success());
 }
 
+/// Swaps the provider executable the running companion will spawn next.
+fn replace_provider(dir: &std::path::Path, script: String) {
+    let replacement = dir.join("candidate");
+    fs::write(&replacement, script).unwrap();
+    fs::set_permissions(&replacement, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::rename(replacement, dir.join("agy")).unwrap();
+}
+
 async fn start(
     body: &str,
 ) -> (
@@ -161,6 +169,52 @@ async fn managed_channel_rejects_a_different_session() {
 }
 
 #[tokio::test]
+async fn rejected_history_replay_keeps_the_conversation_open() {
+    let chunk = |text: &str| {
+        format!(
+            r#"'{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"owned-session","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"{text}"}}}}}}}}'"#
+        )
+    };
+    // A long conversation has more chunks, or more text, than one replay may carry.
+    let many = format!(
+        "n=0; while [ \"$n\" -lt 300 ]; do printf '%s\\n' {}; n=$((n+1)); done",
+        chunk("word")
+    );
+    let large = format!("printf '%s\\n' {}", chunk(&"x".repeat(49 * 1024)));
+    for replay in [many, large] {
+        let (dir, child, mut input, mut output) = start("IFS= read -r end\n").await;
+        let script = format!(
+            r##"#!/bin/sh
+IFS= read -r init
+printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{"loadSession":true}}}}}}'
+IFS= read -r load
+{replay}
+printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{}}}}'
+IFS= read -r prompt
+printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
+IFS= read -r end
+"##
+        );
+        replace_provider(dir.path(), script);
+        input
+            .write_all(b"{\"type\":\"resume\",\"sessionId\":\"owned-session\",\"history\":true}\n")
+            .await
+            .unwrap();
+        assert_eq!(
+            receive(&mut output).await,
+            json!({"type":"resumeUnavailable","sessionId":"owned-session"})
+        );
+        input
+            .write_all(
+                b"{\"type\":\"prompt\",\"sessionId\":\"owned-session\",\"text\":\"after\"}\n",
+            )
+            .await
+            .unwrap();
+        finish_prompt(child, input, &mut output).await;
+    }
+}
+
+#[tokio::test]
 async fn resume_requires_capability_and_preserves_owned_session() {
     for (history, supported) in [(false, false), (false, true), (true, false), (true, true)] {
         let (dir, child, mut input, mut output) = start(
@@ -184,7 +238,6 @@ IFS= read -r end
             receive(&mut output).await["result"]["stopReason"],
             "end_turn"
         );
-        let replacement = dir.path().join("candidate");
         let caps = match (history, supported) {
             (true, true) => r#"{"loadSession":true}"#,
             (false, true) => r#"{"sessionCapabilities":{"resume":{}}}"#,
@@ -216,9 +269,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
 IFS= read -r end
 "##
         );
-        fs::write(&replacement, script).unwrap();
-        fs::set_permissions(&replacement, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::rename(replacement, dir.path().join("agy")).unwrap();
+        replace_provider(dir.path(), script);
         let request = json!({"type":"resume","sessionId":"owned-session","history":history});
         input
             .write_all(format!("{request}\n").as_bytes())
