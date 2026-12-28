@@ -12,7 +12,7 @@ export type DialogAgent = 'Claude Code' | 'Codex' | 'OpenCode';
 /** `caution`: the choice changes what the agent may do or load (trust a folder, use an API key, keep a rule). `dangerous`: it removes a safeguard or runs unreviewed code
  * (bypass permissions, full access, every future MCP server). A container asks one more tap that names the consequence for either, and never preselects it. */
 export type Danger = 'none' | 'caution' | 'dangerous';
-export type DialogOption = Readonly<{label: string; detail?: string; danger: Danger; /** A check box row (`multi`): whether the TUI shows it ticked. */ checked?: boolean}>;
+export type DialogOption = Readonly<{label: string; detail?: string; danger: Danger; /** Not a row of the TUI: a key pressed on the highlighted row. */ key?: 't' | 'Space'; /** A check box row (`multi`): whether the TUI shows it ticked. */ checked?: boolean}>;
 export type AgentDialog = Readonly<{
   agent: DialogAgent;
   /** `choice`: one list, Enter takes the highlighted row (Space for a focused switch). `multi`: check boxes and a row that confirms them. `input`: a text box. `unknown`: shown as the terminal draws it. */
@@ -30,6 +30,8 @@ export type AgentDialog = Readonly<{
   input?: Readonly<{label: string; secret: boolean}>;
   /** The options sit side by side: Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
+  /** A row is chosen by moving to it alone. */
+  browse?: true;
   toggle?: 'on' | 'off';
   memory?: MemoryFocus;
   /** Esc leaves the dialog. */
@@ -75,6 +77,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Codex', id: 'skills', when: /^Skills$/},
   {agent: 'Codex', id: 'theme', when: /^Select Syntax Theme$/},
   {agent: 'Codex', id: 'hooks-review', when: /^Hooks need review$/, danger: [[/^Trust all and continue/, 'dangerous']]},
+  {agent: 'Codex', id: 'codex-hook-events', when: /^Hooks$/, danger: [[/^Trust all hooks$/, 'dangerous']]},
+  {agent: 'Codex', id: 'codex-hook-list', when: /^[A-Z][A-Za-z]+ hooks$/, danger: [[/^Trust this hook$/, 'dangerous'], [/^Turn this hook off$/, 'caution']]},
   {agent: 'Codex', id: 'update', when: /^Update available\b/, danger: [[/^Update now/, 'caution']]},
   {agent: 'OpenCode', id: 'permission', when: /^Permission required$/},
   {agent: 'OpenCode', id: 'update', when: /^Update available$/, danger: [[/^Update$/, 'caution']]},
@@ -104,9 +108,9 @@ const frameRow = /^(?:[─▔]{20,}|.*\S ▔)$/;
 
 function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly string[]): AgentDialog {
   const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label), lifted.id);
-  const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
+  const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), ...(option.key ? {key: option.key} : {}), danger: danger(option.label, option.remember)}));
   return {agent, kind: lifted.statusTabs || id === 'claude-settings' ? 'tabs' : 'choice', id: lifted.statusTabs ? 'codex-status' : id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
-    hint: lifted.hint, ...(lifted.memory?{memory:lifted.memory}:{}), ...(lifted.toggle ? {toggle: lifted.toggle} : {}), ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
+    hint: lifted.hint, ...(lifted.memory?{memory:lifted.memory}:{}), ...(lifted.toggle ? {toggle: lifted.toggle} : {}), ...(lifted.across ? {across: true as const} : {}), ...(lifted.browse ? {browse: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
 }
 
 /** Claude Code's check list (project MCP approval): `❯ [✔] name` rows, a row under them that confirms (`Enable selected`) and a footer that says Space ticks and Esc leaves. */
@@ -182,7 +186,8 @@ export function readDialog(agent: DialogAgent, screen: readonly string[], styled
 const moves = (from: number, to: number, across?: true) => Array<string>(Math.abs(to - from)).fill(to > from ? across ? 'Right' : 'Down' : across ? 'Left' : 'Up');
 /** The keys that choose option `index` of a `choice` dialog: the arrows that move the highlight to it, then Enter (Space for a focused switch). None for another kind or an index outside the list. */
 export const keysFor = (dialog: AgentDialog, index: number): readonly string[] =>
-  dialog.kind === 'choice' && (!dialog.memory?.clipped || dialog.toggle) && dialog.selected >= 0 && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index, dialog.across), dialog.toggle ? 'Space' : 'Enter'] : [];
+  dialog.kind === 'choice' && (!dialog.memory?.clipped || dialog.toggle) && dialog.selected >= 0 && index >= 0 && index < dialog.options.length
+    ? dialog.options[index].key ? [dialog.options[index].key] : [...moves(dialog.selected, index, dialog.across), ...(dialog.browse ? [] : [dialog.toggle ? 'Space' : 'Enter'])] : [];
 /** The keys that tick or untick check box `index` of a `multi` dialog: move to it, then Space. */
 export const toggleKeys = (dialog: AgentDialog, index: number): readonly string[] =>
   dialog.kind === 'multi' && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index), 'Space'] : [];
