@@ -342,9 +342,9 @@ enum Command {
         prompt_parts: bool,
         #[arg(long)]
         permissions: bool,
-        #[cfg(feature = "acp-form-test-fixtures")]
-        #[arg(long, hide = true)]
-        test_forms: bool,
+        /// Offer Antigravity structured question forms to the client.
+        #[arg(long)]
+        forms: bool,
     },
     /// Print a Grok Build hooks fragment for `~/.grok/hooks/`; never changes settings.
     GrokConfig {
@@ -1014,15 +1014,9 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         Command::AntigravityAcpStream {
             prompt_parts: _,
             permissions,
-            #[cfg(feature = "acp-form-test-fixtures")]
-            test_forms,
+            forms,
         } => {
-            #[cfg(feature = "acp-form-test-fixtures")]
-            if test_forms {
-                lazysh_agent::antigravity_acp_stream::run_test_forms_stdio(permissions)?;
-                return Ok(());
-            }
-            lazysh_agent::antigravity_acp_stream::run_stdio(permissions)?;
+            lazysh_agent::antigravity_acp_stream::run_stdio(permissions, forms)?;
             None
         }
         Command::GrokConfig { reported_history } => Some(if reported_history {

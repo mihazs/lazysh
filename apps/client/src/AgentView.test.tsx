@@ -3139,7 +3139,7 @@ it('starts a separate Antigravity conversation for the selected host and closes 
   await advance(0);
   expect(calls('acp_open')).toEqual([]);
   expect(screen.getByText('Start a separate conversation in /work.')).toBeTruthy();
-  expect(screen.getByText('Structured question forms are not supported; Antigravity may ask in chat instead.')).toBeTruthy();
+  expect(screen.getByText('Antigravity questions open as a form that expires after 60 seconds. An older CLI or host companion asks in chat instead.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Start Antigravity conversation'}));
   await advance(0);
   expect(calls('acp_open')).toEqual([{hostSession:'ssh',cwd:'/work',permissions:true}]);

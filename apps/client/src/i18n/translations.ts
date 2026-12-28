@@ -2816,7 +2816,7 @@ const translations = {
   agentAcpTitle: ["Conversa do Antigravity", "Conversación de Antigravity"],
   agentAcpSeparate: ["Inicie uma conversa separada em {{path}}.", "Inicia una conversación separada en {{path}}."],
   agentAcpPermission: ["Revise os pedidos de permissão antes de escolher uma opção.", "Revisa las solicitudes de permiso antes de elegir una opción."],
-  agentAcpQuestions: ["Formulários de perguntas estruturadas não são compatíveis; o Antigravity pode perguntar no chat.", "Los formularios de preguntas estructuradas no son compatibles; Antigravity puede preguntar en el chat."],
+  agentAcpQuestions: ["As perguntas do Antigravity abrem como um formulário que expira após 60 segundos. Uma CLI ou um companion antigo pergunta no chat.", "Las preguntas de Antigravity se abren como un formulario que caduca a los 60 segundos. Una CLI o un companion antiguo pregunta en el chat."],
   agentAcpFormTitle: ["Antigravity solicita informações", "Antigravity solicita información"],
   agentAcpFormFields: ["Campos da pergunta", "Campos de la pregunta"],
   agentAcpFormPrivacy: ["Não insira senhas, chaves de API ou outros segredos neste formulário.", "No introduzcas contraseñas, claves de API ni otros secretos en este formulario."],

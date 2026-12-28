@@ -839,7 +839,7 @@ pub(crate) mod local {
         let access = lease();
         let mut command = Cmd::new(&[], &[&binary, "antigravity-acp-stream"]);
         if forms {
-            command = command.arg("--test-forms");
+            command = command.arg("--forms");
         }
         let transport = acp_command(host, access.clone(), &command).await;
         transport
@@ -942,6 +942,34 @@ IFS= read -r end
             None,
         ))
         .await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn acp_open_drops_question_forms_for_an_older_companion() {
+        let (_temp, _app, _id, host) = resolved().await;
+        let access = lease();
+        for (refuses_forms, offered) in [(false, true), (true, false)] {
+            let opened = crate::acp_sessions::start_stream(
+                |forms| {
+                    let script = if forms && refuses_forms {
+                        "exit 2"
+                    } else {
+                        r#"read -r start; echo '{"type":"ready"}'; read -r end"#
+                    };
+                    let command = Cmd::new(&[], &["sh", "-c", script]);
+                    let (host, access) = (&host, access.clone());
+                    async move { Ok(acp_command(host, access, &command).await) }
+                },
+                &serde_json::json!({"type":"start","cwd":"/owned"}),
+            )
+            .await;
+            let Ok((stream, forms, ready, _)) = opened else {
+                panic!("stream did not start")
+            };
+            assert_eq!((forms, &ready["type"]), (offered, &"ready".into()));
+            stream.close();
+        }
     }
 
     // Build `lazysh-agent --features acp-form-test-fixtures`, then point
