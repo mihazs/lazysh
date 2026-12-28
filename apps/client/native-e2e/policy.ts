@@ -4,6 +4,12 @@ export function assertDirectDriverEnvironment(env:NodeJS.ProcessEnv) {
   if(Object.keys(env).some(key=>/^(?:(?:https?|all)_proxy|node_use_env_proxy)$/i.test(key)&&env[key]))throw new Error('Native GUI requires a direct loopback WebDriver client without proxy environment');
 }
 
+// The fixtures' zero-connection assertions count anything that reaches their listener, and on a shared loopback that includes
+// host daemons that probe every new port (#3410). shortcut: a host with no interface besides lo passes; compare namespaces if one ever runs this.
+export function assertIsolatedNetwork(interfaces:NodeJS.Dict<{internal:boolean}[]>) {
+  if(Object.values(interfaces).some(addresses=>addresses?.some(address=>!address.internal)))throw new Error('Native GUI requires a private loopback network: run `bun run test:native-gui`, or prefix the command with `bwrap --unshare-user --unshare-net --dev-bind / / --`');
+}
+
 export function guiEnvironment(directory:string,bus:string,display?:number):NodeJS.ProcessEnv {
   if(!path.isAbsolute(directory) || !/^unix:path=\/[A-Za-z0-9_./-]+$/.test(bus) || bus!==`unix:path=${path.join(directory,'runtime/bus')}`
     || (display!==undefined && (!Number.isInteger(display) || display<1000 || display>9999)))throw new Error('Invalid owned GUI environment');
