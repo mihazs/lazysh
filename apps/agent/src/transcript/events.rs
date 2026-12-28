@@ -1,7 +1,7 @@
 //! Compact event lines for harness records that change what the agent does or says.
 //!
-//! Chosen by recorded Claude Code shapes: a goal being set or reached, plan mode on and off, the away recap
-//! and a failed hook. Everything else the harness writes (hook successes, skill and tool listings, environment
+//! Chosen by recorded Claude Code shapes: a goal being set or reached, plan mode on and off, the away recap,
+//! a failed hook and an MCP server that failed or waits for sign-in. Everything else the harness writes (hook successes, skill and tool listings, environment
 //! and instruction wrappers, repeated goal checks) stays hidden because it outnumbers the conversation.
 //! A record of a type or `system` subtype that is neither mapped nor known housekeeping is shown as an `unmapped`
 //! event with the agent's own text, so a feature Claude Code ships before lazysh maps it is never silently dropped.
@@ -78,6 +78,24 @@ fn unmapped(record: &Value) -> Option<Value> {
     )
 }
 
+/// The MCP servers a tools record says failed to connect or wait for sign-in, by name only: the recorded error text
+/// stays on the host. A server still starting (`pendingMcpServers`) is part of a healthy startup and stays quiet.
+fn mcp_servers(attachment: &Value) -> Option<Value> {
+    let listed = |key| {
+        let names: Vec<_> = super::session_roster::names(attachment, key).collect();
+        clip(&json!(names.join(", ")))
+    };
+    let sign_in = listed("needsAuthMcpServers");
+    let Some(failed) = listed("failedMcpServers") else {
+        return sign_in.map(|names| json!({"kind":"mcpSignIn","text":names}));
+    };
+    let mut event = json!({"kind":"mcpFailed","text":failed});
+    if let Some(names) = sign_in {
+        event["signIn"] = json!(names);
+    }
+    Some(event)
+}
+
 fn event(record: &Value) -> Option<Value> {
     let attachment = &record["attachment"];
     match (record["type"].as_str()?, record["subtype"].as_str()) {
@@ -94,6 +112,7 @@ fn event(record: &Value) -> Option<Value> {
             }
             "plan_mode_reentry" => Some(json!({"kind":"planMode","text":""})),
             "plan_mode_exit" => Some(json!({"kind":"planModeExit","text":""})),
+            "deferred_tools_delta" => mcp_servers(attachment),
             "hook_non_blocking_error" => Some(json!({
                 "kind":"hookFailed","text":clip(&attachment["hookName"]).unwrap_or_default(),
                 "detail":clip(&attachment["stderr"]).or_else(|| clip(&attachment["command"])),
@@ -187,7 +206,7 @@ pub(super) fn codex_goal(id: &str, goal: &Value, timestamp: &Value) -> Option<Va
 
 /// A record read through a provider session id keeps only the fields an event line needs.
 pub(super) fn trim(record: &mut Value) {
-    const KEPT: [&str; 9] = [
+    const KEPT: [&str; 11] = [
         "type",
         "met",
         "sentinel",
@@ -197,6 +216,8 @@ pub(super) fn trim(record: &mut Value) {
         "hookName",
         "stderr",
         "command",
+        "failedMcpServers",
+        "needsAuthMcpServers",
     ];
     if let Some(attachment) = record["attachment"].as_object_mut() {
         // The one `prompt` kept is a background task's notice, which ends its shell, monitor or agent.
@@ -220,11 +241,9 @@ pub(super) fn trim(record: &mut Value) {
 mod tests {
     use super::super::{conversation::project_claude_bounded, window::Window, MAX_LINE};
 
-    /// Read through a provider session id, non-message records are cut down first; event lines survive that cut
-    /// and carry nothing beyond what they show.
-    #[test]
-    fn session_reads_keep_event_lines_and_drop_the_rest_of_the_record() {
-        let log: String = include_str!("../../tests/fixtures/claude-events.jsonl")
+    /// `log` read through the provider session id `s1`, every attachment also carrying output no line may keep.
+    fn session_read(log: &str) -> crate::transcript::TranscriptPage {
+        let log: String = log
             .lines()
             .map(|line| {
                 let mut record: serde_json::Value = serde_json::from_str(line).unwrap();
@@ -233,7 +252,7 @@ mod tests {
                 format!("{record}\n")
             })
             .collect();
-        let page = project_claude_bounded(
+        project_claude_bounded(
             log.into_bytes(),
             100,
             false,
@@ -242,7 +261,21 @@ mod tests {
             Some("s1"),
             &Window::Tail,
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn session_reads_keep_the_mcp_server_names() {
+        let page = session_read(include_str!("../../tests/fixtures/claude-mcp-failed.jsonl"));
+        assert_eq!(page.messages[1]["event"]["text"], "broken");
+        assert_eq!(page.messages[1]["event"]["signIn"], "signin");
+    }
+
+    /// Read through a provider session id, non-message records are cut down first; event lines survive that cut
+    /// and carry nothing beyond what they show.
+    #[test]
+    fn session_reads_keep_event_lines_and_drop_the_rest_of_the_record() {
+        let page = session_read(include_str!("../../tests/fixtures/claude-events.jsonl"));
         let kinds: Vec<_> = page
             .messages
             .iter()

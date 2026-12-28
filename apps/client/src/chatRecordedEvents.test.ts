@@ -51,3 +51,15 @@ it('keeps the lines of a Codex sub-agent in their turn, between the folds of its
 it('refuses a sub-agent line of a kind no companion writes',()=>{
   expect(()=>parseTranscript(page([{id:'x',role:'event',blocks:[],event:{kind:'subAgentDeleted',text:'x'}}],'codex'))).toThrow();
 });
+
+it('keeps an MCP server line in the turn it was recorded in, between the prompt and the reply',()=>{
+  const mcp={id:'m',role:'event',blocks:[],event:{kind:'mcpFailed',text:'broken',signIn:'signin'}};
+  const parsed=parseTranscript(page([
+    {id:'p',role:'user',blocks:[{type:'text',text:'Go'}]},mcp,
+    {id:'a',role:'assistant',blocks:[{type:'text',text:'Done'}]},
+  ])).messages;
+  const turns=groupTurns(parsed);
+  expect(turns.map(turn=>[turn.prompt?.id,turn.activity.map(message=>message.id),turn.answer?.id])).toEqual([['p',['m'],'a']]);
+  expect(foldWork(turns[0].activity).map(part=>Array.isArray(part)?'fold':part.id)).toEqual(['m']);
+  expect(()=>parseTranscript(page([{...mcp,event:{...mcp.event,signIn:'y'.repeat(5000)}}]))).toThrow();
+});

@@ -13,7 +13,7 @@ const MAX_AGENTS: usize = 100;
 const MAX_FILES: usize = 32;
 
 /// The strings of `list[key]`, or the `name` of its objects (a server may be listed either way).
-fn names<'a>(list: &'a Value, key: &str) -> impl Iterator<Item = &'a str> {
+pub(super) fn names<'a>(list: &'a Value, key: &str) -> impl Iterator<Item = &'a str> {
     list[key]
         .as_array()
         .into_iter()

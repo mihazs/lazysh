@@ -3312,6 +3312,8 @@ export const english = {
   chatEventPlanModeExit: "Plan mode off",
   chatEventRecap: "Recap",
   chatEventHookFailed: "Hook failed",
+  chatEventMcpFailed: "MCP server failed to connect",
+  chatEventMcpSignIn: "MCP server needs sign-in",
   chatEventUnmapped: "Not shown natively",
   chatEventSubAgentStarted: "Sub-agent started",
   chatEventSubAgentAsked: "Message sent to sub-agent",

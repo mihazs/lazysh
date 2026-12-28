@@ -3318,6 +3318,8 @@ const translations = {
   chatEventPlanModeExit: ["Modo de plano desativado", "Modo de plan desactivado"],
   chatEventRecap: ["Resumo", "Resumen"],
   chatEventHookFailed: ["Hook falhou", "Falló el hook"],
+  chatEventMcpFailed: ["Servidor MCP não conectou", "El servidor MCP no se conectó"],
+  chatEventMcpSignIn: ["Servidor MCP precisa de login", "El servidor MCP requiere iniciar sesión"],
   chatEventUnmapped: ["Ainda sem exibição nativa", "Aún sin vista nativa"],
   chatEventSubAgentStarted: ["Subagente iniciado", "Subagente iniciado"],
   chatEventSubAgentAsked: ["Mensagem enviada ao subagente", "Mensaje enviado al subagente"],
