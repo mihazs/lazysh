@@ -6,6 +6,8 @@ import {fromWork} from './agentBackgroundWork';
 import {parseWork, type WorkItem} from './agentWork';
 import {workflowProgress} from './agentWorkflowProgress';
 import recorded from '../../agent/tests/fixtures/claude-stopped-projection.json';
+import concurrent from '../../agent/tests/fixtures/claude-concurrent-projection.json';
+import launchForms from '../../agent/tests/fixtures/claude-launch-forms-projection.json';
 
 afterEach(() => {cleanup(); vi.useRealTimers();});
 const start = Date.UTC(2026, 10, 11, 12, 0, 0);
@@ -114,4 +116,23 @@ it('counts the recorded run from its own agents', () => {
   const progress = workflowProgress(parseWork([{...run('r', 'r'), workflow: recorded as never}])![0].workflow!);
   expect([progress.finished, progress.known]).toEqual([26, 27]);
   expect(fromWork([run('x', 'x')], start)[0].state).toBe('running');
+});
+
+it('lists two recorded concurrent runs in launch order, the running one with its live figures and the thrown one as failed', () => {
+  vi.useFakeTimers({now: Date.parse('2026-12-24T01:49:40.000Z')});
+  render(<AgentStatusPanel messages={[]} work={parseWork(concurrent)} onExplore={vi.fn()} />);
+  fireEvent.click(badge(/workflow/));
+  const rows = screen.getAllByRole('listitem').map(row => row.textContent);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toBe('lazysh-live-checkRunning · Wait 1 of 1 · 0/2 agents · 0:14');
+  expect(rows[1]).toMatch(/^lazysh-fail-checkFailed · Wait.* · 1\/1 agents/);
+  expect(parseWork(concurrent)!.map(item => item.workflow?.totals.tokens)).toEqual([26620, 13216]);
+});
+
+it('lists the recorded inline, scriptPath, resumed and named launches as one row each, newest first', () => {
+  vi.useFakeTimers({now: Date.parse('2026-11-11T10:05:00Z')});
+  render(<AgentStatusPanel messages={[]} work={parseWork(launchForms)} onExplore={vi.fn()} />);
+  fireEvent.click(badge(/workflows/));
+  expect(badge(/workflows/).textContent).toMatch(/^4 workflows/);
+  expect(screen.getAllByRole('listitem').map(row => row.textContent!.split('Running')[0])).toEqual(['named-review', 'resume-review', 'path-review', 'inline-review']);
 });

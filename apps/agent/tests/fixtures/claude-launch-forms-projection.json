@@ -1,0 +1,43 @@
+[
+  {
+    "events": [],
+    "id": "call-inline",
+    "kind": "workflow",
+    "runId": "wf_inline",
+    "startedAt": "2026-11-11T10:01:00Z",
+    "state": "running",
+    "taskId": "task_inline",
+    "title": "inline-review"
+  },
+  {
+    "events": [],
+    "id": "call-path",
+    "kind": "workflow",
+    "runId": "wf_path",
+    "startedAt": "2026-11-11T10:02:00Z",
+    "state": "running",
+    "taskId": "task_path",
+    "title": "path-review"
+  },
+  {
+    "events": [],
+    "id": "call-resume",
+    "kind": "workflow",
+    "resumedFromRunId": "wf_resume",
+    "runId": "wf_resume",
+    "startedAt": "2026-11-11T10:03:00Z",
+    "state": "running",
+    "taskId": "task_resume",
+    "title": "resume-review"
+  },
+  {
+    "events": [],
+    "id": "call-named",
+    "kind": "workflow",
+    "runId": "wf_named",
+    "startedAt": "2026-11-11T10:04:00Z",
+    "state": "running",
+    "taskId": "task_named",
+    "title": "named-review"
+  }
+]

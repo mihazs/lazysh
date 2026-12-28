@@ -1,7 +1,8 @@
 //! Sub-agents, background commands and monitors read from a synthetic Claude Code conversation. The record
 //! shapes follow the ones Claude Code 2.1.3xx writes (Agent, Bash `run_in_background`, Monitor, TaskStop and
 //! `<task-notification>` user records). Recorded workflow fixtures are redacted structural projections; their names,
-//! identifiers, paths, text and metrics are synthetic.
+//! identifiers, paths, text and metrics are synthetic, except `claude-recorded-concurrent-runs.json`: a real Claude Code
+//! 2.1.354 session running two throwaway workflows at once, one of which threw, with only its paths rewritten.
 use lazysh_agent::transcript::{conversation, TranscriptAgent};
 use serde_json::{json, Value};
 use std::fs;
@@ -1253,4 +1254,138 @@ fn work_launched_before_the_newest_part_of_a_long_conversation_is_still_listed()
     assert_eq!(row(&work, "w1")["title"], "ship-release");
     assert_eq!(row(&work, "w1")["runId"], "wf_ship-1");
     assert_eq!(row(&work, "w1")["startedAt"], "2026-11-11T10:02:00Z");
+}
+
+/// Lays the recorded session out as it stood at `stage`: 0 both runs launched, 1 the failing one ended, 2 both ended.
+fn concurrent_runs(directory: &std::path::Path, stage: usize) -> std::path::PathBuf {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "fixtures/claude-recorded-concurrent-runs.json"
+    ))
+    .unwrap();
+    let lines = |rows: &[Value]| rows.iter().map(|r| format!("{r}\n")).collect::<String>();
+    let records = fixture["records"].as_array().unwrap();
+    let notices: Vec<usize> = (0..records.len())
+        .filter(|&n| records[n]["type"] == "queue-operation")
+        .collect();
+    let parent = directory.join("sess.jsonl");
+    let end = [notices[0], notices[1], records.len()][stage];
+    fs::write(&parent, lines(&records[..end])).unwrap();
+    let session = parent.with_extension("");
+    for (run, recorded) in fixture["runs"].as_object().unwrap() {
+        let folder = session.join("subagents/workflows").join(run);
+        fs::create_dir_all(&folder).unwrap();
+        let ended = stage == 2 || (stage == 1 && recorded["summary"]["status"] == "failed");
+        let journal: Vec<Value> = recorded["journal"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| ended || row["type"] != "result")
+            .cloned()
+            .collect();
+        fs::write(folder.join("journal.jsonl"), lines(&journal)).unwrap();
+        for (id, rows) in recorded["agents"].as_object().unwrap() {
+            let rows = rows.as_array().unwrap();
+            let written = if ended { rows.len() } else { 1 };
+            fs::write(
+                folder.join(format!("agent-{id}.jsonl")),
+                lines(&rows[..written]),
+            )
+            .unwrap();
+        }
+        if ended {
+            fs::create_dir_all(session.join("workflows")).unwrap();
+            fs::write(
+                session.join(format!("workflows/{run}.json")),
+                recorded["summary"].to_string(),
+            )
+            .unwrap();
+        }
+    }
+    parent
+}
+
+fn concurrent_work(stage: usize) -> Vec<Value> {
+    let directory = tempfile::tempdir().unwrap();
+    let mut work = read_work(&concurrent_runs(directory.path(), stage));
+    for item in &mut work {
+        for agent in item["workflow"]["agents"].as_array_mut().unwrap() {
+            agent.as_object_mut().unwrap().remove("childPath");
+        }
+    }
+    work
+}
+
+#[test]
+fn recorded_concurrent_workflows_each_keep_a_row_and_one_that_throws_ends_failed() {
+    let titles = |work: &[Value]| {
+        work.iter()
+            .map(|item| {
+                (
+                    item["title"].as_str().unwrap().to_owned(),
+                    item["state"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let row = |title: &str, state: &str| (title.to_owned(), state.to_owned());
+    // Both running: no summary file yet, so the figures come from the agents' own files.
+    let launched = concurrent_work(0);
+    assert_eq!(
+        titles(&launched),
+        [
+            row("lazysh-live-check", "running"),
+            row("lazysh-fail-check", "running")
+        ]
+    );
+    assert_eq!(
+        launched[0]["workflow"]["agents"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(count_agents(&launched[0], "running"), 2);
+    assert_eq!(launched[0]["workflow"]["totals"]["tokens"], 2 * 13_310);
+    assert_eq!(launched[0]["workflow"]["totals"]["toolCalls"], 2);
+    assert_eq!(launched[1]["workflow"]["totals"]["tokens"], 13_216);
+    // The script threw after its only agent finished: the run is failed, the agent stays done.
+    let failed = concurrent_work(1);
+    assert_eq!(
+        titles(&failed),
+        [
+            row("lazysh-live-check", "running"),
+            row("lazysh-fail-check", "failed")
+        ]
+    );
+    assert_eq!(count_agents(&failed[1], "done"), 1);
+    assert!(failed[1]["workflow"]["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("Error: planned failure of the live check"));
+    let expected: Value =
+        serde_json::from_str(include_str!("fixtures/claude-concurrent-projection.json")).unwrap();
+    assert_eq!(json!(failed), expected);
+    assert_eq!(
+        titles(&concurrent_work(2)),
+        [
+            row("lazysh-live-check", "done"),
+            row("lazysh-fail-check", "failed")
+        ]
+    );
+}
+
+// The same four recordings in one conversation; the app's test renders this exact projection.
+#[test]
+fn recorded_launch_forms_in_one_conversation_keep_one_row_each_in_launch_order() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-recorded-launch-forms.json")).unwrap();
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Run"));
+    for (minute, scenario) in (1..).zip(fixture["scenarios"].as_array().unwrap()) {
+        let id = format!("call-{}", scenario["form"].as_str().unwrap());
+        log.call(minute, &id, "Workflow", scenario["input"].clone());
+        let mut result = scenario["result"].clone();
+        result["tool_use_id"] = json!(id);
+        log.push("user", minute, json!([result]));
+    }
+    let expected: Value =
+        serde_json::from_str(include_str!("fixtures/claude-launch-forms-projection.json")).unwrap();
+    assert_eq!(json!(log.work()), expected);
 }

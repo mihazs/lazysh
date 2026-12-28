@@ -1,0 +1,580 @@
+{
+ "claudeCode": "2.1.354",
+ "records": [
+  {
+   "type": "user",
+   "uuid": "e720e33f-36cd-471a-b8da-0c7c1e420051",
+   "parentUuid": null,
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false,
+   "promptSource": "sdk",
+   "message": {
+    "role": "user",
+    "content": "Run two dynamic workflows."
+   }
+  },
+  {
+   "type": "attachment",
+   "uuid": "976d14ab-9043-4d6a-ac6b-dcaa1952e4be",
+   "parentUuid": "e720e33f-36cd-471a-b8da-0c7c1e420051",
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "db71f2d0-5c9e-4cbf-937a-46d5915fbf75",
+   "parentUuid": "976d14ab-9043-4d6a-ac6b-dcaa1952e4be",
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "f7d341ee-fd47-4722-93b3-9c3caf0fad5f",
+   "parentUuid": "db71f2d0-5c9e-4cbf-937a-46d5915fbf75",
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "60e9aa14-f827-4c0b-81d4-c6349c69f2ff",
+   "parentUuid": "f7d341ee-fd47-4722-93b3-9c3caf0fad5f",
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "4abce43b-ed0d-4601-8914-be702ce939d1",
+   "parentUuid": "60e9aa14-f827-4c0b-81d4-c6349c69f2ff",
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "7b433265-593d-472d-9731-0dbff14bf637",
+   "parentUuid": "4abce43b-ed0d-4601-8914-be702ce939d1",
+   "timestamp": "2026-12-24T01:49:25.140Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "35e540b5-5496-4331-b4b9-6ebd58e1dba0",
+   "parentUuid": "7b433265-593d-472d-9731-0dbff14bf637",
+   "timestamp": "2026-12-24T01:49:25.146Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "56a20287-1986-46f6-817d-262d052124dd",
+   "parentUuid": "35e540b5-5496-4331-b4b9-6ebd58e1dba0",
+   "timestamp": "2026-12-24T01:49:25.150Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "de6b1656-e701-4370-95c7-e7b023dfb520",
+   "parentUuid": "56a20287-1986-46f6-817d-262d052124dd",
+   "timestamp": "2026-12-24T01:49:25.150Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "349643e8-4164-4cae-ba93-0694f1074dbd",
+   "parentUuid": "de6b1656-e701-4370-95c7-e7b023dfb520",
+   "timestamp": "2026-12-24T01:49:25.152Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "07a323b0-785e-483e-8b8f-64c7c77a9f0a",
+   "parentUuid": "349643e8-4164-4cae-ba93-0694f1074dbd",
+   "timestamp": "2026-12-24T01:49:25.152Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "971d598b-2bdc-4f07-8f38-77160c9f3386",
+   "parentUuid": "07a323b0-785e-483e-8b8f-64c7c77a9f0a",
+   "timestamp": "2026-12-24T01:49:25.152Z",
+   "isSidechain": false
+  },
+  {
+   "type": "assistant",
+   "uuid": "7d8abf56-386b-4859-815f-0443b79b38c3",
+   "parentUuid": "971d598b-2bdc-4f07-8f38-77160c9f3386",
+   "timestamp": "2026-12-24T01:49:26.317Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiB1GGqjGifAH6cgsTV",
+    "role": "assistant",
+    "content": []
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "855f4f81-10da-4991-b649-a0e0cb695e6c",
+   "parentUuid": "7d8abf56-386b-4859-815f-0443b79b38c3",
+   "timestamp": "2026-12-24T01:49:26.800Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiB1GGqjGifAH6cgsTV",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01YSUEPBGgCUHi8TcMqbBQSQ",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'lazysh-live-check', description: 'lazysh live check', phases: [{ title: 'Wait' }] }\nphase('Wait')\nconst r = await parallel([1, 2].map(i => () => agent('Run the shell command `sleep 45` in the foreground, then reply ok', { label: 'sleeper-' + i, phase: 'Wait' })))\nreturn r.length"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "a9985b93-922e-4899-873c-209e7fa755ef",
+   "parentUuid": "855f4f81-10da-4991-b649-a0e0cb695e6c",
+   "timestamp": "2026-12-24T01:49:26.822Z",
+   "isSidechain": false,
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01YSUEPBGgCUHi8TcMqbBQSQ",
+      "content": "Workflow launched in background. Task ID: wvk7yenyd\nSummary: lazysh live check\nTranscript dir: /owned/session/subagents/workflows/wf_bac2466f-e1e\nScript file: /owned/session/workflows/scripts/lazysh-live-check-wf_bac2466f-e1e.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"/owned/session/workflows/scripts/lazysh-live-check-wf_bac2466f-e1e.js\"} to iterate without resending the script.)\nRun ID: wf_bac2466f-e1e\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"/owned/session/workflows/scripts/lazysh-live-check-wf_bac2466f-e1e.js\", resumeFromRunId: \"wf_bac2466f-e1e\"}) \u2014 agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "is_error": false
+     }
+    ]
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "fbd162fd-79c2-4f82-a13e-397fac12edae",
+   "parentUuid": "a9985b93-922e-4899-873c-209e7fa755ef",
+   "timestamp": "2026-12-24T01:49:27.166Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiB1GGqjGifAH6cgsTV",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01DFxhbQdyVpNeZR2FfxCR68",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'lazysh-fail-check', description: 'lazysh live check', phases: [{ title: 'Wait' }] }\nphase('Wait')\nawait agent('Reply with the word ok and nothing else', { label: 'first', phase: 'Wait' })\nthrow new Error('planned failure of the live check')"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "aeeed69e-fe28-450c-a196-3c4d7e744a13",
+   "parentUuid": "fbd162fd-79c2-4f82-a13e-397fac12edae",
+   "timestamp": "2026-12-24T01:49:27.169Z",
+   "isSidechain": false,
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01DFxhbQdyVpNeZR2FfxCR68",
+      "content": "Workflow launched in background. Task ID: wlt4k9yv7\nSummary: lazysh live check\nTranscript dir: /owned/session/subagents/workflows/wf_7547ce08-659\nScript file: /owned/session/workflows/scripts/lazysh-fail-check-wf_7547ce08-659.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"/owned/session/workflows/scripts/lazysh-fail-check-wf_7547ce08-659.js\"} to iterate without resending the script.)\nRun ID: wf_7547ce08-659\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"/owned/session/workflows/scripts/lazysh-fail-check-wf_7547ce08-659.js\", resumeFromRunId: \"wf_7547ce08-659\"}) \u2014 agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "is_error": false
+     }
+    ]
+   }
+  },
+  {
+   "type": "attachment",
+   "uuid": "5b11c316-b0a3-424e-973f-63064d0228be",
+   "parentUuid": "aeeed69e-fe28-450c-a196-3c4d7e744a13",
+   "timestamp": "2026-12-24T01:49:27.176Z",
+   "isSidechain": false
+  },
+  {
+   "type": "attachment",
+   "uuid": "a1f85120-6365-4465-89eb-3ebc08b22c12",
+   "parentUuid": "5b11c316-b0a3-424e-973f-63064d0228be",
+   "timestamp": "2026-12-24T01:49:27.177Z",
+   "isSidechain": false
+  },
+  {
+   "type": "assistant",
+   "uuid": "7fa3faab-e026-41b4-afa5-ac19ba65ed43",
+   "parentUuid": "a1f85120-6365-4465-89eb-3ebc08b22c12",
+   "timestamp": "2026-12-24T01:49:27.891Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiB9TQ5u3piZbia4HqL",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "DONE\n\nBoth workflows are running in the background:\n- `lazysh-live-check` (wf_bac2466f-e1e)\n- `lazysh-fail-check` (wf_7547ce08-659)\n\nI'll say FINISHED when their completion notifications arrive."
+     }
+    ]
+   }
+  },
+  {
+   "type": "queue-operation",
+   "operation": "enqueue",
+   "timestamp": "2026-12-24T01:49:27.944Z",
+   "content": "<task-notification>\n<task-id>wlt4k9yv7</task-id>\n<tool-use-id>toolu_01DFxhbQdyVpNeZR2FfxCR68</tool-use-id>\n<output-file>/owned</output-file>\n<status>failed</status>\n<summary>Dynamic workflow \"lazysh live check\" failed: Error: planned failure of the live check\n    at &lt;anonymous&gt; (workflow.js:4:7)\n    at &lt;anonymous&gt; (evalmachine.&lt;anonymous&gt;:1:42)</summary>\n<recovery>To resume after editing the script, call: Workflow({scriptPath: '/owned/session/workflows/scripts/lazysh-fail-check-wf_7547ce08-659.js', resumeFromRunId: 'wf_7547ce08-659'})\nAgent transcripts: /owned/session/subagents/workflows/wf_7547ce08-659</recovery>\n<usage><agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13216</subagent_tokens><tool_uses>0</tool_uses><duration_ms>773</duration_ms></usage>\n</task-notification>"
+  },
+  {
+   "type": "user",
+   "uuid": "6ca9a722-b1fd-49f2-85d0-4d1c56efe836",
+   "parentUuid": "7fa3faab-e026-41b4-afa5-ac19ba65ed43",
+   "timestamp": "2026-12-24T01:49:28.004Z",
+   "isSidechain": false,
+   "promptSource": "system",
+   "message": {
+    "role": "user",
+    "content": "<task-notification>\n<task-id>wlt4k9yv7</task-id>\n<tool-use-id>toolu_01DFxhbQdyVpNeZR2FfxCR68</tool-use-id>\n<output-file>/owned</output-file>\n<status>failed</status>\n<summary>Dynamic workflow \"lazysh live check\" failed: Error: planned failure of the live check\n    at &lt;anonymous&gt; (workflow.js:4:7)\n    at &lt;anonymous&gt; (evalmachine.&lt;anonymous&gt;:1:42)</summary>\n<recovery>To resume after editing the script, call: Workflow({scriptPath: '/owned/session/workflows/scripts/lazysh-fail-check-wf_7547ce08-659.js', resumeFromRunId: 'wf_7547ce08-659'})\nAgent transcripts: /owned/session/subagents/workflows/wf_7547ce08-659</recovery>\n<usage><agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13216</subagent_tokens><tool_uses>0</tool_uses><duration_ms>773</duration_ms></usage>\n</task-notification>"
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "033baa2c-cf8d-4d40-b2a8-628cf33c34af",
+   "parentUuid": "6ca9a722-b1fd-49f2-85d0-4d1c56efe836",
+   "timestamp": "2026-12-24T01:49:29.944Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiBD1iSWisjLHWfJiHy",
+    "role": "assistant",
+    "content": []
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "23bb8566-a034-4d05-a24c-387b339c74d3",
+   "parentUuid": "033baa2c-cf8d-4d40-b2a8-628cf33c34af",
+   "timestamp": "2026-12-24T01:49:30.376Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiBD1iSWisjLHWfJiHy",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "FINISHED (for `lazysh-fail-check`, wf_7547ce08-659). It failed as planned with `Error: planned failure of the live check`. Its one agent completed, so the failure path behaves as expected.\n\n`lazysh-live-check` (wf_bac2466f-e1e) has not reported yet. I'll say FINISHED for it when its notification arrives."
+     }
+    ]
+   }
+  },
+  {
+   "type": "queue-operation",
+   "operation": "enqueue",
+   "timestamp": "2026-12-24T01:50:14.001Z",
+   "content": "<task-notification>\n<task-id>wvk7yenyd</task-id>\n<tool-use-id>toolu_01YSUEPBGgCUHi8TcMqbBQSQ</tool-use-id>\n<output-file>/owned</output-file>\n<status>completed</status>\n<summary>Dynamic workflow \"lazysh live check\" completed</summary>\n<result>2</result>\n<diagnostics>Per-agent results: /owned/session/subagents/workflows/wf_bac2466f-e1e/journal.jsonl \u2014 one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing \u2014 do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '/owned/session/workflows/scripts/lazysh-live-check-wf_bac2466f-e1e.js', resumeFromRunId: 'wf_bac2466f-e1e'}) \u2014 agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.</diagnostics>\n<usage><agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26706</subagent_tokens><tool_uses>2</tool_uses><duration_ms>47177</duration_ms></usage>\n</task-notification>"
+  },
+  {
+   "type": "user",
+   "uuid": "1ccec872-0b4c-44d9-840a-cac88f302c31",
+   "parentUuid": "23bb8566-a034-4d05-a24c-387b339c74d3",
+   "timestamp": "2026-12-24T01:50:14.008Z",
+   "isSidechain": false,
+   "isMeta": true,
+   "message": {
+    "role": "user",
+    "content": "redacted"
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "77dd3f36-aed3-440a-a2d8-bcda41518155",
+   "parentUuid": "1ccec872-0b4c-44d9-840a-cac88f302c31",
+   "timestamp": "2026-12-24T01:50:14.008Z",
+   "isSidechain": false,
+   "promptSource": "system",
+   "message": {
+    "role": "user",
+    "content": "<task-notification>\n<task-id>wvk7yenyd</task-id>\n<tool-use-id>toolu_01YSUEPBGgCUHi8TcMqbBQSQ</tool-use-id>\n<output-file>/owned</output-file>\n<status>completed</status>\n<summary>Dynamic workflow \"lazysh live check\" completed</summary>\n<result>2</result>\n<diagnostics>Per-agent results: /owned/session/subagents/workflows/wf_bac2466f-e1e/journal.jsonl \u2014 one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing \u2014 do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '/owned/session/workflows/scripts/lazysh-live-check-wf_bac2466f-e1e.js', resumeFromRunId: 'wf_bac2466f-e1e'}) \u2014 agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.</diagnostics>\n<usage><agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26706</subagent_tokens><tool_uses>2</tool_uses><duration_ms>47177</duration_ms></usage>\n</task-notification>"
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "a00bd126-6f6b-4fd3-b2cf-2b94d09758ae",
+   "parentUuid": "77dd3f36-aed3-440a-a2d8-bcda41518155",
+   "timestamp": "2026-12-24T01:50:14.982Z",
+   "isSidechain": false,
+   "message": {
+    "id": "msg_011CiKiEbhYzieLVFCoc4RW3",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "FINISHED (for `lazysh-live-check`, wf_bac2466f-e1e). It completed and returned `2`, matching its two parallel sleeper agents. Both agents finished with no errors, and the run took about 47 seconds.\n\nBoth workflows have now reported:\n- `lazysh-live-check`: completed, result `2`.\n- `lazysh-fail-check`: failed with the planned error, as intended."
+     }
+    ]
+   }
+  }
+ ],
+ "runs": {
+  "wf_7547ce08-659": {
+   "summary": {
+    "runId": "wf_7547ce08-659",
+    "timestamp": "2026-12-24T01:49:27.943Z",
+    "taskId": "wlt4k9yv7",
+    "script": "export const meta = { name: 'lazysh-fail-check', description: 'lazysh live check', phases: [{ title: 'Wait' }] }\nphase('Wait')\nawait agent('Reply with the word ok and nothing else', { label: 'first', phase: 'Wait' })\nthrow new Error('planned failure of the live check')",
+    "result": null,
+    "agentCount": 1,
+    "logs": [],
+    "durationMs": 773,
+    "error": "Error: planned failure of the live check\n    at <anonymous> (workflow.js:4:7)\n    at <anonymous> (evalmachine.<anonymous>:1:42)",
+    "summary": "lazysh live check",
+    "workflowName": "lazysh-fail-check",
+    "status": "failed",
+    "startTime": 1798076967168,
+    "phases": [
+     {
+      "title": "Wait"
+     }
+    ],
+    "defaultModel": "claude-haiku-5-5",
+    "workflowProgress": [
+     {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "Wait"
+     },
+     {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "first",
+      "phaseIndex": 1,
+      "phaseTitle": "Wait",
+      "agentId": "a7675837492540494",
+      "model": "claude-haiku-5-5",
+      "state": "done",
+      "startedAt": 1798076967173,
+      "queuedAt": 1798076967172,
+      "attempt": 1,
+      "promptPreview": "Reply with the word ok and nothing else",
+      "promptFramed": true,
+      "lastProgressAt": 1798076967942,
+      "tokens": 13216,
+      "toolCalls": 0,
+      "durationMs": 566,
+      "resultPreview": "ok"
+     }
+    ],
+    "totalTokens": 13216,
+    "totalToolCalls": 0
+   },
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "agentId": "a7675837492540494",
+     "label": "first",
+     "phase": "Wait"
+    },
+    {
+     "type": "result",
+     "agentId": "a7675837492540494",
+     "result": "ok"
+    }
+   ],
+   "agents": {
+    "a7675837492540494": [
+     {
+      "type": "assistant",
+      "timestamp": "2026-12-24T01:49:27.914Z",
+      "message": {
+       "id": "msg_011CiKiBAeafoMDikRWAX4ZQ",
+       "content": [],
+       "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 6615,
+        "cache_read_input_tokens": 6595,
+        "output_tokens": 4
+       }
+      }
+     }
+    ]
+   }
+  },
+  "wf_bac2466f-e1e": {
+   "summary": {
+    "runId": "wf_bac2466f-e1e",
+    "timestamp": "2026-12-24T01:50:14.000Z",
+    "taskId": "wvk7yenyd",
+    "script": "export const meta = { name: 'lazysh-live-check', description: 'lazysh live check', phases: [{ title: 'Wait' }] }\nphase('Wait')\nconst r = await parallel([1, 2].map(i => () => agent('Run the shell command `sleep 45` in the foreground, then reply ok', { label: 'sleeper-' + i, phase: 'Wait' })))\nreturn r.length",
+    "result": 2,
+    "agentCount": 2,
+    "logs": [],
+    "durationMs": 47177,
+    "summary": "lazysh live check",
+    "workflowName": "lazysh-live-check",
+    "status": "completed",
+    "startTime": 1798076966806,
+    "phases": [
+     {
+      "title": "Wait"
+     }
+    ],
+    "defaultModel": "claude-haiku-5-5",
+    "workflowProgress": [
+     {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "Wait"
+     },
+     {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "sleeper-1",
+      "phaseIndex": 1,
+      "phaseTitle": "Wait",
+      "agentId": "a2e18462c99c16096",
+      "model": "claude-haiku-5-5",
+      "state": "done",
+      "startedAt": 1798076966830,
+      "queuedAt": 1798076966828,
+      "attempt": 1,
+      "lastToolName": "Bash",
+      "lastToolSummary": "sleep 45",
+      "promptPreview": "Run the shell command `sleep 45` in the foreground, then reply ok",
+      "promptFramed": true,
+      "lastProgressAt": 1798077013999,
+      "tokens": 13353,
+      "toolCalls": 1,
+      "durationMs": 47169,
+      "resultPreview": "ok"
+     },
+     {
+      "type": "workflow_agent",
+      "index": 2,
+      "label": "sleeper-2",
+      "phaseIndex": 1,
+      "phaseTitle": "Wait",
+      "agentId": "a4bd6d95acb7f5c96",
+      "model": "claude-haiku-5-5",
+      "state": "done",
+      "startedAt": 1798076966830,
+      "queuedAt": 1798076966828,
+      "attempt": 1,
+      "lastToolName": "Bash",
+      "lastToolSummary": "sleep 45",
+      "promptPreview": "Run the shell command `sleep 45` in the foreground, then reply ok",
+      "promptFramed": true,
+      "lastProgressAt": 1798077013889,
+      "tokens": 13353,
+      "toolCalls": 1,
+      "durationMs": 46514,
+      "resultPreview": "ok"
+     }
+    ],
+    "totalTokens": 26706,
+    "totalToolCalls": 2
+   },
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "agentId": "a2e18462c99c16096",
+     "label": "sleeper-1",
+     "phase": "Wait"
+    },
+    {
+     "type": "started",
+     "agentId": "a4bd6d95acb7f5c96",
+     "label": "sleeper-2",
+     "phase": "Wait"
+    },
+    {
+     "type": "result",
+     "agentId": "a4bd6d95acb7f5c96",
+     "result": "ok"
+    },
+    {
+     "type": "result",
+     "agentId": "a2e18462c99c16096",
+     "result": "ok"
+    }
+   ],
+   "agents": {
+    "a2e18462c99c16096": [
+     {
+      "type": "assistant",
+      "timestamp": "2026-12-24T01:49:27.618Z",
+      "message": {
+       "id": "msg_011CiKiB8FDd6ed3LBp1BH12",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "toolu_018RxuUTyn1L8BmrZi6KZajS",
+         "name": "Bash"
+        }
+       ],
+       "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13221,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 87
+       }
+      }
+     },
+     {
+      "type": "assistant",
+      "timestamp": "2026-12-24T01:50:13.990Z",
+      "message": {
+       "id": "msg_011CiKiEZ53axL9LD3AngxY8",
+       "content": [],
+       "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 126,
+        "cache_read_input_tokens": 13221,
+        "output_tokens": 4
+       }
+      }
+     }
+    ],
+    "a4bd6d95acb7f5c96": [
+     {
+      "type": "assistant",
+      "timestamp": "2026-12-24T01:49:28.206Z",
+      "message": {
+       "id": "msg_011CiKiBAcr5jS7jQdjrQmea",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "toolu_01Nrzdzvjd6XCrhcbWXGDFsb",
+         "name": "Bash"
+        }
+       ],
+       "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 13221,
+        "output_tokens": 87
+       }
+      }
+     },
+     {
+      "type": "assistant",
+      "timestamp": "2026-12-24T01:50:13.877Z",
+      "message": {
+       "id": "msg_011CiKiEZ5ngFyZhwSUC6szL",
+       "content": [],
+       "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 126,
+        "cache_read_input_tokens": 13221,
+        "output_tokens": 4
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}
