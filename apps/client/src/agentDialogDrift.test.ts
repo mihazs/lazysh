@@ -4,7 +4,7 @@ import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {liftDialog} from './agentDialogLift';
-import {checkAgent, failed, formatReport, main, sanitize, type AgentSpec} from './test/agentDialogDrift';
+import {agents, checkAgent, failed, formatReport, main, sanitize, type AgentSpec} from './test/agentDialogDrift';
 import {dialogScreen} from './test/agentDialogScreens';
 
 const hasTmux = (() => {try {execFileSync('tmux', ['-V'], {stdio: 'ignore'}); return true;} catch {return false;}})();
@@ -13,13 +13,20 @@ const program = `#!/usr/bin/env node
 const {existsSync} = require('node:fs');
 if (process.argv[2] === '--version') {console.log('fake 9.9.9'); process.exit(0);}
 const screens = JSON.parse(process.env.FAKE_SCREENS);
+// What an isolated run prepared for the real agents: a trusted folder and a model endpoint.
+const seeded = () => {
+  const read = name => {try {return require('node:fs').readFileSync(process.env.HOME + '/' + name, 'utf8');} catch {return '';}};
+  const claude = JSON.parse(read('.claude.json') || '{}');
+  if (claude.hasCompletedOnboarding) return 'claude ' + (claude.projects?.[process.cwd()]?.hasTrustDialogAccepted ? 'trusted ' : '') + process.env.ANTHROPIC_BASE_URL;
+  return 'codex ' + (read('.codex/auth.json').includes('throwaway') ? 'throwaway ' : '') + (/openai_base_url = "(.*)"/.exec(read('.codex/config.toml'))?.[1] ?? '');
+};
 const draw = rows => process.stdout.write('\\x1b[2J\\x1b[H' + rows.slice(0, 40).join('\\r\\n'));
 process.stdin.setRawMode(true); process.stdin.resume();
-draw(['fake agent ready']);
+draw(process.env.FAKE_START ? JSON.parse(process.env.FAKE_START) : ['fake agent ready']);
 let line = '';
 process.stdin.on('data', chunk => {for (const key of chunk.toString()) {
   if (key === '\\x1b') {if (!process.env.FAKE_STUCK) draw(process.env.FAKE_IDLE ? JSON.parse(process.env.FAKE_IDLE) : ['fake agent ready']);}
-  else if (key === '\\r') {if (screens[line]) draw(screens[line].map(row => row.replace('{cwd}', process.cwd()).replace('{home}', process.env.HOME).replace('{login}', existsSync(process.env.HOME + '/.fake-login') ? 'logged-in' : 'anonymous').replace('{key}', process.env.FAKE_API_KEY ?? 'unset'))); line = '';}
+  else if (key === '\\r') {if (screens[line]) draw(screens[line].map(row => row.replace('{cwd}', process.cwd()).replace('{home}', process.env.HOME).replace('{login}', existsSync(process.env.HOME + '/.fake-login') ? 'logged-in' : 'anonymous').replace('{key}', process.env.FAKE_API_KEY ?? 'unset').replace('{seed}', seeded()))); line = '';}
   else line += key;
 }});
 `;
@@ -119,6 +126,34 @@ describe.skipIf(!hasTmux)('the dialog drift check, against a program in a real t
     } finally {
       for (const [name, value] of Object.entries(saved)) {if (value === undefined) delete process.env[name]; else process.env[name] = value;}
     }
+  }, timeout);
+
+  it('seeds the empty home past onboarding, with a model endpoint nothing listens on', async () => {
+    const record = join(directory, 'recorded-seed'), bin = join(directory, 'fake-agent');
+    const extra = {FAKE_SCREENS: JSON.stringify({'/model': [...model.slice(0, 20), '  {seed}', ...model.slice(21)]})};
+    const seen = [];
+    for (const real of agents) {
+      rmSync(record, {recursive: true, force: true});
+      await main(['--record', record], [{...real, bin, lift: liftDialog, dialogs: [{command: '/model', expect: 'dialog'}]}], () => undefined, extra);
+      seen.push(/^\s*((?:claude|codex) .*)$/m.exec(readFileSync(join(record, readdirSync(record)[0]), 'utf8'))?.[1]);
+    }
+    expect(seen).toEqual(['claude trusted http://127.0.0.1:9', 'codex throwaway http://127.0.0.1:9/v1']);
+  }, timeout);
+
+  it('types nothing into a dialog that is open before the first command', async () => {
+    const settings = options({'/model': model});
+    const report = await checkAgent({...spec([{command: '/model', expect: 'dialog'}]), lift: () => ({kind: 'unliftable'})},
+      {...settings, env: {...settings.env, FAKE_START: JSON.stringify(['  Trust this folder?', '  > No, exit', '  enter to confirm · esc to cancel'])}});
+    expect(formatReport(report)).toBe(['Fake 9.9.9', '  FAIL start unliftable (a dialog is open before the first command)'].join('\n'));
+    expect(failed([report])).toBe(true);
+  }, timeout);
+
+  it('reports an agent that exits and still checks the next one', async () => {
+    const quitter = join(directory, 'quitting-agent'), lines: string[] = [];
+    writeFileSync(quitter, "#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('1.0.0');\n"); chmodSync(quitter, 0o755);
+    const only = spec([{command: '/model', expect: 'dialog'}]);
+    expect(await main([], [{...only, name: 'Quitter', bin: quitter}, only], text => lines.push(text), {FAKE_SCREENS: JSON.stringify({'/model': model})})).toBe(1);
+    expect(lines).toEqual(['Quitter\n  FAIL the program did not stay running', 'Fake 9.9.9\n  ok   /model dialog']);
   }, timeout);
 });
 
