@@ -394,6 +394,22 @@ fn a_forced_device_loss_recovers_the_same_picture_in_bounded_time_every_time() {
 }
 
 #[test]
+fn a_hidden_renderer_lets_go_of_a_lost_device_and_keeps_a_live_one() {
+    let (mut rt, mut r) = shown(STEADY_BLOCK, "x");
+    r.suspend();
+    let held = r.memory();
+    r.release_lost();
+    assert_eq!(r.memory(), held, "a live device is kept");
+    r.lose_device();
+    r.release_lost();
+    assert_eq!(r.memory(), Default::default());
+    r.resume().unwrap();
+    r.apply(&rt.snapshot().unwrap()).unwrap();
+    assert!(r.draw().unwrap() > 0);
+    assert_eq!(r.gpu_stats().device_recoveries, 1);
+}
+
+#[test]
 fn a_loss_in_the_middle_of_a_burst_and_a_reset_behind_the_renderers_back_both_recover() {
     let mut rt = runtime(20, 3, b"start");
     let mut pair = Pair::new(20, 3);

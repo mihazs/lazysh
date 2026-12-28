@@ -567,6 +567,11 @@ impl Gpu {
             target.window,
             (target.width.max(1), target.height.max(1)),
         )?;
+        // Uploading to a removed device panics, and Direct3D 12 hands the removed one out again
+        // while anything still holds it.
+        if removed(&device) {
+            return Err(RenderError::DeviceLost);
+        }
         let side = device.limits().max_texture_dimension_2d;
         let size = check_size(side, target.width, target.height)?;
         let mine = epoch.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1001,7 +1006,58 @@ pub struct WgpuRenderer {
     released: Option<LiveResources>,
 }
 
+/// Whether Direct3D 12 removed the device (a driver reset or update, an unplugged GPU). wgpu does
+/// not report it: the fences of a removed device read as complete and presenting succeeds, until the
+/// next upload panics.
+// shortcut: a removal between this check and the upload after it still panics; drop the check when
+// wgpu returns that error instead of unwrapping it.
+#[cfg(windows)]
+fn removed(device: &wgpu::Device) -> bool {
+    // SAFETY: the raw device is only asked for its removal reason.
+    unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Dx12>()
+            .is_some_and(|d| d.raw_device().GetDeviceRemovedReason().is_err())
+    }
+}
+
+#[cfg(not(windows))]
+fn removed(_: &wgpu::Device) -> bool {
+    false
+}
+
 impl WgpuRenderer {
+    /// Loses the core when the device was removed, so the host resumes onto a new one.
+    fn check_removed(&mut self) {
+        if self.gpu.as_ref().is_some_and(|gpu| removed(&gpu.device)) {
+            self.core.lose_device();
+        }
+    }
+
+    /// Lets go of a lost device without building the next one. Direct3D 12 hands a removed device
+    /// out again while anything holds it, so a hidden renderer does this for a visible one to
+    /// recover; `resume` still builds its own later. A live device is kept.
+    pub fn release_lost(&mut self) {
+        if self.live() == Err(RenderError::DeviceLost) {
+            self.release_device();
+        }
+    }
+
+    fn release_device(&mut self) {
+        if let Some(old) = self.gpu.take() {
+            self.epoch.fetch_add(1, Ordering::SeqCst);
+            old.release();
+            self.carried = self.carried.plus(old.stats);
+            self.carried.device_recoveries += 1;
+        }
+    }
+
+    /// Refuses a call that would touch a lost device.
+    fn live(&mut self) -> Result<(), RenderError> {
+        self.check_removed();
+        self.core.live()
+    }
+
     fn gpu(&self) -> Result<&Gpu, RenderError> {
         self.gpu.as_ref().ok_or(RenderError::Destroyed)
     }
@@ -1045,7 +1101,7 @@ impl WgpuRenderer {
     /// Replace the fonts glyphs are drawn with (the user imported or removed one in Preferences);
     /// every row is repainted. Without any font the glyphs are the reference dot patterns.
     pub fn set_fonts(&mut self, fonts: FontLibrary) -> Result<(), RenderError> {
-        self.core.live()?;
+        self.live()?;
         let appearance = self.core.appearance.clone();
         let atlases = self.gpu()?.new_atlases(&appearance)?;
         self.target.fonts = (!fonts.is_empty()).then(|| Arc::new(fonts));
@@ -1157,7 +1213,7 @@ impl TerminalRenderer for WgpuRenderer {
     }
 
     fn set_appearance(&mut self, appearance: Appearance) -> Result<(), RenderError> {
-        self.core.live()?;
+        self.live()?;
         appearance.metrics.validate()?;
         let before = &self.core.appearance;
         // A new cell size or font list changes every mask: the new atlases are built first, so a
@@ -1183,7 +1239,7 @@ impl TerminalRenderer for WgpuRenderer {
     }
 
     fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
-        self.core.live()?;
+        self.live()?;
         if self.gpu()?.size == (width, height) {
             return Ok(());
         }
@@ -1196,6 +1252,7 @@ impl TerminalRenderer for WgpuRenderer {
     forward_to_core!(core);
 
     fn draw(&mut self) -> Result<u32, RenderError> {
+        self.check_removed();
         let Some(plan) = self.core.begin_draw()? else {
             return Ok(0);
         };
@@ -1208,6 +1265,7 @@ impl TerminalRenderer for WgpuRenderer {
     /// target has no swapchain, so presenting waits until the GPU has finished what `draw`
     /// submitted: the latest moment a swapchain image could be shown.
     fn present(&mut self) -> Result<(), RenderError> {
+        self.check_removed();
         if !self.core.begin_present()? {
             return Ok(());
         }
@@ -1240,15 +1298,12 @@ impl TerminalRenderer for WgpuRenderer {
     }
 
     fn resume(&mut self) -> Result<(), RenderError> {
+        // A hidden renderer may only now learn that its device was removed.
+        self.check_removed();
         if self.core.resume()? == Resume::DeviceRecovered {
             // A destroyed device cannot be reused: build a new one, keeping the counters.
             let started = Instant::now();
-            if let Some(old) = self.gpu.take() {
-                self.epoch.fetch_add(1, Ordering::SeqCst);
-                old.release();
-                self.carried = self.carried.plus(old.stats);
-                self.carried.device_recoveries += 1;
-            }
+            self.release_device();
             let (target, appearance) = (&self.target, &self.core.appearance);
             match Gpu::new(target, appearance, self.core.lost_flag(), &self.epoch) {
                 Ok(gpu) => {

@@ -32,7 +32,7 @@ use lazysh_terminal_runtime::{
 };
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
@@ -254,6 +254,10 @@ impl From<RenderError> for Trouble {
     }
 }
 
+/// Every host's loop, for [`Loop::recover`] to reach: Direct3D 12 hands a removed device out again
+/// while any renderer holds it, and a hidden one learns of no removal by itself.
+static HOSTS: Mutex<Vec<Sender<Message>>> = Mutex::new(Vec::new());
+
 /// The state of one session's host, owned by its thread.
 struct Loop {
     session: Session,
@@ -350,7 +354,23 @@ impl Loop {
         }
         let resumed = self.renderer.as_mut().is_some_and(|r| r.resume().is_ok());
         self.retry = (!resumed).then_some(at + RETRY);
+        if !resumed {
+            // Also forgets the hosts that stopped.
+            HOSTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|host| {
+                    host.send(Message::Run(Box::new(Self::release_lost)))
+                        .is_ok()
+                });
+        }
         resumed
+    }
+
+    fn release_lost(&mut self) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.release_lost();
+        }
     }
 
     /// Take what the core has, and draw when the display is due a frame.
@@ -598,6 +618,10 @@ impl Host {
             .name("lazysh-terminal-renderer".into())
             .spawn(move || state.run(from))
             .map_err(|error| error.to_string())?;
+        HOSTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(wake.to.clone());
         let host = Self {
             wake,
             thread: Some(thread),
