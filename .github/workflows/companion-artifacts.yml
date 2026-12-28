@@ -46,8 +46,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-bun
-        with:
-          restore-only: 'true'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.triple }}
@@ -62,12 +60,6 @@ jobs:
         with:
           key: companion-${{ matrix.triple }}
           save-if: ${{ github.event_name != 'pull_request' }}
-      # Release staging restores main's crate downloads only; main candidates seed those entries
-      # for every runner OS/architecture a release uses. Pull requests keep rust-cache's copy.
-      - if: ${{ inputs.stage || github.event_name != 'pull_request' }}
-        uses: ./.github/actions/cargo-registry
-        with:
-          seed: ${{ !inputs.stage }}
       - run: bun install --frozen-lockfile
       - name: Build final production target without test-only dependencies
         run: cargo build --release --locked --package lazysh-agent --bin lazysh-agent --target ${{ matrix.triple }}
