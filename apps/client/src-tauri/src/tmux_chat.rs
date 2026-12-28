@@ -559,6 +559,11 @@ pub enum Input {
         text: String,
         seen: Vec<String>,
     },
+    /// Types `t` in Codex's hook table (trust all) or in one event's hook list (trust the highlighted hook), only while the pane
+    /// still shows the captured block, whose footer offers that key.
+    TrustHook {
+        seen: Vec<String>,
+    },
     /// Escapes a dialog only if the pane still shows the captured dialog block once.
     Dismiss {
         seen: Vec<String>,
@@ -782,6 +787,15 @@ fn seen_valid_trimmed(seen: &[String]) -> bool {
             .iter()
             .all(|row| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control))
         && seen.iter().filter(|row| !row.trim().is_empty()).count() >= SEEN_TEXT_ROWS
+}
+/// The footers of Codex's hook screens that offer `t` (`codex-0.180.0-hook-*.txt`); a status row or two may follow one.
+fn hook_trust_seen(seen: &[String]) -> bool {
+    seen.last().is_some_and(|row| {
+        matches!(
+            row.trim(),
+            "t trust all · enter review · esc close" | "t trust · esc back"
+        )
+    })
 }
 /// A text box (`╭──╮`, `│ text │`, `╰──╯`) under a heading that names a key, token, secret, password or pasted code, or the sign-in code prompt: the only fields
 /// `TypeSecret` types into.
@@ -1112,6 +1126,9 @@ impl Input {
             Self::OpenAsyncQuestion { seen } if !seen_valid(seen) || !async_queue_seen(seen) => {
                 return Err(invalid())
             }
+            Self::TrustHook { seen } if !seen_valid(seen) || !hook_trust_seen(seen) => {
+                return Err(invalid())
+            }
             Self::TypeSecret { seen, .. } if !seen_valid(seen) || !secret_box_seen(seen) => {
                 return Err(invalid())
             }
@@ -1281,6 +1298,7 @@ impl Input {
                 | Self::NavigateBlockingQuestion { .. }
                 | Self::ToggleBlockingNotes { .. }
                 | Self::TypeBlockingNotes { .. }
+                | Self::TrustHook { .. }
         ) && source.agent != Agent::Codex
         {
             return Err(invalid());
@@ -1315,7 +1333,10 @@ impl Input {
         if source.view == View::Dialog
             && !matches!(
                 self,
-                Self::Pick { .. } | Self::Dismiss { .. } | Self::TypeSecret { .. }
+                Self::Pick { .. }
+                    | Self::Dismiss { .. }
+                    | Self::TrustHook { .. }
+                    | Self::TypeSecret { .. }
             )
         {
             return Err(invalid());
@@ -1468,6 +1489,7 @@ impl Input {
                 if *end { "C-e " } else { "" },
                 ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
             ),
+            Self::TrustHook { .. } => format!("send-keys -t {pane} t"),
             Self::Submit { .. }
             | Self::Pick { .. }
             | Self::Rewind { .. }
@@ -3306,6 +3328,7 @@ impl Control {
                     editor_cursor = Some(cursor);
                 } else if let Input::Pick { seen, .. }
                 | Input::Dismiss { seen }
+                | Input::TrustHook { seen }
                 | Input::Rewind { seen, .. }
                 | Input::OpenAsyncQuestion { seen }
                 | Input::TypeSecret { seen, .. }
@@ -4171,6 +4194,32 @@ mod tests {
         let wire =
             serde_json::json!({"agent":"claude","path":"","view":"dialog","inlineImages":false});
         assert!(serde_json::from_value::<Source>(wire).unwrap() == dialog_source(Agent::Claude));
+    }
+
+    /// `t` is typed only for Codex, and only for a block whose footer offers it.
+    #[test]
+    fn a_hook_is_trusted_only_from_a_codex_screen_that_offers_it() {
+        let block = |footer: &str| Input::TrustHook {
+            seen: ["  PreToolUse hooks", "› [!]  1  Unnamed hook · new", footer]
+                .map(String::from)
+                .to_vec(),
+        };
+        let offered = block("  t trust · esc back");
+        assert_eq!(offered.keys("%1").unwrap(), "send-keys -t %1 t");
+        assert!(offered.validate_for(&dialog_source(Agent::Codex)).is_ok());
+        assert!(block("  t trust all · enter review · esc close")
+            .validate_for(&dialog_source(Agent::Codex))
+            .is_ok());
+        assert!(offered.validate_for(&dialog_source(Agent::Claude)).is_err());
+        for footer in [
+            "  space/enter toggle · esc back",
+            "  enter details · esc close",
+        ] {
+            assert!(block(footer)
+                .validate_for(&dialog_source(Agent::Codex))
+                .is_err());
+        }
+        assert!(!offered.is_key_answer());
     }
 
     /// The secret line is typed only into the boxed key or code field the card read: Claude Code's in a conversation or a first-run page,

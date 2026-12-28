@@ -1,0 +1,16 @@
+  PreToolUse hooks
+  2 hooks need review before they can run.
+
+› [!]  1  Unnamed hook · new
+  [!]  2  Checking the workspace · new
+
+  Event     PreToolUse
+  Matcher   Bash
+  Source    User config - ~/codex/hooks.json
+  Command   printf guard
+  Mode      Sync
+  Timeout   30s
+  Trust     New hook - review required
+
+
+  t trust · esc back
