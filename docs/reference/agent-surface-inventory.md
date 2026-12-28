@@ -45,7 +45,7 @@ What each reader does today with what the agent records. A **label** is a muted 
 | Pi, OMP, OmO, Senpi | Label | Messages marked `display` shown with their text; `!` commands, compaction and branch summaries shown; `custom` state hidden | Unknown types labelled | Not mapped | Unknown types labelled |
 | Droid, Cursor IDE, Kimi CLI, Qoder IDE, Hermes, jcode | Label | Unknown types or roles labelled | Unknown types or roles labelled | Recorded tool calls only | Unknown types or roles labelled; Droid compaction shown |
 | Amp export | Label for an unknown role; a `system` message refuses the export | Unknown roles labelled | Not mapped | Recorded tool calls only | `info` messages hidden |
-| Kimi Code | A conversation loop event other than text is labelled; the journal's other record types are its own bookkeeping | Not mapped | Not mapped | Tool calls and results by name only ([#5394](https://github.com/mihazs/lazysh/issues/5394)) | Not mapped |
+| Kimi Code | A conversation loop event or part the reader does not know is labelled; the journal's other record types are its own bookkeeping | Not mapped | Not mapped | Recorded tool calls only | Not mapped |
 | Antigravity | Every record is listed with its source, type and status | Listed as recorded | Listed as recorded | Listed as recorded | Listed as recorded |
 | Devin ATIF export | The schema version is checked; an unknown step source refuses the export | Not in the schema | Not in the schema | Recorded tool calls | System steps hidden |
 | Cline | No transcript reader | Not mapped | Not mapped | Not mapped | Not mapped |

@@ -12,6 +12,7 @@ import {dialogScreen,fakeTerminal,modelScreen,onTmux} from './test/agentDialogSc
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
 import copilotGoals from '../../agent/tests/fixtures/copilot-goal-projection.json';
+import kimiCodeTools from '../../agent/tests/fixtures/kimi-code-tools.projected.json';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
 import {draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
@@ -763,6 +764,18 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
     await mount([reported()],{...discovery,sessions:[...discovery.sessions,{...discovery.sessions[0],path:`${discovery.sessions[0].path}.copy`}]});
     expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its native conversation is not available yet.`)).toBeTruthy();
     expect(calls('agent_transcript')).toEqual([]);
+  });
+
+  it.runIf(records.adapter==='kimi-code')('draws the thinking, tool call and result of a recorded session',async()=>{
+    await mount([reported()],records.discovery,[{...records.page,messages:kimiCodeTools}]);
+    await openFolds();
+    const turn=screen.getByRole('region',{name:'Turn'});
+    expect(within(turn).getByText('The notes are in notes.txt, so read it.')).toBeTruthy();
+    expect(within(turn).getByText('Two lines came back.')).toBeTruthy();
+    const card=turn.querySelector('details.agent-tool')!;
+    expect(card.textContent).toContain('/tmp/proj/notes.txt');
+    expect(card.textContent).toContain('beta');
+    expect(within(turn).queryByText('think')).toBeNull();
   });
 
   it.runIf(records.adapter==='kimi-code')('drops the turns an undo in the terminal removed, reading the records again from the start',async()=>{
