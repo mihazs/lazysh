@@ -13,6 +13,7 @@ pub mod approvals;
 pub mod auto_update;
 pub mod background;
 pub mod browser;
+pub mod cline_approvals;
 pub mod correlate;
 pub mod desktop_lock;
 pub mod devices;
@@ -147,6 +148,7 @@ pub enum Error {
     Listeners(&'static str),
     Review(&'static str),
     Rex(&'static str),
+    ClineHub(&'static str),
     /// `auto-update enable|disable`: a fixed word and, through `exit_code`, the status it exits with.
     AutoUpdate(&'static str),
     Io(io::Error),
@@ -163,9 +165,11 @@ impl Error {
             Self::Device(kind) | Self::Herdr(kind) => kind,
             Self::Settings(kind) => kind,
             Self::Relay(kind) => kind,
-            Self::Browser(kind) | Self::Listeners(kind) | Self::Review(kind) | Self::Rex(kind) => {
-                kind
-            }
+            Self::Browser(kind)
+            | Self::Listeners(kind)
+            | Self::Review(kind)
+            | Self::Rex(kind)
+            | Self::ClineHub(kind) => kind,
             Self::AutoUpdate(kind) => kind,
             Self::Io(_) => "IoError",
             Self::Storage(_) => "StorageError",
