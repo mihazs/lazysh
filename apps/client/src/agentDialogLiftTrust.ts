@@ -16,18 +16,27 @@ const claudeSafety = "Quick safety check: Is this a project you created or one y
 const claudeCapability = "Claude Code'll be able to read, edit, and execute files here.";
 const codexSafety = 'Trust this folder? Codex can read, edit, and run files here, subject to your permission settings.';
 const codexCapability = 'Folder settings can run code automatically, even without a model request. Continue only if you trust these files. Your trust decision will be saved.';
-const profiles: Record<'claude' | 'codex', Profile> = {
-  claude: {
+const claudeChoices = {
+  choices: ['No, exit', 'Yes, I trust this folder'],
+  rows: [/^ (❯ |  )No, exit$/, /^ (❯ |  )Yes, I trust this folder$/],
+} as const;
+const profiles: Record<'claude' | 'codex', readonly Profile[]> = {
+  claude: [{
     title: 'Accessing workspace:', footer: 'Enter to confirm · Esc to cancel',
-    choices: ['No, exit', 'Yes, I trust this folder'],
-    rows: [/^ (❯ |  )No, exit$/, /^ (❯ |  )Yes, I trust this folder$/],
+    ...claudeChoices,
     complete: (body, before) => {
       const text = body.join(' '), safetyAt = body.findIndex(row => row.startsWith('Quick safety check:'));
       return ruleRow.test(before.at(-1)?.trim() ?? '') && safetyAt > 0 &&
         text.includes(claudeSafety) && text.includes(claudeCapability) && body.at(-1) === 'Security guide';
     },
-  },
-  codex: {
+  }, {
+    // 2.1.354: the folder under a bar, one warning sentence and a link (its address is left out on a narrow pane).
+    title: 'Trust this folder?', footer: 'enter to confirm · esc to cancel',
+    ...claudeChoices,
+    complete: (body, before) => ruleRow.test(before.at(-1)?.trim() ?? '') && body[0]?.startsWith('│ ') &&
+      /^│ .+?(?: │ .+?)* Files here can run code without asking\. Learn more(?:: https:\/\/code\.claude\.com\/docs\/en\/permissions)?$/.test(body.join(' ')),
+  }],
+  codex: [{
     title: 'Folder access', footer: 'enter continue · esc back · ^c quit',
     choices: ['Trust and continue', 'Back to Agent Command Center'],
     rows: [/^(› |  )1\. Trust and continue$/, /^(› |  )2\. Back to Agent Command Center$/],
@@ -35,15 +44,21 @@ const profiles: Record<'claude' | 'codex', Profile> = {
       const text = body.join(' '), safetyAt = body.findIndex(row => row.startsWith('Trust this folder?'));
       return safetyAt > 0 && text.includes(codexSafety) && text.endsWith(codexCapability);
     },
-  },
+  }],
 };
 
 // tmux's ordinary status row is outside the pane. Do not accept arbitrary output after a trust footer.
 const tmuxStatus = /^\s*\[[^\]]+\]\s+\d+:[^\s]+.*"[^"]+"\s+\d\d:\d\d\s+\d\d-\w{3}-\d\d$/;
 const bounds = {rows: 48, bytes: 16 * 1024, line: 2000};
 
+/** The first wording that reads the screen whole; a screen only one of them recognizes stays `unliftable`. */
 export function liftFolderTrust(agent: keyof typeof profiles, screen: readonly string[]): Lift | undefined {
-  const profile = profiles[agent], lines = screen.map(line => line.trimEnd());
+  const lifted = profiles[agent].map(profile => liftProfile(profile, screen));
+  return lifted.find(lift => lift?.kind === 'dialog') ?? lifted.find(lift => lift);
+}
+
+function liftProfile(profile: Profile, screen: readonly string[]): Lift | undefined {
+  const lines = screen.map(line => line.trimEnd());
   const nonempty = lines.flatMap((line, index) => line ? [index] : []);
   if (tmuxStatus.test(lines[nonempty.at(-1) ?? -1] ?? '')) nonempty.pop();
   const footer = nonempty.at(-1) ?? -1;

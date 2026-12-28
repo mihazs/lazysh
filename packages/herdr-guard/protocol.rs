@@ -501,28 +501,45 @@ impl Input {
         let [title, body @ .., first, second, footer] = rows.as_slice() else {
             return false;
         };
-        let (wanted_title, wanted_first, wanted_second, wanted_footer, marker, body_prefix) =
+        // Each recorded wording: (title, footer, a row the warning starts with).
+        let (wordings, wanted_first, wanted_second, marker): (&[(&str, &str, &str)], _, _, _) =
             match agent {
                 DialogAgent::Claude => (
-                    "Accessing workspace:",
+                    &[
+                        (
+                            "Accessing workspace:",
+                            "Enter to confirm · Esc to cancel",
+                            "Quick safety check:",
+                        ),
+                        // 2.1.354
+                        (
+                            "Trust this folder?",
+                            "enter to confirm · esc to cancel",
+                            "Files here can run code without asking.",
+                        ),
+                    ],
                     "No, exit",
                     "Yes, I trust this folder",
-                    "Enter to confirm · Esc to cancel",
                     '❯',
-                    "Quick safety check:",
                 ),
                 DialogAgent::Codex => (
-                    "Folder access",
+                    &[(
+                        "Folder access",
+                        "enter continue · esc back · ^c quit",
+                        "Trust this folder?",
+                    )],
                     "1. Trust and continue",
                     "2. Back to Agent Command Center",
-                    "enter continue · esc back · ^c quit",
                     '›',
-                    "Trust this folder?",
                 ),
             };
-        if *title != wanted_title
-            || *footer != wanted_footer
-            || !body.iter().any(|row| row.starts_with(body_prefix))
+        if !wordings
+            .iter()
+            .any(|(wanted_title, wanted_footer, prefix)| {
+                title == wanted_title
+                    && footer == wanted_footer
+                    && body.iter().any(|row| row.starts_with(prefix))
+            })
             || body.iter().any(|row| row.starts_with(marker))
         {
             return false;
@@ -1190,6 +1207,35 @@ mod tests {
         assert!(!skip(
             &npm.replace("npm install -g @openai/codex", "rm -rf ~")
         ));
+    }
+
+    #[test]
+    fn fresh_trust_accepts_the_lower_case_claude_2_1_354_page() {
+        let seen = [
+            " Trust this folder?",
+            " │ /owned",
+            " Files here can run code without asking. Learn more",
+            " ❯ No, exit",
+            "   Yes, I trust this folder",
+            " enter to confirm · esc to cancel",
+        ]
+        .map(String::from)
+        .to_vec();
+        let pick = |seen| Input::Pick {
+            rows: 1,
+            enter: false,
+            space: false,
+            across: false,
+            seen,
+        };
+        assert!(pick(seen.clone()).fresh_trust_action(DialogAgent::Claude));
+        assert!(!pick(seen.clone()).fresh_trust_action(DialogAgent::Codex));
+        // One wording's title does not pair with the other's footer.
+        let mixed = seen
+            .iter()
+            .map(|row| row.replace("enter to confirm · esc", "Enter to confirm · Esc"))
+            .collect();
+        assert!(!pick(mixed).fresh_trust_action(DialogAgent::Claude));
     }
 
     #[test]

@@ -48,10 +48,11 @@ export type LiftedDialog = Readonly<{
 export type Lift = Readonly<{kind: 'none' | 'unliftable'} | {kind: 'dialog'; dialog: LiftedDialog}>;
 export const none: Lift = {kind: 'none'}, unliftable: Lift = {kind: 'unliftable'};
 
-/** The Claude Code 2.1.x profile is data: Esc leaves the dialog, and one of these footers says Enter takes the highlighted row. */
-export const escape = /\bEsc to (?:cancel|close|go back|dismiss|clear|reject all)\b|\bctrl\+g to edit in\b/i;
+/** The Claude Code 2.1.x profile is data: Esc leaves the dialog, and one of these footers says Enter takes the highlighted row.
+ * 2.1.354 writes its key names in lower case, so every footer is matched in either case. */
+export const escape = /\bEsc to (?:cancel|close|go back|dismiss|clear|reject(?: all)?)\b|\bctrl\+g to edit in\b/i;
 const editorHint = /\bctrl\+g to edit in\b/g;
-const enterTakesRow = [/\bEnter to (?:select|confirm|continue|set as default)\b/, /\bType to search\b/, /\bctrl\+g to edit in\b/];
+const enterTakesRow = [/\bEnter to (?:select|confirm|continue|set as default|save)\b/i, /\bType to search\b/i, /\bctrl\+g to edit in\b/];
 // These belong to a question dialog, which has its own card.
 const questionRows = /Type something|Chat about this/;
 // 2.1.354 replaces "Type something" with the typed text and has no "Chat about this": its header still says whose dialog this is.
@@ -63,6 +64,9 @@ const marker = /^ {0,3}❯ \S/;
 const numberedMark = /^ {0,3}❯ \d\.\s+\S/;
 const rowPrefix = /^(?:\d\.|▸)\s+/;
 const checkbox = /^(?:\[.?\]|[☐☑☒])/;
+// An unnumbered row wraps under its own column, so a narrow pane draws it like two rows: these known rows are put back together, or the arrow count would be wrong.
+const wrappable = ['Use this and all future MCP servers in this project', 'Continue without using this MCP server'];
+const continues = (row: string, text: string) => wrappable.some(label => label.startsWith(`${row} ${text}`));
 /** First-run pages of Claude Code 2.1.326 that have no rule and no footer (`src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt`): the row its title starts on (a narrow terminal wraps it over
  * more rows, up to the row `body` starts on), then a list of unnumbered rows (`❯` before the highlighted one, `✔` before the saved one) that Enter chooses from. Esc has no page to go back to. */
 // The sign-in method page numbers its rows and wraps a long one under its label.
@@ -132,7 +136,9 @@ function liftList(screen: readonly string[]): Lift {
   for (const [index, line] of block.entries()) {
     const text = line.trim();
     if (!text) {inside = false; continue;}
-    if (grouped ? !inside : indent(line) === column) items.push({rows: [text], marked: false});
+    const wrapped = !grouped && items.length && indent(line) === column && continues(items[items.length - 1].rows.join(' '), text);
+    if (wrapped) items[items.length - 1].rows[0] += ` ${text}`;
+    else if (grouped ? !inside : indent(line) === column) items.push({rows: [text], marked: false});
     else if (items.length) items[items.length - 1].rows.push(text);
     else return unliftable;
     inside = true;
@@ -193,8 +199,8 @@ function liftFirstRun(lines: readonly string[]): Lift | undefined {
  * `/memory` draws two pointers; its footer distinguishes the file list (Enter) from the toggle (Space). The focus footer determines which action is answerable. Tabbed panes keep the terminal text. */
 type Pane = Readonly<{title: RegExp; option: RegExp}>;
 const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/}];
-const paneFooter = /\bEnter to view\b.*\bEsc to close\b/, paneRow = /^ {2}(❯)? ?(\S.*)$/, hiddenRows = /^[↑↓] \d+ more$/;
-const memoryFooter = /^\s*(↑\/↓ to navigate · )?(Enter to select|Space to toggle) · Esc to close$/;
+const paneFooter = /\bEnter to view\b.*\bEsc to close\b/i, paneRow = /^ {2}(❯)? ?(\S.*)$/, hiddenRows = /^[↑↓] \d+ more$/;
+const memoryFooter = /^\s*(↑\/↓ to navigate · )?(Enter to select|Space to toggle) · Esc to close$/i;
 const paneLimits = {options: 20, body: 4, below: 2};
 const memoryFile = /^(?:(?:User|Project) instructions {2,}(?:Saved in|Checked in at) \S.*|(?:\/|~\/|\.\/)\S.*\/CLAUDE\.md|Open auto-memory folder)$/;
 const memoryLink = 'https://code.claude.com/docs/en/memory';
@@ -233,7 +239,7 @@ function liftMemory(lines:readonly string[], titleRow:number, end:number):Lift {
   }
   if(selectedFile<0||files.length<2||files.length>paneLimits.options||!(narrow?narrowMemoryFiles(files):identityRows.every(row=>memoryFile.test(row))))return unliftable;
   const clipped=narrow||identityRows.some(row=>row.includes('…')||row.length>limits.text);
-  const focus=footer[2]==='Space to toggle'?'toggle':'files';
+  const focus=/^space/i.test(footer[2])?'toggle':'files';
   const identity=JSON.stringify([lines[titleRow],toggle,identityRows,linkRows,narrow]);
   const shownFiles=Object.freeze(files.map(file=>({label:clip(file.label),...(file.detail?{detail:clip(file.detail)}:{})})));
   const memory:MemoryFocus=Object.freeze({focus,value,files:shownFiles,selectedFile,clipped,identity});

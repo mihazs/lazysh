@@ -1499,6 +1499,8 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Claude Code 2.1.326 | `/hooks` (the hooks and `All events`; the event is the detail of each hook), `/release-notes` (`Show all` and the versions of the window) | choice `hooks`, `release-notes` | none | yes: arrows and Enter open the row's read-only view |
 | Claude Code 2.1.326 | `/memory` (file list) | choice `memory` | none | yes: arrows and Enter open the selected file; the focused Auto-memory toggle has its own guarded Space action |
 | Claude Code 2.1.326 | `/config`, `/permissions`, `/status` | unknown | none | terminal text |
+| Claude Code 2.1.354 (lower-case key names in footers, wide and narrow) | Folder trust (`Trust this folder?`), project MCP approval, custom API key, Bypass Permissions, `/model`, `/theme`, `/export`, `/memory`, empty `/hooks` | same kinds as 2.1.326 | folder trust dangerous (the page says its files can run code without asking); others as 2.1.326 | yes, as 2.1.326; managed Herdr needs the updated build for the trust page |
+| Claude Code 2.1.354 | `/add-dir` (a path field without a box), `/release-notes` (now a searchable `Changelog`) | unknown (redrawn, no reader yet) | none | terminal text |
 | Codex 0.174.0 | Sign-in pages | choice `sign-in` / unknown (link) / input (API key, secret) | none | choice yes |
 | Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
 | Codex 0.179.0 | Hooks need review (`enter confirm · esc skip`), 100 and 40 columns | choice `hooks-review` | dangerous on Trust all | yes |
