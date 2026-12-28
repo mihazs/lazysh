@@ -1,5 +1,6 @@
 import {listen} from '@tauri-apps/api/event';
 import {systemScreenReader} from './androidScreenReader';
+import {isAndroidApp} from './isAndroidApp';
 import {isIosApp} from './isIosApp';
 import {t,useUi,formatNumber} from './i18n/core';
 import {captureUiError,LocalUiError,type UiErrorCause} from './i18n/localError';
@@ -46,6 +47,7 @@ import { requestHostBrowserOpen } from "./hostBrowser/openRequest";
 import { signIn } from "./authSignIn";
 import {rgbOf, trackSurfaceAnchor} from "./terminalSurfaceAnchor";
 import {mountScreenReaderMirror, needsScreenReaderMirror} from "./terminalScreenReader";
+import {mountTalkBackXterm} from "./talkBackXterm";
 import "./TerminalNativeSurface.css";
 
 /** How long a size the transport refused waits before it is sent again. */
@@ -1043,6 +1045,14 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const mirror = mountScreenReaderMirror(session.adapter, element);
     return () => mirror.dispose();
   }, [session.adapter, screenReader]);
+
+  const talkBack = systemReader && isAndroidApp();
+  useEffect(() => {
+    const element = container.current;
+    if (!element || !talkBack) return;
+    const support = mountTalkBackXterm(element);
+    return () => support.dispose();
+  }, [session.adapter, talkBack]);
 
   // Covered output keeps its size and session but leaves focus and the accessibility tree.
   useEffect(() => {container.current?.toggleAttribute('inert', composing && !floatingComposer);}, [composing, floatingComposer]);

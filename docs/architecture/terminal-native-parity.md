@@ -86,7 +86,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). The evidence below 
 
 | # | Feature | Native | Evidence or issue |
 | --- | --- | --- | --- |
-| 50 | Screen reader: mirror of the rows, or refusal while touch exploration or the preference is on | Partial | `terminalBackends.test.ts`; `TerminalPane.test.tsx` 'mirrors a native session's rows'; `androidScreenReader.test.ts`; `NativeScreenReaderTest` (emulator, no reader). TalkBack itself is an accepted risk. |
+| 50 | Screen reader: mirror of the rows, or refusal while touch exploration or the preference is on | Partial | `terminalBackends.test.ts`; `TerminalPane.test.tsx` 'mirrors a native session's rows'; `androidScreenReader.test.ts`; `NativeScreenReaderTest` (emulator, no reader); [TalkBack pass](talkback-pass.md) on an emulator. |
 | 51 | Engine choice in Settings, kill switch, one-line reason | Works | `e2e/terminal-engine-setting.spec.ts`; `terminalBackendRegistry.test.ts`; `App.terminalEngine.test.tsx`. |
 | 52 | Status bar names the engine | Works | `App.nativeSession.test.tsx` (native, fallback, after Switch to xterm.js), merged in [PR #2494](https://github.com/mihazs/lazysh/pull/2494). |
 | 53 | Fall back to xterm.js when native cannot start or place a surface; Switch this session to xterm.js | Works | `App.nativeSession.test.tsx`; `nativeHandback.test.ts`; `e2e/terminal-engine-diagnostic.spec.ts`. Android failure case: [#2379](https://github.com/mihazs/lazysh/issues/2379); Mosh: [#2414](https://github.com/mihazs/lazysh/issues/2414). |

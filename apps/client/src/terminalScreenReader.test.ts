@@ -132,7 +132,21 @@ describe('screen reader mirror', () => {
     step(['two', 'three', 'four']);
     expect(spoken()).toEqual(['one']);
     vi.advanceTimersByTime(1000);
-    expect(spoken()).toEqual(['one', 'three', 'four']);
+    expect(spoken()).toEqual(['one', 'three\nfour']);
+  });
+
+  it('waits for a long announcement to be spoken before the next, keeping only the newest lines', () => {
+    const state = screen(['', '']);
+    const {adapter, emit} = fakeAdapter(state);
+    mountScreenReaderMirror(adapter, host, {maxLines: 2, msPerChar: 100});
+    const step = (line: string) => { write(state, [state.rows[1]!, line]); emit({type: 'output'}); vi.advanceTimersByTime(150); };
+    const long = 'compiling module 1 of the project';
+    step(long);
+    for (const line of ['two', 'three', 'build finished']) step(line);
+    vi.advanceTimersByTime(long.length * 100 - 3 * 150 - 1);
+    expect(spoken()).toEqual([long]);
+    vi.advanceTimersByTime(1);
+    expect(spoken()).toEqual([long, 'three\nbuild finished']);
   });
 
   it('replaces a flood by a count of changed lines', () => {
@@ -278,9 +292,9 @@ describe('screen reader mirror over the xterm backend', () => {
     const mirror = mountScreenReaderMirror(adapter, host, {settleMs: 5, minIntervalMs: 0});
     expect([...host.querySelectorAll('[role=listitem]')].map(item => item.textContent).slice(0, 2)).toEqual(['first', '$']);
     await adapter.write!(new TextEncoder().encode('ls\r\nfile.txt\r\n$ '));
-    await vi.waitFor(() => expect([...host.querySelectorAll('[role=log] > div')].map(entry => entry.textContent)).toEqual(['$ ls', 'file.txt']));
+    await vi.waitFor(() => expect([...host.querySelectorAll('[role=log] > div')].map(entry => entry.textContent)).toEqual(['$ ls\nfile.txt']));
     await new Promise(resolve => setTimeout(resolve, 50));
-    expect(host.querySelectorAll('[role=log] > div')).toHaveLength(2);
+    expect(host.querySelectorAll('[role=log] > div')).toHaveLength(1);
     mirror.dispose();
     await adapter.dispose();
   });
