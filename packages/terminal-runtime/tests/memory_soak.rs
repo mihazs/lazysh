@@ -1,6 +1,6 @@
 //! Steady memory budget of many sessions at the scrollback cap, and no growth over open/close churn
-//! (#1338). A test binary of its own: the resident set is process-wide. Linux only (`/proc`); the
-//! recorded figures and the budget's reasoning are in docs/architecture/terminal-benchmarks.md.
+//! (#1338). A test binary of its own: the resident set is process-wide. The recorded figures, what
+//! `rss_kib` reads on each OS and the budget's reasoning are in docs/architecture/terminal-benchmarks.md.
 
 mod support;
 
@@ -25,7 +25,7 @@ fn full_sessions(hub: &Hub, count: usize, lines: &[u8]) -> Vec<Fixture> {
 #[test]
 fn five_and_ten_full_sessions_stay_in_budget_and_churn_does_not_grow_the_process() {
     if rss_kib().is_none() {
-        return; // no /proc: nothing to measure here
+        return; // this OS has no resident-memory reading
     }
     // Compaction off: this measures the steady cost of a session whose scrollback is full.
     let hub = Hub::new(HubConfig {
@@ -39,10 +39,10 @@ fn five_and_ten_full_sessions_stay_in_budget_and_churn_does_not_grow_the_process
         let filled = rss_kib().unwrap() - start;
         std::thread::sleep(Duration::from_secs(1));
         let steady = rss_kib().unwrap() - start;
-        eprintln!(
+        report(format_args!(
             "{count} sessions: filled {filled} KiB, steady {steady} KiB, {} KiB per session",
             steady / count as u64
-        );
+        ));
         assert!(
             steady <= count as u64 * PER_SESSION_BUDGET_KIB,
             "{count} full sessions hold {steady} KiB, budget {} KiB",
@@ -70,9 +70,14 @@ fn five_and_ten_full_sessions_stay_in_budget_and_churn_does_not_grow_the_process
         round_rss.push(rss_kib().unwrap());
     }
     let (warm, last) = (round_rss[4], round_rss[29]);
-    eprintln!("churn: round 5 {warm} KiB, round 30 {last} KiB");
+    report(format_args!(
+        "churn: round 5 {warm} KiB, round 30 {last} KiB, all rounds {round_rss:?}"
+    ));
+    // The iOS simulator's allocator took 1,040 KiB more in one run, once, up to the plateau another
+    // run held from round 1; a session kept alive costs hundreds of KiB, 25 rounds of 10 tens of MiB.
+    let slack = if cfg!(target_os = "ios") { 2048 } else { 1024 };
     assert!(
-        last <= warm + 1024,
+        last <= warm + slack,
         "open/close churn grew the process from {warm} to {last} KiB"
     );
 }

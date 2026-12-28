@@ -377,10 +377,81 @@ pub fn idle_sessions_rss_per_session(
     Some(rss_kib()?.saturating_sub(before) / count as u64)
 }
 
-/// Resident set in KiB (Linux), for memory measurements.
+/// Resident memory of this process in KiB, for memory measurements: VmRSS on Linux and Android.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn rss_kib() -> Option<u64> {
-    let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-    Some(statm.split_whitespace().nth(1)?.parse::<u64>().ok()? * 4)
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+    line.split_whitespace().next()?.parse().ok()
+}
+
+/// On Apple the physical footprint: compaction returns pages with `MADV_FREE_REUSABLE`, which
+/// leaves the footprint at once but may stay in the resident size.
+#[cfg(target_vendor = "apple")]
+pub fn rss_kib() -> Option<u64> {
+    extern "C" {
+        static mach_task_self_: u32;
+        fn task_info(task: u32, flavor: u32, out: *mut u32, count: *mut u32) -> i32;
+    }
+    const TASK_VM_INFO: u32 = 22;
+    // `task_vm_info` up to `phys_footprint`, its 19th 64-bit word (<mach/task_info.h>).
+    let mut info = [0u64; 19];
+    let mut count = (info.len() * 2) as u32;
+    // SAFETY: the kernel writes at most `count` 32-bit words, the size of `info`.
+    let status = unsafe {
+        task_info(
+            mach_task_self_,
+            TASK_VM_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    (status == 0 && count as usize == info.len() * 2).then(|| info[18] / 1024)
+}
+
+/// On Windows the working set, which `DiscardVirtualMemory` leaves.
+#[cfg(windows)]
+pub fn rss_kib() -> Option<u64> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        // The six quota and pagefile counters that follow.
+        rest: [usize; 6],
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32GetProcessMemoryInfo(
+            process: isize,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
+    }
+    let mut counters = ProcessMemoryCounters::default();
+    let cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+    // SAFETY: `counters` is `cb` bytes and the pseudo handle needs no close.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, cb) };
+    (ok != 0).then_some(counters.working_set_size as u64 / 1024)
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple",
+    windows
+)))]
+pub fn rss_kib() -> Option<u64> {
+    None
+}
+
+/// A measured figure for the test log: written past libtest's capture, so a passing CI run shows it.
+pub fn report(figure: std::fmt::Arguments) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "memory: {figure}");
 }
 
 /// (median, min, max) of a sample set.
