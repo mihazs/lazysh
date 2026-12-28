@@ -161,3 +161,40 @@ test('preselects a Claude message and explicitly restores the conversation entir
   await expect(restore).toHaveCount(0);
   await expect(agent.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
 });
+
+/** A stand-in for 2.1.354's restore page at phone width: the recorded frames, redrawn as the guarded keys would. */
+const claudeRestore=async(page:Page,first:string,after:Record<string,string>)=>{
+  const frame=(name:string)=>rewindRestoreCapture(`claude-2.1.354-rewind-summary-narrow-${name}`)!;
+  await page.evaluate(({first,after})=>{
+    const draw=(rows:string[])=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
+    window.agentViewDesign.onAction=action=>{
+      const input=action.input as {kind?:string;key?:string}|undefined;
+      if(input?.kind==='claude_rewind'&&after[input.key!])draw(after[input.key!]);
+    };
+    draw(first);
+  },{first:frame(first),after:Object.fromEntries(Object.entries(after).map(([key,name])=>[key,frame(name)]))});
+  return page.getByRole('region',{name:'Choose how to restore'});
+};
+
+test('scrolls a clipped Claude restore page to its full warning before offering the code restore',async({page})=>{
+  await openClaude(page);
+  const restore=await claudeRestore(page,'code-clipped',{page_down:'code-scrolled'});
+  await expect(restore.getByText('Code restore is unavailable until the full file warning is visible.')).toBeVisible();
+  await restore.getByRole('button',{name:'Show the full warning'}).click();
+  await expect(restore.getByText(/to other files are not undone/)).toBeVisible();
+  await restore.getByRole('button',{name:'Restore code and conversation',exact:true}).click();
+  await expect(restore.getByRole('button',{name:'Confirm restore code and conversation'})).toBeVisible();
+  expect(await keys(page)).toEqual(['page_down']);
+});
+
+test('summarizes a Claude conversation with typed context, pressing Enter only after it reads back',async({page})=>{
+  await openClaude(page);
+  const restore=await claudeRestore(page,'from',{context:'from-context'});
+  await restore.getByRole('button',{name:'Summarize from here',exact:true}).click();
+  const field=restore.getByRole('textbox',{name:'Context for the summary (optional)'});
+  await field.fill('keep the owned marker');
+  await restore.getByRole('button',{name:'Summarize with this context'}).click();
+  await expect.poll(()=>keys(page)).toEqual(['context','summarize']);
+  const view=page.viewportSize()!,box=(await restore.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(view.width);
+});

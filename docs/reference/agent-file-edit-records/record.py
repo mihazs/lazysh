@@ -68,8 +68,8 @@ class Model(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     log_message = lambda *a: None  # noqa: E731
 
-    def send(self, content_type, body):
-        self.send_response(200)
+    def send(self, content_type, body, status=200):
+        self.send_response(status)
         self.send_header("content-type", content_type)
         self.send_header("content-length", str(len(body)))
         self.end_headers()
@@ -83,6 +83,21 @@ class Model(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send("application/json", b'{"data":[],"models":[]}')
 
+    def reply(self, model, call, text, call_id="toolu_0"):
+        """One Anthropic Messages reply: the tool `call` as (name, input), or `text`."""
+        start, delta = (({"type": "tool_use", "id": call_id, "name": call[0], "input": {}},
+                         {"type": "input_json_delta", "partial_json": json.dumps(call[1])}) if call
+                        else ({"type": "text", "text": ""}, {"type": "text_delta", "text": text}))
+        message = {"id": f"msg_{time.time_ns()}", "type": "message", "role": "assistant", "model": model,
+                   "content": [], "stop_reason": None, "usage": {"input_tokens": 10, "output_tokens": 1}}
+        self.events(*[(e["type"], e) for e in (
+            {"type": "message_start", "message": message},
+            {"type": "content_block_start", "index": 0, "content_block": start},
+            {"type": "content_block_delta", "index": 0, "delta": delta},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use" if call else "end_turn"}, "usage": {"output_tokens": 3}},
+            {"type": "message_stop"})])
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length", "0"))) or b"{}")
         path = self.path.split("?")[0]
@@ -95,19 +110,7 @@ class Model(BaseHTTPRequestHandler):
         if path.endswith("/messages"):
             done = sum(c.get("type") == "tool_result" for m in body.get("messages", [])
                        if isinstance(m["content"], list) for c in m["content"])
-            call = step(body.get("tools"), done)
-            start, delta = (({"type": "tool_use", "id": f"toolu_{done}", "name": call[0], "input": {}},
-                             {"type": "input_json_delta", "partial_json": json.dumps(call[1])}) if call
-                            else ({"type": "text", "text": ""}, {"type": "text_delta", "text": DONE}))
-            message = {"id": f"msg_{time.time_ns()}", "type": "message", "role": "assistant", "model": body.get("model"),
-                       "content": [], "stop_reason": None, "usage": {"input_tokens": 10, "output_tokens": 1}}
-            self.events(*[(e["type"], e) for e in (
-                {"type": "message_start", "message": message},
-                {"type": "content_block_start", "index": 0, "content_block": start},
-                {"type": "content_block_delta", "index": 0, "delta": delta},
-                {"type": "content_block_stop", "index": 0},
-                {"type": "message_delta", "delta": {"stop_reason": "tool_use" if call else "end_turn"}, "usage": {"output_tokens": 3}},
-                {"type": "message_stop"})])
+            self.reply(body.get("model"), step(body.get("tools"), done), DONE, f"toolu_{done}")
         elif path.endswith("/responses"):
             items = body.get("input", [])
             done = sum(i.get("type", "").endswith("_call_output") for i in items)

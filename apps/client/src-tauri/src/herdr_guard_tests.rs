@@ -1765,6 +1765,7 @@ fn the_managed_guard_takes_a_rewind_key_only_on_its_own_claude_screen() {
     let restore = Input::ClaudeRewind {
         key: crate::tmux_jump::chat::ClaudeRewindAction::RestoreBoth,
         seen,
+        text: None,
     };
     let conversation: Source = serde_json::from_value(json!({"agent":"claude","path":"/owned/a.jsonl","view":"conversation","inlineImages":false})).unwrap();
     assert!(guarded_input(&restore, &conversation).is_ok());

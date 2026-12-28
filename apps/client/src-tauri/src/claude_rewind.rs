@@ -1,10 +1,17 @@
 //! Recorded-screen tests of the shared rewind proof (`lazysh_common::claude_rewind`).
 #[cfg(test)]
 mod tests {
-    use crate::claude_rewind_fixture_data::capture;
-    use lazysh_common::claude_rewind::{selected, ClaudeRewindAction as Key};
+    use crate::claude_rewind_fixture_data::{capture, summary_capture};
+    use lazysh_common::claude_rewind::{selected, ClaudeRewindAction as Key, Selection};
     fn rows(capture: &str) -> Vec<String> {
         capture.lines().skip(1).map(str::to_owned).collect()
+    }
+    /// A recorded 2.1.354 page as the card guards it: under its rule, from its first to its last text row.
+    fn rows_354(name: &str) -> Vec<String> {
+        rows(&summary_capture(name))
+            .into_iter()
+            .skip_while(|row| row.is_empty())
+            .collect()
     }
     #[test]
     fn each_claude_restore_key_requires_its_selected_effect_and_complete_code_warning() {
@@ -43,6 +50,68 @@ mod tests {
         }
     }
     #[test]
+    fn claude_2_1_354_summary_pages_admit_only_their_own_keys() {
+        let page = |name| rows_354(name);
+        let takes = |seen: &[String], keys: &[Key]| {
+            for key in [
+                Key::Up,
+                Key::Down,
+                Key::Choose,
+                Key::Dismiss,
+                Key::RestoreConversation,
+                Key::RestoreBoth,
+                Key::RestoreCode,
+                Key::CancelRestore,
+                Key::PageDown,
+                Key::Context,
+                Key::Summarize,
+            ] {
+                assert_eq!(
+                    selected(seen, key).is_some(),
+                    keys.contains(&key),
+                    "{key:?} {seen:?}"
+                );
+            }
+        };
+        let empty = [
+            Key::Up,
+            Key::Down,
+            Key::Dismiss,
+            Key::Context,
+            Key::Summarize,
+        ];
+        takes(&page("from"), &empty);
+        takes(&page("narrow-from"), &empty);
+        let typed = [Key::Up, Key::Down, Key::Dismiss, Key::Summarize];
+        takes(&page("from-context"), &typed);
+        takes(&page("narrow-from-context"), &typed);
+        // Cut by the pane: the footer that says Esc goes back is off it.
+        takes(
+            &page("narrow-from-long-context"),
+            &[Key::Up, Key::Down, Key::Summarize],
+        );
+        takes(&page("up-to"), &empty);
+        takes(&page("narrow-code-clipped"), &[Key::Down, Key::PageDown]);
+        takes(
+            &page("narrow-code-scrolled"),
+            &[Key::Down, Key::Dismiss, Key::RestoreBoth],
+        );
+        takes(&page("failed"), &[Key::Dismiss]);
+        // The spinner's row is left out of the guarded block: its glyph changes.
+        let running = page("summarizing")
+            .into_iter()
+            .take_while(|row| !row.contains("Summarizing…"))
+            .collect::<Vec<_>>();
+        let running = &running[..=running.iter().rposition(|row| !row.is_empty()).unwrap()];
+        assert_eq!(selected(running, Key::Dismiss), Some(Selection::Running));
+        takes(running, &[Key::Dismiss]);
+        let reworded = page("from")
+            .into_iter()
+            .map(|row| row.replace("Summarize up to here", "Summarize everything"))
+            .collect::<Vec<_>>();
+        takes(&reworded, &[]);
+    }
+    #[test]
     fn claude_picker_enter_only_opens_a_unique_visible_prompt() {
         let capture = include_str!("../../src/test/agentDialogs/claude-2.1.326-rewind-narrow.txt");
         let current = rows(capture);
@@ -57,6 +126,12 @@ mod tests {
             Key::Choose
         )
         .is_none());
+        // 2.1.354 writes the list's footer in lower case, after its arrow hint.
+        let lower = chosen.replace(
+            "Enter to continue · Esc to cancel",
+            "↑/↓ to navigate · enter to continue · esc to cancel",
+        );
+        assert!(selected(&rows(&lower), Key::Choose).is_some());
     }
     #[test]
     fn claude_2_1_354_screens_are_proved_only_with_their_caret_on_the_chosen_row() {
