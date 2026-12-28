@@ -66,7 +66,7 @@ One device receives the requests of a host at a time: the one whose session atta
 
 ## Check it on a real phone (acceptance steps)
 
-These steps are the acceptance criteria of [#1515](https://github.com/mihazs/lazysh/issues/1515). Report what you observed, including a device model and OS version. A result from an emulator or Waydroid is not an iPhone or a phone result.
+These are the manual phone checks of [#1515](https://github.com/mihazs/lazysh/issues/1515); none has been run on a physical phone, and iOS is not verified. Report what you observed, including a device model and OS version. A result from an emulator or Waydroid is not an iPhone or a phone result.
 
 Prepare a host with the companion, `aws` with an SSO session in `~/.aws/config`, and optionally `codex` and `claude`.
 
