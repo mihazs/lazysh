@@ -4690,7 +4690,10 @@ class NativeWorkspaceTest {
             fun chip(name: String) = ".mux-strip .mux-chip[title=${JSONObject.quote(name)}]"
             fun stripShows(name: String, shown: Boolean, stage: String) {
                 sessionView(scenario, "Terminal")
-                awaitDocument(scenario, stage, if (shown) present(chip(name)) else "!${present(chip(name))}")
+                // Flags and a count only (#4681): a hidden strip, a list without the new window and a differently titled chip read apart.
+                awaitDocument(scenario, stage, if (shown) present(chip(name)) else "!${present(chip(name))}") { ms -> evaluate(scenario, """(()=>{
+                    const pane=Array.from(document.querySelectorAll('.terminal-pane')).find(p=>p.style.display!=='none');
+                    return JSON.stringify({strip:!!pane?.querySelector('.mux-strip'),chips:pane?.querySelectorAll('.mux-chip').length??0,keys:!!pane?.querySelector('.terminal-keys')});})()""", ms) }
             }
             listed(stage = "two windows listed before the extra one")
             // The prefix shortcuts also have a New window key; the session's own button is in the list.
