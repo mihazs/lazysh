@@ -12,7 +12,7 @@ import {acceptedConnectionOwner,describePeerEvidence,peerEvidence,socketInventor
 import {ClientTargetObserver} from './clientObserver';
 import {executable,until} from './tools';
 import {acceptedEndpointRoles,assertDistinctPorts,driverPorts,type OwnedPorts} from './ports';
-import {observeRelaunch,observeSessionOpen,staleSessionOutcome} from './relaunchObservation';
+import {applicationRetired,observeRelaunch,observeSessionOpen,staleSessionOutcome} from './relaunchObservation';
 
 const ROOT=fileURLToPath(new URL('../../../',import.meta.url));
 const BUS_NAME='app.lazysh.client.SingleInstance';
@@ -221,10 +221,9 @@ export class NativeGui {
   async killAndRelaunch():Promise<AppOwner> {
     const killed=await this.appOwner();
     process.kill(killed.pid,'SIGKILL');
-    await observeRelaunch('retirement',()=>until('killed application retirement',async()=>{
-      const current=await identity(killed.pid);
-      return !current||current.start!==killed.start||['Z','X'].includes(current.state)?true:undefined;
-    },5000));
+    const nameOwned=async()=>!(await this.busCall('NameHasOwner',BUS_NAME)).trimEnd().endsWith('boolean false');
+    await observeRelaunch('retirement',()=>until('killed application retirement and single-instance name release',
+      async()=>applicationRetired(killed,await identity(killed.pid),nameOwned),5000));
     const stale=this.browser;this.browser=undefined;
     // The driver session lost its application; ending it must not wait on that process.
     const deletion=await observeRelaunch('stale-session',()=>staleSessionOutcome(stale));
