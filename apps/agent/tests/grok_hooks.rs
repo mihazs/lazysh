@@ -411,3 +411,104 @@ fn a_reported_grok_session_reads_back_as_its_turn_its_tool_card_and_its_state() 
         (&json!("%7"), &json!("working"))
     );
 }
+
+/// The hook input and the session log recorded from Grok Build 1.0.116 in a tmux pane (`fixtures/grok-real/README.md`).
+#[test]
+fn the_recorded_grok_build_session_binds_its_pane_waits_when_it_asks_and_reads_back() {
+    let directory = tempfile::tempdir().unwrap();
+    let id = "01a2a593-67d2-7563-8da0-abd6af5fcdee";
+    let mut waits = Vec::new();
+    for line in include_str!("fixtures/grok-real/hooks.jsonl").lines() {
+        let input = serde_json::from_str::<Value>(line).unwrap()["input"].take();
+        // The fragment installs neither of these; the recorder saw them.
+        if [
+            "pre_tool_use",
+            "subagent_start",
+            "subagent_stop",
+            "pre_compact",
+        ]
+        .contains(&input["hookEventName"].as_str().unwrap())
+        {
+            continue;
+        }
+        ingest(directory.path(), "grok", &input);
+        if input["hookEventName"] == "notification" {
+            let row = session(directory.path(), id).unwrap();
+            waits.push((
+                input["notificationType"].as_str().unwrap().to_owned(),
+                row["state"].as_str().unwrap().to_owned(),
+                row["waiting"].clone(),
+            ));
+        }
+    }
+    let wait = |kind: &str, state: &str, waiting: Value| (kind.into(), state.into(), waiting);
+    assert_eq!(
+        waits,
+        [
+            wait("elicitation_dialog", "needs_attention", json!("question")),
+            wait("permission_prompt", "needs_attention", json!("approval")),
+            // The sub-agent, then its own command: both prompts are reported for the parent session.
+            wait("permission_prompt", "needs_attention", json!("approval")),
+            wait("permission_prompt", "needs_attention", json!("approval")),
+            // Ignored: the `stop_failure` that follows reports the failed turn.
+            wait("agent_error", "working", Value::Null),
+        ]
+    );
+    let snapshot = json_of(run(directory.path(), &["snapshot"], &Value::Null));
+    let sessions = snapshot["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1, "the sub-agent's events made a session");
+    assert_eq!(
+        (&sessions[0]["state"], &sessions[0]["summary"]),
+        (&json!("needs_attention"), &json!("Turn failed"))
+    );
+    let source = reported(directory.path(), id);
+    assert_eq!(source["paneId"], "%7");
+    assert!(source["path"].as_str().unwrap().ends_with("updates.jsonl"));
+
+    // The log that session wrote, hook runs, retries, hook note, recap and rewind included.
+    let page = json_of(run(
+        directory.path(),
+        &[
+            "transcript",
+            "--agent",
+            "grok-acp",
+            "--view",
+            "conversation",
+            "--path",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/grok-real/updates.jsonl"
+            ),
+            "--limit",
+            "100",
+        ],
+        &Value::Null,
+    ));
+    let mut users = page["messages"].as_array().unwrap().clone();
+    users.retain(|message| message["role"] == "user");
+    let prompts: Vec<_> = users
+        .iter()
+        .map(|message| message["blocks"][0]["text"].clone())
+        .collect();
+    assert_eq!(
+        prompts,
+        [
+            "SCN-turn read the notes",
+            "SCN-ask about the marker",
+            "SCN-approve the marker",
+            "SCN-flaky request",
+            "SCN-slow count",
+            "SCN-sub delegate",
+            // "SCN-echo to be rewound" was taken back with `/rewind`.
+            "SCN-fail at the end",
+        ]
+    );
+    assert_eq!(
+        (&page["work"][0]["title"], &page["work"][0]["state"]),
+        (&json!("Read the notes"), &json!("done"))
+    );
+    assert_eq!(
+        (&page["work"][0]["title"], &page["work"][0]["state"]),
+        (&json!("Read the notes"), &json!("done"))
+    );
+}
