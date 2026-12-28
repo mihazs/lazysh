@@ -1,5 +1,9 @@
+// @vitest-environment jsdom
 import {describe, expect, it} from 'vitest';
-import {dismissRewind, readClaudeRewind, readRewind, rewindClaude, rewindCodex, stepsBack} from './agentRewind';
+import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
+import {dismissRewind, readClaudeRewind, readRewind, rewindClaude, rewindCodex, rewindOpenCode, stepsBack} from './agentRewind';
+import {readInputBox} from './agentInputLift';
+import {screenOf, styledScreen} from './test/openCodeScreens';
 import {dialogScreen, runsOn} from './test/agentDialogScreens';
 
 const idle = dialogScreen('codex-input-empty'), hint = dialogScreen('codex-0.174.0-rewind-hint'), transcript = dialogScreen('codex-0.174.0-rewind-transcript'), reverted = dialogScreen('codex-0.174.0-rewind-reverted');
@@ -202,5 +206,42 @@ describe('rewindClaude on real Claude Code 2.1.326 picker rows', () => {
     const claude = fakeClaude(options);
     expect((await rewindClaude(claude, 1, earlier[0])).ok).toBe(false);
     expect(claude.keys).toEqual(options.draft?[]:options.changed?['claude_open']:options.stale?['claude_open','claude_open','claude_back']:['claude_open','claude_open']);
+  });
+});
+
+describe('rewindOpenCode on screens recorded from OpenCode 2.6.7', () => {
+  const screen = async (name: string) => {const {rows, styled} = screenOf(await styledScreen(`opencode-2.6.7-${name}.ansi`)); return {rows, lift: liftOpenCodeDialog(rows, styled)};};
+  const idle = () => {const rows = dialogScreen('opencode-2.6.7-rewound').map(row => row.replace('please change the file', '')); return {rows, lift: liftOpenCodeDialog(rows)};};
+  /** A stand-in TUI: each key the plan sends shows the next recorded screen. */
+  const run = async (screens: Awaited<ReturnType<typeof screen>>[], steps?: number, expected?: string) => {
+    const keys: string[] = [];
+    let at = 0;
+    const result = await rewindOpenCode({read: async () => screens[at], pause: async () => {}, answer: async key => {
+      keys.push(key.kind === 'send' ? key.text : key.kind === 'pick' ? key.enter ? 'Enter' : 'Down' : key.kind);
+      at++;
+      return true;
+    }}, steps, expected);
+    return {result, keys};
+  };
+
+  it('opens /timeline from the options and leaves the list to the person', async () => {
+    expect(await run([idle(), await screen('timeline')])).toEqual({result: {ok: true, picker: true}, keys: ['/timeline']});
+  });
+
+  it('highlights the chosen prompt, opens its Message Actions and presses nothing on Revert', async () => {
+    const screens = [idle(), await screen('timeline'), await screen('timeline-down'), await screen('message-actions')];
+    expect(await run(screens, 1, 'please change the file')).toEqual({result: {ok: true, picker: true}, keys: ['/timeline', 'Down', 'Enter']});
+  });
+
+  it('presses no Enter when the highlighted row is another prompt', async () => {
+    const screens = [idle(), await screen('timeline'), await screen('timeline-down')];
+    expect(await run(screens, 1, 'first prompt alpha')).toEqual({result: {ok: false, reason: 'screen'}, keys: ['/timeline', 'Down']});
+  });
+
+  it('presses nothing while the input box holds text or a modal is open', async () => {
+    const rows = dialogScreen('opencode-2.6.7-rewound');
+    expect(readInputBox('OpenCode', rows).box).toEqual({kind: 'text', text: 'please change the file'});
+    expect(await run([{rows, lift: liftOpenCodeDialog(rows)}])).toEqual({result: {ok: false, reason: 'draft'}, keys: []});
+    expect(await run([await screen('timeline')])).toEqual({result: {ok: false, reason: 'busy'}, keys: []});
   });
 });

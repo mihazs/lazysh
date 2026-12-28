@@ -87,6 +87,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Codex', id: 'codex-hook-events', when: /^Hooks$/, danger: [[/^Trust all hooks$/, 'dangerous']]},
   {agent: 'Codex', id: 'codex-hook-list', when: /^[A-Z][A-Za-z]+ hooks$/, danger: [[/^Trust this hook$/, 'dangerous'], [/^Turn this hook off$/, 'caution']]},
   {agent: 'Codex', id: 'update', when: /^Update available\b/, danger: [[/^Update now/, 'caution']]},
+  {agent: 'OpenCode', id: 'timeline', when: /^Timeline$/},
+  {agent: 'OpenCode', id: 'message-actions', when: /^Message Actions$/, danger: [[/^Revert$/, 'caution']]},
   {agent: 'OpenCode', id: 'permission', when: /^Permission required$/},
   {agent: 'OpenCode', id: 'question', when: /^Questions$/},
   {agent: 'Gemini CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Trust /, 'caution']]},

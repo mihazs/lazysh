@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
-import {useRewind} from './useRewind';
+import {rewindNotes, useRewind} from './useRewind';
 import {adoptDraft,adoptFreshReceipt,draftKey,freshName as freshDraftName,herdrRuntimeId,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
@@ -537,13 +537,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if (zellijAgent) return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  const rewindable = !childOpen && (kept?.agent === 'codex' || kept?.agent === 'claude') && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();
   const rewindSource=kept && reader && rewindable && shown && fresh ? JSON.stringify([sessionId,kept]) : undefined;
   useEffect(()=>{if(rewindFor!==rewindSource)setRewindFor(undefined);},[rewindSource,rewindFor]);
-  const askRewind=()=>{setMenu(false);if (kept?.agent==='claude') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
+  const askRewind=()=>{setMenu(false);if (kept?.agent!=='codex') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
@@ -796,6 +796,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (herdrReadable || herdrAsyncReadable)} asyncOnly={!herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} />}
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (zellijReadable || zellijAgent.agent==='codex' || quietReport)} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} />}
     {rmux && waiting && <p role="status">{t('agentRmuxWaiting')}</p>}
+    {rewind.note && <p role="alert" className="agent-composer-note">{t(rewindNotes[rewind.note])}</p>}
     {reader && !selected && !zellijAgent && !rmux && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} />}
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh />}
     {freshHerdr && <AgentPickerDock key={`fresh-dialog:${focus?.key}`} sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={freshHerdrScreen} agent={agentNames[freshHerdr.agent]} guard={freshHerdrGuard} answerable={terminalInput?.backend==='herdr'} fresh managedFresh/>}

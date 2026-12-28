@@ -3007,6 +3007,7 @@ const translations = {
   agentPickerDangerHookTrust: ["Hooks confiáveis executam comandos neste computador, fora do sandbox, sem perguntar. Será escolhido:", "Los hooks de confianza ejecutan comandos en este equipo, fuera del sandbox, sin preguntar. Se elegirá:"],
   agentPickerDangerDangerous: ["Isto remove uma proteção: o agente age sem perguntar antes. Será escolhido:", "Esto quita una protección: el agente actúa sin preguntar antes. Se elegirá:"],
   agentPickerDangerCaution: ["Isto muda o que o agente pode fazer ou carregar. Será escolhido:", "Esto cambia lo que el agente puede hacer o cargar. Se elegirá:"],
+  agentPickerDangerOpenCodeRevert: ["O OpenCode também restaura os arquivos alterados desde esta mensagem. /redo traz os dois de volta. Será escolhido:", "OpenCode también restaura los archivos cambiados desde este mensaje. /redo recupera ambos. Se elegirá:"],
   agentPickerAlwaysInTerminal: ["Permitir sempre não pode ser escolhido aqui.", "Permitir siempre no se puede elegir aquí."],
   agentPickerInstallNote: ["Atualizar instala uma nova versão do agente. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente. No se instala nada hasta que confirmes."],
   agentPickerInstallTitle: ["Confirme uma atualização", "Confirma una actualización"],
