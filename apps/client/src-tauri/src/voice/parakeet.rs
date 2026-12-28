@@ -35,7 +35,7 @@ pub extern "C" fn __wrap_cpuinfo_initialize() -> bool {
     unsafe { __real_cpuinfo_initialize() }
 }
 
-pub const ARCHIVE_BYTES: u64 = 488_251_891;
+pub const ARCHIVE_BYTES: u64 = 488_140_948;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {

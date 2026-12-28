@@ -5,7 +5,9 @@ export type ParakeetStatus = {
   stage: 'idle'|'downloading'|'preparing'|'loading'|'transcribing'|'removing'|'finishing';
   requestId: string|null; received: number; total: number;
 };
-export const PARAKEET_BYTES = 488251891;
+export const PARAKEET_BYTES = 488140948;
+// Download, verification snapshot and extracted files together; PEAK_DISK_BYTES in src-tauri/src/voice/parakeet/local.rs.
+export const PARAKEET_PEAK_DISK_BYTES = 1647929997;
 export function parakeetStatus(value: unknown): ParakeetStatus {
   const status = value as ParakeetStatus;
   if (!status || typeof status.available !== 'boolean' || typeof status.reason !== 'string' || status.reason.length > 1024
