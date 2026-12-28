@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {liftCodexDialog} from './agentDialogLiftCodex';
+import {liftClineDialog} from './agentDialogLiftCline';
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {codexNotesVisible,readCodexBlockingNotes} from './agentDialogLiftCodexBlocking';
 import CodexBlockingNotesDock from './CodexBlockingNotesDock';
@@ -28,7 +29,7 @@ export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 
 };
 /** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. OpenCode marks its
  * highlight by colour alone, so it is read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
-const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog};
+const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog, 'Cline CLI': liftClineDialog};
 /** The agents whose every dialog a profile reads: the others show the banner for an approval or plan their profile does not know. */
 const statusTabLabels = ['agentCodexStatusOverview', 'agentCodexStatusConfiguration', 'sideMenuSession'] as const;
 const complete = ['Claude Code', 'Codex'];
@@ -731,7 +732,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }
   if (dialog?.id === 'permission' && servicePermission) return null;
   if (serviceForm && (!dialog || dialog.id === 'question')) return null;
-  if (dialog && agent === 'Gemini CLI') return <DialogDock sessionId={sessionId} dialog={{
+  // Gemini CLI's and Cline CLI's dialogs are shown, never answered: no host sends them dialog keys.
+  if (dialog && (agent === 'Gemini CLI' || agent === 'Cline CLI')) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.id ?? 'list', title: dialog.title, fresh, body: dialog.body, status: t('openCodeNativeReadOnly'),
     options: dialog.options.map(({label, detail}, index) => ({label, detail, current: index === dialog.highlighted})), hints: dialog.hint.length ? [dialog.hint.join(' ')] : [],
   }}/>;
