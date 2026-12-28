@@ -569,6 +569,12 @@ pub enum Input {
     TrustHook {
         seen: Vec<String>,
     },
+    /// Text with no Enter into Claude Code's Settings pane, only while it still shows the captured block once: a Config search query, or
+    /// the `r` that cycles the Stats date ranges.
+    TypeSettings {
+        text: String,
+        seen: Vec<String>,
+    },
     /// Escapes a dialog only if the pane still shows the captured dialog block once.
     Dismiss {
         seen: Vec<String>,
@@ -942,6 +948,28 @@ fn claude_settings_heading(row: &str) -> bool {
     )
 }
 
+/// The Config tab's search row, holding its placeholder or a query.
+fn claude_config_seen(seen: &[String]) -> bool {
+    seen.iter()
+        .any(|row| row.trim_start_matches([' ', '│']).starts_with("⌕ "))
+}
+/// The Stats tab's two views.
+fn claude_stats_seen(seen: &[String]) -> bool {
+    seen.iter()
+        .any(|row| row.split_whitespace().eq(["Overview", "Models"]))
+}
+/// A Config list row Enter flips or opens: Claude Code 2.1.326 and 2.1.354 footers, which a narrow pane wraps onto a second row.
+fn claude_config_footer(seen: &[String]) -> bool {
+    let tail = seen[seen.len().saturating_sub(2)..]
+        .iter()
+        .map(|row| row.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    ["Enter/Space to change", "space to toggle", "enter to open"]
+        .iter()
+        .any(|hint| tail.contains(hint))
+}
+
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";
 /// What the rows a rewind key is read from must show: `Open` an idle input box (no turn to interrupt), the others the transcript overlay.
@@ -1064,6 +1092,7 @@ impl Input {
         }
         if let Self::Type { text }
         | Self::TypeSecret { text, .. }
+        | Self::TypeSettings { text, .. }
         | Self::TypeAsyncQuestion { text, .. }
         | Self::TypeBlockingNotes { text, .. } = self
         {
@@ -1132,6 +1161,13 @@ impl Input {
                 return Err(invalid())
             }
             Self::TypeSecret { seen, .. } if !seen_valid(seen) || !secret_box_seen(seen) => {
+                return Err(invalid())
+            }
+            Self::TypeSettings { text, seen }
+                if !seen_valid(seen)
+                    || !claude_settings_heading(&seen[0])
+                    || !(claude_config_seen(seen) || text == "r" && claude_stats_seen(seen)) =>
+            {
                 return Err(invalid())
             }
             Self::TypeAsyncQuestion { seen, .. } if !seen_valid(seen) || !async_text_seen(seen) => {
@@ -1274,16 +1310,10 @@ impl Input {
             if source.agent == Agent::Claude
                 && seen.first().is_some_and(|row| claude_settings_heading(row))
                 && (*space
-                    || *enter && *rows != 0
-                    || *enter
-                        && !seen
-                            .last()
-                            // Claude Code 2.1.326 and 2.1.354; Enter flips the row on both.
-                            .is_some_and(|row| {
-                                row.contains("Enter/Space to change")
-                                    || row.contains("space to toggle")
-                            })
-                    || !seen.iter().any(|row| row.contains("⌕ Search settings…")))
+                    || *enter && (*rows != 0 || !claude_config_footer(seen))
+                    // Stats takes one Up or Down to move between its tab strip and its views.
+                    || !(claude_config_seen(seen)
+                        || !*enter && matches!(rows, -1 | 1) && claude_stats_seen(seen)))
             {
                 return Err(invalid());
             }
@@ -1323,6 +1353,9 @@ impl Input {
             if !key.for_agent(source.agent.pane_program().unwrap_or("")) {
                 return Err(invalid());
             }
+        }
+        if matches!(self, Self::TypeSettings { .. }) && source.agent != Agent::Claude {
+            return Err(invalid());
         }
         // A first-run page has no conversation yet, so the dialog view also takes the guarded secret line.
         // Codex only there: its API key box was checked to take this text and Enter.
@@ -1414,6 +1447,7 @@ impl Input {
         let command = match self {
             Self::Send { text }
             | Self::TypeSecret { text, .. }
+            | Self::TypeSettings { text, .. }
             | Self::TypeAsyncQuestion { text, .. }
             | Self::TypeBlockingNotes { text, .. } => {
                 // Only generated ASCII hex enters tmux's newline-framed parser.
@@ -3314,6 +3348,7 @@ impl Control {
                 | Input::Rewind { seen, .. }
                 | Input::OpenAsyncQuestion { seen }
                 | Input::TypeSecret { seen, .. }
+                | Input::TypeSettings { seen, .. }
                 | Input::TypeAsyncQuestion { seen, .. }
                 | Input::NavigateAsyncQuestion { seen, .. }
                 | Input::SkipAsyncQuestion { seen }
@@ -4426,6 +4461,89 @@ mod tests {
         assert!(pick(2, false, seen.clone()).validate_for(&source).is_err());
         assert!(pick(1, true, seen).validate_for(&source).is_err());
         assert!(pick(1, false, dialog()).validate_for(&source).is_err());
+    }
+
+    #[test]
+    fn claude_settings_search_submenu_and_stats_keys_match_the_recorded_screens() {
+        // The recorded pane without its colours and trailing blank rows.
+        fn rows(screen: &str) -> Vec<String> {
+            let plain = screen.lines().map(|line| {
+                let mut parts = line.split('\u{1b}');
+                let mut row = parts.next().unwrap_or_default().to_owned();
+                for part in parts {
+                    row.push_str(part.split_once('m').map_or("", |(_, text)| text));
+                }
+                row.trim_end().to_owned()
+            });
+            let mut rows: Vec<_> = plain.collect();
+            while rows.last().is_some_and(String::is_empty) {
+                rows.pop();
+            }
+            rows
+        }
+        macro_rules! recorded {
+            ($name:literal) => {
+                rows(include_str!(concat!(
+                    "../../src/test/agentDialogs/claude-settings/claude-2.1.354-settings-",
+                    $name,
+                    ".ansi.txt"
+                )))
+            };
+        }
+        let source = ordinary_source_for(Agent::Claude);
+        let pick = |rows, enter, seen| Input::Pick {
+            rows,
+            enter,
+            space: false,
+            across: false,
+            seen,
+        };
+        let typed = |text: &str, seen| Input::TypeSettings {
+            text: text.into(),
+            seen,
+        };
+        let ok = |input: Input| input.validate_for(&source).is_ok();
+
+        // A narrow pane wraps the footer that says Enter opens the row.
+        let narrow = |footer: [&str; 2]| {
+            let mut seen = recorded!("config-query-list");
+            seen.pop();
+            seen.extend(footer.map(String::from));
+            seen
+        };
+        assert!(ok(pick(0, true, recorded!("config-query-list"))));
+        assert!(ok(pick(
+            0,
+            true,
+            narrow(["  / to search · enter to open · esc to", "  close"])
+        )));
+        assert!(!ok(pick(0, true, recorded!("config-query-search"))));
+
+        assert!(ok(typed("theme", recorded!("config-query-search-empty"))));
+        assert!(ok(typed("theme", recorded!("narrow-config-search"))));
+        assert!(!ok(typed("a\rb", recorded!("config-query-search-empty"))));
+        assert!(!ok(typed("theme", recorded!("status"))));
+        assert!(typed("theme", recorded!("config-query-search-empty"))
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_err());
+
+        for seen in [
+            recorded!("stats-body-overview"),
+            recorded!("narrow-stats-body"),
+            recorded!("clipped-stats-models"),
+        ] {
+            assert!(ok(typed("r", seen.clone())));
+            assert!(!ok(typed("x", seen.clone())));
+            assert!(ok(pick(-1, false, seen.clone())));
+            assert!(!ok(pick(-2, false, seen.clone())));
+            assert!(!ok(pick(0, true, seen)));
+        }
+        assert_eq!(
+            typed("r", recorded!("stats-body-overview"))
+                .keys("%1")
+                .unwrap(),
+            "send-keys -t %1 -H 72"
+        );
     }
 
     #[test]

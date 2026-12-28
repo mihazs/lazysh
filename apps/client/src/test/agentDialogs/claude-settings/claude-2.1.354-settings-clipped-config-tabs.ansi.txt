@@ -1,0 +1,13 @@
+  [1mSettings[0m  Status  [1m[38;2;0;0;0m[48;2;177;185;249m Config [0m  Usage   Stats
+
+  [38;2;168;168;168m⌕ Search settings…[39m
+
+  [38;2;168;168;168m❯[39m Auto-compact                                [38;2;168;168;168mon[39m
+    Auto-compact window                         [38;2;168;168;168mauto (400k tokens) ›[39m
+    Idle compaction                             [38;2;168;168;168mon[39m
+    Continue automatically at usage limit       [38;2;168;168;168mon[39m
+    Switch models when a message is flagged     [38;2;168;168;168mSwitch automatically ›[39m
+    Show tips                                   [38;2;168;168;168mon[39m
+    [38;2;168;168;168m↓ 36 more[39m
+
+  [38;2;168;168;168m↓ to navigate · ←/→ to switch · esc to close[39m
