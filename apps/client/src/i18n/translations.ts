@@ -3006,6 +3006,7 @@ const translations = {
   agentPickerDangerHookTrust: ["Hooks confiáveis executam comandos neste computador, fora do sandbox, sem perguntar. Será escolhido:", "Los hooks de confianza ejecutan comandos en este equipo, fuera del sandbox, sin preguntar. Se elegirá:"],
   agentPickerDangerDangerous: ["Isto remove uma proteção: o agente age sem perguntar antes. Será escolhido:", "Esto quita una protección: el agente actúa sin preguntar antes. Se elegirá:"],
   agentPickerDangerCaution: ["Isto muda o que o agente pode fazer ou carregar. Será escolhido:", "Esto cambia lo que el agente puede hacer o cargar. Se elegirá:"],
+  agentPickerDangerUndo: ["Esta mensagem e todos os turnos depois dela saem da conversa. A mensagem volta para a caixa de entrada do Kimi Code no terminal: edite e envie por lá. Nenhum arquivo é restaurado. Será desfeito a partir de:", "Este mensaje y todos los turnos posteriores salen de la conversación. El mensaje vuelve al cuadro de entrada de Kimi Code en el terminal: edítelo y envíelo allí. No se restaura ningún archivo. Se deshará desde:"],
   agentPickerAlwaysInTerminal: ["Permitir sempre não pode ser escolhido aqui.", "Permitir siempre no se puede elegir aquí."],
   agentPickerInstallNote: ["Atualizar instala uma nova versão do agente. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente. No se instala nada hasta que confirmes."],
   agentPickerInstallTitle: ["Confirme uma atualização", "Confirma una actualización"],

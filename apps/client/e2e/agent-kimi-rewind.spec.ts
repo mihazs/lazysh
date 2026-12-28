@@ -1,0 +1,67 @@
+import {expect,test,type Page} from '@playwright/test';
+import {openAgentView} from './fixtures/agentViewHost';
+
+/** Kimi Code's input box and `/undo` picker as its pane draws them, sized for the fixture terminal (the recorded screens are read by Vitest). */
+const rule='─'.repeat(30),words=['alpha','bravo','charlie'];
+const box=(text='')=>['',`╭${'─'.repeat(28)}╮`,`│ > ${text.padEnd(24)} │`,`╰${'─'.repeat(28)}╯`,' mock-model  /owned'];
+const messages=words.flatMap(word=>[{id:`u-${word}`,role:'user',blocks:[{type:'text',text:`Say ${word}`}]},{id:`a-${word}`,role:'assistant',blocks:[{type:'text',text:word}]}]);
+const open=(page:Page,draft='')=>openAgentView(page,{agent:'kimi-code',state:'done',activity:'idle',messages,terminal:`\x1b[2J\x1b[H${box(draft).join('\r\n')}`});
+/** A stand-in Kimi Code: `/undo` opens the picker on the newest prompt, arrows move it, Enter puts the prompt back in the box, Escape leaves. */
+const standIn=(page:Page)=>page.evaluate(({words,rule,idle})=>{
+  let selected=words.length-1;
+  const draw=(rows:string[])=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
+  const picker=()=>[rule,' Select messages to undo',' ↑↓ navigate · Enter select','',...words.map((word,index)=>`   ${index===selected?'❯':' '} Say ${word}`),'',rule,' mock-model  /owned'];
+  window.agentViewDesign.onAction=action=>{
+    const input=action.input as {kind?:string;rows?:number;enter?:boolean}|undefined;
+    if(input?.kind==='rewind'){selected=words.length-1;draw(picker());}
+    else if(input?.kind==='pick'){selected+=input.rows!;draw(input.enter?idle.map(row=>row.replace(/│ > {24} │/,`│ > ${`Say ${words[selected]}`.padEnd(24)} │`)):picker());}
+    else if(input?.kind==='dismiss')draw(idle);
+  };
+},{words,rule,idle:box()});
+const sent=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>{
+  const input=(action as {input?:{kind:string;key?:string;rows?:number;enter?:boolean}}).input;
+  return (action as {kind:string}).kind==='input'&&input?[input.kind==='pick'?`pick ${input.rows} ${input.enter}`:input.key??input.kind]:[];
+}));
+
+test('rewinds Kimi Code from the options: its own picker, a second tap, and no composer',async({page})=>{
+  const agent=await open(page);
+  await standIn(page);
+  await agent.getByRole('button',{name:'Agent view options'}).click();
+  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
+  const picker=agent.getByRole('region',{name:'Dialog in the terminal'});
+  await expect(picker.getByRole('heading',{name:'Select messages to undo'})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Request stop'})).toHaveCount(0);
+  expect(await sent(page)).toEqual(['kimi_open']);
+  await picker.getByRole('button',{name:'Say bravo'}).click();
+  await expect(picker).toContainText('goes back to Kimi Code\'s input box in the terminal');
+  expect(await sent(page)).toEqual(['kimi_open']);
+  await picker.getByRole('button',{name:'Yes, choose it'}).click();
+  await expect(picker).toHaveCount(0);
+  expect(await sent(page)).toEqual(['kimi_open','pick -1 false','pick 0 true']);
+  await expect(agent.getByRole('textbox')).toHaveCount(0);
+  await expect(agent.getByRole('alert')).toHaveCount(0);
+});
+
+test('Edit and resend from here highlights that prompt and leaves Enter to the person',async({page})=>{
+  const agent=await open(page);
+  await standIn(page);
+  const bubble=agent.locator('[data-message-id="u-alpha"]');
+  await bubble.getByText('Say alpha').click();
+  const edit=bubble.getByRole('button',{name:'Edit and resend from here'});
+  const [button,view]=[(await edit.boundingBox())!,page.viewportSize()!];
+  expect(button.x+button.width).toBeLessThanOrEqual(view.width);
+  await edit.click();
+  await expect.poll(()=>sent(page)).toEqual(['kimi_open','pick -1 false','pick -1 false']);
+  const picker=agent.getByRole('region',{name:'Dialog in the terminal'});
+  await picker.getByRole('button',{name:'Cancel the dialog'}).click();
+  await expect(picker).toHaveCount(0);
+  expect(await sent(page)).toEqual(['kimi_open','pick -1 false','pick -1 false','dismiss']);
+});
+
+test('presses nothing while the Kimi Code input box holds a draft',async({page})=>{
+  const agent=await open(page,'half a thought');
+  await agent.getByRole('button',{name:'Agent view options'}).click();
+  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
+  await expect(agent.getByRole('alert')).toHaveText('Clear the agent\'s input box first. Nothing was pressed.');
+  expect(await sent(page)).toEqual([]);
+});
