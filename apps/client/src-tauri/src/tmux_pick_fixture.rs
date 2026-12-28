@@ -10,6 +10,7 @@ use std::path::Path;
 const DIALOG: &str = include_str!("tmux_pick_dialog.sh");
 /// The approval prompt Codex 0.167.0 drew in a real tmux pane: the Agent view's recorded corpus.
 const APPROVAL: &str = include_str!("../../src/test/agentDialogs/codex-approval.txt");
+const ASYNC_TEXT: &str = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt");
 
 /// The rows of the dialog as the card reads them (its explaining text down to the footer), with the highlight on option `at`.
 fn dialog_rows(screen: &str, at: usize) -> Vec<String> {
@@ -55,7 +56,9 @@ fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[
 #[tokio::test]
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
-    for case in ["answers", "dismiss", "pages", "twice", "replaced", "race"] {
+    for case in [
+        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow",
+    ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
             .await
@@ -72,7 +75,12 @@ async fn probe(case: &str) {
         f.dir.path().join("dialog.log"),
     );
     fs::write(&script, DIALOG).unwrap();
-    fs::write(&screen, APPROVAL).unwrap();
+    let recorded = if case == "overflow" {
+        ASYNC_TEXT
+    } else {
+        APPROVAL
+    };
+    fs::write(&screen, recorded).unwrap();
     let start = |copies: usize, screen: &Path| {
         format!(
             "exec bash {} {} {} {copies}",
@@ -327,6 +335,19 @@ async fn probe(case: &str) {
                 "tmux_chat_screen",
             );
             settled(vec!["READY".into(), "DOWN 2".into(), "CHOSE 2".into()]).await;
+        }
+        // A follow-up answer that would wrap in this 100-column pane could never be read back and
+        // submitted, so not one character of it is typed; the destination still takes a short one.
+        "overflow" => {
+            let seen: Vec<String> = ASYNC_TEXT.lines().map(str::to_owned).collect();
+            let answer = |text: String| {
+                json!({"kind":"input","receipt":&receipt,"source":&source,"operation":1,
+                    "input":{"kind":"type_async_question","text":text,"seen":&seen}})
+            };
+            refused(call(answer("a".repeat(96))).await, "tmux_chat_screen");
+            settled(vec!["READY".into()]).await;
+            let typed = call(answer("a".repeat(95))).await.unwrap();
+            assert_eq!(typed["nextOperation"], 2);
         }
         _ => unreachable!(),
     }
