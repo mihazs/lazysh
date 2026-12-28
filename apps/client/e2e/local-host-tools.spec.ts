@@ -10,15 +10,19 @@ declare global { interface Window { localToolCalls:{command:string;sessionId:unk
 const sessionId='local:12345678-1234-4234-8234-123456789abc';
 const none={files:false,repository:false,attachments:false,previews:false,devices:false};
 
-async function openLocal(page:Page,tools:Partial<typeof none>) {
+async function openLocal(page:Page,tools:Partial<typeof none>,platform?:string) {
   await installNativeBridge(page);
   const replies={...Object.fromEntries(['list_directory','read_file','repository_status','repository_history','repository_diff'].map(command=>[command,fileReviewReply(command)])),list_devices:deviceInventory};
-  await page.addInitScript(({sessionId,tools,replies,receipt})=>{
+  await page.addInitScript(({sessionId,tools,replies,receipt,platform})=>{
     window.localToolCalls=[];
+    let herdr=false;
     const record=(command:string,args:Record<string,unknown>)=>window.localToolCalls.push({command,sessionId:args.sessionId,args:{...args,events:undefined}});
     window.nativeFixtureInvoke=async(command,args)=>{
       if(command==='list_hosts')return [];
-      if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',targets:[{id:'default',label:'bash',kind:'posix',tools}]};
+      if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',platform,targets:[{id:'default',label:'bash',kind:'posix',tools:{...tools,herdr}}]};
+      if(command==='multiplexer_tree')return {tmuxAvailable:false,herdrAvailable:herdr,zellijAvailable:false,sessions:[]};
+      if(command==='install_managed_herdr'){record(command,args);herdr=true;return {schemaVersion:1,status:'installed',version:'1.70.0',path:'/home/owned/.local/share/lazysh/herdr/herdr',cleanup:'complete'};}
+      if(command==='remove_managed_herdr'){record(command,args);herdr=false;return {schemaVersion:1,status:'removed',path:'/home/owned/.local/share/lazysh/herdr/herdr'};}
       if(command==='local_connect')return {sessionId};
       if(command.startsWith('plugin:event|')||['local_resize','local_ack','local_disconnect'].includes(command))return;
       if(['local_write','upload_reserve','upload_file','upload_cancel','list_previews','discover_preview_ports','start_preview','stop_preview'].includes(command))record(command,args);
@@ -35,7 +39,7 @@ async function openLocal(page:Page,tools:Partial<typeof none>) {
       if(command in replies){window.localToolCalls.push({command,sessionId:args.sessionId});return replies[command];}
       throw new Error(`Unexpected local fixture command: ${command}`);
     };
-  },{sessionId,tools:{...none,...tools},replies,receipt:attachmentReceipt});
+  },{sessionId,tools:{...none,...tools},replies,receipt:attachmentReceipt,platform});
   await page.goto('/');
   if(test.info().project.name==='phone')await page.getByRole('button',{name:'Open hosts',exact:true}).click();
   await page.getByRole('button',{name:'Open local terminal',exact:true}).click();
@@ -125,4 +129,22 @@ test('a local session hides Devices when its target does not report them',async(
   await workspaceControl(page,'Dictate');
   await expect(page.getByRole('button',{name:'Devices',exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>window.localToolCalls)).toEqual([]);
+});
+
+test('a local Linux session without a multiplexer installs and removes the managed Herdr from Sessions',async({page})=>{
+  await openLocal(page,{},'linux');
+  const noMultiplexer=page.getByText('None was found',{exact:false});
+  await expect(noMultiplexer).toHaveCount(1);
+  await (await workspaceControl(page,'Sessions')).click();
+  const panel=page.getByRole('group',{name:'Managed Herdr on this device',exact:true});
+  await panel.getByText('Managed Herdr on this device',{exact:true}).click();
+  await panel.getByRole('button',{name:'Install managed Herdr',exact:true}).click();
+  await expect(panel.getByRole('status')).toContainText('1.70.0');
+  // The app reads its capability again, so the session now reports a multiplexer.
+  await expect(noMultiplexer).toHaveCount(0);
+  await panel.getByRole('button',{name:'Remove managed Herdr',exact:true}).click();
+  await expect(panel.getByRole('status')).toContainText('Removed the managed Herdr');
+  await expect(noMultiplexer).toHaveCount(1);
+  expect((await page.evaluate(()=>window.localToolCalls)).map(call=>[call.command,call.sessionId]))
+    .toEqual([['install_managed_herdr',sessionId],['remove_managed_herdr',sessionId]]);
 });

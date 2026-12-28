@@ -317,6 +317,8 @@ const translations = {
   companionInstallResidue: ["Alguns arquivos temporários da instalação permanecem no servidor.", "Quedan algunos archivos temporales de la instalación en el servidor."],
   managedHerdrTitle: ["Herdr gerenciado neste servidor", "Herdr gestionado en este servidor"],
   managedHerdrNote: ["Opcional e por servidor. Instala um Herdr compilado pelo lazysh ao lado do Herdr do sistema por esta conexão. O Herdr do sistema, a configuração dele, os servidores em execução e o padrão salvo nunca são alterados.", "Opcional y por servidor. Instala un Herdr compilado por lazysh junto al Herdr del sistema a través de esta conexión. El Herdr del sistema, su configuración, sus servidores en ejecución y tu valor predeterminado guardado nunca se modifican."],
+  managedHerdrLocalTitle: ["Herdr gerenciado neste dispositivo", "Herdr gestionado en este dispositivo"],
+  managedHerdrLocalNote: ["Opcional. Instala um Herdr compilado pelo lazysh neste dispositivo, usado somente enquanto o dispositivo não tem um Herdr próprio. Um Herdr instalado por você, a configuração dele e os servidores em execução nunca são alterados.", "Opcional. Instala un Herdr compilado por lazysh para este dispositivo, usado solo mientras el dispositivo no tenga un Herdr propio. Un Herdr que hayas instalado, su configuración y sus servidores en ejecución nunca se modifican."],
   managedHerdrInstall: ["Instalar o Herdr gerenciado", "Instalar Herdr gestionado"],
   managedHerdrRemove: ["Remover o Herdr gerenciado", "Quitar Herdr gestionado"],
   managedHerdrWorking: ["Trabalhando…", "Trabajando…"],

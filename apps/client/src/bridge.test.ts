@@ -67,7 +67,7 @@ it('sends installation through one protected native command with no renderer URL
   const channel=invoke.mock.calls[0][1].progress;
   channel.onmessage({stage:'uploading'});expect(progress).not.toHaveBeenCalled();
   invoke.mockClear();await api.installCompanion('local:wsl:Ubuntu',progress);expect(invoke).toHaveBeenCalledWith('install_companion',{sessionId:'local:wsl:Ubuntu',progress:expect.any(Object)},expect.anything());
-  invoke.mockClear();await expect(api.installManagedHerdr('local:owned',progress)).rejects.toThrow('SSH connection');expect(invoke).not.toHaveBeenCalled();
+  invoke.mockClear();await expect(api.installSetupManagedHerdr('local:owned',progress)).rejects.toThrow('SSH connection');expect(invoke).not.toHaveBeenCalled();
 });
 it('sends the offline fallback through its own protected command so the default never downloads on the device',async()=>{
   const progress=vi.fn();
@@ -97,10 +97,9 @@ it('sends the managed Herdr install and removal as protected commands that carry
   expect(Object.keys(invoke.mock.calls[0][1]).sort()).toEqual(['progress','sessionId']);
   invoke.mockClear();await api.removeManagedHerdr('ssh-herdr');
   expect(invoke).toHaveBeenCalledWith('remove_managed_herdr',{sessionId:'ssh-herdr'},expect.anything());
-  invoke.mockClear();
-  await expect(api.installManagedHerdr('local:owned',progress)).rejects.toThrow('SSH connection');
-  await expect(api.removeManagedHerdr('local:owned')).rejects.toThrow('SSH connection');
-  expect(invoke).not.toHaveBeenCalled();
+  // A local session sends the same two commands: the app installs on this device.
+  invoke.mockClear();await api.installManagedHerdr('local:owned',progress);await api.removeManagedHerdr('local:owned');
+  expect(invoke.mock.calls.map(([command,args])=>[command,args.sessionId])).toEqual([['install_managed_herdr','local:owned'],['remove_managed_herdr','local:owned']]);
 });
 it('asks whether the managed Herdr may be offered with only the session, and reads a strict boolean',async()=>{
   invoke.mockResolvedValueOnce({offered:true}).mockResolvedValueOnce({offered:'yes'});

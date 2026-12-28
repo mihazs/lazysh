@@ -313,6 +313,8 @@ export const english = {
   companionInstallResidue: "Some temporary installation files remain on the host.",
   managedHerdrTitle: "Managed Herdr on this host",
   managedHerdrNote: "Optional and per host. Installs a lazysh-built Herdr beside the system one over this connection. The system Herdr, its configuration, its running servers and your saved default are never changed.",
+  managedHerdrLocalTitle: "Managed Herdr on this device",
+  managedHerdrLocalNote: "Optional. Installs a lazysh-built Herdr for this device, used only while the device has no Herdr of its own. A Herdr you installed, its configuration and its running servers are never changed.",
   managedHerdrInstall: "Install managed Herdr",
   managedHerdrRemove: "Remove managed Herdr",
   managedHerdrWorking: "Working…",

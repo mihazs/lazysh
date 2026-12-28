@@ -623,7 +623,7 @@ impl Host {
     ) -> Result<crate::companion::resolve::Unix> {
         match self {
             #[cfg(desktop)]
-            Self::Local(host) if host.wsl.is_some() => host.wsl_unix(lease).await,
+            Self::Local(host) if host.wsl.is_some() => host.linux_identity(lease).await,
             _ => Err(SshError::new(
                 "companion_install_unsupported",
                 "This installer runs only inside a WSL distribution",
@@ -863,8 +863,9 @@ impl LocalHost {
             crate::companion::local::command(line).await
         }
     }
-    /// The distribution's positively identified Linux identity, read through its own shell.
-    pub(crate) async fn wsl_unix(
+    /// The positively identified Linux identity of where commands run (this device or the distribution),
+    /// read through its own shell.
+    pub(crate) async fn linux_identity(
         &self,
         lease: &AccessLease,
     ) -> Result<crate::companion::resolve::Unix> {
@@ -873,10 +874,7 @@ impl LocalHost {
         crate::companion::resolve::parse(&text)
             .filter(|host| host.os == "linux")
             .ok_or_else(|| {
-                SshError::new(
-                    "remote_command_failed",
-                    "Could not identify the WSL distribution",
-                )
+                SshError::new("remote_command_failed", "Could not identify the Linux host")
             })
     }
     /// Runs a fixed command line (split into argv, never a shell string) in the distribution and
@@ -901,7 +899,7 @@ impl LocalHost {
             ));
         }
         let original = Cmd::from_argv(words).render();
-        let unix = self.wsl_unix(lease).await?;
+        let unix = self.linux_identity(lease).await?;
         let resolved = unix.command(&original)?;
         Ok(Cmd::from_argv(crate::companion::words(&resolved)?))
     }
@@ -946,7 +944,7 @@ impl LocalHost {
                 }
             })?;
         let path = if cmd.is_herdr() {
-            with_herdr_install(path.cloned(), crate::local::home_dir())
+            with_herdr_install(path.cloned(), crate::local::home_dir(), self.data_dir())
         } else {
             path.cloned()
         };
@@ -1246,11 +1244,13 @@ fn on_path(path: &std::ffi::OsStr, program: &str) -> bool {
     )
 }
 /// The PATH Herdr runs with: a Herdr on the PATH always wins; otherwise its owner-checked
-/// user install directory is appended, as the remote `with_path` wrapper does.
+/// user install directory is appended, as the remote `with_path` wrapper does, and without one the
+/// managed Herdr installed on this Linux device (`data` replaces the platform data directory).
 #[cfg(desktop)]
 pub(crate) fn with_herdr_install(
     path: Option<std::ffi::OsString>,
     home: Option<std::path::PathBuf>,
+    data: Option<std::path::PathBuf>,
 ) -> Option<std::ffi::OsString> {
     let current = path
         .clone()
@@ -1259,7 +1259,16 @@ pub(crate) fn with_herdr_install(
     if on_path(&current, "herdr") {
         return path;
     }
-    let Some(install) = home.and_then(|home| crate::herdr_path::local_install_dir(&home)) else {
+    let managed = || {
+        cfg!(target_os = "linux")
+            .then(|| crate::companion::local::data_dir(data))
+            .flatten()
+            .and_then(|data| crate::herdr_path::local_managed_dir(&data))
+    };
+    let Some(install) = home
+        .and_then(|home| crate::herdr_path::local_install_dir(&home))
+        .or_else(managed)
+    else {
         return path;
     };
     let mut directories = std::env::split_paths(&current).collect::<Vec<_>>();
@@ -1279,7 +1288,7 @@ pub(crate) async fn local_path() -> std::ffi::OsString {
 pub(crate) async fn local_program(program: &str) -> bool {
     let path = login_path().await.cloned();
     let path = if program == "herdr" {
-        with_herdr_install(path, crate::local::home_dir())
+        with_herdr_install(path, crate::local::home_dir(), None)
     } else {
         path
     };
