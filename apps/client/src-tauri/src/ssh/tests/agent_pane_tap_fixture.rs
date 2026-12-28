@@ -1,10 +1,10 @@
 //! Owned OpenSSH acceptance of a notification tap (#1146, #1690): a current-source companion hook runs inside a pane of a
-//! real named-server tmux, a real rmux and a real Zellij, the client's board reports that pane (with its server), and the
-//! tap the app makes for that row (`tmux_action` selectPane on the named server, `zellij_action` focusPane) moves the
-//! multiplexer's own focus to exactly that pane. No agent CLI runs, and no live multiplexer server is touched.
+//! real named-server tmux, a real rmux, a real Zellij and a real Herdr, the client's board reports that pane (with its
+//! server), and the tap the app makes for that row (`tmux_action` selectPane on the named server, `zellij_action` and
+//! `herdr_action` focusPane) moves the multiplexer's own focus to exactly that pane. No agent CLI runs, and no live multiplexer server is touched.
 use super::agent_board_fixture::{board, App};
 use super::agent_board_multiplexer_fixture::{
-    companion_and_home, host, stdout, Multiplexer, Zellij,
+    companion_and_home, host, stdout, Herdr, Multiplexer, Zellij,
 };
 use super::*;
 use serde_json::{json, Value};
@@ -16,9 +16,14 @@ use tauri::Manager;
 /// reach the same servers as the panes.
 pub(super) fn environment(directory: &Path) -> String {
     let mux = directory.join("mux");
+    // Herdr finds its server under `XDG_CONFIG_HOME`, so that one moves to the private multiplexer home.
+    let companion = super::agent_board_fixture::environment(directory).replace(
+        &format!("XDG_CONFIG_HOME={}", directory.join(".config").display()),
+        &format!("XDG_CONFIG_HOME={}", mux.display()),
+    );
     format!(
-        "{} XDG_RUNTIME_DIR={mux} XDG_CACHE_HOME={mux} TMUX_TMPDIR={mux} RMUX_TMPDIR={mux}\n",
-        super::agent_board_fixture::environment(directory).trim_end(),
+        "{} XDG_RUNTIME_DIR={mux} XDG_CACHE_HOME={mux} TMUX_TMPDIR={mux} RMUX_TMPDIR={mux} HERDR_CONFIG_PATH={mux}/herdr.toml\n",
+        companion.trim_end(),
         mux = mux.display()
     )
 }
@@ -200,6 +205,16 @@ impl Drop for Client {
     }
 }
 
+impl Focus for Herdr {
+    fn focused(&self) -> String {
+        let mut command = host(&self.home, "herdr");
+        command.args(["api", "snapshot"]);
+        let snapshot: Value = serde_json::from_str(&stdout(command)).unwrap();
+        let pane = snapshot["result"]["snapshot"]["focused_pane_id"].as_str();
+        format!("herdr:{}:{}", self.session, pane.unwrap_or_default())
+    }
+}
+
 /// The shell script a pane runs: one lifecycle hook event reported by the companion, then the pane stays open.
 fn reporting_script(directory: &Path, companion: &Path, name: &str) -> PathBuf {
     let payload = directory.join(format!("{name}.json"));
@@ -240,11 +255,28 @@ async fn reported(app: &App, id: &str, name: &str) -> Value {
     .unwrap_or_else(|_| panic!("the hook of pane {name} must appear on the client's board"))
 }
 
+/// Invokes the focus command of a multiplexer whose session is named in the pane identity.
+macro_rules! focus {
+    ($command:path, $app:ident, $id:ident, $session:ident, $action:ident) => {
+        $command(
+            $app.state(),
+            $app.state(),
+            $id.into(),
+            $session.into(),
+            serde_json::from_value($action).unwrap(),
+            access_lease(),
+        )
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap()
+    };
+}
+
 /// What the app does for a tap on a board row (`focusInboxPane`): the tmux or rmux server the row names, or the Zellij session
-/// in the pane identity.
+/// or Herdr server in the pane identity.
 async fn tap(app: &App, id: &str, row: &Value) {
     let pane = row["paneId"].as_str().unwrap();
-    let lease = access_lease();
     match row["paneServer"].as_str() {
         Some(server) => {
             let (kind, label) = server.split_once(':').unwrap();
@@ -256,12 +288,17 @@ async fn tap(app: &App, id: &str, row: &Value) {
                 serde_json::from_value(action).unwrap(),
                 Some(label.into()),
                 (kind == "rmux").then(|| serde_json::from_value(json!("rmux")).unwrap()),
-                lease,
+                access_lease(),
             )
             .await
             .unwrap()
             .into_inner()
             .unwrap();
+        }
+        None if pane.starts_with("herdr:") => {
+            let (session, target) = pane["herdr:".len()..].split_once(':').unwrap();
+            let action = json!({"type":"focusPane","target":target});
+            focus!(crate::herdr::herdr_action, app, id, session, action);
         }
         None => {
             let (session, number) = pane
@@ -269,18 +306,7 @@ async fn tap(app: &App, id: &str, row: &Value) {
                 .and_then(|rest| rest.rsplit_once(':'))
                 .expect("a row without a server names a Zellij pane");
             let action = json!({"type":"focusPane","pane":number.parse::<u32>().unwrap()});
-            crate::zellij::zellij_action(
-                app.state(),
-                app.state(),
-                id.into(),
-                session.into(),
-                serde_json::from_value(action).unwrap(),
-                lease,
-            )
-            .await
-            .unwrap()
-            .into_inner()
-            .unwrap();
+            focus!(crate::zellij::zellij_action, app, id, session, action);
         }
     }
 }
@@ -308,16 +334,22 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     let (companion, home) = companion_and_home(app, id, directory).await;
     let rmux = tool(directory, "rmux", "LAZYSH_TEST_RMUX");
     tool(directory, "zellij", "LAZYSH_TEST_ZELLIJ");
+    tool(directory, "herdr", "LAZYSH_TEST_HERDR_STOCK");
     let tmux = Tmux::start(&home, "tmux", PathBuf::from("tmux"));
     let rmux = Tmux::start(&home, "rmux", rmux);
     let zellij = AttachedZellij::start(&home).await;
+    let herdr = Herdr::start(&home);
+    // Herdr focuses its first workspace, so like tmux it gets one to leave the focus in.
+    let idle = directory.join("idle.sh");
+    fs::write(&idle, "exec sleep 600\n").unwrap();
+    herdr.launch("base", &idle);
 
-    for (mux, server) in [
-        (&tmux as &dyn Focus, Some(tmux.server())),
-        (&rmux, Some(rmux.server())),
-        (&zellij, None),
+    for (kind, mux, server) in [
+        ("tmux", &tmux as &dyn Focus, Some(tmux.server())),
+        ("rmux", &rmux, Some(rmux.server())),
+        ("zellij", &zellij, None),
+        ("herdr", &herdr, None),
     ] {
-        let kind = server.as_deref().map_or("zellij", |server| &server[..4]);
         let mut rows = Vec::new();
         for number in 0..2 {
             let name = format!("{kind}-tap-{number}");

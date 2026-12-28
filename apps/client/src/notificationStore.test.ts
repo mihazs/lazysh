@@ -2,7 +2,7 @@
 import { webcrypto } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { localHostKey } from './localHost';
-import { collectInbox, focusInboxPane, getInbox, isUnread, openInboxEvent, parseInbox, updateInbox } from './notificationStore';
+import { collectInbox, focusInboxPane, getInbox, inboxPaneSession, isUnread, openInboxEvent, parseInbox, updateInbox } from './notificationStore';
 
 vi.stubGlobal('crypto', webcrypto);
 const session = { id: 'ssh1', hostId: 'host1', name: 'Dev host', connected: true };
@@ -190,4 +190,19 @@ it('reads a row stored before read state existed as unread and drops a malformed
   expect(isUnread(parseInbox(stored).rows[0])).toBe(true);
   stored.rows[0].readEventId = 'not a hash';
   expect(parseInbox(stored).rows).toEqual([]);
+});
+
+it('takes a tap to the tab of the host that holds the pane, and never guesses between servers', () => {
+  const tab = (id: string, attached?: { kind: string; name?: string; tmuxServer?: string }, hostId = 'box', connected = true) => ({ id, hostId, connected, attached });
+  const shell = tab('shell'), other = tab('other', { kind: 'tmux', name: 'w', tmuxServer: 'work' }), elsewhere = tab('elsewhere', { kind: 'tmux', name: 'w', tmuxServer: 'agents' }, 'nas'),
+    closed = tab('closed', { kind: 'tmux', name: 'w', tmuxServer: 'agents' }, 'box', false), agents = tab('agents', { kind: 'tmux', name: 'w', tmuxServer: 'agents' }), zellij = tab('zellij', { kind: 'zellij', name: 'main' });
+  const all = [shell, other, elsewhere, closed, agents, zellij];
+  expect(inboxPaneSession(all, shell, '%3', 'tmux:agents')).toBe(agents);
+  expect(inboxPaneSession(all, other, '%3', 'tmux:agents')).toBe(agents);
+  expect(inboxPaneSession(all, shell, 'zellij:main:4')).toBe(zellij);
+  // No server named, no tab attached to the named one, or no pane: the reporting tab.
+  expect(inboxPaneSession(all, shell, '%3')).toBe(shell);
+  expect(inboxPaneSession(all, shell, '%3', 'rmux:agents')).toBe(shell);
+  expect(inboxPaneSession(all, shell, null)).toBe(shell);
+  expect(inboxPaneSession(all, other, '%3')).toBe(other);
 });
