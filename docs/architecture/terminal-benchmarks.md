@@ -1,6 +1,6 @@
 # Terminal benchmarks
 
-Status: **the xterm.js baseline and the xterm.js canvas and WebGL renderer addons are measured on one desktop host, and the native candidates only by microbenchmarks (the [same-run comparison harness for the Waydroid lane](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) is built and tested, and has no recorded run yet): a wgpu prototype on the host GPU (Vulkan, OpenGL and OpenGL ES backends), the Android Canvas on Waydroid and libghostty-vt as WebAssembly in Node.** No Android, iOS, Windows or macOS device has been measured, none of the native candidates is a complete renderer (no text pipeline, no window surface, no bridge), and none of their figures ranks anything on a device. The measured rows below come from the harness described in [Baseline harness](#baseline-harness-xterm-js-dom-renderer), run in headless desktop Chromium, which is **not an Android WebView**. A number may be quoted elsewhere in `docs/architecture` only if it comes from this suite, with its environment block. Tracking: harness [#1303](https://github.com/mihazs/lazysh/issues/1303), renderer shootout [#1323](https://github.com/mihazs/lazysh/issues/1323), CI regression [#1341](https://github.com/mihazs/lazysh/issues/1341), Android energy [#1340](https://github.com/mihazs/lazysh/issues/1340). Related: [PRD](terminal-performance-prd.md) · [native rendering](native-rendering.md).
+Status: **the xterm.js baseline and the xterm.js canvas and WebGL renderer addons are measured on one desktop host, and the native candidates by microbenchmarks, by the [same-run comparison on the Waydroid lane](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) and by [one in the packaged Linux app](#the-native-engine-against-xtermjs-in-the-packaged-linux-app-1323). The microbenchmarks are a wgpu prototype on the host GPU (Vulkan, OpenGL and OpenGL ES backends), the Android Canvas on Waydroid and libghostty-vt as WebAssembly in Node.** No Android, iOS, Windows or macOS device has been measured, none of the microbenchmarked candidates is a complete renderer (no text pipeline, no window surface, no bridge), and no figure here ranks anything on a physical device. The measured rows below come from the harness described in [Baseline harness](#baseline-harness-xterm-js-dom-renderer), run in headless desktop Chromium, which is **not an Android WebView**. A number may be quoted elsewhere in `docs/architecture` only if it comes from this suite, with its environment block. Tracking: harness [#1303](https://github.com/mihazs/lazysh/issues/1303), renderer shootout [#1323](https://github.com/mihazs/lazysh/issues/1323), CI regression [#1341](https://github.com/mihazs/lazysh/issues/1341), Android energy [#1340](https://github.com/mihazs/lazysh/issues/1340). Related: [PRD](terminal-performance-prd.md) · [native rendering](native-rendering.md).
 
 ## Principles
 
@@ -725,6 +725,34 @@ The Android default still requires the full performance matrix and acceptance on
 
 In the earlier November 22 exploratory runs, with five background sessions streaming at full rate, the WebView's main thread is so busy that a key typed through the DevTools protocol took about 1.8 s to reach the page (about 0.55 keys/s), against about 20 ms in desktop Chromium, so the Android run types 40 keys per W9 run instead of 200 (`sessionKeys` in `e2e/terminal-bench.spec.ts`); the rest of the full-scale run (W0 to W4, W10, W12) took about 8 minutes. The guest's display runs at 240 Hz, so a focused xterm.js terminal with the cursor blinking presents frames at close to the display rate (31 frames in 0.32 s in the smoke run).
 
+### The native engine against xterm.js in the packaged Linux app ([#1323](https://github.com/mihazs/lazysh/issues/1323))
+
+`apps/client/bench/linuxNativeBench.ts` runs both engines in one released app under a private headless KWin, each app launch with its own empty `HOME`, and decides them with the [rules above](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle). Run it with the released binary, the `tauri-driver` 2.1.0 executable and an output path:
+
+```sh
+cd apps/client && bun bench/linuxNativeBench.ts <lazysh binary> <tauri-driver> <out.json>
+```
+
+It needs `kwin_wayland`, `WebKitWebDriver`, `dbus-run-session` and `python3`. The [recorded run](benchmarks/terminal-engine-linux-desktop-20261223.json) used the binary of the v2.60.0 AppImage (SHA-256 `3a3d90bd…`) against the system WebKitGTK 2.54.5, KWin 6.8.4, an AMD Ryzen 9 5900X and a Radeon RX 5500 XT on RADV (Mesa 26.3.3). Both engines drew a 100 × 26 grid (their cells differ, so their window sizes do too: 1144 × 752 and 1104 × 672). Five repetitions, alternating which engine ran first; three for idle. The host was shared, with a one-minute load average from 3 to 23, so the spread of the timing figures is large.
+
+| Metric (median) | xterm.js | Native |
+| --- | ---: | ---: |
+| Plain output (W2), MiB/s | 1.17 | 3.60 |
+| ANSI output (W3), MiB/s | 1.26 | 6.95 |
+| Redraws (W4), MiB/s | 1.19 | 5.68 |
+| W2, CPU ms per MiB | 930 | 210 |
+| W3, CPU ms per MiB | 1,255 | 125 |
+| W4, CPU ms per MiB | 873 | 50 |
+| Idle, blinking cursor: CPU ms/s, wakeups/s | 10.6, 183 | 7.3, 113 |
+| Idle, steady cursor: CPU ms/s, wakeups/s | 15.7, 186 | 6.7, 112 |
+| Memory (PSS), 1 session, MiB | 478 | 464 |
+| Memory (PSS), 5 sessions, MiB | 486 | 679 |
+| Memory (PSS), 10 sessions, MiB | 526 | 998 |
+
+**Verdict: targets not met.** Memory (G15) fails: each native session added about 60 MiB ([#5337](https://github.com/mihazs/lazysh/issues/5337)). No run ended with the cursor off its expected position, no throughput, CPU or idle figure was worse, and at least one key CPU figure was 25 % better beyond the noise.
+
+Not measured: input and output latency (W1, W12), frame pacing, idle frames, presentation (throughput ends when the terminal answers a cursor report sent after the last byte, so it times parsing, not drawing), pixels (correctness here is the reported cursor position; pixel parity is the renderer's own tests), energy, and any compositor, GPU or WebKit other than the ones above.
+
 ## Results
 
 | Workload | xterm DOM (desktop Chromium) | xterm optimized: WebGL addon, hardware GL | xterm canvas addon; WebGL software GL | Native candidate(s) | Winner (per device) |
@@ -733,6 +761,9 @@ In the earlier November 22 exploratory runs, with five background sessions strea
 | W5, W6, W7, W8, W11 | measured on desktop Chromium, [program workloads](#program-workloads-w5-to-w8-and-w11); not on Android (the Waydroid lane could not start) | not measured | not measured | the core on the same bytes and screens, host microbenchmark, same section; no renderer, no device | undecided |
 | W13 | not implemented | not measured | not measured | not measured | undecided |
 | Packaged Android on Waydroid | W0 idle, W1–W4 display latency and W9 memory, [matched measurements](#measured-so-far) | outside these runs | outside these runs | same workloads and guest | lower native display latency and lower PSS at five and ten sessions. Full performance matrix pending. |
+| Packaged Linux app (KWin, desktop GPU) | W0 idle, W2–W4 parse throughput and CPU, W9 memory, [same-run comparison](#the-native-engine-against-xtermjs-in-the-packaged-linux-app-1323) | not run | not run | same app, grid and fixtures | xterm.js: native is faster and uses less CPU but fails memory at five and ten sessions. |
+
+The decision for each platform is in [ADR 0001, Amendment 8](adr-0001-terminal-runtime.md#amendment-8-2026-12-23-renderer-decision-per-platform).
 
 ### Core parse throughput (host microbenchmark, not a device baseline)
 
