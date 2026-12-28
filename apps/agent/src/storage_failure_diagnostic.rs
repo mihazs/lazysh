@@ -34,7 +34,8 @@ fn describe(phase: Phase, error: &Error) -> Failure {
         | Error::Herdr(_)
         | Error::Rex(_)
         | Error::AutoUpdate(_)
-        | Error::Installation(_) => ResultClass::OtherError,
+        | Error::Installation(_)
+        | Error::ClineHub(_) => ResultClass::OtherError,
     };
     let sqlite_code = match error {
         Error::Storage(rusqlite::Error::SqliteFailure(code, _)) => Some(code.extended_code),
