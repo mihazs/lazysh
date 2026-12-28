@@ -391,6 +391,27 @@ for(const kind of ['tmux','rmux'] as const) {
   },60_000);
 }
 
+test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned tmux copy mode takes copy keys that arrive in one read',async()=>{
+  const owned=await TmuxFixture.start();
+  let client:OwnedProcess|undefined;
+  try {
+    const [alpha]=owned.metadata().windows;
+    const mode=async()=>(await hostTmux(owned)(`display-message -p -t '${alpha.paneId}' '#{pane_in_mode}'`)).trim();
+    client=await attachDisplay(owned,owned.name,alpha.marker);
+    client.child.stdin!.write('\x02[');
+    await wait(async()=>await mode()==='1');
+    // What a stalled link delivers: keys bunched into one read. The repeated k stops at the top line, the marker's.
+    client.child.stdin!.write('kkkkkkkkV');
+    await Bun.sleep(100);
+    client.child.stdin!.write('\r');
+    await wait(async()=>await mode()==='0');
+    expect(await owned.nativeCopyDiagnostic()).toEqual({newest:'exact'});
+  } finally {
+    await client?.stop();
+    await owned.stop();
+  }
+},60_000);
+
 test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned tmux host readback requires the saved default session created once, attached, detached and attached again',async()=>{
   const owned=await TmuxFixture.start();
   let client:OwnedProcess|undefined;
