@@ -160,6 +160,12 @@ impl ClaudeContext {
             Some("queue-operation") => self.queue.apply(record),
             Some("attachment") => self.roster.apply(record),
             Some("permission-mode") => self.permission_mode = record.get("permissionMode").cloned(),
+            // Each prompt carries the mode it was sent in; the `permission-mode` record can lag behind it (seen on 2.1.354).
+            Some("user")
+                if record["isSidechain"] != true && record["permissionMode"].is_string() =>
+            {
+                self.permission_mode = record.get("permissionMode").cloned()
+            }
             Some("cost-state") => self.cost_usd = record["totalCostUSD"].as_f64(),
             Some("worktree-state") => {
                 self.worktree = record["worktreeSession"]["worktreeName"]

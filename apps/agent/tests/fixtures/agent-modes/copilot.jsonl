@@ -1,0 +1,14 @@
+{"type":"session.start","id":"5d247381-bb04-4586-b532-fbb1685314e3","timestamp":"2026-12-24T01:24:35.787Z","parentId":null,"data":{"sessionId":"db7379ab-fde2-4dec-ab43-2a09a39c1506","selectedModel":"mock-model","copilotVersion":"1.0.129"}}
+{"type":"session.model_change","id":"8b04abf3-4217-4179-ac79-44455f98cd9a","timestamp":"2026-12-24T01:24:36.159Z","parentId":"5d247381-bb04-4586-b532-fbb1685314e3","data":{"newModel":"mock-model"}}
+{"type":"user.message","id":"f55cea86-bf83-47ee-8720-02a2aa859038","timestamp":"2026-12-24T01:24:48.403Z","parentId":"edbedeb7-f12b-417e-9165-a6981b971b56","data":{"content":"say done 1"}}
+{"type":"assistant.turn_start","id":"f1b8f57c-dab1-42e5-bbca-0c3689bef5cf","timestamp":"2026-12-24T01:24:48.415Z","parentId":"ad851a56-73f4-4b29-ad10-e1b32393a912","data":{"turnId":"0","agentMode":"interactive"}}
+{"type":"assistant.message","id":"a0a6e689-71f2-49b0-9a26-0adceeb4042d","timestamp":"2026-12-24T01:24:48.437Z","parentId":"f1b8f57c-dab1-42e5-bbca-0c3689bef5cf","data":{"content":"Done."}}
+{"type":"session.mode_changed","id":"76f41a62-0c68-4cb3-bdc9-bd2e08887f71","timestamp":"2026-12-24T01:24:54.367Z","parentId":"cacb8bc9-87db-494e-ab2a-b9c0ed5c10c4","data":{"previousMode":"interactive","newMode":"plan"}}
+{"type":"user.message","id":"598784cc-aeff-411f-8708-3dc0f7c370a3","timestamp":"2026-12-24T01:25:00.414Z","parentId":"ae0de2d2-0e68-489e-b68e-9b8699e65798","data":{"content":"say done 2","agentMode":"plan"}}
+{"type":"assistant.turn_start","id":"6021adc1-ec8d-46ac-a236-9c52c0f0e8aa","timestamp":"2026-12-24T01:25:00.416Z","parentId":"997f7cb2-1289-433b-af5a-14cb27b5219c","data":{"turnId":"0","agentMode":"plan"}}
+{"type":"assistant.message","id":"4d7d7c59-266f-417e-bab4-cfc1390f0356","timestamp":"2026-12-24T01:25:00.435Z","parentId":"6021adc1-ec8d-46ac-a236-9c52c0f0e8aa","data":{"content":"Done."}}
+{"type":"session.mode_changed","id":"1728a135-276f-4b5e-a12e-bb03ba612262","timestamp":"2026-12-24T01:25:06.389Z","parentId":"3d6ee06d-f8e3-4d9d-87e7-5b3b2c4e17ac","data":{"previousMode":"plan","newMode":"autopilot"}}
+{"type":"session.permissions_changed","id":"0a7487d5-6f5d-4ee0-be97-1cf6e9b0a0b0","timestamp":"2026-12-24T01:25:24.397Z","parentId":"1728a135-276f-4b5e-a12e-bb03ba612262","data":{"previousAllowAllPermissionMode":"off","allowAllPermissionMode":"on"}}
+{"type":"user.message","id":"1809be2b-8088-4651-ac64-50305fd044c8","timestamp":"2026-12-24T01:25:24.479Z","parentId":"01956f10-6a44-4e2e-8b73-cf89c19d2f57","data":{"content":"say done 3","agentMode":"autopilot"}}
+{"type":"assistant.turn_start","id":"90512eff-54d9-4ede-90c3-4b6686e3d8ab","timestamp":"2026-12-24T01:25:24.481Z","parentId":"4783a13f-775b-461f-b7a6-028c3cd03eb1","data":{"turnId":"0","agentMode":"autopilot"}}
+{"type":"assistant.message","id":"a0af1aa0-05b0-4ceb-90a5-2a2841b1a7aa","timestamp":"2026-12-24T01:25:24.498Z","parentId":"90512eff-54d9-4ede-90c3-4b6686e3d8ab","data":{"content":"Done."}}

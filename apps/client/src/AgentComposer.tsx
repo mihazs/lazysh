@@ -15,7 +15,7 @@ import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
 import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,freshName,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration,useDraftPlace} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
-import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
+import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type PermissionMode,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
 import type {AccessLease,bindProtectedInvoke} from './access';
 import {formatNumber,t,useUi} from './i18n/core';
@@ -80,7 +80,7 @@ export default function AgentComposer(props:ComponentProps<typeof ReadyAgentComp
   </p>;
 }
 
-function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen,onModeRead}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
   hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
@@ -92,6 +92,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   queuedPrompts?:readonly string[];
   promptDigests?:PromptDigests;
   onSubmitted?:()=>void;
+  /** The mode the terminal showed after the mode button's Shift+Tab, for the header chip. */
+  onModeRead?:(mode:PermissionMode)=>void;
   /** The agent has a dialog open (an approval, a question, a plan or a menu): Enter would answer it, so nothing is typed into it. */
   holdSend?:boolean;
   /** The agent is running a turn that Escape can interrupt (not idle, waiting, blocked, or only holding background work). Stop shows only then. */
@@ -307,7 +309,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     if(!showStop && stopHadFocus.current){stopHadFocus.current=false;field.current?.focus({preventScroll:true});}
   },[running,showStop]);
   // Shift+Tab has a verified key profile for Claude Code on tmux only; every other terminal hides the button.
-  const modeSwitch=useModeSwitch(control,!first && labels?.backend==='tmux' && agent==='claude',key);
+  const modeSwitch=useModeSwitch(control,!first && labels?.backend==='tmux' && agent==='claude',key,onModeRead);
   // Skills and custom commands are Claude Code's: its session roster and its .claude folders. Nothing else is read for another agent.
   const folders=useAgentCommandFolders({sessionId,invoke,cwd,wanted:agent==='claude' && draft.startsWith('/')});
   const extra=useMemo<SlashCommand[]>(()=>agent==='claude' ? [...(roster?.skills??[]).filter(slashName).map(name=>({name,kind:'skill' as const})),...folders] : [],[agent,roster,folders]);

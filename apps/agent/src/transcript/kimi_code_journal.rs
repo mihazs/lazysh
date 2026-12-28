@@ -92,6 +92,9 @@ const MAX_SCAN: u64 = 64 * 1024 * 1024;
 pub(super) struct Journal {
     /// The `session.goal` the durable records leave. Absent is unknown or no goal.
     pub goal: Option<Value>,
+    /// Plan mode is its own pair of records, apart from the permission mode: once a journal holds one, `plan` while it
+    /// is on, else the permission mode it returns to. Absent leaves each page's own `permission.set_mode`.
+    pub mode: Option<String>,
     /// Byte ranges of the turns `/undo` removed from the conversation; the records stay in the file.
     pub undone: Vec<std::ops::Range<u64>>,
 }
@@ -115,6 +118,8 @@ fn read(path: &Path) -> Option<Journal> {
     let mut goal: Option<Value> = None;
     let mut turns: Vec<(u64, u64)> = Vec::new();
     let mut undone = Vec::new();
+    let mut permission = None;
+    let mut plan = None;
     let mut next = 0;
     loop {
         let line = super::read_record_line(&mut reader).ok()?;
@@ -126,9 +131,16 @@ fn read(path: &Path) -> Option<Journal> {
         }
         let offset = next;
         next += line.len() as u64;
-        if ![&b"goal."[..], b"forked", b"turn.prompt", b"context.undone"]
-            .iter()
-            .any(|needle| contains(&line, needle))
+        if ![
+            &b"goal."[..],
+            b"forked",
+            b"turn.prompt",
+            b"context.undone",
+            b"plan_mode.",
+            b"permission.set_mode",
+        ]
+        .iter()
+        .any(|needle| contains(&line, needle))
         {
             continue;
         }
@@ -169,6 +181,11 @@ fn read(path: &Path) -> Option<Journal> {
                 }
             }
             Some("goal.clear" | "forked") => goal = None,
+            Some("permission.set_mode") => {
+                permission = super::session_info::label(&record["mode"]).map(str::to_owned);
+            }
+            Some("plan_mode.enter") => plan = Some(true),
+            Some("plan_mode.cancel" | "plan_mode.exit") => plan = Some(false),
             _ => {}
         }
     }
@@ -177,7 +194,12 @@ fn read(path: &Path) -> Option<Journal> {
             .as_str()
             .is_some_and(|text| !text.trim().is_empty() && text.len() <= 16_384)
     });
-    Some(Journal { goal, undone })
+    let mode = plan.map(|on| match permission {
+        _ if on => "plan".to_owned(),
+        Some(permission) => permission,
+        None => "default".to_owned(),
+    });
+    Some(Journal { goal, mode, undone })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]

@@ -1,0 +1,6 @@
+{"ts":"2026-12-24T01:36:26.819Z","type":"turn_started","turn_number":0,"model_id":"mock-model","yolo_mode":false}
+{"ts":"2026-12-24T01:36:32.810Z","type":"yolo_toggled","enabled":true}
+{"ts":"2026-12-24T01:36:38.883Z","type":"turn_started","turn_number":1,"model_id":"mock-model","yolo_mode":true}
+{"ts":"2026-12-24T01:36:44.868Z","type":"yolo_toggled","enabled":false}
+{"ts":"2026-12-24T01:36:50.890Z","type":"turn_started","turn_number":2,"model_id":"mock-model","yolo_mode":false}
+{"ts":"2026-12-24T01:37:02.916Z","type":"turn_started","turn_number":3,"model_id":"mock-model","yolo_mode":false}
