@@ -358,6 +358,26 @@ it.each(['wide','wrapped'])('does not confirm a %s Codex approval whose command 
   } finally {vi.useRealTimers();}
 });
 
+it('does not confirm a trust prompt whose folder changed after the highlight moved', async () => {
+  const trust = onTmux(fixture('trust'));
+  const moved = trust.map(row => row.replace('❯ No, exit', '  No, exit').replace('  Yes, I trust this folder', '❯ Yes, I trust this folder'));
+  vi.useFakeTimers();
+  try {
+    bindTo(async body => {
+      answers.push(body);
+      if (body.kind === 'pick' && !body.enter) screenOf.set(moved.map(row => row.replace('/tmp/lazysh-c/work', '/tmp/other')));
+      return true;
+    });
+    mount(trust);
+    await act(async () => {await vi.advanceTimersByTimeAsync(400);});
+    fireEvent.click(option('Yes, I trust this folder'));
+    fireEvent.click(screen.getByRole('button', {name: t('agentPickerDangerApply')}));
+    await act(async () => {await vi.advanceTimersByTimeAsync(3500);});
+    expect(screen.getByRole('region').textContent).toContain('/tmp/other');
+    expect(keys()).toEqual([{kind: 'pick', rows: 1, enter: false}]);
+  } finally {vi.useRealTimers();}
+});
+
 it('reads each agent\'s own dialogs only: another agent\'s screen is never answerable', async () => {
   const unanswerable = async (rows: string[], agent: string) => {
     mount(rows, {agent});
