@@ -12,7 +12,7 @@ runs:
       with:
         distribution: Ubuntu-24.04
         wsl-version: 2
-        additional-packages: openssh-server tmux git curl ca-certificates
+        additional-packages: openssh-server tmux git curl ca-certificates python3
     - name: Install the pinned official Zellij 0.45.1 release and the verified Herdr into WSL
       shell: wsl-bash {0}
       # Release asset digest: https://api.github.com/repos/zellij-org/zellij/releases/tags/v0.45.1

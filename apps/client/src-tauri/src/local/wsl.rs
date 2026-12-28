@@ -24,6 +24,10 @@ const TMUX_CLIENT: &str = r#"tmux -L "$1" list-clients -F '#{client_pid} #{clien
 /// checks, computed where that server runs: the digest a hook in the distribution records for its reports.
 const TMUX_SERVER: &str = r#"row=$(tmux -L "$1" display-message -p '#{pid} #{socket_path}') || exit; pid=${row%% *}; sock=${row#* }; me=$(id -u); [ "$(stat -c %u "/proc/$pid")" = "$me" ] && [ -S "$sock" ] && [ "$(stat -L -c %u "$sock")" = "$me" ] || exit; read -r boot </proc/sys/kernel/random/boot_id || exit; line=$(cat "/proc/$pid/stat") || exit; set -- ${line##*\) }; case $1 in Z|X) exit;; esac; shift 19; start=$1; ns=$(stat -L -c %d:%i "/proc/$pid/ns/pid") || exit; id=$(stat -L -c %d:%i "$sock") || exit; printf %s "$boot:$pid:$ns:$start:$id" | sha256sum"#;
 
+/// Prints which of `sh`, `bash` and an SDK `adb` the distribution has. `adb` is looked for where
+/// `lazysh-agent devices` looks: under `ANDROID_HOME` or `ANDROID_SDK_ROOT` when set, else the `PATH`.
+const HOST_TOOLS: &str = r#"echo sh; command -v bash >/dev/null && echo bash; sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}; if [ -n "$sdk" ]; then [ -x "$sdk/platform-tools/adb" ] && echo adb; else command -v adb >/dev/null && echo adb; fi; true"#;
+
 /// One distribution: the `wsl.exe` that starts it and the UNC root its files are read through.
 #[derive(Clone, Debug)]
 pub(crate) struct Wsl {
@@ -157,14 +161,16 @@ impl Wsl {
         let probe = |tool: &'static str, flag: &'static str| async move {
             self.runs(&[tool.into(), flag.into()]).await
         };
-        let (git, tmux, herdr, zellij, companion_source) = futures_util::join!(
+        let (git, tmux, herdr, zellij, companion_source, found) = futures_util::join!(
             probe("git", "--version"),
             probe("tmux", "-V"),
             probe("herdr", "--version"),
             probe("zellij", "--version"),
-            self.companion_source()
+            self.companion_source(),
+            self.script(HOST_TOOLS, &[])
         );
-        // Attachments and previews act on this Windows device, so they stay off (`Host::refuse_in_wsl`).
+        let found = found.unwrap_or_default();
+        let has = |tool| found.lines().any(|line| line == tool);
         Tools {
             files: git,
             repository: git,
@@ -173,6 +179,11 @@ impl Wsl {
             tmux,
             herdr,
             zellij,
+            // A shell writes an attachment, `bash` relays a preview, and the Devices view is the
+            // distribution's companion driving the distribution's `adb`.
+            attachments: has("sh"),
+            previews: has("bash"),
+            devices: companion_source.is_some() && has("adb"),
             ..Tools::default()
         }
     }

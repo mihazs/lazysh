@@ -12,6 +12,8 @@ use russh::ChannelMsg;
 use serde::Serialize;
 #[cfg(desktop)]
 use std::path::{Path, PathBuf};
+#[cfg(desktop)]
+use std::task::{Context, Poll};
 use std::{pin::Pin, sync::Arc, time::Duration};
 #[cfg(desktop)]
 use tokio::io::AsyncWriteExt;
@@ -572,8 +574,6 @@ impl Host {
     pub(crate) fn in_wsl(&self) -> bool {
         matches!(self, Self::Local(host) if host.wsl.is_some())
     }
-    /// Uploads and previews act on this Windows device, so a WSL session refuses them: they would
-    /// write to or reach a port of Windows while the terminal runs in the distribution.
     /// Whether paths the user gives for this host follow Windows' rules: this device when it is Windows and the session is
     /// not inside a WSL distribution (a distribution's paths are POSIX), never an SSH host.
     pub(crate) fn uses_windows_paths(&self) -> bool {
@@ -649,16 +649,6 @@ impl Host {
             )),
         }
     }
-    pub(crate) fn refuse_in_wsl(&self, what: &str) -> Result<()> {
-        match self {
-            #[cfg(desktop)]
-            Self::Local(host) if host.wsl.is_some() => Err(SshError::new(
-                "remote_command_failed",
-                format!("{what} does not run inside a WSL target yet"),
-            )),
-            _ => Ok(()),
-        }
-    }
     /// Turns true when the session ends.
     pub(crate) fn closed(&self) -> tokio::sync::watch::Receiver<bool> {
         match self {
@@ -676,11 +666,15 @@ impl Host {
         data: Vec<u8>,
         work: &crate::attachment_upload::Work,
     ) -> Result<crate::attachment_upload::Uploaded> {
-        self.refuse_in_wsl("Attachments")?;
         match self {
             Self::Remote(session) => {
                 ssh::transfer_file(session, lease, destination, data, work).await
             }
+            #[cfg(desktop)]
+            Self::Local(host) if host.wsl.is_some() => host
+                .wsl_create_new(lease, destination, &data)
+                .await
+                .map(|path| crate::attachment_upload::Uploaded { path }),
             #[cfg(desktop)]
             Self::Local(host) => host
                 .blocking(lease, move || local_fs::create_new(destination, &data))
@@ -689,7 +683,8 @@ impl Host {
         }
     }
     /// A TCP connection to `address:port` on the host's loopback: a direct-tcpip channel
-    /// over SSH, a plain connection from this device for a local session.
+    /// over SSH, a plain connection from this device for a local session, and a relay process
+    /// inside a WSL distribution, whose loopback is not this Windows device's.
     pub(crate) async fn connect_tcp(
         &self,
         lease: &AccessLease,
@@ -697,12 +692,15 @@ impl Host {
         port: u16,
         deadline: tokio::time::Instant,
     ) -> Result<Stream> {
-        self.refuse_in_wsl("Previews")?;
         match self {
             Self::Remote(session) => {
                 crate::previews::remote_stream(&session.handle, lease, address, port, deadline)
                     .await
                     .map(|stream| Box::new(stream) as Stream)
+            }
+            #[cfg(desktop)]
+            Self::Local(host) if host.wsl.is_some() => {
+                host.wsl_connect(lease, address, port, deadline).await
             }
             #[cfg(desktop)]
             Self::Local(host) => {
@@ -756,6 +754,65 @@ fn not_regular() -> SshError {
     )
 }
 
+/// Creates `$1` with the bytes on stdin and never replaces anything (status 17); `$2` = `private`
+/// makes it owner-only before the first byte. Written by a command in the distribution, because a
+/// file made through the `\\wsl.localhost` share would not get that mode.
+#[cfg(desktop)]
+const WSL_CREATE: &str = r#"[ "$2" != private ] || umask 077; set -C; if [ -e "$1" ] || [ -h "$1" ]; then exit 17; fi; cat >"$1""#;
+/// Relays stdio to `$1` port `$2` of the distribution and prints `+` once connected. It ends when
+/// the server closes, or one second after stdin does.
+#[cfg(desktop)]
+const WSL_RELAY: &str = r#"exec 3<>"/dev/tcp/$1/$2" || exit 1; printf +; exec 4<&0; cat <&3 & reader=$!; cat <&4 >&3 & writer=$!; wait -n; if kill -0 $reader; then sleep 1; kill $reader; fi; kill $writer; true"#;
+/// A connection relayed by a process in the distribution. Shutting down its input ends it.
+#[cfg(desktop)]
+struct Relay {
+    input: Option<tokio::process::ChildStdin>,
+    output: tokio::process::ChildStdout,
+    _child: tokio::process::Child,
+    _tree: lazysh_account_usage::ProcessTree,
+}
+#[cfg(desktop)]
+impl tokio::io::AsyncRead for Relay {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.output).poll_read(context, buffer)
+    }
+}
+#[cfg(desktop)]
+impl tokio::io::AsyncWrite for Relay {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match self.input.as_mut() {
+            Some(input) => Pin::new(input).poll_write(context, data),
+            None => Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into())),
+        }
+    }
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match self.input.as_mut() {
+            Some(input) => Pin::new(input).poll_flush(context),
+            None => Poll::Ready(Ok(())),
+        }
+    }
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if let Some(input) = self.input.as_mut() {
+            std::task::ready!(Pin::new(input).poll_flush(context))?;
+            self.input = None;
+        }
+        Poll::Ready(Ok(()))
+    }
+}
 #[cfg(desktop)]
 pub(crate) struct LocalHost {
     cancel: tokio::sync::watch::Receiver<bool>,
@@ -1006,19 +1063,24 @@ impl LocalHost {
         deadline: Duration,
         limit: usize,
     ) -> Result<ssh::ExecOutput> {
-        Box::pin(self.collect_status(lease, cmd, deadline, limit)).await
+        Box::pin(self.collect_status(lease, cmd, &[], deadline, limit)).await
     }
     async fn collect_status(
         &self,
         lease: &AccessLease,
         cmd: &Cmd,
+        input: &[u8],
         deadline: Duration,
         limit: usize,
     ) -> Result<ssh::ExecOutput> {
         use std::process::Stdio;
         let mut command = self.command(lease, cmd).await?;
         command
-            .stdin(Stdio::null())
+            .stdin(if input.is_empty() {
+                Stdio::null()
+            } else {
+                Stdio::piped()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let (mut child, _tree) = self.spawn(lease, &mut command)?;
@@ -1029,30 +1091,50 @@ impl LocalHost {
                 "Command pipes are unavailable",
             ));
         };
+        let stdin = child.stdin.take();
+        let send = async move {
+            match stdin {
+                // Dropped here, which is the end of input the command waits for.
+                Some(mut stdin) => {
+                    stdin.write_all(input).await?;
+                    stdin.shutdown().await
+                }
+                None => Ok(()),
+            }
+        };
         let result = ssh::until_closed(lease, self.cancel.clone(), async {
             tokio::time::timeout(deadline, async {
-                let (mut bytes, mut error) = (Vec::new(), Vec::new());
-                let (mut out, mut err) = ([0u8; 8192], [0u8; 8192]);
-                let (mut out_open, mut err_open) = (true, true);
-                while out_open || err_open {
-                    tokio::select! {
-                        read = stdout.read(&mut out), if out_open => match read? {
-                            0 => out_open = false,
-                            n => bytes.extend_from_slice(&out[..n]),
-                        },
-                        read = stderr.read(&mut err), if err_open => match read? {
-                            0 => err_open = false,
-                            n => error.extend_from_slice(&err[..n]),
-                        },
+                let receive = async {
+                    let (mut bytes, mut error) = (Vec::new(), Vec::new());
+                    let (mut out, mut err) = ([0u8; 8192], [0u8; 8192]);
+                    let (mut out_open, mut err_open) = (true, true);
+                    while out_open || err_open {
+                        tokio::select! {
+                            read = stdout.read(&mut out), if out_open => match read? {
+                                0 => out_open = false,
+                                n => bytes.extend_from_slice(&out[..n]),
+                            },
+                            read = stderr.read(&mut err), if err_open => match read? {
+                                0 => err_open = false,
+                                n => error.extend_from_slice(&err[..n]),
+                            },
+                        }
+                        ssh::check_output_budget(bytes.len() + error.len(), limit)?;
                     }
-                    ssh::check_output_budget(bytes.len() + error.len(), limit)?;
+                    let status = child.wait().await?;
+                    Ok::<_, SshError>(ssh::ExecOutput {
+                        status: status.code().map(|code| code as u32),
+                        stdout: bytes,
+                        stderr: error,
+                    })
+                };
+                let (sent, output) = tokio::join!(send, receive);
+                let output = output?;
+                // A command that failed may leave input unread; a successful one must have had all of it.
+                if output.status == Some(0) {
+                    sent?;
                 }
-                let status = child.wait().await?;
-                Ok(ssh::ExecOutput {
-                    status: status.code().map(|code| code as u32),
-                    stdout: bytes,
-                    stderr: error,
-                })
+                Ok(output)
             })
             .await
             .map_err(|_| SshError::new("timeout", "Local command timed out"))?
@@ -1070,14 +1152,90 @@ impl LocalHost {
         let Some(wsl) = &self.wsl else {
             return local_fs::resolve(path);
         };
-        let linux = match wsl.locate(path)? {
+        Ok(wsl.fs_path(&self.linux(lease, wsl, path).await?))
+    }
+    /// The distribution's own spelling of `path`.
+    async fn linux(&self, lease: &AccessLease, wsl: &Wsl, path: &str) -> Result<String> {
+        Ok(match wsl.locate(path)? {
             Located::Linux(linux) => linux,
             Located::Drive(drive) => {
                 let cmd = Cmd::new(&[], &["wslpath", "-u", "-a", &drive]);
                 wsl.translated(&self.exec(lease, &cmd, OP_TIMEOUT, 4096 + 1).await?)?
             }
+        })
+    }
+    /// `local_fs::create_new` inside the distribution; the path comes back as a Linux path.
+    async fn wsl_create_new(
+        &self,
+        lease: &AccessLease,
+        destination: Destination,
+        data: &[u8],
+    ) -> Result<String> {
+        if data.len() > ssh::UPLOAD_LIMIT {
+            return Err(SshError::new(
+                "file_too_large",
+                "Upload is limited to 10 MiB",
+            ));
+        }
+        let (path, mode) = match (destination, &self.wsl) {
+            (Destination::Path(path), Some(wsl)) if !path.ends_with(['/', '\\']) => {
+                (self.linux(lease, wsl, &path).await?, "shared")
+            }
+            (Destination::Path(_), _) => {
+                return Err(SshError::new("invalid_path", "Enter a file path"))
+            }
+            (Destination::Temporary(name), _) => {
+                (format!("/tmp/{}", ssh::temporary_name(&name)?), "private")
+            }
         };
-        Ok(wsl.fs_path(&linux))
+        let cmd = Cmd::new(&[], &["sh", "-c", WSL_CREATE, "sh", &path, mode]);
+        let output =
+            Box::pin(self.collect_status(lease, &cmd, data, OP_TIMEOUT, FILE_LIMIT as usize))
+                .await?;
+        if output.status == Some(17) {
+            return Err(SshError::new(
+                "file_exists",
+                "A file already exists there; uploads never replace files",
+            ));
+        }
+        ssh::check_exit(output.status, &output.stderr)?;
+        Ok(path)
+    }
+    /// A connection to the distribution's loopback, opened by a process inside it.
+    async fn wsl_connect(
+        &self,
+        lease: &AccessLease,
+        address: &str,
+        port: u16,
+        deadline: tokio::time::Instant,
+    ) -> Result<Stream> {
+        let port = port.to_string();
+        let cmd = Cmd::new(&[], &["bash", "-c", WSL_RELAY, "bash", address, &port]);
+        ssh::until_closed(lease, self.cancel.clone(), async {
+            tokio::time::timeout_at(deadline, async {
+                let LocalStream {
+                    child,
+                    stdin,
+                    mut stdout,
+                    _tree,
+                } = self.spawn_stream(lease, &cmd).await?;
+                stdout.read_exact(&mut [0]).await.map_err(|_| {
+                    SshError::new(
+                        "remote_command_failed",
+                        "Could not connect to the port in the WSL distribution",
+                    )
+                })?;
+                Ok(Box::new(Relay {
+                    input: Some(stdin),
+                    output: stdout,
+                    _child: child,
+                    _tree,
+                }) as Stream)
+            })
+            .await
+            .map_err(|_| SshError::new("timeout", "Connecting to the port timed out"))?
+        })
+        .await
     }
     /// Refuses a directory a tool could not start in: before Git sees it.
     fn check_dir(&self, dir: &str) -> Result<()> {

@@ -3586,8 +3586,9 @@ mod tests {
         assert!(output.contains("__WSL_Linux__"));
     }
     /// Starts a real WSL target and runs its host tools: makes a repository in the distribution,
-    /// reads a file through `\\wsl.localhost\<distro>\`, shows a diff and lists a tmux session.
-    /// Needs a distribution with `git` and `tmux`; `native-windows-linux-host` runs it.
+    /// reads a file through `\\wsl.localhost\<distro>\`, shows a diff, lists a tmux session, creates an
+    /// attachment and opens a preview connection to a server in that tmux session.
+    /// Needs a distribution with `git`, `tmux`, `bash` and `python3`; `native-windows-linux-host` runs it.
     #[tokio::test]
     #[ignore = "needs a WSL distribution with git and tmux"]
     async fn real_wsl_target_reads_a_file_and_shows_a_diff_through_the_host_context() {
@@ -3604,7 +3605,12 @@ mod tests {
             .into_iter()
             .find(|found| found.is_wsl())
             .expect("no WSL distribution is installed");
-        let state = LocalState::default();
+        use tauri::Manager;
+        let temp = tempfile::tempdir().unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(crate::ssh::AppState::new(temp.path().join("state")).unwrap());
+        app.manage(LocalState::default());
+        let state = app.state::<LocalState>();
         let lease = access_lease();
         let (event, _rx) = events();
         let connected = desktop::connect(
@@ -3620,9 +3626,7 @@ mod tests {
         .await
         .unwrap();
         desktop::adopt(&state, &connected.session_id, &lease).unwrap();
-        let temp = tempfile::tempdir().unwrap();
-        let app = crate::ssh::AppState::new(temp.path().join("state")).unwrap();
-        let host = Host::resolve(&app, &state, &connected.session_id, &lease)
+        let host = Host::resolve(&app.state(), &state, &connected.session_id, &lease)
             .await
             .unwrap();
         let home = host.home(&lease).await.unwrap();
@@ -3683,6 +3687,90 @@ mod tests {
         )
         .await;
         let _ = run(&host, &lease, &["tmux", "kill-session", "-t", &session]).await;
+        // An attachment is an owner-only new file of the distribution, at a Linux path.
+        let reserved = crate::host::tests::local::ok(crate::attachment_upload::upload_reserve(
+            lease.clone(),
+            app.state(),
+            app.state(),
+            connected.session_id.clone(),
+            4,
+        ))
+        .await;
+        let uploaded = crate::host::tests::local::ok(crate::attachment_upload::upload_file(
+            lease.clone(),
+            app.state(),
+            app.state(),
+            connected.session_id.clone(),
+            reserved.upload_id,
+            "a.bin".into(),
+            vec![0, 10, 13, 255],
+            Some(true),
+        ))
+        .await
+        .path;
+        let attached = run(
+            &host,
+            &lease,
+            &[
+                "sh",
+                "-c",
+                r#"stat -c %a "$1" && od -An -tu1 "$1""#,
+                "sh",
+                &uploaded,
+            ],
+        )
+        .await;
+        let _ = run(&host, &lease, &["rm", "-f", &uploaded]).await;
+        // A preview connection reaches a server that listens only on the distribution's loopback.
+        let port = "47811";
+        run(
+            &host,
+            &lease,
+            &[
+                "tmux",
+                "new-session",
+                "-d",
+                "-s",
+                &session,
+                "python3",
+                "-m",
+                "http.server",
+                "--bind",
+                "127.0.0.1",
+                port,
+            ],
+        )
+        .await
+        .unwrap();
+        let answer = async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+            loop {
+                match host
+                    .connect_tcp(&lease, "127.0.0.1", port.parse().unwrap(), deadline)
+                    .await
+                {
+                    Ok(mut stream) => {
+                        stream
+                            .write_all(b"HEAD / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                            .await?;
+                        let mut answer = [0u8; 12];
+                        stream.read_exact(&mut answer).await?;
+                        return Ok::<_, crate::ssh::SshError>(answer);
+                    }
+                    Err(error) if tokio::time::Instant::now() >= deadline => return Err(error),
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+                }
+            }
+        }
+        .await;
+        let _ = run(&host, &lease, &["tmux", "kill-session", "-t", &session]).await;
+        assert!(uploaded.starts_with("/tmp/lazysh-"), "{uploaded}");
+        assert_eq!(
+            attached.unwrap().split_whitespace().collect::<Vec<_>>(),
+            ["600", "0", "10", "13", "255"]
+        );
+        assert_eq!(&answer.unwrap(), b"HTTP/1.0 200");
         desktop::disconnect(&state, &connected.session_id);
         assert_eq!(read.unwrap(), "after\n");
         assert!(diff.unwrap().contains("+after"));

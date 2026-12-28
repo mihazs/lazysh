@@ -1448,6 +1448,19 @@ IFS= read -r end
         .await
     }
 
+    /// A dangling link is a name in use: an upload neither follows nor replaces it.
+    #[cfg(unix)]
+    async fn refuses_a_dangling_link(app: &App<MockRuntime>, id: &str, directory: &Path) {
+        let missing = directory.join("missing.txt");
+        let link = directory.join("link.txt");
+        std::os::unix::fs::symlink(&missing, &link).unwrap();
+        assert_eq!(
+            kind(upload(app, id, &path(&link), b"x", false)).await,
+            "file_exists"
+        );
+        assert!(!missing.exists());
+    }
+
     #[tokio::test]
     async fn local_uploads_create_private_distinct_files_and_never_replace_one() {
         let temp = tempfile::tempdir().unwrap();
@@ -1489,18 +1502,8 @@ IFS= read -r end
             "file_exists"
         );
         assert_eq!(fs::read(&explicit).unwrap(), b"keep");
-        // A dangling link is a name in use: it is neither followed nor replaced.
         #[cfg(unix)]
-        {
-            let missing = temp.path().join("missing.txt");
-            let link = temp.path().join("link.txt");
-            std::os::unix::fs::symlink(&missing, &link).unwrap();
-            assert_eq!(
-                kind(upload(&app, &id, &path(&link), b"x", false)).await,
-                "file_exists"
-            );
-            assert!(!missing.exists());
-        }
+        refuses_a_dangling_link(&app, &id, temp.path()).await;
         // Names are one file name, and a closed session takes no more uploads.
         assert_eq!(
             kind(upload(&app, &id, "folder/shot.png", b"x", true)).await,
@@ -1742,7 +1745,7 @@ exec "$@"
             script(
                 &dir.join("isolated-wsl.exe"),
                 &format!(
-                    "#!/bin/sh\nexport HOME={} XDG_DATA_HOME={} PATH={}\nshift 5\nexec \"$@\"\n",
+                    "#!/bin/sh\nunset ANDROID_HOME ANDROID_SDK_ROOT\nexport HOME={} XDG_DATA_HOME={} PATH={}\nshift 5\nexec \"$@\"\n",
                     crate::ssh::quote(&path(dir)),
                     crate::ssh::quote(&path(data)),
                     crate::ssh::quote(path_value),
@@ -1820,12 +1823,6 @@ exec "$@"
                 .await
                 .unwrap_err();
             assert_eq!(companion.kind(), "remote_command_failed");
-            // Uploads and previews would act on Windows, not in the distribution.
-            for what in ["Attachments", "Previews"] {
-                let refused = host.refuse_in_wsl(what).unwrap_err();
-                assert_eq!(refused.kind(), "remote_command_failed");
-                assert!(refused.message().contains(what), "{}", refused.message());
-            }
         }
 
         #[tokio::test]
@@ -2464,6 +2461,183 @@ esac
             assert_eq!(source(wsl.tools().await), "path");
             fs::remove_file(fallback).unwrap();
             assert_eq!(source(wsl.tools().await), serde_json::Value::Null);
+        }
+
+        #[tokio::test]
+        async fn a_wsl_attachment_is_a_private_new_file_in_the_distribution_and_never_replaces_one()
+        {
+            let (temp, app, id) = session("/").await;
+            // Every byte value, and more than a pipe holds at once.
+            let data: Vec<u8> = (0..=255).cycle().take(1024 * 1024).collect();
+            let first = ok(upload(&app, &id, "shot.png", &data, true)).await.path;
+            let empty = ok(upload(&app, &id, "shot.png", b"", true)).await.path;
+            let _remove = Remove(vec![first.clone(), empty.clone()]);
+            assert_ne!(first, empty);
+            assert!(
+                first.starts_with("/tmp/lazysh-") && first.ends_with("-shot.png"),
+                "{first}"
+            );
+            assert_eq!(fs::read(&first).unwrap(), data);
+            assert_eq!(fs::read(&empty).unwrap(), b"");
+            assert_eq!(private_mode(Path::new(&first)), 0o600);
+            assert_eq!(private_mode(Path::new(&empty)), 0o600);
+            // It was written by a command inside the distribution.
+            assert!(log(temp.path()).contains(&format!("\nsh\n{first}\nprivate\n")));
+
+            // A drive path becomes its Linux path, and an explicit path is created once.
+            fs::create_dir_all(temp.path().join("c/data")).unwrap();
+            let linux = path(&temp.path().join("c/data/new.txt"));
+            let uploaded = ok(upload(&app, &id, r"C:\data\new.txt", b"keep", false)).await;
+            assert_eq!(uploaded.path, linux);
+            for taken in [linux.as_str(), r"C:\data\new.txt"] {
+                assert_eq!(
+                    kind(upload(&app, &id, taken, b"replace", false)).await,
+                    "file_exists"
+                );
+            }
+            assert_eq!(fs::read(&linux).unwrap(), b"keep");
+            refuses_a_dangling_link(&app, &id, temp.path()).await;
+            for (refused, temporary, error) in [
+                ("relative.txt", false, "invalid_path"),
+                (r"\\server\share\x", false, "invalid_path"),
+                ("/tmp/folder/", false, "invalid_path"),
+                ("folder/shot.png", true, "invalid_path"),
+                ("/no/such/folder/x", false, "remote_command_failed"),
+            ] {
+                assert_eq!(
+                    kind(upload(&app, &id, refused, &data, temporary)).await,
+                    error,
+                    "{refused}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn a_wsl_preview_reaches_a_listener_through_a_relay_inside_the_distribution() {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (temp, app, id) = session("/").await;
+            app.manage(crate::previews::PreviewState::default());
+            let port = http_listener("127.0.0.1").await.unwrap();
+            let listeners = ok(crate::previews::discover_preview_ports(
+                lease(),
+                app.state(),
+                app.state(),
+                id.clone(),
+                Some(vec![port]),
+                Some(true),
+            ))
+            .await;
+            let found = serde_json::to_value(listeners).unwrap();
+            assert_eq!(found[0]["port"], port, "{found}");
+            assert_eq!(found[0]["http"], true, "{found}");
+            assert!(log(temp.path()).contains("-e\nsh\n-c\nif command -v ss "));
+
+            let preview = ok(crate::previews::start_preview(
+                lease(),
+                app.state(),
+                app.state(),
+                app.state(),
+                id.clone(),
+                port,
+                None,
+                None,
+            ))
+            .await;
+            let proxied = serde_json::to_value(preview).unwrap()["localPort"]
+                .as_u64()
+                .unwrap() as u16;
+            assert!(get(proxied).await.unwrap().ends_with("local"));
+            assert!(log(temp.path()).contains(&format!("\nbash\n127.0.0.1\n{port}\n")));
+
+            // Shutting down the input ends a relay whose server never closes.
+            let server = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let silent = server.local_addr().unwrap().port();
+            let host = host(&app, &id).await;
+            let deadline = || tokio::time::Instant::now() + Duration::from_secs(10);
+            let authority = lease();
+            let (stream, accepted) = tokio::join!(
+                Box::pin(host.connect_tcp(&authority, "127.0.0.1", silent, deadline())),
+                server.accept()
+            );
+            let (mut stream, mut peer) = (stream.unwrap(), accepted.unwrap().0);
+            stream.write_all(b"ping").await.unwrap();
+            let mut received = [0u8; 4];
+            peer.read_exact(&mut received).await.unwrap();
+            assert_eq!(&received, b"ping");
+            stream.shutdown().await.unwrap();
+            let mut rest = Vec::new();
+            tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut rest))
+                .await
+                .expect("the relay outlived its input")
+                .unwrap();
+            assert!(rest.is_empty());
+
+            // A port nothing listens on fails to open, as an SSH channel does.
+            drop(server);
+            let Err(refused) =
+                Box::pin(host.connect_tcp(&authority, "127.0.0.1", silent, deadline())).await
+            else {
+                panic!("connected to a closed port");
+            };
+            assert_eq!(refused.kind(), "remote_command_failed");
+            local_disconnect(app.state(), id).unwrap();
+            assert!(refuses(proxied).await);
+        }
+
+        #[tokio::test]
+        async fn a_distribution_reports_attachments_previews_and_devices_only_with_its_own_tools() {
+            let temp = tempfile::tempdir().unwrap();
+            let data = temp.path().join("data");
+            let bin = system_tools(temp.path());
+            let tools = || async {
+                let wsl = Wsl::with_root(
+                    isolated_wsl(temp.path(), &data, &path(&bin)),
+                    "Ubuntu",
+                    PathBuf::from("/"),
+                );
+                serde_json::to_value(wsl.tools().await).unwrap()
+            };
+            let found = tools().await;
+            assert_eq!(
+                (&found["attachments"], &found["previews"], &found["devices"]),
+                (&true.into(), &false.into(), &false.into())
+            );
+            std::os::unix::fs::symlink("/usr/bin/bash", bin.join("bash")).unwrap();
+            script(&bin.join("adb"), "#!/bin/sh\nexit 0\n");
+            // `adb` alone is not enough: the Devices view is the companion driving it.
+            let found = tools().await;
+            assert_eq!(
+                (&found["previews"], &found["devices"]),
+                (&true.into(), &false.into())
+            );
+            script(&bin.join("lazysh-agent"), "#!/bin/sh\nexit 0\n");
+            assert_eq!(tools().await["devices"], true);
+            fs::remove_file(bin.join("adb")).unwrap();
+            assert_eq!(tools().await["devices"], false);
+        }
+
+        #[tokio::test]
+        async fn wsl_devices_are_what_the_distributions_companion_lists() {
+            let (temp, app, id) = session("/").await;
+            managed_agent(
+                &app,
+                temp.path(),
+                r#"#!/bin/sh
+[ "$*" = 'devices list --platform android' ] || exit 1
+printf '%s' '{"devices":[{"id":"emulator-5554"}],"avds":[]}'
+"#,
+            );
+            let listed = ok(crate::devices::list_devices(
+                lease(),
+                app.state(),
+                app.state(),
+                id,
+                "android".into(),
+            ))
+            .await;
+            assert_eq!(listed["devices"][0]["id"], "emulator-5554");
         }
 
         #[tokio::test]
