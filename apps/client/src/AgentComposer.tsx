@@ -275,7 +275,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const holds=draft?promptsLike(prompts,draft)+promptsLike(queuedPrompts,draft):0;
   if(held.current.key!==key||held.current.draft!==draft)held.current={key,draft,before:holds};
   const sentElsewhere=holds>held.current.before&&[prompts,queuedPrompts].some(list=>promptsLike(list.slice(-1),draft)>0);
-  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
+  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,readClipped:control?.readClippedDraft,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});

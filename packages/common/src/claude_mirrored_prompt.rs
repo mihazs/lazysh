@@ -20,6 +20,7 @@ pub struct VisibleMirrorLayout {
     pub logical_lines: Vec<(EditorCell, EditorCell)>,
     /// The last cell reachable with Left from the beginning of the continuation row, then that continuation cell.
     pub soft_wraps: Vec<(EditorCell, EditorCell)>,
+    pub width: usize,
 }
 
 /// Project the coordinates for the expected draft over an already recognized complete editor body.
@@ -48,6 +49,7 @@ pub fn visible_mirror_layout(
     let mut layout = VisibleMirrorLayout {
         logical_lines: Vec::new(),
         soft_wraps: Vec::new(),
+        width,
     };
     let mut remaining = expected;
     let mut start = EditorCell { x: 2, y: first_y };

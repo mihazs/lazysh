@@ -77,11 +77,10 @@ impl ClaudeClippedReadback {
                 .all(|(index, row)| self.observed[index].as_ref() == Some(row))
     }
 
-    /// The draft these rows most likely hold: a row break is a wrap (one space) when the next word would
-    /// not have fitted before the last three columns, else a new line. Only a candidate: it authorizes nothing
-    /// until `layout` accepts it and the host proves its logical boundaries with live caret readback.
-    pub fn candidate(&self) -> Option<String> {
-        let width = self.initial.geometry.0;
+    /// The draft these rows hold when a new line starts at each row of `line_starts` and every other row break is a
+    /// wrap (one space). The host observes those starts with `C-a`: the rows alone cannot tell them apart. It authorizes
+    /// nothing until the host proves the logical boundaries and wraps with live caret readback.
+    pub fn draft(&self, line_starts: &[usize]) -> Option<String> {
         let rows = self
             .observed
             .iter()
@@ -89,17 +88,25 @@ impl ClaudeClippedReadback {
             .collect::<Option<Vec<_>>>()?;
         let mut draft = String::new();
         for (index, row) in rows.iter().enumerate() {
-            if let Some(previous) = index.checked_sub(1).map(|at| rows[at]) {
-                let word = row.split(' ').next().unwrap_or_default().len();
-                draft.push(if previous.len() + 3 + word > width.saturating_sub(3) {
-                    ' '
-                } else {
+            if index > 0 {
+                draft.push(if line_starts.contains(&index) {
                     '\n'
+                } else {
+                    ' '
                 });
             }
             draft.push_str(row);
         }
         self.layout(&draft).map(|_| draft)
+    }
+
+    /// The cell `C-e` reaches from the last row of a logical line.
+    pub fn end_of_row(&self, row: usize) -> Option<EditorCell> {
+        let text = self.observed.get(row)?.as_deref()?;
+        Some(EditorCell {
+            x: text.len() + 2,
+            y: row,
+        })
     }
 
     pub fn layout(&self, expected: &str) -> Option<VisibleMirrorLayout> {
@@ -253,8 +260,19 @@ pub fn mirrored_caret_checks(
             .filter(|(_, continuation)| (start.y + 1..=end.y).contains(&continuation.y))
         {
             checks.push(at("Down", continuation));
-            checks.push(at("Left", edge));
-            checks.push(at("Right", continuation));
+            // Claude Code 2.1.326 draws the space after a row that fills the editor on the next row's first cell, so one
+            // Left shows nothing: two must reach the last character, which also proves a single space.
+            if edge.x + 2 < layout.width {
+                checks.push(at("Left", edge));
+                checks.push(at("Right", continuation));
+            } else {
+                let last_character = EditorCell {
+                    x: edge.x - 1,
+                    ..edge
+                };
+                checks.push(at("Left Left", last_character));
+                checks.push(at("Right Right", continuation));
+            }
         }
         if start.y != end.y {
             checks.push(at("C-a", start));
@@ -287,6 +305,31 @@ mod tests {
     use crate::claude_mirrored_prompt::claude_editor_window;
     use crate::claude_mirrored_prompt::tests::wrapped_plans;
     use crate::codex_empty_prompt::tests::idle_editor;
+
+    #[test]
+    fn a_wrap_after_a_full_row_is_proved_two_cells_back() {
+        let rows = [
+            "owned words fill the editor row to the last usable cell",
+            "next",
+        ];
+        let width = rows[0].len() + 4;
+        let layout = visible_mirror_layout(&rows, 5, width, &rows.join(" ")).unwrap();
+        let checks = mirrored_caret_checks(&layout, 6).unwrap();
+        let moved = |key| checks.iter().find(|check| check.key == key).unwrap();
+        assert_eq!(
+            (moved("Left Left").x, moved("Left Left").y),
+            (Some(rows[0].len() + 1), 5)
+        );
+        assert_eq!(
+            (moved("Right Right").x, moved("Right Right").y),
+            (Some(2), 6)
+        );
+        let roomier = visible_mirror_layout(&rows, 5, width + 1, &rows.join(" ")).unwrap();
+        assert!(mirrored_caret_checks(&roomier, 6)
+            .unwrap()
+            .iter()
+            .all(|check| check.key != "Left Left"));
+    }
 
     #[test]
     fn caret_checks_follow_the_logical_lines_and_soft_wraps() {
@@ -413,20 +456,12 @@ mod tests {
         );
         assert!(scan.layout("alpha bravo skipped delta echo").is_none());
         assert_eq!(
-            scan.candidate().unwrap(),
-            "alpha\nbravo\ncharlie\ndelta\necho"
+            scan.draft(&[1, 4]).unwrap(),
+            "alpha\nbravo charlie delta\necho"
         );
-
-        // A long row that could not take the next word was wrapped there; every other break is a new line.
         let start = capture(0, &["alpha bravo charlie", "delta", "echo"], 2);
-        let mut wrapped = ClaudeClippedReadback::new(read(&start, None, caret).unwrap()).unwrap();
-        assert!(wrapped.candidate().is_none());
-        let end = capture(2, &["echo", "foxtrot", "golf"], 0);
-        assert!(wrapped.observe(&read(&end, None, caret).unwrap()).is_some());
-        assert_eq!(
-            wrapped.candidate().unwrap(),
-            "alpha bravo charlie delta\necho\nfoxtrot\ngolf"
-        );
+        let partial = ClaudeClippedReadback::new(read(&start, None, caret).unwrap()).unwrap();
+        assert!(partial.draft(&[]).is_none());
     }
 
     #[test]
