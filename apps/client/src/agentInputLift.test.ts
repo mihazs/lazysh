@@ -20,6 +20,14 @@ describe('liftInputBox on recorded screens', () => {
     expect(liftInputBox('Codex',rows('bbbb'))).toEqual({kind:'text',text:`${first} bbbb`});
     expect(liftInputBox('Codex',rows('bbb'))).toEqual({kind:'text',text:`${first}\nbbb`});
   });
+  it.each(['codex-0.174.0-subagents-viewing','codex-0.180.0-subagents-viewing'])('never takes the box of a Codex sub-agent view for a draft of the conversation (%s)',name=>{
+    const rows=dialogScreen(name);
+    expect(readInputBox('Codex',rows)).toEqual({box:{kind:'unknown'},subagent:true});
+    // Codex lets a sub-agent's box be typed into, and only its status row then says whose box it is.
+    const typed=rows.map(row=>row.startsWith('› Viewing sub-agent')?'› hello child':row);
+    expect(readInputBox('Codex',typed)).toEqual({box:{kind:'unknown'},subagent:true});
+    expect(readInputBox('Codex',typed.map(row=>row.replace(/ · `\/root\/.*$/,'')))).toEqual({box:{kind:'text',text:'hello child'}});
+  });
   it('does not treat Codex compressed paste content as a literal editable prompt',()=>{
     const rows=dialogScreen('codex-input-typed').map(row=>row.replace('hello wor','[Pasted Content 1106477 chars]'));
     expect(liftInputBox('Codex',rows)).toEqual({kind:'unknown'});

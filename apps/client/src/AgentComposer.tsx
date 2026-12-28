@@ -208,7 +208,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const questionPending=useQuestionCard(sessionId);
   const dialogOpen=useDialogOpen(sessionId);
-  const holdSend=rechecking || dialogOpen || dialogReported || questionPending;
+  // Codex showing a sub-agent holds everything as a dialog does: keys, a draft and Escape would reach that thread, not this conversation.
+  const boxSays=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown});
+  const holdSend=rechecking || dialogOpen || dialogReported || questionPending || !!boxSays.subagent;
   // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
   const docked=useDocked(sessionId),wasDocked=useRef(false);
   useEffect(()=>{
@@ -278,8 +280,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
-  const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
-  const suggestion=draft?undefined:suggested;
+  const suggestion=draft||holdSend||control?.busy?undefined:boxSays.suggestion;
   const useSuggestion=()=>{if(!suggestion)return;edit(suggestion);wantCaret.current=suggestion.length;field.current?.focus({preventScroll:true});};
   const live=(shown || !!mirror?.leaving) && !rechecking && !!labels && !!source && access.current();
   const ready=!!control?.ready;
@@ -530,6 +531,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
       const reading=screen && readScreenBox(screen,agentNames[agent]),box=reading?.box;
+      // The screen may have moved to a sub-agent since the last render.
+      if(reading?.subagent)return;
       const mirrored=!first&&(box?.kind==='text'||!!reading?.clipped||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
@@ -699,7 +702,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
     {clipboardError && <p role="alert" className="agent-composer-note">{uiErrorText(clipboardError)}</p>}
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
     {mirrorBlocked && <p role="status" className="agent-composer-note">{t('agentMirrorSubmitUnverified')}</p>}
-    {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
+    {boxSays.subagent && <p role="status" className="agent-composer-note">{t('agentComposerSubagentShown')}</p>}
+    {holdSend && !boxSays.subagent && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     <AgentHeldDraft key={stored} to={draftKey(hostId,conversation.agent,name)} shown={stored} busy={moving||takingBack||discarding||compositionActive||attach.busy||!!control?.busy}/>
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
     {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}

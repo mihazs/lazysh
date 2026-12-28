@@ -153,7 +153,10 @@ function liftClineBox(screen: readonly string[], cursor?: Cursor): InputBox {
 }
 
 /** What the box holds, and the next prompt the agent suggests when the box is empty and it draws one in faint text (a suggestion is not typed text: the box is `empty`). */
-export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true; clipped?: readonly string[]}>;
+export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true; clipped?: readonly string[]; subagent?: true}>;
+/** Codex's terminal shows one of its sub-agents: the box says so while empty, else the status row ends in the sub-agent's path (MultiAgentV2; recorded on 0.174.0 and 0.180.0).
+ * The box is that thread's, not the conversation's, so nothing is read from it or sent to it. */
+const codexSubagent = (row: string, below: readonly string[]) => row.startsWith('› Viewing sub-agent') || below.some(line => /· `\/root\/[^`]*(?:`|…)/.test(line));
 export const liftInputBox = (agent: string, screen: readonly string[], cursor?: Cursor): InputBox => readInputBox(agent, screen, undefined, cursor).box;
 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
@@ -180,6 +183,7 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   if (!rows.length || !(rows[0].startsWith(profile.mark) || rows[0] === profile.mark.trimEnd()) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return {box: unknown};
   // A paste or image token inside the editor hides its contents.
   if (rows.some(row => hidden.test(row))) return {box: unknown, collapsedPaste: true};
+  if (agent === 'Codex' && codexSubagent(rows[0], lines.slice(below))) return {box: unknown, subagent: true};
   const parts = rows.map(row => row.slice(2));
   // Claude Code draws its suggested next prompt in the box in faint text, as the text of a draft would look but for that.
   const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[first + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: {kind: 'text', text, ...caret !== undefined && {caret}, ...history && {history: true as const}}};

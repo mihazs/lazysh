@@ -3044,6 +3044,7 @@ const translations = {
   agentComposerCommands: ["Comandos com barra", "Comandos con barra"],
   agentComposerFiles: ["Arquivos e pastas", "Archivos y carpetas"],
   agentComposerAnswerFirst: ["O agente espera a sua resposta. Responda primeiro: uma mensagem enviada agora iria para o diálogo dele.", "El agente espera tu respuesta. Responde primero: un mensaje enviado ahora iría a su diálogo."],
+  agentComposerSubagentShown: ["O Codex está mostrando um subagente no terminal, que não recebe mensagens daqui. O rascunho fica até o Codex voltar a mostrar o agente principal (/subagents).", "Codex muestra un subagente en su terminal, que no recibe mensajes desde aquí. El borrador se queda hasta que Codex vuelva a mostrar el agente principal (/subagents)."],
   agentComposerInvalidDraft: ["O rascunho contém caracteres não suportados. Seu rascunho foi mantido aqui.", "El borrador contiene caracteres no compatibles. Tu borrador se mantiene aquí."],
   agentHeldDraft: ["Outro rascunho não enviado desta conversa", "Otro borrador sin enviar de esta conversación"],
   agentHeldDraftOpen: ["Abrir", "Abrir"],

@@ -2329,3 +2329,19 @@ it.each(['the box empties first','the conversation shows it first'])('clears a m
   await waitFor(()=>expect(box().value).toBe(''));
   expect(readDraft(draftKey('host-a',conversation.agent,'s1'))?.text??'').toBe('');
 });
+
+it('takes nothing from and sends nothing to the sub-agent Codex shows, and sends again from the main agent (#4583)',async()=>{
+  const main=['','› Ask Codex to do anything','','  gpt-5.4 default · /owned'],draft='Review the parser';
+  const pane=paneScreen(dialogScreen('codex-0.180.0-subagents-viewing'),[]);
+  await bound({screen:pane.source,conversation:{...mirrorOf('/mirror/codex-subagent.jsonl'),agent:'codex' as const}});
+  expect(await screen.findByText(t('agentComposerSubagentShown'))).toBeTruthy();
+  await settled();
+  expect(box().value).toBe('');
+  type(draft);await new Promise(resolve=>setTimeout(resolve,800));
+  fireEvent.click(sendButton());await settled();
+  expect(inputs()).toHaveLength(0);
+  pane.show(main,[1]);
+  await waitFor(()=>expect(screen.queryByText(t('agentComposerSubagentShown'))).toBeNull());
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:draft}]),{timeout:2000});
+  expect(box().value).toBe(draft);
+});
