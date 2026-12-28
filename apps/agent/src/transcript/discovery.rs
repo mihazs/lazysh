@@ -34,7 +34,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
     if matches!(agent, TranscriptAgent::AntigravityJsonl) {
         return Err(Error::InvalidArgument);
     }
-    if matches!(agent, TranscriptAgent::Hermes | TranscriptAgent::Opencode) {
+    if agent.is_database() {
         return super::database::discover_database(agent, root, limit);
     }
     let root = match root {
@@ -49,6 +49,14 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))
             .ok_or(Error::InvalidArgument)?
             .join("devin/cli/transcripts"),
+        // `QWEN_RUNTIME_DIR` moves the runtime files alone; `QWEN_HOME` is the whole `.qwen` directory.
+        None if matches!(agent, TranscriptAgent::QwenCode) => ["QWEN_RUNTIME_DIR", "QWEN_HOME"]
+            .into_iter()
+            .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(".qwen")))
+            .ok_or(Error::InvalidArgument)?
+            .join("projects"),
         None => {
             let (variable, fallback, child) = match agent {
                 TranscriptAgent::Claude => (Some("CLAUDE_CONFIG_DIR"), ".claude", "projects"),
@@ -118,7 +126,11 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
         | TranscriptAgent::Omo
         | TranscriptAgent::Senpi => 1,
         TranscriptAgent::Copilot | TranscriptAgent::Droid => 1,
-        TranscriptAgent::QoderIde | TranscriptAgent::Kimi | TranscriptAgent::GrokAcp => 2,
+        // Qwen Code: projects/<project>/chats/<session-id>.jsonl
+        TranscriptAgent::QoderIde
+        | TranscriptAgent::Kimi
+        | TranscriptAgent::GrokAcp
+        | TranscriptAgent::QwenCode => 2,
         TranscriptAgent::KimiCode => 4,
         TranscriptAgent::Cursor => 3,
         // tmp/<project>/chats/session-*.jsonl; a sub-agent's file sits one level deeper and is not listed.
@@ -181,6 +193,10 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                 TranscriptAgent::Droid => super::droid::session_filename(&path),
                 TranscriptAgent::Cursor => super::cursor::session_path(&path),
                 TranscriptAgent::Gemini => super::gemini_conversation::session_path(&path),
+                TranscriptAgent::QwenCode => path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|name| name == "chats"),
                 _ => true,
             };
             if !expected {
@@ -232,7 +248,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                 TranscriptAgent::Copilot | TranscriptAgent::Kimi | TranscriptAgent::KimiCode => {
                     Some(name.clone())
                 }
-                TranscriptAgent::Droid => path_stem(&entry.path()),
+                TranscriptAgent::Droid | TranscriptAgent::QwenCode => path_stem(&entry.path()),
                 _ => None,
             };
             discovery.sessions.push(DiscoveredSession {

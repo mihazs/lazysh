@@ -4148,6 +4148,7 @@ dependencies = [
  "reqwest 0.12.28",
  "rusqlite",
  "rustls",
+ "ruzstd",
  "serde",
  "serde_json",
  "sha1 0.10.7",
