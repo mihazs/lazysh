@@ -1,6 +1,6 @@
 # Grok ACP records fixture
 
-These synthetic records were independently created from public serialization contracts. They contain no account data, actual transcript, copied implementation, or executable instruction. They are records, not a completed conversation.
+Except for the captured session at the end, these synthetic records were independently created from public serialization contracts. They contain no account data, actual transcript, copied implementation, or executable instruction. They are records, not a completed conversation.
 
 Primary source: official `xai-org/grok-build`, commit `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`, monorepo `SOURCE_REV` `559751fdcec02d413e4c57c8832ab275e4f44980` (inspected 2026-10-25).
 
@@ -59,3 +59,20 @@ the writer serializes (the enum renames only the variant tags), and every xAI re
 `background_tasks` snapshots are written by the same bridge (`request_background_tasks_snapshot`); the fixture uses the clearing
 form (`tasks: []`) because the row shape is not needed to read the session. Whether the shipped 1.0.70 binary writes the same
 fields remains unverified, as above.
+
+## Captured session (`session-1.0.116.jsonl`)
+
+Unlike the fixtures above, this is a file Grok Build wrote: the `updates.jsonl` of one interactive session of
+`grok 1.0.116 (d45bc0d81417)` from the npm package `@xai-official/grok`, Linux x86-64, captured 2026-12-23
+([#1985](https://github.com/mihazs/lazysh/issues/1985)).
+
+- It ran in tmux with `--always-approve`, a new empty `HOME`, no network beyond loopback, a throwaway API key and a custom
+  `[model.*]` whose `base_url` was a local script speaking chat completions. The script chose the tool calls: a file read, a
+  background and a foreground sub-agent, commands that background, fail, outlive `block_until_ms` and are killed, a monitor,
+  a `search_replace`, a `write` and a `search_replace` that matches nothing. No xAI account or model took part, so model
+  text, token counts and sub-agent output are the script's.
+- Hooks named `global/lazysh` (the events of `lazysh-agent grok-config`, running `true`) produced the `hook_execution`
+  records.
+- Sanitized by replacing the scratch working directory with `/work/fixture` (also in its percent-encoded form) and the
+  scratch `HOME` with `/home/fixture`. Session, task and prompt ids and timestamps are as written. No record was removed,
+  added or reordered. The sub-agents' own session files are not included.

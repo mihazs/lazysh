@@ -1,11 +1,13 @@
 //! Grok Build work records (sub-agents, background jobs, edits) read from a session file.
-//! The records follow the shapes the official writer serializes (`fixtures/grok-acp/README.md`); no Grok CLI ran.
+//! `work.jsonl` follows the shapes the official writer serializes and `session-1.0.116.jsonl` is what Grok Build itself
+//! wrote (`fixtures/grok-acp/README.md`).
 use lazysh_agent::transcript::{conversation, TranscriptAgent};
 use serde_json::{json, Value};
 #[path = "support/jsonl.rs"]
 mod jsonl;
 
 const FIXTURE: &str = include_str!("fixtures/grok-acp/work.jsonl");
+const CAPTURE: &str = include_str!("fixtures/grok-acp/session-1.0.116.jsonl");
 
 fn record(method: &str, update: Value) -> Value {
     json!({"timestamp":1001,"method":method,"params":{"sessionId":"synthetic-work","update":update}})
@@ -25,8 +27,10 @@ fn read(records: &[Value]) -> Value {
     serde_json::to_value(conversation(&path, TranscriptAgent::GrokAcp, 100).unwrap()).unwrap()
 }
 fn fixture() -> Vec<Value> {
-    FIXTURE
-        .lines()
+    lines(FIXTURE)
+}
+fn lines(text: &str) -> Vec<Value> {
+    text.lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
@@ -363,4 +367,50 @@ fn a_completed_edit_without_a_diff_is_the_edit_card_when_its_input_names_the_cha
             "{kind} {status}"
         );
     }
+}
+
+#[test]
+fn a_captured_session_fills_the_work_panel_and_shows_its_edits_as_diffs() {
+    let page = read(&lines(CAPTURE));
+    let work: Vec<_> = page["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let text = |key: &str| row[key].as_str().unwrap();
+            (text("kind"), text("title"), text("state"))
+        })
+        .collect();
+    assert_eq!(
+        work,
+        [
+            ("agent", "Count the note lines", "done"),
+            ("agent", "Name the first line", "done"),
+            ("shell", "Print after a pause", "done"),
+            ("shell", "Fail after a pause", "failed"),
+            ("shell", "Outlive the wait", "done"),
+            ("shell", "Sleep until stopped", "stopped"),
+            ("monitor", "Watch two ticks", "done"),
+        ]
+    );
+    let blocks = tool_blocks(&page);
+    let edits: Vec<Value> = blocks
+        .iter()
+        .filter(|block| block["name"] == "edit")
+        .map(|block| serde_json::from_str(block["text"].as_str().unwrap()).unwrap())
+        .collect();
+    assert_eq!(
+        edits,
+        [
+            json!({"file_path":"/work/fixture/notes.txt","old_string":"beta","new_string":"gamma"}),
+            json!({"file_path":"/work/fixture/new.txt","old_string":"","new_string":"delta\n"}),
+        ]
+    );
+    // The edit that matched nothing stays an ordinary failed call.
+    let failed: Vec<_> = blocks
+        .iter()
+        .filter(|block| block["type"] == "tool_use" && block["status"] == "failed")
+        .collect();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0]["text"].as_str().unwrap().contains("never"));
 }
