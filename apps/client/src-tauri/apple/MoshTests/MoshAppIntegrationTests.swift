@@ -135,6 +135,7 @@ final class MoshAppIntegrationTests: XCTestCase {
       };
       const surface = () => document.querySelector('[data-terminal-surface=native]');
       const rows = () => [...document.querySelectorAll('.terminal-canvas .xterm-rows > div')].map(row => row.textContent);
+      const inputStates = [];
       const sendInput = async (selector, data) => {
         const editor = await waitFor('terminal editor focus', () => {
           const input = document.querySelector(selector);
@@ -142,14 +143,25 @@ final class MoshAppIntegrationTests: XCTestCase {
           input.focus();
           return document.activeElement === input ? input : null;
         });
+        const editorState = () => ({pageFocus: document.hasFocus(), hidden: document.hidden,
+          focused: document.activeElement === editor, readOnly: editor.readOnly, pending: editor.value.length});
+        const before = editorState();
         editor.value = data;
         editor.dispatchEvent(new InputEvent('input', {bubbles: true, data, inputType: 'insertText'}));
         const enter = {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true};
         editor.dispatchEvent(new KeyboardEvent('keydown', enter));
         editor.dispatchEvent(new KeyboardEvent('keyup', enter));
+        inputStates.push({before, after: editorState()});
       };
       const originalFetch = window.fetch;
-      const receipts = {screenReaderReceipt: 'unobserved', releaseReceipt: 'unobserved'};
+      const originalWarn = console.warn;
+      const inputWarnings = [];
+      const observeWarn = (...args) => {
+        if (String(args[0]).startsWith('lazysh-terminal-input ') && inputWarnings.length < 4) inputWarnings.push(String(args[0]));
+        return originalWarn.apply(console, args);
+      };
+      const receipts = {screenReaderReceipt: 'unobserved', releaseReceipt: 'unobserved', writeReceipt: 'unobserved'};
+      let writeRefusal = '';
       let coreSession;
       const callbackIds = new Map();
       const callbackState = key => {
@@ -160,6 +172,7 @@ final class MoshAppIntegrationTests: XCTestCase {
       const observedCommands = new Map([
         [ipc.convertFileSrc('screen_reader_active', 'ipc'), 'screenReaderReceipt'],
         [ipc.convertFileSrc('terminal_core_release', 'ipc'), 'releaseReceipt'],
+        [ipc.convertFileSrc('write_stdin', 'ipc'), 'writeReceipt'],
       ]);
       const inputCommand = ipc.convertFileSrc('terminal_core_input', 'ipc');
       const rememberSession = payload => {
@@ -205,6 +218,9 @@ final class MoshAppIntegrationTests: XCTestCase {
           // Keep the original promise and observe only the finite response class.
           pending.then(response => {
             receipts[key] = response.headers.get('Tauri-Response') === 'ok' ? 'ok' : 'refused';
+            if (key === 'writeReceipt' && receipts[key] === 'refused') {
+              response.clone().text().then(text => { writeRefusal = text.slice(0, 160); }, () => {});
+            }
           }, () => { receipts[key] = 'fetch-failed'; });
         }
         return pending;
@@ -226,6 +242,8 @@ final class MoshAppIntegrationTests: XCTestCase {
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
           globalError: !!error && !!visible(error),
           screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),
+          errorText: error?.textContent?.split(host).join('[fixture host]').slice(0, 160) ?? '',
+          writeRefusal,
         };
       };
       let handbackBefore;
@@ -254,6 +272,7 @@ final class MoshAppIntegrationTests: XCTestCase {
         button(document, 'Skip')?.click();
         stage = 'type through native editor';
         window.fetch = observeRelease;
+        console.warn = observeWarn;
         try { postObserverInstalled = !!originalPost && Reflect.set(postHandler, 'postMessage', observePost) && postHandler.postMessage === observePost; } catch { /* WebKit may not expose a writable handler. */ }
         await sendInput('[data-terminal-surface=native] [data-terminal-editor]', 'LAZYSH_IOS_NATIVE');
         stage = 'switch engines through workspace tools';
@@ -292,10 +311,11 @@ final class MoshAppIntegrationTests: XCTestCase {
         const type = error instanceof TypeError ? 'TypeError' : error instanceof Error ? 'Error' : typeof error;
         const condition = error instanceof Error && error.message.startsWith('Timed out waiting for ')
           ? error.message.split(host).join('[fixture host]') : type;
-        const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState(), coreProbe: await coreProbe()}) : '';
+        const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState(), coreProbe: await coreProbe(), inputStates, inputWarnings}) : '';
         return {passed: false, stage, condition: detail ? condition + '; handback ' + detail : condition};
       } finally {
         if (window.fetch === observeRelease) window.fetch = originalFetch;
+        if (console.warn === observeWarn) console.warn = originalWarn;
         try { if (postObserverInstalled && postHandler.postMessage === observePost) Reflect.set(postHandler, 'postMessage', originalPost); } catch { /* Continue fixture cleanup. */ }
         restore(engineKey, previousEngine);
         restore(topBarKey, previousTopBar);
