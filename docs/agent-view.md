@@ -371,7 +371,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message. A `/models` pick in the TUI is not in the session before that (observed 2.6.7, below) |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
-  | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of that record (`off` shown as recorded) | A later `profile.bind` record |
+  | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` or `config.update` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3; `config.update` from a `/model` switch observed on 2.11.0), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of the newest of those records that has one (`off` shown as recorded) | A later `profile.bind` or `config.update` record |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
@@ -379,6 +379,9 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   back to the value the session had before the app switched) replaces it for good. Gemini CLI, Grok Build,
   Cline and Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
   above stay as recorded.
+
+  Kimi Code 2.11.0 (loopback stand-in model): `/model` then `Alt+S` writes `config.update` records to the session's
+  `wire.jsonl` at once, before any message, with `modelAlias`, `thinkingEffort` or both; the records view follows them.
 
   OpenCode 2.6.7 (standalone TUI, free models, one reply, then `/models` and another pick, nothing sent): the pick
   was written only to `state/opencode/model.json` (`recent`, newest first). The session row (`session_v2.model`) and

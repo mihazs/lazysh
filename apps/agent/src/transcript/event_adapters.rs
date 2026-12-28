@@ -338,14 +338,17 @@ pub(super) fn copilot_session(record: &Value, session: &mut serde_json::Map<Stri
 }
 
 /// Session facts the main agent's durable journal records set: the permission mode (`manual`, `auto`, `yolo`)
-/// from `permission.set_mode`, and the model alias and thinking effort from `profile.bind`.
+/// from `permission.set_mode`, and the model alias and thinking effort from `profile.bind` and from `config.update`, which a
+/// `/model` switch writes with only what changed.
 pub(super) fn kimi_wire_session(record: &Value, session: &mut serde_json::Map<String, Value>) {
     if record["agentId"] != "main" {
         return;
     }
     let fields: &[(&str, &str)] = match record["type"].as_str() {
         Some("permission.set_mode") => &[("mode", "mode")],
-        Some("profile.bind") => &[("model", "modelAlias"), ("effort", "thinkingEffort")],
+        Some("profile.bind" | "config.update") => {
+            &[("model", "modelAlias"), ("effort", "thinkingEffort")]
+        }
         _ => return,
     };
     for (name, key) in fields {
