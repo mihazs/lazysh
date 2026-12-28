@@ -153,7 +153,11 @@ guest_ready() {
   [ "$(adb_s shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
 }
 thaw
-retry "$boot_wait" guest_ready || die 7 "the guest $serial did not finish booting within ${boot_wait}s (adb devices; waydroid status)"
+# An unauthorised key looks like a guest that never boots; Android can also revoke a key that was accepted before.
+retry "$boot_wait" guest_ready || {
+  case $(adb_s get-state 2>&1) in *unauthorized*) die 7 "the guest $serial has not authorised this adb key: with a session running (waydroid session start, waydroid show-full-ui), accept \"Allow USB debugging\" with \"Always allow from this computer\", then run the lane again" ;; esac
+  die 7 "the guest $serial did not finish booting within ${boot_wait}s (adb devices; waydroid status)"
+}
 guest_up=1
 
 # --- the environment block --------------------------------------------------------------------------------------------------------------------
