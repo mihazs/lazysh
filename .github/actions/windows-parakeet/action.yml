@@ -9,8 +9,8 @@ runs:
       shell: bash
       env:
         # The runtime's pin: ARCHIVE_SHA256, ARCHIVE_BYTES and ARCHIVE_URL in packages/parakeet-runtime/src/bundle.rs.
-        MODEL_SHA256: a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1
-        MODEL_SIZE: '488251891'
+        MODEL_SHA256: 45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d
+        MODEL_SIZE: '488140948'
         MODEL_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
       run: |
         archive="$RUNNER_TEMP/parakeet-v3-int8.tar.bz2"
