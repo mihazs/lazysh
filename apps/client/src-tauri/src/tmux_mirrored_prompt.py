@@ -83,6 +83,8 @@ def repaint(*_):
         rows = ["› " + (text or "\x1b[2mAsk Codex to do anything\x1b[0m")]
         footer = "  gpt-5.4 default · /owned\x1b[6;1H  ← for agents · ? for shortcuts"
         display = "\x1b[?25h"
+    if behavior == "padded":
+        top = bottom = ""
     if rejection:
         if text:
             rows = ["› \x1b[38;5;6m" + text + "\x1b[0m" if behavior != "literal" else "› " + text]
