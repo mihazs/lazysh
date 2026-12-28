@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import type {SshFixture} from '../../../tests/support/sshFixture';
 import type {OwnedProcess} from '../../../tests/support/ownedProcess';
 import {NativeGui} from './fixture';
-import {challengeOwnedSsh,openOwnedSsh,ownedCompanionSsh,ownedSshGui,workspaceAction} from './sshUi';
+import {challengeOwnedSsh,openInboxSettings,openOwnedSsh,ownedCompanionSsh,ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
 type ServerRecord={event:'ready'|'notify'|'close'|'invoked'|'rejected';id?:number;summary?:string;body?:string;actions?:string[];action?:string};
@@ -24,16 +24,7 @@ it('delivers inbox notifications to the desktop notification server, pauses them
   const {browser,terminal,owner}=await openOwnedSsh(gui,ssh);
   fixture.captureSafe=true;
   await challengeOwnedSsh(gui,ssh,terminal,owner);
-  // Keep the inbox selector at the browser root because a notification action can remove Preferences itself.
-  const inboxSelector='[role="dialog"][aria-label="Preferences"] [data-settings-page="inbox"]';
-  const openInbox=async()=>{
-    await workspaceAction(gui,'Preferences');
-    const preferences=await browser.$('[role="dialog"][aria-label="Preferences"]');await preferences.waitForDisplayed();
-    await (await preferences.$('button[data-settings-target="inbox"]')).click();
-    // The inbox opens as a page inside Preferences, not as its own dialog.
-    const inbox=await browser.$(inboxSelector);await inbox.waitForDisplayed();
-    return inbox;
-  };
+  const openInbox=()=>openInboxSettings(gui);
   const row=(inbox:Awaited<ReturnType<typeof openInbox>>,state:string)=>inbox.$(`.inbox-group[data-state="${state}"] article.inbox-row`);
 
   gui.stage='owned inbox baseline';
