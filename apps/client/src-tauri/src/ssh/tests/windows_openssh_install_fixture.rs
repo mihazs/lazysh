@@ -4,6 +4,7 @@
 //! Needs Windows with the OpenSSH Server capability and administrator rights (the server's certificate goes into the
 //! machine's trusted roots for the case), and the companion built with the `update-test-endpoint` seam in
 //! `LAZYSH_TEST_UPDATE_AGENT_BIN`: the release server publishes that build.
+//! The same host then has its companion updated by a newer app (#1951).
 use super::windows_openssh_fixture::{Owned, Shell};
 use super::*;
 use crate::companion::{install::Route, InstallFailure, Installed};
@@ -12,6 +13,9 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
 };
+use tauri::Manager;
+#[path = "../../../../../agent/tests/support/update_stub.rs"]
+mod update_stub;
 
 /// A message that fails the case, or only prints while another failure unwinds: a second panic would abort the run.
 fn report(message: String) {
@@ -343,10 +347,187 @@ async fn scenarios(shell: Shell) {
     case.status(restored, "rolledBack").await;
     assert_eq!(fs::read(&executable).unwrap(), other, "{name}");
 
+    newer_app(&case, &state).await;
+
     // Everything the case started or changed is gone.
     let Case { owned, .. } = case;
     owned.stop().await;
     std::env::remove_var("LAZYSH_TEST_COMPANION_DOWNLOAD_BASE");
+}
+
+/// A release the app claims to be, newer than the managed companion.
+const NEWER: &str = "99.0.0";
+
+/// What saving the Companion updates switch of the app's Host settings does; returns what the host then holds.
+async fn switch_updates(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    session: &str,
+    policy: &str,
+) -> serde_json::Value {
+    let shown = serde_json::to_value(
+        crate::companion_settings::get_companion_settings(
+            app.state(),
+            app.state(),
+            session.into(),
+            access_lease(),
+        )
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap(),
+    )
+    .unwrap();
+    let change = serde_json::from_value(serde_json::json!({
+        "expectedRevision": shown["revision"],
+        "transcriptDiscoveryEnabled": shown["transcriptDiscoveryEnabled"],
+        "recordedUsageEnabled": shown["recordedUsageEnabled"],
+        "deviceToolsEnabled": shown["deviceToolsEnabled"],
+        "autoUpdate": {"expectedRevision": shown["autoUpdate"]["revision"], "policy": policy},
+    }))
+    .unwrap();
+    let saved = crate::companion_settings::update_companion_settings(
+        app.state(),
+        app.state(),
+        session.into(),
+        change,
+        access_lease(),
+    )
+    .await
+    .unwrap()
+    .into_inner()
+    .unwrap();
+    serde_json::to_value(saved).unwrap()["autoUpdate"].clone()
+}
+
+/// #1951: an app newer than the managed companion makes it update itself. The Host settings switch holds it back; then
+/// concurrent connections start one update, and each reply carries what the progress row shows.
+async fn newer_app(case: &Case, state: &Path) {
+    let name = case.name;
+    let (executable, previous) = (case.namespace.executable(), case.namespace.previous());
+    let old = fs::read(&executable).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let new = update_stub::build(scratch.path(), NEWER, false);
+    // The host was checked a moment ago, so only the app can ask for an update now.
+    let checked = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    fs::write(
+        state.join("update-state.json"),
+        serde_json::json!({"schemaVersion":1,"lastCheck":{"at":checked,"latest":null,"available":false,"error":null}})
+            .to_string(),
+    )
+    .unwrap();
+    case.server
+        .publish(vec![Release::new(NEWER).binary("windows-agent-x64", &new)]);
+
+    let app = tauri::test::mock_app();
+    app.manage(AppState::new(case.owned.directory.path().join("newer-app")).unwrap());
+    app.manage(crate::local::LocalState::default());
+    let lease = case.owned.lease.clone();
+    // Several connections, as several windows or devices make; each has identified its host already.
+    let mut connections = Vec::new();
+    for _ in 0..4 {
+        let connection = case.owned.connect(&app.state::<AppState>()).await;
+        crate::companion::exec(&connection.0, "lazysh-agent --version".into(), &lease)
+            .await
+            .unwrap();
+        connections.push(connection);
+    }
+    let id = "newer-app".to_string();
+    app.state::<AppState>()
+        .sessions
+        .lock()
+        .await
+        .insert(id.clone(), connections[0].0.clone());
+    let snapshot =
+        |session| crate::companion::exec(session, "lazysh-agent snapshot --limit 5".into(), &lease);
+    let update_of = |reply: String| {
+        serde_json::from_str::<serde_json::Value>(&reply).unwrap()["update"].clone()
+    };
+
+    assert_eq!(
+        switch_updates(&app, &id, "off").await["policy"],
+        "off",
+        "{name}"
+    );
+    std::env::set_var("LAZYSH_TEST_APP_VERSION", NEWER);
+    let requests = case.server.requests().len();
+    let held = update_of(snapshot(&connections[0].0).await.unwrap());
+    assert_eq!(
+        (held["state"].as_str(), held["reason"].as_str()),
+        (Some("skipped"), Some("policyOff")),
+        "{name}: {held}"
+    );
+    assert_eq!(case.server.requests().len(), requests, "{name}");
+    assert_eq!(
+        switch_updates(&app, &id, "install").await["policy"],
+        "install",
+        "{name}"
+    );
+
+    // The download is slow enough that a reply which waited for the update would find it finished.
+    case.server
+        .fault(Some(Fault::SlowAsset(Duration::from_secs(20))));
+    let downloads = case.server.companion_downloads();
+    let replies =
+        futures_util::future::join_all(connections.iter().map(|(session, _)| snapshot(session)))
+            .await;
+    let record = || {
+        fs::read(state.join("app-update.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    };
+    assert!(
+        record().is_none_or(|record| record["state"] == "running"),
+        "{name}: a reply waited for the update: {:?}",
+        record()
+    );
+    let told: Vec<_> = replies
+        .into_iter()
+        .map(|reply| update_of(reply.unwrap_or_else(|error| panic!("{name}: {error:?}"))))
+        .collect();
+    for update in &told {
+        assert!(
+            matches!(update["state"].as_str(), Some("started" | "running")),
+            "{name}: {told:?}"
+        );
+        assert_eq!(update["from"], env!("CARGO_PKG_VERSION"), "{name}");
+        assert_eq!(update["to"], NEWER, "{name}");
+    }
+    assert!(
+        told.iter().any(|update| update["state"] == "started"),
+        "{name}: {told:?}"
+    );
+
+    // The runner and its updater run from the old image, which stays unwritable until both have exited.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    let settled = loop {
+        match record() {
+            Some(record)
+                if record["state"] != "running"
+                    && fs::OpenOptions::new().write(true).open(&previous).is_ok() =>
+            {
+                break record
+            }
+            last => assert!(
+                tokio::time::Instant::now() < deadline,
+                "{name}: the update never settled: {last:?}\n{}",
+                case.owned.sshd.log()
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(
+        (settled["state"].as_str(), settled["to"].as_str()),
+        (Some("done"), Some(NEWER)),
+        "{name}: {settled}"
+    );
+    assert_eq!(fs::read(&executable).unwrap(), new, "{name}");
+    assert_eq!(fs::read(&previous).unwrap(), old, "{name}: rollback copy");
+    assert_eq!(
+        case.server.companion_downloads(),
+        downloads + 1,
+        "{name}: one update"
+    );
+    std::env::remove_var("LAZYSH_TEST_APP_VERSION");
 }
 
 #[tokio::test]
