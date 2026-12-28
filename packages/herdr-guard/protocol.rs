@@ -5,7 +5,7 @@
 use super::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
     async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
-    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
+    async_text_draft_seen, async_text_seen, without_queue_countdown, AsyncOtherCaret,
 };
 use super::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -740,7 +740,10 @@ impl Input {
 /// Whether `screen` shows `seen` as one run of rows exactly once (rows compared without trailing blanks): a dialog that is gone,
 /// changed or drawn twice is not the one the card was read from.
 pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
-    let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let rows: Vec<&str> = screen
+        .lines()
+        .map(|row| without_queue_countdown(row.trim_end()))
+        .collect();
     if seen.is_empty() {
         return false;
     }
@@ -977,6 +980,14 @@ mod tests {
             [DialogKey::ShiftLeft]
         ));
         assert_eq!(input.seen(), Some(seen.as_slice()));
+        assert!(shows_once(
+            "• Queued follow-up inputs\n  ? 1 question · 20s\n    shift+← to answer",
+            &seen
+        ));
+        assert!(!shows_once(
+            "• Queued follow-up inputs\n  ? 1 question · soon\n    shift+← to answer",
+            &seen
+        ));
         let mut wrong = seen;
         wrong[2] = "← to answer".into();
         assert!(!Input::OpenAsyncQuestion { seen: wrong }.valid());

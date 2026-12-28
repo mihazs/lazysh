@@ -10,7 +10,7 @@ use lazysh_common::claude_mirrored_prompt::{
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
     async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
-    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
+    async_text_draft_seen, async_text_seen, without_queue_countdown, AsyncOtherCaret,
 };
 use lazysh_common::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -911,7 +911,7 @@ pub(crate) fn shows_once(screen: &[String], seen: &[String]) -> bool {
 fn seen_start(screen: &[String], seen: &[String]) -> Option<usize> {
     let rows = |rows: &[String]| {
         rows.iter()
-            .map(|row| row.trim_end().to_owned())
+            .map(|row| without_queue_countdown(row.trim_end()).to_owned())
             .collect::<Vec<_>>()
     };
     let (screen, seen) = (rows(screen), rows(seen));
@@ -5273,6 +5273,22 @@ mod tests {
             &screen.lines().map(str::to_owned).collect::<Vec<_>>(),
             &seen
         ));
+        // Codex 0.180.0 counts a new question down on the row; any other suffix is another screen.
+        for (suffix, same) in [
+            (" · 17s", true),
+            (" · 1s", true),
+            (" · 17", false),
+            (" · soon", false),
+        ] {
+            let live = screen
+                .lines()
+                .map(|row| match row.ends_with("questions") {
+                    true => format!("{row}{suffix}"),
+                    false => row.to_owned(),
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(shows_once(&live, &seen), same, "{suffix}");
+        }
         for form in [
             include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt"),
             include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt"),

@@ -24,6 +24,24 @@ pub fn async_queue_seen(seen: &[String]) -> bool {
         })
         && matches!(hint.trim(), "shift+← to answer" | "⇧← to answer")
 }
+/// A screen row without the countdown Codex draws on a new follow-up's queue row (`? 2 questions · 17s`).
+/// The number changes every second, so the live screen is compared without it.
+pub fn without_queue_countdown(row: &str) -> &str {
+    let Some((head, left)) = row.rsplit_once(" · ") else {
+        return row;
+    };
+    let counting = left
+        .strip_suffix('s')
+        .is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()));
+    if counting
+        && head.starts_with("  ? ")
+        && (head.ends_with(" question") || head.ends_with(" questions"))
+    {
+        head
+    } else {
+        row
+    }
+}
 pub const ASYNC_TEXT_PLACEHOLDER: &str = "Type your answer";
 
 pub fn async_text_seen(seen: &[String]) -> bool {

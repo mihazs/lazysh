@@ -4,6 +4,8 @@ const header = '• Queued follow-up inputs';
 export const codexAsyncTextPlaceholder = 'Type your answer';
 const openHint = /^(?:shift\+←|⇧←) to answer$/;
 const countRow = /^\? ([1-9]\d?) (question|questions)$/;
+/** A new follow-up counts down on the queue row. The number changes every second, so it is no part of what was read. */
+const countdown = /^( {2}\? [1-9]\d? questions?) · \d{1,3}s$/;
 const footer = /^enter submit (?:\^\]|ctrl\+\]|⌃\]) skip (?:shift\+→|⇧→) (?:main prompt|prev question)(?: (?:shift\+←|⇧←) (?:next question|queued messages))?$/;
 const choice = /^ {2}([› ]) (\d{1,2})\. (\S.*)$/;
 
@@ -18,7 +20,7 @@ export type CodexAsyncScreen = Readonly<
 /** Codex's async prompt stack is not a blocking request_user_input list. The queue has no question text in its live block;
  * Shift+Left opens it. The expanded form has its own confirmed footer, not the ordinary question's Enter/Esc footer. */
 export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScreen | undefined {
-  const lines = screen.map(line => line.trimEnd());
+  const lines = screen.map(line => line.trimEnd().replace(countdown, '$1'));
   const headers = lines.flatMap((row, index) => row === header ? [index] : []);
   if (!headers.length) return undefined;
   const start = headers.at(-1)!;
