@@ -3007,6 +3007,7 @@ export const english = {
   agentPickerNotMoved: "The dialog did not move to that option, so Enter was not pressed.",
   agentPickerStill: "The dialog is still open. Wait for a live update.",
   agentPickerFailed: "The answer was not confirmed. No automatic retry.",
+  agentAsyncQuestionNotTyped: "Nothing was submitted. A long answer must fit on one line of the agent’s pane: shorten it and try again.",
   agentFormSecret: "This asks for a secret, such as an API key or a login code. Secure native entry is not supported yet.",
   agentFormSecretNative: "This asks for a secret. What you type is sent once to the agent in your terminal and is never kept in a draft, the conversation or this app's storage.",
   agentFormSend: "Send",
