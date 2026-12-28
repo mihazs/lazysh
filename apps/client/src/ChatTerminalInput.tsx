@@ -41,13 +41,13 @@ type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex'|'gemini';agentSessionId:string}>;
 /** The agent pane of a Zellij session: the host writes to this pane only while it still runs this agent. */
 export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'}>;
-type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline'|'chatHerdrPromptRefused';
+type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatTerminalFirstPromptSpent'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline'|'chatHerdrPromptRefused';
 class InputFailure extends Error {constructor(readonly key:FailureKey,readonly raw?:string){super(key);}}
 /** The host read the pane again before a `pick` and it no longer shows the dialog the pick was read from: nothing was written, and the binding stands. */
 class ScreenChanged extends Error {}
 type Problem={key:FailureKey;raw?:string}|{raw:string};
 /** Failures that prove nothing was written; after any other failure of a send, delivery is unknown. */
-const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatTerminalStreamUnavailable','chatTerminalOneLineOnly','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline','chatHerdrPromptRefused'];
+const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatTerminalStreamUnavailable','chatTerminalOneLineOnly','chatTerminalFirstPromptSpent','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline','chatHerdrPromptRefused'];
 /** The dialog answers a Herdr pane leaves to Herdr's own agent input (one typed line, the composer text going in and out of its box, a Codex rewind key): the guard writes the named dialog keys itself. */
 const stockKinds:readonly string[]=['back','next','type','clear_input','insert','rewind'];
 const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh_open_busy','app_locked'];
@@ -220,6 +220,7 @@ function nativeFailure(error:unknown,backend:TerminalInputLabels['backend'],stoc
   const code=typeof kind==='string' && kind.startsWith(actor+'_chat_')?kind.slice(actor.length+6):undefined;
   // Herdr and Zellij hosts answer in the same words; only tmux has no way to refuse for a reason.
   if(actor!=='tmux') {
+    if(code==='first_prompt_spent')return new InputFailure('chatTerminalFirstPromptSpent');
     if(code==='unavailable')return new InputFailure('chatHerdrUnavailable');
     if(code==='uncertain')return new InputFailure('chatHerdrUncertain');
     if(code==='blocked')return new InputFailure('chatHerdrBlocked');

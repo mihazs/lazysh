@@ -13,7 +13,7 @@ import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTermina
 import QuickTerminalOutput from './QuickTerminalOutput';
 import type {QuickTerminalLaunch,QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {acknowledgeStreamReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,freshName,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration,useDraftPlace} from './agentDrafts';
+import {acknowledgeStreamReceipt,adoptFreshReceipt,beginStreamReceipt,clearDraft,draftKey,finishStreamReceipt,flushDrafts,freshName,readDraft,saveDraft,useDraftStorageFailure,hydrateDrafts,useDraftHydration,useDraftPlace} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type PermissionMode,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -291,7 +291,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const bytes=canStream?Infinity:singleLimit;
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
-  const blocked=problem?.key==='chatHerdrBlocked'||problem?.key==='chatTerminalStreamUnavailable'||problem?.key==='chatTerminalOneLineOnly';
+  const blocked=problem?.key==='chatHerdrBlocked'||problem?.key==='chatTerminalStreamUnavailable'||problem?.key==='chatTerminalOneLineOnly'||problem?.key==='chatTerminalFirstPromptSpent';
   const retryDraftChanged=()=>!!receipt && (receipt.revision!==revision.current || receipt.text!==text);
   const canRetryCurrentDraft=()=>!blocked && !uncertainDraft && !retryDraftChanged();
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
@@ -384,6 +384,18 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   // A command that opens a dialog writes no conversation record: the dialog it opened is all the echo there will be.
   const commandShown=dialogOpen && receipt?.phase==='accepted' && !!pickerCommand(conversation.agent,receipt.text);
   useEffect(()=>{if(commandShown&&!stream)setReceipt(undefined);},[commandShown,stream]);
+  // After a reload no view carries the fresh composer over. Only this binding's own process proof says the first prompt a fresh
+  // managed Herdr runtime committed is this conversation's: the receipt of a replaced process stays where it was.
+  useEffect(()=>{
+    const at=runtime?.herdr;
+    if(fresh||!at)return;
+    const from=draftKey(hostId,conversation.agent,freshName({paneId:at.pane,terminalId:at.terminal}));
+    const kept=readDraft(from)?.streamReceipt,source={path:runtime.path,reference:runtime.reference};
+    if(!kept||kept.phase==='unverified'||!streamRuntimeMatches({...kept,identity:{...kept.identity,...source}},runtime))return;
+    if(!adoptFreshReceipt(from,stored,source))return;
+    const moved=readDraft(stored);
+    setDraft(moved?.text??'');setSavedStream({key:stored,receipt:moved?.streamReceipt});
+  },[runtime,fresh,stored,hostId,conversation.agent]);
   // A new exact digest after the captured frontier can settle even if the final host acknowledgement was lost.
   useEffect(()=>{
     // A composition's latest text is saved on compositionend. Do not unlock the old stored draft first.

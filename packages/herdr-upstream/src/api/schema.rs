@@ -68,6 +68,8 @@ pub enum Method {
     GuardClaudeSettingsTabsCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.claude_rewind_capability")]
     GuardClaudeRewindCapability(crate::guarded_input::protocol::ObserveParams),
+    #[serde(rename = "lazysh.guard.first_prompt_capability")]
+    GuardFirstPromptCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.prompt_stream_capability")]
     GuardPromptStreamCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.rejected_codex_recovery_capability")]

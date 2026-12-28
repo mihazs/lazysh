@@ -170,6 +170,7 @@ fn observed_preparation_abandonment_is_scoped_to_its_original_number() {
             preparation: 7,
             dialog_agent: None,
             prompt_agent: None,
+            first_prompt: false,
             source: "ab".repeat(32),
             cancellation: Cancellation::default(),
         }),

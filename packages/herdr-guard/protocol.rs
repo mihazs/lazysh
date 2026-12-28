@@ -1797,6 +1797,9 @@ guard_parameters! { PrepareParams {
     pub(crate) dialog_agent: Option<DialogAgent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) prompt_agent: Option<DialogAgent>,
+    /// The caller's source is a fresh runtime: this binding takes only that process's first prompt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) first_prompt: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub(crate) cancellation: Cancellation,
@@ -1920,6 +1923,7 @@ macro_rules! probe_methods {
             | Method::GuardClaudeRewindCapability(_)
             | Method::GuardPromptStreamCapability(_)
             | Method::GuardRejectedCodexRecoveryCapability(_)
+            | Method::GuardFirstPromptCapability(_)
     };
 }
 pub(crate) use probe_methods;

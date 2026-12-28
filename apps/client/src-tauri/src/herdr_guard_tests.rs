@@ -1266,37 +1266,63 @@ mod local_exchange {
         assert!(!herdr.at("NO").exists());
     }
 
+    /// A started guard whose stand-in host records each request and answers it from `cases`.
+    fn probing_guard(
+        cases: &str,
+    ) -> (
+        FakeHerdr,
+        Binding,
+        watch::Sender<bool>,
+        watch::Receiver<bool>,
+    ) {
+        let herdr = FakeHerdr::new(&format!(
+            "body=$(cat)\nprintf '%s\\n' \"$body\" >> \"$LOG/calls\"\ncase \"$body\" in\n{cases}\nesac"
+        ));
+        let secret = Secret::try_from("ab".repeat(32)).unwrap();
+        let (open, cancel) = watch::channel(false);
+        let guard = start(
+            Startup {
+                boot: secret.clone(),
+                ownership: secret,
+                name: "owned".into(),
+            },
+            Route::Local(herdr.local()),
+            open.subscribe(),
+        );
+        (herdr, guard, open, cancel)
+    }
+
+    /// A guard that has the capability answers it; an older one refuses the unknown method.
+    fn capability_reply(supported: bool, kind: &str) -> String {
+        if supported {
+            format!(r#"printf '{{"id":"guard","result":{{"type":"{kind}","supported":true}}}}'"#)
+        } else {
+            r#"printf '{"id":"guard","error":{"code":"invalid_request","message":"invalid_request"}}' >&2; exit 1"#
+                .into()
+        }
+    }
+
+    fn recorded_calls(herdr: &FakeHerdr) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(herdr.at("calls"))
+            .unwrap()
+            .lines()
+            .map(|request| serde_json::from_str(request).unwrap())
+            .collect()
+    }
+
     #[tokio::test]
     async fn managed_codex_recovery_probe_preserves_streaming_on_legacy_guards() {
         let lease = crate::app_lock::AccessState::disabled()
             .lease(None)
             .unwrap();
         for supported in [false, true] {
-            let probe_reply = if supported {
-                r#"printf '{"id":"guard","result":{"type":"guard_rejected_codex_recovery_capability","supported":true}}'"#
-            } else {
-                r#"printf '{"id":"guard","error":{"code":"invalid_request","message":"invalid_request"}}' >&2; exit 1"#
-            };
-            let herdr = FakeHerdr::new(&format!(
-                r#"body=$(cat)
-printf '%s\n' "$body" >> "$LOG/calls"
-case "$body" in
-    *lazysh.guard.rejected_codex_recovery_capability*) {probe_reply} ;;
+            let probe_reply =
+                capability_reply(supported, "guard_rejected_codex_recovery_capability");
+            let (herdr, guard, _open, mut cancel) = probing_guard(&format!(
+                r#"    *lazysh.guard.rejected_codex_recovery_capability*) {probe_reply} ;;
     *lazysh.guard.prompt_stream_capability*) printf '{{"id":"guard","result":{{"type":"guard_prompt_stream_capability","supported":true}}}}' ;;
-    *) exit 1 ;;
-esac"#
+    *) exit 1 ;;"#
             ));
-            let secret = Secret::try_from("ab".repeat(32)).unwrap();
-            let (open, mut cancel) = watch::channel(false);
-            let guard = start(
-                Startup {
-                    boot: secret.clone(),
-                    ownership: secret,
-                    name: "owned".into(),
-                },
-                Route::Local(herdr.local()),
-                open.subscribe(),
-            );
             let reply = guard
                 .call(&lease, &mut cancel, Action::PromptStreamCapability)
                 .await
@@ -1304,16 +1330,8 @@ esac"#
             assert!(matches!(reply, Reply::PromptStreamCapability {
                 supported: true, discard_rejected_codex: actual
             } if actual == supported));
-            let calls = std::fs::read_to_string(herdr.at("calls")).unwrap();
-            let methods: Vec<_> = calls
-                .lines()
-                .map(|request| {
-                    serde_json::from_str::<serde_json::Value>(request).unwrap()["method"]
-                        .as_str()
-                        .unwrap()
-                        .to_owned()
-                })
-                .collect();
+            let calls = recorded_calls(&herdr);
+            let methods: Vec<_> = calls.iter().map(|request| &request["method"]).collect();
             if supported {
                 assert_eq!(methods, ["lazysh.guard.rejected_codex_recovery_capability"]);
             } else {
@@ -1325,6 +1343,38 @@ esac"#
                     ]
                 );
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fresh_preparation_asks_for_the_first_prompt_record_only_where_the_guard_has_one() {
+        let lease = crate::app_lock::AccessState::disabled()
+            .lease(None)
+            .unwrap();
+        for supported in [false, true] {
+            let probe_reply = capability_reply(supported, "guard_first_prompt_capability");
+            let (herdr, guard, _open, mut cancel) = probing_guard(&format!(
+                r#"    *lazysh.guard.rejected_codex_recovery_capability*) printf '{{"id":"guard","result":{{"type":"guard_rejected_codex_recovery_capability","supported":true}}}}' ;;
+    *lazysh.guard.first_prompt_capability*) {probe_reply} ;;
+    *) printf '{{"id":"guard","error":{{"code":"guard_first_prompt_spent","message":"guard_first_prompt_spent"}}}}' >&2; exit 1 ;;"#
+            ));
+            guard
+                .call(&lease, &mut cancel, Action::PromptStreamCapability)
+                .await
+                .unwrap();
+            let source = serde_json::from_value(fresh_source("claude", json!({}))).unwrap();
+            let refused = guard
+                .call(&lease, &mut cancel, Action::Prepare { source })
+                .await
+                .map(|_| ())
+                .unwrap_err();
+            assert_eq!(refused.kind, "herdr_chat_first_prompt_spent");
+            let prepare = recorded_calls(&herdr).pop().unwrap();
+            assert_eq!(prepare["method"], "lazysh.guard.prepare");
+            assert_eq!(
+                prepare["params"].get("first_prompt"),
+                supported.then_some(&json!(true))
+            );
         }
     }
 
