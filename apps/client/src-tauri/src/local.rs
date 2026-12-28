@@ -3555,7 +3555,7 @@ mod tests {
             assert!(output.contains("Major"), "{}: {output}", target.id());
         }
     }
-    /// Needs a WSL distribution, which hosted Windows runners lack: run it where one is installed.
+    /// Run by `native-windows-linux-host` (`.github/actions/windows-linux-host`), which installs a distribution.
     #[cfg(windows)]
     #[tokio::test]
     #[ignore = "needs a WSL distribution"]
@@ -3570,10 +3570,10 @@ mod tests {
         assert!(output.contains("__WSL_Linux__"));
     }
     /// Starts a real WSL target and runs its host tools: makes a repository in the distribution,
-    /// reads a file through `\\wsl.localhost\<distro>\` and shows a diff. Needs a distribution
-    /// with `git`, which hosted Windows runners lack; it compiles everywhere and runs only there.
+    /// reads a file through `\\wsl.localhost\<distro>\`, shows a diff and lists a tmux session.
+    /// Needs a distribution with `git` and `tmux`; `native-windows-linux-host` runs it.
     #[tokio::test]
-    #[ignore = "needs a WSL distribution with git"]
+    #[ignore = "needs a WSL distribution with git and tmux"]
     async fn real_wsl_target_reads_a_file_and_shows_a_diff_through_the_host_context() {
         use crate::host::{Cmd, Host};
         async fn run(
@@ -3652,9 +3652,33 @@ mod tests {
         )
         .await;
         let _ = run(&host, &lease, &["rm", "-rf", &work]).await;
+        let session = format!("lazysh-wsl-{}", uuid::Uuid::new_v4().simple());
+        run(
+            &host,
+            &lease,
+            &["tmux", "new-session", "-d", "-s", &session],
+        )
+        .await
+        .unwrap();
+        let listed = crate::multiplexer::local_discovery(
+            &host,
+            &lease,
+            &crate::tmux_server::TmuxServer::default(),
+        )
+        .await;
+        let _ = run(&host, &lease, &["tmux", "kill-session", "-t", &session]).await;
         desktop::disconnect(&state, &connected.session_id);
         assert_eq!(read.unwrap(), "after\n");
         assert!(diff.unwrap().contains("+after"));
+        let listed = listed.unwrap();
+        assert!(listed.starts_with("tmux\t1\ttmux "), "{listed}");
+        // A whole tab-separated field, so a listing with its separators replaced does not pass.
+        assert!(
+            listed
+                .lines()
+                .any(|line| line.split('\t').any(|field| field == session)),
+            "{listed}"
+        );
     }
     #[cfg(unix)]
     #[tokio::test]
