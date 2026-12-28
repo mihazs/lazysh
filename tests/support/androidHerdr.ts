@@ -518,10 +518,10 @@ export class HerdrFixture {
         focusHistory:focused===this.historyPane?.paneId,focusOriginal:focused===this.agent?.paneId};
     } catch(error) {return {scope,state:'unavailable',stage:stage==='focus-read'?stage:herdrHistoryFailureStage(error)};}
   }
-  async expectHistoryScrolled() {
+  async expectHistoryScrolled(focused=this.agent?.paneId) {
     const sample=await this.history();
     if(sample.offset<=0 || sample.oldRows===0 || sample.newTail
-      || JSON.parse(await this.run(['api','snapshot'])).result.snapshot.focused_pane_id!==this.agent?.paneId)
+      || JSON.parse(await this.run(['api','snapshot'])).result.snapshot.focused_pane_id!==focused)
       throw new Error('Owned remote history did not scroll and restore');
   }
   private zooms:boolean[]=[];

@@ -2362,6 +2362,24 @@ jobs:
       - *stock-herdr-guard
       - *stock-herdr-download
       - *stock-herdr-verify
+      # The native history swipe needs the guarded build beside the stock one.
+      - name: Validate guarded Herdr artifact ID
+        if: env.LAZYSH_ANDROID_UI_NATIVE_HERDR == '1'
+        env:
+          HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.guarded-id }}
+        run: *herdr-artifact-id-guard
+      - uses: actions/download-artifact@v4
+        if: env.LAZYSH_ANDROID_UI_NATIVE_HERDR == '1'
+        with: *guarded-herdr-download
+      - name: Verify same-run guarded Herdr
+        if: env.LAZYSH_ANDROID_UI_NATIVE_HERDR == '1'
+        env:
+          GUARDED_HERDR_SHA256: ${{ needs.herdr-native.outputs.guarded-sha256 }}
+        run: &guarded-herdr-export |
+          cd "$RUNNER_TEMP/lazysh-guarded-herdr"
+          printf '%s  herdr\n' "$GUARDED_HERDR_SHA256" | sha256sum --check --strict
+          chmod 700 herdr
+          printf '%s\n' "LAZYSH_TEST_HERDR_GUARDED=$PWD/herdr" >> "$GITHUB_ENV"
       - *android-owned-companion
       - *android-owned-kvm
       - *android-runtime-emulator
@@ -2703,11 +2721,7 @@ jobs:
       - name: Verify same-run guarded Herdr for Appium
         env:
           GUARDED_HERDR_SHA256: ${{ needs.herdr-native.outputs.guarded-sha256 }}
-        run: |
-          cd "$RUNNER_TEMP/lazysh-guarded-herdr"
-          printf '%s  herdr\n' "$GUARDED_HERDR_SHA256" | sha256sum --check --strict
-          chmod 700 herdr
-          printf '%s\n' "LAZYSH_TEST_HERDR_GUARDED=$PWD/herdr" >> "$GITHUB_ENV"
+        run: *guarded-herdr-export
       - *android-owned-host-dependencies
       - *android-owned-namespace
       - name: Select the installed Mosh server for owned Appium tests
