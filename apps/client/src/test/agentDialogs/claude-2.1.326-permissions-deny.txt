@@ -1,0 +1,11 @@
+   Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+   Claude Code will always reject requests to use denied tools.
+   ╭──────────────────────────────────────────────────────────╮
+   │ ⌕ Search…                                                │
+   ╰──────────────────────────────────────────────────────────╯
+
+     Add a new rule…
+     WebFetch(domain:example.com)
+
+   ←/→ to switch · ↓ to select · Esc to cancel

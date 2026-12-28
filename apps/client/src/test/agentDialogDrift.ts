@@ -28,7 +28,7 @@ const seedCodex = (home: string): NodeJS.ProcessEnv => {
 };
 export const agents: readonly AgentSpec[] = [
   {name: 'Claude Code', bin: 'claude', lift: liftDialog, seed: seedClaude, dialogs: [{command: '/model', expect: 'dialog'}, {command: '/theme', expect: 'dialog'}, {command: '/resume', expect: 'visible'},
-    {command: '/config', expect: 'unliftable'}, {command: '/permissions', expect: 'unliftable'}, {command: '/status', expect: 'visible'}, {command: '/help', expect: 'unliftable'}]},
+    {command: '/config', expect: 'unliftable'}, {command: '/permissions', expect: 'dialog'}, {command: '/status', expect: 'visible'}, {command: '/help', expect: 'unliftable'}]},
   {name: 'Codex', bin: 'codex', lift: liftCodexDialog, seed: seedCodex, dialogs: [{command: '/model', expect: 'dialog'}, {command: '/permissions', expect: 'dialog'}, {command: '/review', expect: 'dialog'},
     {command: '/resume', expect: 'unliftable'}]},
 ];

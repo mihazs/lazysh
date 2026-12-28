@@ -1,0 +1,5 @@
+  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+  No recent blocks. Commands auto mode blocks will appear here.
+
+  ←/→ to switch · esc to close

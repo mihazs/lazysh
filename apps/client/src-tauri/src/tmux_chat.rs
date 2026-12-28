@@ -975,7 +975,8 @@ fn seen_start(screen: &[String], seen: &[String]) -> Option<usize> {
     let (start, _) = matches.next()?;
     let tail = &screen[start + seen.len()..];
     (matches.next().is_none()
-        && (!claude_settings_heading(&seen[0]) || tail.iter().all(String::is_empty))
+        && (!(claude_settings_heading(&seen[0]) || claude_permissions_heading(&seen))
+            || tail.iter().all(String::is_empty))
         && blocking_question_tail_complete(&seen, tail.iter().map(String::as_str)))
     .then_some(start)
 }
@@ -985,6 +986,15 @@ fn claude_settings_heading(row: &str) -> bool {
         ["Settings", "Status", "Config", "Usage"]
             | ["Settings", "Status", "Config", "Usage", "Stats"]
     )
+}
+
+/// Claude Code's `/permissions` tab strip, wrapped onto a second row when the pane is narrow.
+fn claude_permissions_heading(rows: &[String]) -> bool {
+    const STRIP: &str = "Permissions Recently blocked Allow Ask Deny Auto mode Workspace";
+    rows.iter()
+        .take_while(|row| !row.trim().is_empty())
+        .flat_map(|row| row.split_whitespace())
+        .eq(STRIP.split(' '))
 }
 
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
@@ -1307,7 +1317,8 @@ impl Input {
                 && (*enter
                     || *space
                     || !matches!(rows, -1 | 1)
-                    || !seen.first().is_some_and(|row| claude_settings_heading(row)))
+                    || !(seen.first().is_some_and(|row| claude_settings_heading(row))
+                        || claude_permissions_heading(seen)))
             {
                 return Err(invalid());
             }
@@ -4620,6 +4631,43 @@ mod tests {
         assert!(pick(2, false, seen.clone()).validate_for(&source).is_err());
         assert!(pick(1, true, seen).validate_for(&source).is_err());
         assert!(pick(1, false, dialog()).validate_for(&source).is_err());
+    }
+
+    #[test]
+    fn claude_permission_tabs_accept_one_arrow_only_at_the_end_of_the_live_pane() {
+        let source = ordinary_source_for(Agent::Claude);
+        for heading in [
+            vec!["  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace"],
+            vec![
+                "   Permissions  Recently blocked   Allow",
+                "    Ask   Deny   Auto mode   Workspace",
+            ],
+        ] {
+            let mut seen: Vec<String> = heading.into_iter().map(String::from).collect();
+            seen.extend(
+                [
+                    "",
+                    "  No recent blocks.",
+                    "",
+                    "  ←/→ to switch · esc to close",
+                ]
+                .map(String::from),
+            );
+            let pick = |seen| Input::Pick {
+                rows: -1,
+                enter: false,
+                space: false,
+                across: true,
+                seen,
+            };
+            assert!(pick(seen.clone()).validate_for(&source).is_ok());
+            assert!(shows_once(&seen, &seen));
+            let mut newer = seen.clone();
+            newer.push("  ❯ A newer prompt".into());
+            assert!(!shows_once(&newer, &seen));
+            seen[0] = "  Permissions".into();
+            assert!(pick(seen).validate_for(&source).is_err());
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@ import {liftFolderTrust} from './agentDialogLiftTrust';
 import {liftClaudeHooks} from './agentDialogLiftHooks';
 import {liftGithubApp} from './agentDialogLiftGithubApp';
 import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig} from './claudeSettingsScreen';
+import {claudePermissionTabs, readClaudePermissions} from './claudePermissionsScreen';
 import type {StyledRun} from './terminalAdapter';
 import {claudeAskHeader} from './agentQuestionPage';
 
@@ -96,6 +97,12 @@ export const liftDialog = (screen: readonly string[], styled?: readonly (readonl
     options: claudeSettingsTabs.map(label => ({label})), highlighted: claudeSettingsTabs.indexOf(settings.tab), across: true,
     hint: [], rows: settings.rows, signature: JSON.stringify([settings.tab, settings.rows]),
     ...settings.navigationReady ? {} : {noCancel: true}, ...settings.clipped && {clipped: settings.clipped}, ...settings.config && {settingsConfig: settings.config},
+  }};
+  const permissions = readClaudePermissions(screen);
+  if (permissions) return {kind: 'dialog', dialog: {
+    id: 'claude-permissions', title: 'Permissions', body: permissions.body,
+    options: claudePermissionTabs.map(label => ({label})), highlighted: permissions.tab, across: true,
+    hint: [], rows: permissions.rows, signature: JSON.stringify([permissions.tab, permissions.rows]),
   }};
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
