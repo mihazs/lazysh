@@ -2745,18 +2745,19 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <div ref={agentScroll} className="workspace-navigation-scroll" role={wideBoard && agentsVisible && view==='terminal'?'main':undefined} aria-label={wideBoard && agentsVisible && view==='terminal'?t('appAgents'):undefined} hidden={navigationEntry.mode==='connections'}>
         <PullToRefresh scroller={agentScroll} enabled={agentsVisible}/>
         <WorkspaceSessions sessions={sessions} activeId={activeId} compact={!wideSidebar} visible={navigationEntry.mode==='workspaces'} busy={pendingMuxRequest} onChoose={chooseLiveSession}/>{hostMultiplexers && active?.attached && !muxTools[active.id] && <p role="status">{t('muxVersionUnknown')}</p>}
+        {/* Above the Herdr spaces list, which grows with the number of spaces. */}
+        {sideMenuMode && navigationEntry.mode==='workspaces' && <div className="workspace-navigation-content">
+          <div className="sidebar-heading"><span>{t('appWorkspaceTools')}</span></div>
+          <nav className="workspace-tools-grid" aria-label={t('appWorkspaceTools')}>
+            {[...primaryTools,...secondaryTools].filter(tool=>tool.id!=='agents' && !(tool.id==='sessions' && hostMultiplexers)).map(toolButton('subtle-button'))}
+          </nav>
+        </div>}
         {companionActive && active && <AgentPanel key={active.id} focusApproval={reviewFocus} inboxSessions={inboxSessions} installRequest={companionInstallRequest} onCompanionReady={source=>{const session=sessionsRef.current.find(item=>item.id===source);if(mounted.current && lease.current() && session?.connected && !session.local && !session.disposed && currentView.current.activeId===source && !closingSessions.current.has(source))setFirstRunHost(session.hostId);}} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel(active.target):hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability,active.target)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local&&!localHerdr?undefined:renderHerdrNavigation} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} onOpenTerminal={target=>openNotificationTarget({sessionId:active.id,openTerminal:true,...target})} />}
         {localHerdr && !companionActive && navigationEntry.mode==='workspaces' && renderHerdrNavigation()}
         {navigationEntry.mode==='workspaces' && <div className="workspace-navigation-content">
           {hostMultiplexers && <>
             <button className="subtle-button" disabled={pendingMuxRequest} onClick={()=>visitView('sessions')}>{t('navigationManageSessions')}</button>
             {view==='sessions' && <p role="status">{t('navigationManagerOpen')}</p>}
-          </>}
-          {sideMenuMode && <>
-            <div className="sidebar-heading"><span>{t('appWorkspaceTools')}</span></div>
-            <nav className="workspace-tools-grid" aria-label={t('appWorkspaceTools')}>
-              {[...primaryTools,...secondaryTools].filter(tool=>tool.id!=='agents' && !(tool.id==='sessions' && hostMultiplexers)).map(toolButton('subtle-button'))}
-            </nav>
           </>}
           {pickerVisible && active && <Suspense fallback={<p role="status">{t(jumpKind==='zellij'?'appReadingZellijDestinations':jumpKind==='rmux'?'appReadingRmuxDestinations':'appReadingTmuxDestinations')}</p>}><TmuxJumpPanel key={active.id} sessionId={active.id} paneServer={attachedPaneServer(active.attached)} zellij={active.attached?.kind==='zellij'?active.attached.name:undefined} onClose={()=>{if(!wideSidebar)setSidebar(false);}} onJump={isTmuxFamily(jumpKind)?snapshot=>tmuxJumped(active.id,snapshot):undefined} onBusyChange={busy=>{
             if(mounted.current && pickerOwner.current===currentPickerOwner)setPickerState({owner:currentPickerOwner,busy});
