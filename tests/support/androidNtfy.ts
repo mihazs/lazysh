@@ -1,5 +1,5 @@
 import {constants} from 'node:fs';
-import {chmod,mkdtemp,mkdir,open,readFile,rm,writeFile,readdir} from 'node:fs/promises';
+import {chmod,copyFile,mkdtemp,mkdir,open,readFile,rm,writeFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -8,6 +8,7 @@ import {finished} from 'node:stream/promises';
 import {nativeReportCases,hostAdbServerIdentity,compareHostAdbServer,emulatorContinuity,compareEmulatorContinuity,gradleFailureClasses} from './androidSsh';
 import {attestQrCamera} from './androidQrOwnership';
 import {OwnedProcess,OUTPUT_LIMIT} from './ownedProcess';
+import {SshFixture} from './sshFixture';
 
 const toolStages={
   'native acceptance APK resources':'acceptance-resources',
@@ -304,6 +305,33 @@ async function extractNtfy(directory:string,archive:string,root:string,
   await run(['--extract','--gzip','--file',archive,'--directory',directory,'--no-same-owner','--no-same-permissions','--strip-components=1',pins.server.member]);
   const binary=join(directory,'ntfy');await chmod(binary,0o700);return binary;
 }
+/** Runs in the owned tmux pane: the real companion publishes from that pane, then the display moves to another window. */
+const ownedNotifyScript=`#!/bin/sh
+set -eu
+export LAZYSH_RELAY_AUTOSTART=0
+lazysh-agent relay configure --expected-revision 0 --enable --capability-file "$HOME/source.capability" --relay-ca-file "$HOME/ca.pem" >/dev/null
+printf '{"schemaVersion":1,"sessionId":"owned-tap","agent":"owned-agent","project":"owned","state":"done","summary":"owned","paneId":"%s"}' "$TMUX_PANE" | lazysh-agent ingest --agent generic >/dev/null
+lazysh-agent relay flush >/dev/null
+printf 'OWNED_TAP_%s\\n' SENT
+tmux new-window 'printf "OWNED_TAP_%s\\n" AWAY; exec sleep 600'
+`;
+/** An owned SSH host with tmux and the current companion, holding the relay source and CA of this run. */
+async function ownedTapHost(root:string,relayDirectory:string) {
+  const host=await SshFixture.start(undefined,{privateTtyGroup:true,companion:true,tmux:true,commands:{'owned-notify':ownedNotifyScript}});
+  try {
+    const binary=join(host.directory,'bin/lazysh-agent');
+    await copyFile(join(root,'target/debug/lazysh-agent'),binary);await chmod(binary,0o700);
+    for(const name of ['source.capability','ca.pem']) {
+      await copyFile(join(relayDirectory,name),join(host.directory,name));await chmod(join(host.directory,name),0o600);
+    }
+    await host.tmux(['new-session','-d','-s','owned-tmux',"printf 'OWNED_TAP_%s\\n' READY; exec /bin/sh"]);
+    return host;
+  }catch(error){await stopTapHost(host).catch(()=>{});throw error;}
+}
+async function stopTapHost(host:SshFixture) {
+  // The harness started this tmux server outside sshd's tree, so retiring sshd does not retire it.
+  try{await host.tmux(['kill-server']);}finally{await host.stop();}
+}
 function nativeRelay(root:string,directory:string,nonce:string) {
   return new OwnedProcess('cargo',['test','-p','lazysh-notifications','--locked','--lib',
     'tests::ntfy_android::real_ntfy_android_encrypted_challenge','--','--ignored','--exact','--nocapture'],root,
@@ -542,6 +570,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
   const nonce=randomUUID().replaceAll('-','');
   const children:OwnedProcess[]=[],reverses:string[]=[];
   let primary=false;
+  let tapHost:SshFixture|undefined;
   let phase='owned admission';
   let clockComparison=unavailableClock('commandFailed');
   let clock:OwnedNtfyClock|undefined;
@@ -662,16 +691,22 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     await installed.install('io.heckel.ntfy',join(directory,'distributor.apk'));
     await installed.install('app.lazysh.client',apk);
     await owned.check();
+    phase='owned tap host';
+    tapHost=await ownedTapHost(root,directory);
+    await shell('owned TLS reverse',['reverse','--no-rebind',`tcp:${tapHost.port}`,`tcp:${tapHost.port}`]);reverses.push(String(tapHost.port));
+    const nativeInput=Buffer.from(JSON.stringify({...data,owner:{port:tapHost.port,username:tapHost.username,
+      privateKey:tapHost.privateKey,fingerprint:tapHost.fingerprint}}));
+    if(nativeInput.length>4096)throw invalid();
     const transfer=new OwnedProcess(adb,['-s',serial,'shell','run-as','app.lazysh.client','sh','-c',`'${privateInputCommand(nonce)}'`],root);
     children.push(transfer);
     phase='private native fixture transfer';
-    await writePrivateInput(input,transfer.child.stdin!,()=>transfer.finish('private native fixture transfer',5000));
+    await writePrivateInput(nativeInput,transfer.child.stdin!,()=>transfer.finish('private native fixture transfer',5000));
     installed.admit('app.lazysh.client.test');
     await run('actual native ntfy instrumentation',join(android,'gradlew'),[':app:connectedUniversalDebugAndroidTest',...gradleArgs,
       '-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true',
       `-Pandroid.testInstrumentationRunnerArguments.class=${fixtureCases.map(name=>`app.lazysh.client.NativeWorkspaceTest#${name}`).join(',')}`,
       '-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyAcceptance=true',
-      `-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyNonce=${nonce}`],240_000);
+      `-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyNonce=${nonce}`],300_000);
     const native=await receipt(directory);
     await deadProcessDelivery(command=>shell('dead-process delivery',['shell',command]),()=>run('dead-process event publication',
       'curl',['--fail','--silent','--show-error','--cacert',join(directory,'ca.pem'),'--max-time','10','--request','POST',
@@ -715,7 +750,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     receiptValue={schemaVersion:1,variant,head,source,...native,deadProcessDozeDelivery:true,nativeReceiptValidated,clockComparison,serverVersion:pins.server.version,
       distributorVersion:pins.android.version,serverArchiveSha256:pins.server.sha256,distributorSha256:pins.android.sha256,
       distributorSignerSha256:pins.android.signerSha256,googleComponentsAbsent:variant==='fdroid',distributorGoogleComponentsAbsent:true,actualEncryptedChallenge:true,
-      activityBackground:true,authenticatedPause:true,normalDebugAndReleaseTrustAbsent:true,nativeLibraryUnchanged:true,
+      activityBackground:true,boundTapOpenedOwnerPane:true,authenticatedPause:true,normalDebugAndReleaseTrustAbsent:true,nativeLibraryUnchanged:true,
       releaseRustCompilation:false,notificationDelivery:true,replayCallbackObserved:true,privateGenericNotification:true};
   }catch(error){
     primary=true;
@@ -735,6 +770,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
   }finally{
     const cleanupFailures:string[]=[];
     for(const child of children.reverse())try{await child.stop();}catch{cleanupFailures.push('child');}
+    if(tapHost)try{await stopTapHost(tapHost);}catch{cleanupFailures.push('tapHost');}
     for(const port of reverses)try{await shell('owned reverse cleanup',['reverse','--remove',`tcp:${port}`]);}catch{cleanupFailures.push('reverse');}
     if((await installed.cleanup()).length)cleanupFailures.push('packages');
     try{await clock?.restore(async()=>{
