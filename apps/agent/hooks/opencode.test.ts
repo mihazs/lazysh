@@ -310,3 +310,21 @@ test('an existing v2 session contributes its title before its first lifecycle ev
   expect(payloads.map(payload => payload.properties.title)).toEqual(['Existing title', 'Existing title']);
   await fixture.dispose();
 });
+
+test('passes the request ID of each question and approval, in the shapes OpenCode 2.6.7 sends, and nothing they ask', async () => {
+  const definition = (await import('./opencode.js')).default;
+  const spawn = spyOn(Bun, 'spawn').mockImplementation(() => ({ exited: Promise.resolve(0), kill() {} }) as ReturnType<typeof Bun.spawn>);
+  const location = { directory: '/owned/project' };
+  async function* events() {
+    for (const id of ['frm_2a659af78001KZLfJMOw6g8mm0', 'frm_2a659c6a3001paTzk4MU9sRwgf']) {
+      yield { type: 'form.created', location, data: { form: { id, sessionID: 'ses_owned', title: 'SECRET', fields: ['SECRET'] } } };
+    }
+    yield { type: 'permission.asked', location, data: { id: 'per_2a659d698001SvRQfAE7Yy0Ahs', sessionID: 'ses_owned', action: 'shell', resources: ['SECRET'] } };
+  }
+  const dispose = await definition.setup({ location, event: { subscribe: () => events() } });
+  await Bun.sleep(20);
+  await dispose();
+  const payloads = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text())));
+  expect(payloads.map(payload => payload.properties)).toEqual(['frm_2a659af78001KZLfJMOw6g8mm0', 'frm_2a659c6a3001paTzk4MU9sRwgf', 'per_2a659d698001SvRQfAE7Yy0Ahs']
+    .map(requestID => ({ sessionID: 'ses_owned', requestID })));
+});

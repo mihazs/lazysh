@@ -19,6 +19,7 @@ use wal_failure::{Observation, Origin, Readiness, Stage};
 
 fn event() -> Event {
     Event {
+        request_id: None,
         session_id: "recovery".into(),
         agent: "Fixture".into(),
         project: "/fixture".into(),

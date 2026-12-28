@@ -9,6 +9,7 @@ fn config(directory: &std::path::Path) -> Configuration {
 }
 fn event(state: SessionState) -> Event {
     Event {
+        request_id: None,
         session_id: "private-session-id".into(),
         agent: "private-agent".into(),
         project: "ssh://private-host/secret-project".into(),

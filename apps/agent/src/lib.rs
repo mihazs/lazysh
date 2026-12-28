@@ -291,6 +291,9 @@ pub struct Event {
     /// The model the agent's hook reports for the session; absent from a companion that predates it and from agents that do not report one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Box<str>>,
+    /// The provider's ID of the request the session waits on, where its hook carries one: it tells a second request from a repeated report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<Box<str>>,
     /// The agent process the hook observed at hook time. Never read from a payload, never sent to a peer or a client:
     /// the spool and the store carry it on their own, so a companion that predates it is unaffected.
     #[serde(skip)]
@@ -305,6 +308,7 @@ fn lifecycle_event(
     title: Option<Title>,
 ) -> Event {
     Event {
+        request_id: None,
         session_id,
         agent: agent.into(),
         project,
@@ -339,6 +343,9 @@ impl Event {
         }
         if let Some(pane) = &self.pane_id {
             text(pane, 256)?;
+        }
+        if let Some(request) = &self.request_id {
+            text(request, 128)?;
         }
         if self
             .pane_server
@@ -1098,8 +1105,16 @@ fn write_event(
             event.agent.as_str(),
             "Claude Code" | "Codex" | "Grok Build" | "Cursor CLI"
         );
-    // A report that repeats the stored state with no other report between is a provider retry, not a new event.
-    let transition = prior.as_ref().map(|(state, _)| state.as_str()) != Some(event.state.as_str())
+    // A provider request ID identifies the wait: a recorded one is a retry, a new one is a new wait whatever came before it.
+    let request = match &event.request_id {
+        Some(request) if event.state == SessionState::NeedsAttention => Some(
+            event_journal::unrecorded(transaction, event, request)
+                .map_err(|e| storage_failure(StoragePhase::PriorState, e))?,
+        ),
+        _ => None,
+    };
+    // Without one, a report that repeats the stored state with no other report between is a retry, not a new event.
+    let changed = prior.as_ref().map(|(state, _)| state.as_str()) != Some(event.state.as_str())
         || (interrupted
             && prior
                 .as_ref()
@@ -1108,6 +1123,7 @@ fn write_event(
             && previous_waiting.is_some_and(|previous| previous != Waiting::Unknown)
             && waiting.is_some_and(|current| current != Waiting::Unknown)
             && previous_waiting != waiting);
+    let transition = request.unwrap_or(changed);
     if transition {
         event_journal::record(transaction, event, waiting, interrupted, now)
             .map_err(|e| storage_failure(StoragePhase::SessionWrite, e))?;
@@ -1458,6 +1474,7 @@ impl Store {
             };
             sessions.push(SessionSummary {
                 event: Event {
+                    request_id: None,
                     session_id: row.get(0)?,
                     agent: row.get(1)?,
                     project: row.get(2)?,
@@ -2351,6 +2368,7 @@ mod tests {
             store
                 .ingest(
                     &Event {
+                        request_id: None,
                         session_id: i.to_string(),
                         agent: "Test".into(),
                         project: "/work".into(),
