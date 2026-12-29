@@ -1,4 +1,4 @@
-use super::desktop::{display, drawing, Pane, PANES};
+use super::desktop::{display, drawing, on_main, Pane, PANES, TURN};
 #[cfg(target_os = "ios")]
 use super::ios::{self, View};
 use super::{panes::look, Anchor, SurfaceState};
@@ -11,8 +11,17 @@ use objc2::MainThreadOnly;
 use objc2_app_kit::{NSView as View, NSWindowOrderingMode};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use objc2_quartz_core::CAMetalLayer;
-use std::ptr::NonNull;
+use std::{cell::RefCell, ptr::NonNull};
 use tauri::{AppHandle, Manager};
+use tokio::sync::oneshot;
+
+thread_local! {
+    /// The new pane whose renderer is still starting: [`place`] moves it to `PANES` when the renderer answers.
+    static STARTING: RefCell<Option<Pane>> = const { RefCell::new(None) };
+}
+
+/// What the UI thread hands back: the surface as it is, or the outcome to wait for off the UI thread.
+type Placement = (SurfaceState, Option<oneshot::Receiver<Result<(), String>>>);
 
 pub(super) const DISPLAY_UNAVAILABLE: &str = "The native terminal web view is unavailable";
 
@@ -66,7 +75,7 @@ fn place_in_webview(
     session: String,
     anchor: Anchor,
     background: u32,
-) -> Result<SurfaceState, String> {
+) -> Result<Placement, String> {
     display()?;
     let mtm = MainThreadMarker::new().ok_or("Apple views require the main thread")?;
     if crate::screen_reader::apple_voice_over_active() {
@@ -74,9 +83,9 @@ fn place_in_webview(
     }
     #[cfg(target_os = "ios")]
     if !ios::active(mtm) {
-        return Ok(
-            PANES.with_borrow(|panes| panes.get(&session).map(Pane::state).unwrap_or_default())
-        );
+        let state =
+            PANES.with_borrow(|panes| panes.get(&session).map(Pane::state).unwrap_or_default());
+        return Ok((state, None));
     }
     #[cfg(target_os = "macos")]
     let (parent, scale, flipped, viewport) = {
@@ -107,7 +116,8 @@ fn place_in_webview(
             pane.surface.layer.setContentsScale(scale);
             #[cfg(target_os = "ios")]
             ios::resize_layer(&pane.surface.view, &pane.surface.layer);
-            return pane.update(width, height, wanted, anchor, background);
+            let state = pane.update(width, height, wanted, anchor, background)?;
+            return Ok((state, None));
         }
 
         let (core, inbox) = drawing(&session)?;
@@ -129,12 +139,36 @@ fn place_in_webview(
         // SAFETY: Pane keeps the layer alive until its renderer worker is joined.
         let window = unsafe { Window::metal_layer(pointer) };
         let target = Target::on_window(window, width, height).with_policy(policy());
-        let renderer = Host::attach(core, inbox, target, 1, wanted.clone())?;
+        let (answer, started) = oneshot::channel();
+        let renderer = Host::start(core, inbox, target, 1, wanted.clone(), move |drawn| {
+            let _ = answer.send(drawn);
+        })?;
         let pane = Pane::new(renderer, surface, width, height, wanted, anchor, background);
-        let state = pane.state();
-        panes.insert(session, pane);
-        Ok(state)
+        STARTING.set(Some(pane));
+        Ok((SurfaceState::default(), Some(started)))
     })
+}
+
+/// Back on the UI thread with the renderer's answer: a pane it refused is dropped here, with its view.
+fn finish(
+    app: &AppHandle,
+    session: String,
+    drawn: Result<(), String>,
+) -> Result<SurfaceState, String> {
+    let pane = STARTING.take();
+    drawn?;
+    let mut pane = pane.ok_or("The terminal surface is gone")?;
+    app.get_webview_window("main")
+        .ok_or("The app window is gone")?;
+    // The app may have left the foreground, or the page sent another look, while the renderer started.
+    #[cfg(target_os = "ios")]
+    if !ios::active(MainThreadMarker::new().ok_or("Apple views require the main thread")?) {
+        pane.set_active(false);
+    }
+    pane.relook(&session)?;
+    let state = pane.state();
+    PANES.with_borrow_mut(|panes| panes.insert(session, pane));
+    Ok(state)
 }
 
 pub(crate) async fn place(
@@ -143,21 +177,32 @@ pub(crate) async fn place(
     anchor: Anchor,
     background: u32,
 ) -> Result<SurfaceState, String> {
+    let _turn = TURN.lock().await;
     let window = app
         .get_webview_window("main")
         .ok_or("The app window is gone")?;
-    let (answer, asked) = tokio::sync::oneshot::channel();
+    let (answer, asked) = oneshot::channel();
+    let placed = session.clone();
     window
         .with_webview(move |web| {
             // SAFETY: Tauri calls on the UI thread with a live WKWebView, a platform view subclass.
             let view = unsafe { web.inner().cast::<View>().as_ref() };
             let result = view
                 .ok_or_else(|| "The native web view is gone".to_string())
-                .and_then(|view| place_in_webview(view, session, anchor, background));
+                .and_then(|view| place_in_webview(view, placed, anchor, background));
             let _ = answer.send(result);
         })
         .map_err(|error| error.to_string())?;
-    asked.await.map_err(|error| error.to_string())?
+    let (state, started) = asked.await.map_err(|error| error.to_string())??;
+    let Some(started) = started else {
+        return Ok(state);
+    };
+    // Waited for here: the device and its pipelines must not hold the UI thread (#3435).
+    let drawn = started
+        .await
+        .unwrap_or_else(|_| Err("The terminal renderer stopped".into()));
+    let handle = app.clone();
+    on_main(app, move || finish(&handle, session, drawn)).await
 }
 
 #[cfg(test)]
