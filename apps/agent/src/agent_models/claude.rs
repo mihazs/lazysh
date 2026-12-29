@@ -320,6 +320,14 @@ pub(super) enum Key {
 pub(super) trait Pane {
     fn screen(&mut self) -> Result<Vec<String>>;
     fn key(&mut self, key: Key) -> Result<()>;
+    /// The screen with its ANSI styling, for an agent whose draft and suggestion differ only in style.
+    fn styled(&mut self) -> Result<Vec<String>> {
+        self.screen()
+    }
+    /// Types a command line whose every argument the adapter has validated; never text from the caller.
+    fn type_line(&mut self, _line: &str) -> Result<()> {
+        Err(Error::InvalidArgument)
+    }
 }
 
 pub(super) struct TmuxPane<'a> {
@@ -376,6 +384,17 @@ impl Pane for TmuxPane<'_> {
             Key::Right => &["send-keys", "-t", pane, "Right"],
         };
         self.tmux(args).map(drop)
+    }
+    fn styled(&mut self) -> Result<Vec<String>> {
+        let bytes = self.tmux(&["capture-pane", "-p", "-e", "-t", self.pane])?;
+        Ok(String::from_utf8_lossy(&bytes)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+    fn type_line(&mut self, line: &str) -> Result<()> {
+        self.tmux(&["send-keys", "-t", self.pane, "-l", "--", line])
+            .map(drop)
     }
 }
 

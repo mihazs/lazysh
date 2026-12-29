@@ -1,0 +1,69 @@
+{
+ "fetched_at": "2026-12-24T02:04:21.578819964Z",
+ "grok_version": "1.0.116",
+ "models": {
+  "fixture-endpoint-reason": {
+   "info": {
+    "model": "fixture-endpoint-reason",
+    "name": "Endpoint Reasoning",
+    "description": "Listed by the stand-in endpoint",
+    "hidden": false,
+    "reasoning_efforts": [
+     {
+      "id": "low",
+      "value": "low",
+      "label": "Low",
+      "description": "Quick",
+      "default": false
+     },
+     {
+      "id": "high",
+      "value": "high",
+      "label": "High",
+      "description": null,
+      "default": true
+     }
+    ]
+   }
+  },
+  "fixture-endpoint-plain": {
+   "info": {
+    "model": "fixture-endpoint-plain",
+    "name": "Endpoint Plain",
+    "description": null,
+    "hidden": false
+   }
+  },
+  "fixture-endpoint-caps": {
+   "info": {
+    "model": "fixture-endpoint-caps",
+    "name": "Endpoint Caps",
+    "description": null,
+    "hidden": false,
+    "reasoning_efforts": [
+     {
+      "id": "low",
+      "value": "low",
+      "label": "Low",
+      "description": null,
+      "default": false
+     },
+     {
+      "id": "medium",
+      "value": "medium",
+      "label": "Medium",
+      "description": null,
+      "default": false
+     },
+     {
+      "id": "xhigh",
+      "value": "xhigh",
+      "label": "X-High",
+      "description": null,
+      "default": false
+     }
+    ]
+   }
+  }
+ }
+}
