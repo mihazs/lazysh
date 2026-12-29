@@ -1,7 +1,8 @@
 //! Clean-room recorded display reduction, not reconstruction of model context.
-use super::window::{select, Window};
+use super::window::{fit, select, Window, MAX_TEXT};
 use super::{
-    grok_acp, open_transcript, read_record_line, Error, Result, TranscriptAgent, TranscriptPage,
+    grok_acp, open_transcript, read_record_line_bounded, Error, Result, TranscriptAgent,
+    TranscriptPage,
 };
 use serde_json::{json, Value};
 use std::{
@@ -46,7 +47,8 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
     let mut modes = Vec::new();
     let mut goals = Vec::new();
     while offset < size {
-        let line = read_record_line(&mut reader)?;
+        // One reply or tool result is one line, so only the whole-file bound above applies to it.
+        let line = read_record_line_bounded(&mut reader, MAX_RECONSTRUCTION as u64)?;
         if line.last() != Some(&b'\n') {
             break;
         }
@@ -123,7 +125,10 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                     Action::Tool(id.into(), patch, tag == "tool_call", position, timestamp)
                 }
                 // The plan card when the entries are the recorded shape; anything else stays the labeled text.
-                "plan" => match super::interaction::grok_plan(update) {
+                "plan" => match super::interaction::grok_plan(update)
+                    // A card is never cut, so one too large for a block stays the labeled text.
+                    .filter(|card| card.to_string().len() <= MAX_TEXT)
+                {
                     Some(card) => plan_action(card, position, &timestamp),
                     None => display_action(&record, position, Some(format!("record:{position}")))?,
                 },
@@ -332,7 +337,13 @@ fn tool_patch(update: &Value) -> Result<Value> {
     for field in ["title", "rawInput", "status"] {
         if let Some(value) = update.get(field).filter(|value| !value.is_null()) {
             patch[field] = match field {
-                "title" => json!(value.as_str().ok_or(Error::InvalidEvent)?),
+                // A command can be the whole title; this many characters always fit the name bound.
+                "title" => json!(value
+                    .as_str()
+                    .ok_or(Error::InvalidEvent)?
+                    .chars()
+                    .take(MAX_TEXT / 4)
+                    .collect::<String>()),
                 "rawInput" => json!(value.to_string()),
                 _ => match grok_acp::recorded_status(update) {
                     Some(status) => json!(status),
@@ -483,6 +494,7 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
         messages[index]["blocks"] = json!(blocks);
         validate_normalized(&messages[index])?;
     }
+    messages.iter_mut().for_each(fit);
     Ok(messages)
 }
 
@@ -516,20 +528,27 @@ fn push(
 }
 
 /// The blocks of the next chunk of one message: text and thinking extend the tail block of their kind.
+/// A block already over the bound is one large record that `fit` will cut, so nothing is joined to it or as it.
 fn join(last: &mut Value, message: &Value) -> Result<()> {
+    let large = |block: &Value| {
+        block["text"]
+            .as_str()
+            .is_some_and(|text| text.len() > MAX_TEXT)
+    };
     for block in message["blocks"].as_array().ok_or(Error::InvalidEvent)? {
         let blocks = last["blocks"].as_array_mut().ok_or(Error::InvalidEvent)?;
         if matches!(block["type"].as_str(), Some("text" | "thinking"))
+            && !large(block)
             && blocks
                 .last()
-                .is_some_and(|last| last["type"] == block["type"])
+                .is_some_and(|last| last["type"] == block["type"] && !large(last))
         {
             let tail = blocks.last_mut().ok_or(Error::InvalidEvent)?;
             let Value::String(text) = &mut tail["text"] else {
                 return Err(Error::InvalidEvent);
             };
             let addition = block["text"].as_str().ok_or(Error::InvalidEvent)?;
-            if text.len() + addition.len() > 262144 {
+            if text.len() + addition.len() > MAX_TEXT {
                 return Err(Error::InvalidEvent);
             }
             text.push_str(addition);
@@ -560,10 +579,10 @@ fn display_action(record: &Value, position: u64, key: Option<String>) -> Result<
 
 fn validate_normalized(message: &Value) -> Result<()> {
     for block in message["blocks"].as_array().ok_or(Error::InvalidEvent)? {
-        for field in ["text", "id", "name"] {
+        for field in ["id", "name"] {
             if block[field]
                 .as_str()
-                .is_some_and(|text| text.len() > 262144)
+                .is_some_and(|text| text.len() > MAX_TEXT)
             {
                 return Err(Error::InvalidEvent);
             }
