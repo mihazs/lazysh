@@ -467,6 +467,9 @@ impl HeadlessServer {
                                 )
                                 .map(|(observation, _)| observation)
                             });
+                            if let (Some(_), Some(registry)) = (&editor, &mut self.guarded_input) {
+                                registry.renew_rejected_codex(client, Instant::now());
+                            }
                             Ok(ResponseResult::GuardRejectedCodexObserved { editor })
                         })
                 }
@@ -841,7 +844,7 @@ impl HeadlessServer {
                             None,
                         )
                         .map_err(|_| "guard_prompt_refused")?;
-                    registry.record_prompt_admission(client, characters);
+                    registry.record_prompt_admission(client, characters, now);
                     if unreported {
                         registry.spend_first_prompt(process);
                     }
