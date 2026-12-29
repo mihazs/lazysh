@@ -3,7 +3,7 @@ import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest
 import {stubMatchMedia} from './test/stubMatchMedia';
 import type {TerminalAdapter, TerminalEvent} from './terminalAdapter';
 import {createXtermTerminalAdapter, xtermCapabilities} from './xtermTerminalAdapter';
-import {mountScreenReaderMirror, needsScreenReaderMirror, newScreenLines} from './terminalScreenReader';
+import {mountScreenReaderMirror, mountTerminalScreenReader, needsScreenReaderMirror, newScreenLines} from './terminalScreenReader';
 
 beforeAll(stubMatchMedia);
 
@@ -140,7 +140,7 @@ describe('screen reader mirror', () => {
     const {adapter, emit} = fakeAdapter(state);
     mountScreenReaderMirror(adapter, host, {maxLines: 2, msPerChar: 100});
     const step = (line: string) => { write(state, [state.rows[1]!, line]); emit({type: 'output'}); vi.advanceTimersByTime(150); };
-    const long = 'compiling module 1 of the project';
+    const long = 'compiling the first module of it';
     step(long);
     for (const line of ['two', 'three', 'build finished']) step(line);
     vi.advanceTimersByTime(long.length * 100 - 3 * 150 - 1);
@@ -149,15 +149,83 @@ describe('screen reader mirror', () => {
     expect(spoken()).toEqual([long, 'three\nbuild finished']);
   });
 
-  it('replaces a flood by a count of changed lines', () => {
+  it('replaces a flood by a count and its last lines', () => {
     const state = screen(Array.from({length: 24}, () => ''));
     const {adapter, emit} = fakeAdapter(state);
     mountScreenReaderMirror(adapter, host);
     write(state, Array.from({length: 24}, (_, i) => `row ${i}`));
     emit({type: 'output'});
     vi.advanceTimersByTime(2000);
-    expect(spoken()).toEqual(['24 lines changed']);
+    expect(spoken()).toEqual(['24 lines changed\nrow 21\nrow 22\nrow 23']);
     expect(rowsOf()).toHaveLength(24);
+  });
+
+  it('announces the end of steady long output without queueing it all', () => {
+    const state = screen(Array.from({length: 24}, () => ''));
+    const {adapter, emit} = fakeAdapter(state);
+    mountScreenReaderMirror(adapter, host);
+    for (let burst = 0; burst < 100; burst++) {
+      write(state, Array.from({length: 24}, (_, i) => `step ${burst * 24 + i}`));
+      emit({type: 'output'});
+      vi.advanceTimersByTime(150);
+    }
+    write(state, [...state.rows.slice(1), 'build finished']);
+    emit({type: 'output'});
+    vi.advanceTimersByTime(30_150);
+    expect(spoken().at(-1)).toContain('step 2399\nbuild finished');
+    // 100 bursts in 15 s are spoken as a few announcements, and nothing is left waiting.
+    expect(spoken().length).toBeLessThan(10);
+    const count = spoken().length;
+    vi.advanceTimersByTime(60_000);
+    expect(spoken()).toHaveLength(count);
+  });
+
+  it('waits longer for numbers and symbols than for letters, and drops the oldest lines that would not fit', () => {
+    const state = screen(['', '']);
+    const {adapter, emit} = fakeAdapter(state);
+    mountScreenReaderMirror(adapter, host, {maxLines: 4, msPerChar: 100, maxSpeechMs: 4000});
+    const step = (lines: string[]) => { write(state, lines); emit({type: 'output'}); vi.advanceTimersByTime(150); };
+    // Eight characters, three of them digits: 2.3 s, where eight letters are 0.8 s.
+    step(['', 'step 119']);
+    step(['step 119', 'next']);
+    vi.advanceTimersByTime(2300 - 150 - 1);
+    expect(spoken()).toEqual(['step 119']);
+    vi.advanceTimersByTime(1);
+    expect(spoken()).toEqual(['step 119', 'next']);
+    step(['1234 5678', 'the end']);
+    vi.advanceTimersByTime(1000);
+    expect(spoken().at(-1)).toBe('the end');
+  });
+
+  it('lays the rows of a TalkBack native session over the drawn ones, so that a touch finds them', () => {
+    const fake = fakeAdapter(screen(['alpha', 'bravo']));
+    const reader = mountTerminalScreenReader({...fake.adapter, layoutRowHeight: () => 17} as TerminalAdapter, host, true);
+    const list = host.querySelector<HTMLElement>('[role=list]')!;
+    expect(host.hasAttribute('data-talkback')).toBe(true);
+    expect(list.parentElement).toBe(host);
+    expect(list.style).toMatchObject({position: 'absolute', color: 'transparent'});
+    expect([...list.children].map(row => [(row as HTMLElement).style.height, (row as HTMLElement).style.pointerEvents])).toEqual([['17px', 'auto'], ['17px', 'auto']]);
+    reader.dispose();
+    expect(host.childElementCount).toBe(0);
+    expect(host.hasAttribute('data-talkback')).toBe(false);
+  });
+
+  it('adds only announcements to an xterm.js terminal under TalkBack, and nothing for another screen reader', () => {
+    const state = screen(Array.from({length: 30}, () => ''));
+    const fake = fakeAdapter(state);
+    const adapter = {...fake.adapter, capabilities: xtermCapabilities} as TerminalAdapter;
+    mountTerminalScreenReader(adapter, host, false).dispose();
+    expect(fake.listeners.size).toBe(0);
+    expect(host.childElementCount).toBe(0);
+    const reader = mountTerminalScreenReader(adapter, host, true);
+    expect(host.querySelector('[role=list]')).toBeNull();
+    // 20 lines are read in full, as xterm.js itself would.
+    write(state, Array.from({length: 30}, (_, i) => i < 20 ? `row ${i}` : ''));
+    fake.emit({type: 'output'});
+    vi.advanceTimersByTime(150);
+    expect(spoken()).toEqual([Array.from({length: 20}, (_, i) => `row ${i}`).join('\n')]);
+    reader.dispose();
+    expect(host.childElementCount).toBe(0);
   });
 
   it('stays silent while the reader looks at history but keeps the list current', () => {
