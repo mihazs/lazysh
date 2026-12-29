@@ -261,7 +261,7 @@ describe('native backend specifics', () => {
     }
     expect(rows()).toHaveLength(4);
     expect(spoken()).toHaveLength(3);
-    expect(spoken().at(-1)).toMatch(/lines changed$/);
+    expect(spoken().at(-1)).toMatch(/lines changed\nout [^]*out 5\.7$/);
     mirror.dispose();
     expect(adapter.capabilities.accessibility).toBe(false);
     expect(host.childElementCount).toBe(0);
