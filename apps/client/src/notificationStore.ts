@@ -98,25 +98,37 @@ export async function collectInbox(session: InboxSession, snapshot: unknown, bas
 }
 
 type PaneSession = { id: string; attached?: { kind: string; name?: string; tmuxServer?: string } };
+/** Whether the terminal is attached to the multiplexer session or server `paneId` belongs to. A tmux or rmux report that names its server (`paneServer`) is held only on that server; `strict` requires it to be named. */
+function holdsPane(attached: PaneSession['attached'], paneId: string | null | undefined, paneServer: string | undefined, strict: boolean): boolean {
+  const zellij = zellijPane(paneId);
+  const herdr = herdrPaneOf(paneId);
+  if (herdr) return attached?.kind === 'herdr' && attached.name === herdr.session;
+  if (zellij) return attached?.kind === 'zellij' && attached.name === zellij.session;
+  return !!paneId && /^%\d{1,10}$/.test(paneId) && (attached?.kind === 'tmux' || attached?.kind === 'rmux') && ((!strict && paneServer === undefined) || paneServer === attachedPaneServer(attached));
+}
+/** A host's reports are collected over any one of its connections, so a tap goes to the tab that holds the pane: the reporting one if it does, else another tab of that host attached to the session or server the report names, else the reporting one. */
+export function inboxPaneSession<T extends PaneSession & { hostId: string; connected: boolean }>(sessions: T[], reported: T, paneId: string | null | undefined, paneServer?: string): T {
+  if (holdsPane(reported.attached, paneId, paneServer, false)) return reported;
+  return sessions.find(session => session.hostId === reported.hostId && session.connected && holdsPane(session.attached, paneId, paneServer, true)) ?? reported;
+}
 /** Makes the pane that raised an event the pane its attached terminal shows, so the Agent view follows that agent and not another one in the session: a tmux or rmux `%N` on the attached server, a `zellij:<session>:<pane>` of the attached Zellij session (Zellij also switches to the pane's tab), a `herdr:<session>:<pane id>` of the attached Herdr server. A pane of any other multiplexer, session or server is left alone, never guessed.
- * A tmux or rmux report that names its server (`paneServer`) is focused only when the terminal is attached to that server; one from a companion that records none is looked up on the attached server. A closed pane still opens its session. */
+ * A tmux or rmux report from a companion that records no server is looked up on the attached server. A closed pane still opens its session. */
 export async function focusInboxPane(invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>, session: PaneSession, paneId: string | null | undefined, paneServer?: string, strict = false): Promise<boolean | undefined> {
-  const attached = session.attached;
+  if (!holdsPane(session.attached, paneId, paneServer, strict)) return strict ? false : undefined;
+  const attached = session.attached!;
   const zellij = zellijPane(paneId);
   const herdr = herdrPaneOf(paneId);
   try {
     if (herdr) {
-      if (attached?.kind !== 'herdr' || attached.name !== herdr.session) return strict ? false : undefined;
       const tree = await invoke('herdr_tree', { sessionId: session.id, name: herdr.session }) as { panes: { pane_id: string }[] };
       if (!tree.panes.some(pane => pane.pane_id === herdr.pane)) return strict ? false : undefined;
       await invoke('herdr_action', { sessionId: session.id, name: herdr.session, action: { type: 'focusPane', target: herdr.pane } });
     } else if (zellij) {
-      if (attached?.kind !== 'zellij' || attached.name !== zellij.session) return strict ? false : undefined;
       await invoke('zellij_action', { sessionId: session.id, name: zellij.session, action: { type: 'focusPane', pane: zellij.pane } });
-    } else if (paneId && /^%\d{1,10}$/.test(paneId) && (attached?.kind === 'tmux' || attached?.kind === 'rmux') && ((!strict && paneServer === undefined) || paneServer === attachedPaneServer(attached))) {
+    } else {
       const server = attached.tmuxServer;
       await invoke('tmux_action', { sessionId: session.id, action: { type: 'selectPane', target: paneId }, ...(server && server !== 'default' ? { tmuxServer: server } : {}), ...(attached.kind === 'rmux' ? { kind: 'rmux' } : {}) });
-    } else return strict ? false : undefined;
+    }
     return strict ? true : undefined;
   } catch { return strict ? false : undefined; }
 }
