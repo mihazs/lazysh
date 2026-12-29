@@ -402,7 +402,7 @@ fn legacy_suppressed_item(event: &Value) -> bool {
         && recorded_async_questions(&event["item"]).is_none()
 }
 
-fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
+pub(super) fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let kind = required(item, "type")?;
     let id = required(item, "id")?;
     let (role, blocks) = match kind {

@@ -315,14 +315,16 @@ An older companion may omit it. The client admits only valid metadata in the
 corresponding user-message/queue context and keeps receipt evidence from the newest
 verified window separate from cached or older display pages.
 
-On Linux and macOS a Codex stream also shows the running reply as it grows, when the terminal that
+On Linux and macOS a Codex stream also shows what the running turn is doing, when the terminal that
 runs the thread uses the Codex app-server daemon (the terminal UI does when the daemon is already
-running and it was not started with `--no-daemon`). While the rollout records a running turn, the
-companion connects to `app-server-control/app-server-control.sock` in the Codex home that holds the
-rollout, only when this user owns that socket, and adds the reply under way as the last entry, under
-the id the rollout later records it with, so the record takes its place. A preview is at most the
-two newest replies of 32 KiB each; a longer reply stops growing there until Codex records it. An
-interrupted reply that Codex does not record leaves with a new snapshot.
+running and it was not started with `--no-daemon`): the reply, a proposed plan and the reasoning
+summary as they grow, and a command from the moment it starts, without a result until it ends. While
+the rollout records a running turn, the companion connects to
+`app-server-control/app-server-control.sock` in the Codex home that holds the rollout, only when this
+user owns that socket, and adds these items as the last entries, each under the id the rollout later
+records it with, so the record takes its place. A preview is at most the four newest items, each text
+at most 32 KiB; a longer one stops growing there until Codex records it. An item that Codex does not
+record leaves with a new snapshot. A command's output is not shown while it runs.
 
 The connection only reads. It never answers an approval or a question, and it leaves when the turn
 ends. It joins a thread only when `thread/loaded/list` names it, and resumes it with a model provider
