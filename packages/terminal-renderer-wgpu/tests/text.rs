@@ -517,6 +517,60 @@ fn a_generic_family_is_the_machines_monospace_and_a_machine_without_fonts_draws_
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_chosen_font_file_is_mapped_not_read_into_the_heap() {
+    // Apple Color Emoji is about 180 MB (#5350); the process's mappings show what the library holds.
+    let dir = font_dir("mapped").canonicalize().unwrap();
+    let found = FontLibrary::discover(std::slice::from_ref(&dir), &families(&["monospace"]));
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    for file in ["a.ttf", "d.otf", "e.ttf"] {
+        let path = dir.join(file);
+        assert!(
+            maps.contains(path.to_str().unwrap()),
+            "{file} is mapped while {found:?} holds it"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The CJK fixture with its family renamed from "Noto ..." to "`first`oto ...", in both encodings of
+/// the name table: the same length, so no offset moves.
+fn renamed_cjk(first: u8) -> Vec<u8> {
+    let mut font = CJK.to_vec();
+    for i in 0..font.len() - 8 {
+        if font[i..].starts_with(b"Noto Sans") {
+            font[i] = first;
+        } else if font[i..].starts_with(b"\0N\0o\0t\0o") {
+            font[i + 1] = first;
+        }
+    }
+    font
+}
+
+#[test]
+fn a_cjk_font_the_names_do_not_list_draws_the_scripts_left_undrawn() {
+    // iOS calls its CJK fonts otherwise than Android and Linux (#5350).
+    let dir = std::env::temp_dir().join(format!("lazysh-fonts-{}-other", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A hidden system font (a name starting with a dot) is never taken.
+    std::fs::write(dir.join("a.otf"), renamed_cjk(b'.')).unwrap();
+    std::fs::write(dir.join("b.otf"), renamed_cjk(b'T')).unwrap();
+    let found = FontLibrary::discover(std::slice::from_ref(&dir), &families(&["monospace"]));
+    assert_eq!(
+        found.families().collect::<Vec<_>>(),
+        [FALLBACK_FAMILY, "toto sans mono cjk jp"]
+    );
+    let ap = appearance(&["monospace"]);
+    let bare = FontLibrary::discover(&[], &families(&["monospace"]));
+    assert_ne!(
+        shoot("日", 2, 1, &ap, found).rgb,
+        shoot("日", 2, 1, &ap, bare).rgb,
+        "the ideograph is drawn, not the missing-glyph box"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_font_settings_choose_the_primary_and_the_fallback_order() {
     let draw = |families: &[&str]| shoot("Aa日", 5, 1, &appearance(families), library(ALL));

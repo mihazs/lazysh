@@ -298,18 +298,23 @@ impl Rasterizer {
                 if !color {
                     continue;
                 }
-                let Some((bitmap, placement)) = term_font::color::rasterize(
+                let bitmap = term_font::color::rasterize(
                     font.data,
                     pick.face.index,
                     u32::from(glyph.id),
                     size,
                     &[],
-                ) else {
+                )
+                .map(|(bitmap, placement)| (bitmap.rgba, placement));
+                // iOS stores Apple Color Emoji as `emjc` bitmaps, which only CoreText decodes.
+                #[cfg(target_vendor = "apple")]
+                let bitmap = bitmap.or_else(|| crate::coretext::emoji(font, glyph.id, size));
+                let Some((rgba, placement)) = bitmap else {
                     continue;
                 };
                 image.placement = placement;
                 image.content = Content::Color;
-                image.data = bitmap.rgba;
+                image.data = rgba;
                 // The atlas compositor expects straight RGBA.
                 for pixel in image.data.as_chunks_mut::<4>().0 {
                     let alpha = u32::from(pixel[3]).max(1);
@@ -437,6 +442,59 @@ mod tests {
         }
         for no in ["a", "é", "漢", "❤", "❤\u{fe0e}", "★", "e\u{301}"] {
             assert!(!wants_emoji(no), "{no:?}");
+        }
+    }
+
+    /// The machine's own fonts, which every Mac and iOS simulator has (#5350). No GPU involved.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn apple_fonts_draw_color_emoji_japanese_chinese_and_korean() {
+        let wanted = ["monospace".to_string()];
+        let appearance = Appearance {
+            metrics: CellMetrics::default().scaled(2, 1).unwrap(),
+            font_families: wanted.to_vec(),
+            ..Appearance::default()
+        };
+        let draw = |fonts: FontLibrary, text: &str| {
+            let mut out = Vec::new();
+            let glyph = Glyph {
+                x: 0,
+                y: 0,
+                cells: 2,
+                text,
+                color: Default::default(),
+                bold: false,
+                italic: false,
+            };
+            let kind = Rasterizer::new(&fonts, &appearance).unwrap().render(
+                appearance.metrics,
+                &glyph,
+                &mut out,
+            );
+            (kind, out)
+        };
+        // Without it the test would read the Mac's fonts from inside the simulator and pass for them.
+        #[cfg(target_os = "ios")]
+        assert_ne!(
+            crate::system_font_dirs(),
+            [std::path::Path::new("/System/Library/Fonts")]
+        );
+        let machine = FontLibrary::system(&wanted);
+        eprintln!("families: {:?}", machine.families().collect::<Vec<_>>());
+        let (kind, emoji) = draw(machine.clone(), "😀");
+        assert!(kind == Kind::Color, "the emoji takes a color face");
+        assert!(
+            emoji
+                .chunks_exact(4)
+                .any(|p| p[3] == 255 && p[0] > p[2].saturating_add(64)),
+            "a yellow face, not a blank cell or a gray box"
+        );
+        for text in ["日", "你", "한"] {
+            assert_ne!(
+                draw(machine.clone(), text).1,
+                draw(FontLibrary::discover(&[], &wanted), text).1,
+                "{text} is drawn, not the missing-glyph box"
+            );
         }
     }
 }

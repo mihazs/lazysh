@@ -718,7 +718,7 @@ jobs:
           brew install coreutils
           echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
       - *herdr-task-paths
-      # terminal-ios copies the renderer too and does not build it: one step for both jobs.
+      # One step for both jobs: terminal-ios tests the renderer against the simulator's fonts.
       - &macos-copy-sources
         name: Copy the runtime, the renderer and the Herdr sources they build against
         run: |
@@ -958,6 +958,14 @@ jobs:
         run: |
           export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn --standalone $LAZYSH_IOS_SIMULATOR_ID"
           cargo +1.96.1 test --locked --no-fail-fast --target aarch64-apple-ios-sim
+      # The one renderer test that reads the simulator's own fonts (#5350); it needs no GPU.
+      - name: Draw emoji, Japanese, Chinese and Korean with the iOS simulator's fonts
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        working-directory: ${{ runner.temp }}/lazysh-herdr-native/terminal-renderer-wgpu
+        timeout-minutes: 20
+        run: |
+          export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn --standalone $LAZYSH_IOS_SIMULATOR_ID"
+          sh "$GITHUB_WORKSPACE/.github/scripts/retry-zig-fetch.sh" cargo +1.96.1 test --locked --target aarch64-apple-ios-sim --lib apple_fonts -- --nocapture
       # An executable built for macOS would link and pass on this host and say nothing about iOS. Cargo is told not to colour its output: CI sets CARGO_TERM_COLOR=always, which breaks the match.
       - name: Require an iOS device build and an iOS simulator build, not a macOS one
         if: ${{ !cancelled() && steps.device-build.outcome == 'success' && steps.simulator-build.outcome == 'success' }}
