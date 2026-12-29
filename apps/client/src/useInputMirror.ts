@@ -163,8 +163,10 @@ export function mirrorStep(box: InputBox, draft: string, last: string, {typing =
 /** Takes the text of the agent's own input box into the composer while the Agent view is shown (TUI to Agent): read when the view appears,
  * which is the switch from the terminal, and again about 150 ms after output. `hold` (a dialog, a send in flight) and `paused` (an IME
  * composition) read nothing, and a pause that ends reads again. The caret lands where the terminal cursor was in the box, else at the end of the text taken. */
-export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, hold, paused, typing, adopt, writer}: {
+export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, hold, paused, typing, adopt, writer, sent = false}: {
   screen?: ScreenSource; agent?: string; active: boolean; mirrorKey: string; draft: string; hold: boolean; paused: boolean;
+  /** The conversation took exactly this draft as a prompt since it was written: with the box empty, it was entered in the terminal. */
+  sent?: boolean;
   /** Where the draft can be written into the box (Agent to TUI); absent when the draft is not exactly the text the agent would get, or no guarded write exists. */
   writer?: BoxWriter;
   /** Whether the person is in the composer now. */ typing?: () => boolean;
@@ -180,8 +182,8 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
   const again = useRef(false);
   const wasClipped = useRef(false);
   const [written, setWritten] = useState(0);
-  const latest = useRef({draft, hold, paused, typing, adopt, mirrorKey,screen});
-  latest.current = {draft, hold, paused, typing, adopt, mirrorKey,screen};
+  const latest = useRef({draft, hold, paused, typing, adopt, mirrorKey,screen,sent});
+  latest.current = {draft, hold, paused, typing, adopt, mirrorKey,screen,sent};
   const read = useRef<(() => void) | undefined>(undefined);
   // Leaving the view drops no write: one still settling runs at once, and one running is not cut off between its clear and its paste.
   const untried = tried.current?.key !== mirrorKey || tried.current.draft !== draft || again.current;
@@ -209,6 +211,13 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
       if (previous?.sent !== undefined) {
         if (box.kind === 'unknown' || (box.kind === 'text' && (box.text === previous.text || box.text === previous.sent))) return;
         setWritten(count => count + 1);
+      }
+      // Entered in the terminal: what both held is in the conversation now, so the draft goes as after a Send.
+      if (now.sent && box.kind === 'empty' && previous?.sent === undefined && previous?.text === now.draft) {
+        synced.set(now.mirrorKey, {text: ''});
+        now.adopt('');
+        setState({key: now.mirrorKey});
+        return;
       }
       const step = mirrorStep(box, now.draft, previous?.sent === undefined ? previous?.text ?? '' : '', {typing: now.typing?.(), appeared});
       if (!step) return;
@@ -281,8 +290,8 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
     }, delay);
     return () => clearTimeout(timer);
   }, [writable, draft, mirrorKey, written, screen, agent, leaving]);
-  // A composition or a dialog that ends reads the box again.
-  useEffect(() => {if (!hold && !paused) read.current?.();}, [hold, paused]);
+  // A composition or a dialog that ends reads the box again, and so does the conversation taking the draft.
+  useEffect(() => {if (!hold && !paused) read.current?.();}, [hold, paused, sent]);
   if (leaving) return {note: 'syncing', leaving};
   if (state.key !== mirrorKey) return undefined;
   // Try the write again now, whatever the box holds then: the line goes with the next outcome.
