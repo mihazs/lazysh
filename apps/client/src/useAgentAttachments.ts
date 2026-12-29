@@ -36,7 +36,7 @@ export function useAgentAttachments({key,stored,shown,sessionId,draft,caret,comp
   const before=useRef<{value:string;attachments:readonly ComposerAttachment[]}|null>(null);
   const lastCaret=useRef<number|undefined>(undefined);
   const save=(next:readonly ComposerAttachment[])=>{saveDraft(latest.current.stored,{attachments:next});latest.current.all=next;setAll(next);};
-  useEffect(()=>{setAll(readDraft(stored)?.attachments??[]);setError('');},[key]);
+  useEffect(()=>{setAll(readDraft(stored)?.attachments??[]);setError('');},[key,stored]);
   // The terminal composer edits the same stored draft while this view is hidden.
   useEffect(()=>{if(shown&&!composing.current)setAll(readDraft(stored)?.attachments??[]);},[shown]);
   // A sent or cleared draft takes its attachments with it, so the next one numbers from one again.

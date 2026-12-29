@@ -32,6 +32,7 @@ import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendRecei
 import {streamReceipt as makeStreamReceipt,streamRuntimeMatches,streamSettled,type StoredStreamReceipt,type StreamIdentity} from './agentStreamReceipt';
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
+import AgentHeldDraft from './AgentHeldDraft';
 import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
 import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,codexPromptLengthRefusalRows,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
@@ -692,6 +693,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
     {mirrorBlocked && <p role="status" className="agent-composer-note">{t('agentMirrorSubmitUnverified')}</p>}
     {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
+    <AgentHeldDraft key={stored} to={draftKey(hostId,conversation.agent,name)} shown={stored} busy={moving||takingBack||discarding||compositionActive||attach.busy||!!control?.busy}/>
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
     {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}
     {!labels && stage && !heldStream && <p className="agent-composer-note">{t('agentViewStageOnly')}</p>}
