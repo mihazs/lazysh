@@ -614,6 +614,11 @@ for(const [flag,title] of [
   },610_000);
 }
 
+test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_HERDR!=='1')('actual Android native terminal scrolls guarded Herdr history with one finger',async()=>{
+  const owned=await HerdrFixture.start(herdrTools('LAZYSH_TEST_HERDR_GUARDED'));
+  await ownedAndroidAcceptance('Herdr',owned,()=>androidSshAcceptance(undefined,owned));
+},610_000);
+
 test.skipIf(process.env.LAZYSH_ANDROID_UI_HERDR_NAVIGATION!=='1')('actual Android stock Herdr Chat sends only to its confirmed pane',async()=>{
   const owned=await HerdrFixture.start(herdrTools(),undefined,true);
   await ownedAndroidAcceptance('Herdr',owned,()=>androidSshAcceptance(undefined,owned,false,false,false,true,false,false,false,false,undefined,false,undefined,true));

@@ -136,7 +136,10 @@ test('CI actually invokes the stock two-display native case through its own unca
   expect(nativeTask.env).toEqual({LAZYSH_ANDROID_UI_NATIVE_HERDR:'1'});
   expect(nativeTask.command).toBe('bun');
   expect(nativeTask.args!.slice(0,2)).toEqual(['test','../../tests/android-ssh-host.test.ts']);
-  expect(nativeTask.args!.slice(-2)).toEqual(['--test-name-pattern',`^${nativeNames[0][1]}$`]);
+  // The guarded history swipe shares the job, the emulator and the native APK, so it runs in the same task.
+  const swipes=[...source.matchAll(/\('(actual Android native terminal scrolls guarded Herdr history[^']*)',async/g)];
+  expect(swipes).toHaveLength(1);
+  expect(nativeTask.args!.slice(-2)).toEqual(['--test-name-pattern',`^(${nativeNames[0][1]}|${swipes[0][1]})$`]);
   expect(nativeTask.args).not.toContain('--pass-with-no-tests');
   expect(nativeTask.options.cache).toBe(false);
   expect(nativeTask.deps!.map(dep=>dep.target)).toEqual(['client:build-android-emulator-terminal-core']);
