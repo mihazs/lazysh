@@ -13,6 +13,12 @@ describe('liftInputBox on recorded screens', () => {
     expect(claude('claude-input-typed')).toEqual({kind: 'text', text: 'hello wor'});
     expect(codex('codex-input-typed')).toEqual({kind: 'text', text: 'hello wor'});
   });
+  it('reads a Codex row that would have filled its last column as wrapped, not as a new line (0.180.0)',()=>{
+    const rule='─'.repeat(100),first='a'.repeat(93),rows=(next:string)=>[rule,`› ${first}`,`  ${next}`,rule,'  gpt-6.2 default · /owned'];
+    // 95 columns, a space and a four-letter word make exactly 100: Codex 0.180.0 wraps there.
+    expect(liftInputBox('Codex',rows('bbbb'))).toEqual({kind:'text',text:`${first} bbbb`});
+    expect(liftInputBox('Codex',rows('bbb'))).toEqual({kind:'text',text:`${first}\nbbb`});
+  });
   it('does not treat Codex compressed paste content as a literal editable prompt',()=>{
     const rows=dialogScreen('codex-input-typed').map(row=>row.replace('hello wor','[Pasted Content 1106477 chars]'));
     expect(liftInputBox('Codex',rows)).toEqual({kind:'unknown'});
