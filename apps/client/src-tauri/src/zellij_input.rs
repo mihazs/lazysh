@@ -416,7 +416,8 @@ mod tests {
                 &target(),
                 &Input::Clear {
                     lines: 2,
-                    end: false
+                    end: false,
+                    paste: false
                 }
             )
             .unwrap(),
@@ -427,7 +428,8 @@ mod tests {
                 &target(),
                 &Input::Clear {
                     lines: 1,
-                    end: true
+                    end: true,
+                    paste: false
                 }
             )
             .unwrap(),
@@ -1020,6 +1022,7 @@ mod tests {
             &Input::Clear {
                 lines: 1,
                 end: false,
+                paste: false,
             },
         )
         .unwrap();

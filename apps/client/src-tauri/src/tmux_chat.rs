@@ -512,11 +512,14 @@ pub enum Input {
     /// (checked on Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2; on an empty box it does nothing). A caret that was not at the end leaves
     /// text behind, which the caller reads off the screen before it inserts anything. `end` first moves the caret to the end of its line
     /// (Ctrl+E), so a caret in the middle of a line no longer leaves the text after it.
+    /// `paste` says the text to follow has a line break or a tab: nothing is cleared where tmux cannot prove bracketed paste for it.
     #[serde(rename = "clear_input")]
     Clear {
         lines: u8,
         #[serde(default)]
         end: bool,
+        #[serde(default)]
+        paste: bool,
     },
     RequestStop,
     /// One option of a numbered dialog: Claude Code's key for it is the digit alone, no Enter (verified on 2.1.318).
@@ -1026,6 +1029,16 @@ fn rewind_selection_matches(styled: &[String], seen: &[String], expected: &str) 
     selected && occurrences == 1
 }
 impl Input {
+    /// Whether the pane must prove bracketed paste first, which tmux older than 3.5 cannot. A single printable line needs no
+    /// proof for the mirrored draft: it has nothing that acts as a key, so it lands the same typed or pasted.
+    fn needs_bracket_proof(&self, rmux: bool) -> bool {
+        match self {
+            Self::Insert { text } => rmux || text.chars().any(char::is_control),
+            Self::Clear { paste, .. } => *paste,
+            _ => rmux && (self.long_text().is_some() || self.paste_text().is_some()),
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if let Self::Send { text }
         | Self::SendLong { text }
@@ -1463,7 +1476,7 @@ impl Input {
             | Self::DiscardClaudeInputStep { .. }
             | Self::CancelPrompt {} => return Err(invalid()),
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
-            Self::Clear { lines, end } => format!(
+            Self::Clear { lines, end, .. } => format!(
                 "send-keys -t {pane} {}{}",
                 if *end { "C-e " } else { "" },
                 ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
@@ -2078,9 +2091,7 @@ impl Control {
             &target.session_id,
             &target.window_id,
             &target.pane_id,
-            matches!(input, Input::Insert { .. })
-                || (self.binary == Binary::Rmux
-                    && (input.long_text().is_some() || input.paste_text().is_some())),
+            input.needs_bracket_proof(self.binary == Binary::Rmux),
             editor_cursor,
             if self.binary == Binary::Rmux
                 || input.rewind_requires_program()
@@ -4515,7 +4526,11 @@ mod tests {
     }
     #[test]
     fn clearing_the_input_box_is_one_ctrl_u_per_line_and_break_for_recorded_agents_only() {
-        let clear = |lines| Input::Clear { lines, end: false };
+        let clear = |lines| Input::Clear {
+            lines,
+            end: false,
+            paste: false,
+        };
         assert_eq!(clear(1).keys("%3").unwrap(), "send-keys -t %3 C-u C-u C-u");
         assert_eq!(
             clear(2).keys("%3").unwrap(),
@@ -4526,7 +4541,8 @@ mod tests {
         assert_eq!(
             Input::Clear {
                 lines: 1,
-                end: true
+                end: true,
+                paste: false
             }
             .keys("%3")
             .unwrap(),
@@ -4538,7 +4554,8 @@ mod tests {
             serde_json::from_str::<Input>(r#"{"kind":"clear_input","lines":2}"#),
             Ok(Input::Clear {
                 lines: 2,
-                end: false
+                end: false,
+                paste: false
             })
         ));
         assert!(matches!(
@@ -5696,6 +5713,22 @@ mod tests {
         assert!(command.contains("OWNED_MARKER:ok"));
         assert!(command.contains("OWNED_MARKER:gone"));
         assert!(!command.contains("send-keys"));
+    }
+
+    #[test]
+    fn only_a_draft_with_a_break_or_a_tab_needs_bracketed_paste_proof() {
+        let insert = |text: &str| Input::Insert { text: text.into() };
+        assert!(!insert("left at once").needs_bracket_proof(false));
+        assert!(insert("two\nlines").needs_bracket_proof(false));
+        assert!(insert("a\ttab").needs_bracket_proof(false));
+        assert!(insert("left at once").needs_bracket_proof(true));
+        let clear = |paste| Input::Clear {
+            lines: 1,
+            end: true,
+            paste,
+        };
+        assert!(clear(true).needs_bracket_proof(false));
+        assert!(!clear(false).needs_bracket_proof(false));
     }
 
     #[test]
