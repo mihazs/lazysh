@@ -402,6 +402,12 @@ interruption marker written after the row's last report. A newer prompt or tool 
 and a marker older than the last report settle nothing. Work the interrupted turn left in the background is
 reported by the snapshot's `background` overlay below.
 
+Gemini CLI sends no hook for Esc on a running turn
+([#5567](https://github.com/mihazs/lazysh/issues/5567)), and then drops the prompt and its notice from the replayed
+conversation. The Agent view therefore reads the session file unreplayed and shows the activity as stopped when the
+newest turn ends in a `Request cancelled.` notice or a cancelled tool call with no newer prompt or answer. The session
+row is not settled yet and stays `working` until the next prompt.
+
 Codex reports main-thread prompt/tool activity as working, permission requests as
 needing attention and Stop, Interrupt or SessionEnd as completed. SessionStart
 does not imply an active turn. Codex subagent hooks use the parent's session ID;

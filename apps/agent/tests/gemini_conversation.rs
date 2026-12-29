@@ -279,6 +279,28 @@ fn a_cancelled_call_is_not_reported_as_a_success() {
 }
 
 #[test]
+fn an_interrupted_turn_reads_stopped_until_the_next_prompt() {
+    let directory = tempfile::tempdir().unwrap();
+    // Esc before the answer (#5567): the rewind drops the prompt and the notice, leaving the injected context.
+    let mut records = vec![
+        metadata(),
+        user("u0", "<session_context>"),
+        user("u1", "say hello"),
+        json!({"id":"n","timestamp":"2026-11-13T01:00:03.000Z","type":"info","content":"Request cancelled."}),
+        json!({"$rewindTo":"u1"}),
+    ];
+    assert_eq!(
+        read(&session(directory.path(), &records)).activity,
+        Some("stopped")
+    );
+    records.push(user("u2", "again"));
+    assert_eq!(
+        read(&session(directory.path(), &records)).activity,
+        Some("working")
+    );
+}
+
+#[test]
 fn the_plan_a_sub_agent_and_a_background_shell_become_the_shared_cards() {
     let directory = tempfile::tempdir().unwrap();
     let todos = json!({"todos":[{"description":"Write the reader","status":"completed"},{"description":"Test it","status":"in_progress"},{"description":"Ship it","status":"pending"}]});
