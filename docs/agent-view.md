@@ -1774,6 +1774,23 @@ stale report of an agent that has since exited leaves a shell in its pane, which
 refuses. rmux (Limited until its confirmed input is verified, #1675) and plain PTY sessions, local ones included (no proof that the
 agent is the foreground process of the session's PTY, #1422) keep the native draft without enabling Send until foreground identity can be proven.
 
+**Prompts above 4,096 bytes ([#4604](https://github.com/mihazs/lazysh/issues/4604)).** Measured on Linux x86_64 with the
+pinned 0.45.1 release and with 0.46.1, each on its own server (private `HOME`, config, runtime and socket directories) and a
+raw-mode fixture pane with bracketed paste on:
+
+- `action paste` takes its text only as one argument, with no stdin or file form. 131,071 bytes arrive byte-exact; 131,072 fail
+  with `E2BIG` before Zellij runs.
+- One `PasteAction` message on the session socket (client-server contract 1, length-prefixed protobuf) delivered 70,008,
+  1,200,024 and 4,000,008 bytes of multiline Unicode once and byte-exact inside one pair of paste markers. For the 4 MB paste
+  0.46.1 answered that the action did not complete within 1 s although every byte arrived, so the reply is no receipt.
+- A closed or unknown pane id is accepted without an error (`paste` and `write` exit 0) and no other pane receives anything.
+  Success from Zellij does not prove delivery: a pane closed between the check and the write still reads as sent.
+- Neither the CLI nor that message compares the pane's state and writes in one step.
+
+So the socket can carry a large prompt, but it is Zellij's internal protocol rather than its CLI, and it leaves the gap
+between the editor check and the write open. Not measured: a real Claude Code or Codex taking such a paste and the Enter after
+it. Zellij keeps the 4,096 byte send, and a longer draft stays in the composer.
+
 ## Terminals lazysh starts
 
 A terminal with no multiplexer has no pane to name, so a hook report from it carries no pane identity. For a
