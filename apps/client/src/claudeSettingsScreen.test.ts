@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {readFileSync} from 'node:fs';
 import {expect, it} from 'vitest';
 import {readClaudeSettings} from './claudeSettingsScreen';
 import {screenOf, styledScreen} from './test/openCodeScreens';
@@ -77,4 +78,30 @@ it.each([['status', 'Status'], ['usage', 'Usage'], ['stats', 'Stats']] as const)
   const {rows, styled} = screenOf(await current(name));
   expect(readClaudeSettings(rows, styled)).toMatchObject({tab, navigationReady: true});
   expect(readClaudeSettings(rows)).toMatchObject({tab});
+});
+
+// Plain rows, as a managed Herdr pane is read: Claude Code 2.1.354 after one turn, at both qualified widths (#4788).
+const live = (name: string) => readFileSync(`src/test/agentDialogs/claude-settings/claude-2.1.354-live-${name}.txt`, 'utf8').replace(/\n+$/, '').split('\n');
+/** The same screen with another of the footers Claude Code wrote under it. */
+const under = (name: string, footer: string) => [...live(name).slice(0, -1), `  ${footer}`];
+const narrowTabs = '←/→ to switch · esc to close';
+
+it.each([
+  ['Usage at 40 columns', 'Usage', () => live('usage-40')],
+  ['Stats at 100 columns', 'Stats', () => live('stats-100')],
+  ['Stats at 40 columns', 'Stats', () => under('stats-100', narrowTabs)],
+  ['Config at 40 columns', 'Config', () => under('slash-config-40', narrowTabs)],
+] as const)('offers tab navigation from the plain rows of %s', (_name, tab, rows) => {
+  expect(readClaudeSettings(rows())).toMatchObject({tab, navigationReady: true});
+  expect(readClaudeSettings([...rows(), '❯ a new prompt'])).toBeUndefined();
+});
+
+it.each([
+  ['40 columns', () => live('slash-config-40')],
+  ['100 columns', async () => {
+    const {rows} = screenOf(await current('config-search'));
+    return [...rows];
+  }],
+] as const)('reads plain Config rows at %s with the keyboard in the search box', async (_name, rows) => {
+  expect(readClaudeSettings(await rows())).toMatchObject({tab: 'Config', navigationReady: false, config: {focus: 'search'}});
 });

@@ -16,6 +16,14 @@ export async function expectManagedHerdrClient(browser:NonNullable<NativeGui['br
   expect(await herdr.displayClients(join(herdr.ssh.directory,'bin/herdr'),transport)).toBe(0);
 }
 
+/** Starts the GUI and opens the fixture's host on its installed managed Herdr. */
+export async function openManagedHerdrGui(fixture:ReturnType<typeof ownedSshGui>,herdr:HerdrFixture,managed:string) {
+  const gui=fixture.gui=await NativeGui.start();
+  const opened=await openOwnedSsh(gui,herdr.ssh,'ssh',herdr.ssh.port,{kind:'herdr',name:herdr.name,backend:'managed'});
+  await expectManagedHerdrClient(opened.browser,herdr,managed);
+  return {gui,...opened};
+}
+
 /** What the page shows right now: its dialogs, alerts and focused control, for a failure message that says what was on screen. */
 export async function describeUi(gui:NativeGui) {
   try {
