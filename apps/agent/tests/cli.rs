@@ -1634,14 +1634,14 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
         assert!(output.status.success());
         let preview: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(preview["agent"], agent);
-        // A Windows host runs Claude Code's hook in the exec form (template version 2), not a POSIX line.
-        let windows_exec = cfg!(windows) && agent == "claude";
+        // A Windows host runs Claude Code's hook in the exec form and Gemini CLI's through PowerShell
+        // (template version 2), not a POSIX line.
         assert_eq!(
             preview["dialect"],
-            if windows_exec {
-                "shell-free-exec"
-            } else {
-                dialect
+            match agent {
+                "claude" if cfg!(windows) => "shell-free-exec",
+                "gemini" if cfg!(windows) => "powershell",
+                _ => dialect,
             }
         );
         assert_eq!(preview["reporting"], "notChecked");
@@ -1655,9 +1655,10 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
             );
         }
         // A Windows host binds only the providers `qualified` in hook_setup/mod.rs (Claude Code, OpenCode,
-        // Copilot, Cline, Amp); every other provider stays a print-only template there.
+        // Copilot, Gemini CLI, Cline, Amp); every other provider stays a print-only template there.
         let bound = cfg!(any(target_os = "linux", target_os = "macos"))
-            || (cfg!(windows) && matches!(agent, "claude" | "copilot" | "opencode" | "amp"));
+            || (cfg!(windows)
+                && matches!(agent, "claude" | "copilot" | "gemini" | "opencode" | "amp"));
         if bound {
             assert_eq!(preview["binaryBinding"], "currentExecutable");
             assert!(Path::new(preview["binary"].as_str().unwrap()).is_absolute());
