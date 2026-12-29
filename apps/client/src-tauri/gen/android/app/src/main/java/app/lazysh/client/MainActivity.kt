@@ -2,6 +2,7 @@ package app.lazysh.client
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Environment
 import android.util.Log
 import android.webkit.WebView
 import android.widget.Toast
@@ -73,6 +74,7 @@ class MainActivity : TauriActivity() {
     if (BuildConfig.DEBUG) Log.i("LazyshActivityCreate", "onCreate:afterEdgeToEdge")
     super.onCreate(savedInstanceState)
     if (BuildConfig.DEBUG) Log.i("LazyshActivityCreate", "onCreate:afterSuper")
+    deleteCaptureFiles(getExternalFilesDir(Environment.DIRECTORY_PICTURES))
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, windowInsets ->
       // Resize the WebView itself, so percentage-height layouts and xterm's

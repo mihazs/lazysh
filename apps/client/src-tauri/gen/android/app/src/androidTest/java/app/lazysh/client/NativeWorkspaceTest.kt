@@ -19,6 +19,7 @@ import android.os.HandlerThread
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Environment
 import android.graphics.Point
 import android.graphics.Rect
 import android.view.Display
@@ -1786,7 +1787,22 @@ class NativeWorkspaceTest {
         }
     }
 
-    // Dedicated invocation with an owned emulator imagefile camera; no mocked frames or IPC.
+    @Test fun aNewActivityDeletesLeftoverCaptureFilesOnly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pictures = requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES))
+        val capture = File(pictures, "JPEG_20000101_000000_${UUID.randomUUID()}.jpg").apply { writeText("capture") }
+        val other = File(pictures, "lazysh-kept-${UUID.randomUUID()}.jpg").apply { writeText("kept") }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                assertFalse("A leftover capture must be gone once a new activity exists", capture.exists())
+                assertTrue("No other picture may be touched", other.isFile)
+            }
+        } finally {
+            capture.delete()
+            other.delete()
+        }
+    }
+
     @Test fun ownedQrCameraRequiresPermissionAndExplicitPreview() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -5870,6 +5886,9 @@ class NativeWorkspaceTest {
             val captured = JSONObject(evaluate(scenario, draft))
             assertEquals("A captured photo must not be uploaded or raise an error", 0, captured.getInt("uploaded") + captured.getInt("alerts"))
             println("lazysh attachment photo: real CAMERA sheet allowed; system camera capture staged, no upload, no error")
+            // The start-up cleanup (#5292) must look where the camera really writes.
+            val capturedFile = File(requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)), captured.getString("selected").substringBefore(" · "))
+            assertTrue("The staged capture must be a file in the app Pictures directory: $capturedFile", capturedFile.isFile)
             // Staging a draft closes the sources group.
             if (evaluate(scenario, "document.querySelector(${JSONObject.quote(sources)})?.open===true") != "true")
                 onWebView().withElement(findElement(Locator.CSS_SELECTOR, "$sources > summary")).perform(webScrollIntoView()).perform(webClick())
