@@ -90,6 +90,10 @@ test('display clients are the interactive Herdr processes of one session, never 
   expect(herdrDisplayClients(processes,binary,'owned-guard')).toBe(2);
   expect(herdrDisplayClients(processes.slice(0,1),binary,'owned-guard')).toBe(0);
   expect(herdrDisplayClients([],binary,'owned-guard')).toBe(0);
+  // A reconnect or restore attaches with the connect-only `client` mode (#5199).
+  const existing=[run(['herdr','--session','owned-guard','client']),run(['herdr','--session','other','client'])];
+  expect(herdrDisplayClients(existing,binary,'owned-guard')).toBe(1);
+  expect(herdrDisplayClients(existing,binary,'owned-guard','ssh')).toBe(0);
 });
 
 test('owned host context projects only unique validated label/cwd readback and omits private fields',()=>{
