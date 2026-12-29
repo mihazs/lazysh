@@ -213,13 +213,15 @@ export class TmuxReportingAgent extends ReportingAgent {
     return {pane,clients,count:await tmuxClients(this.ssh)};
   }
 
-  static async start(fixture:Fixture,flavour:Flavour='claude',launch=()=>NativeGui.start()) {
+  /** `asClaude` runs the stand-in as a process named `claude`, which the guarded submit of a mirrored draft requires of the pane. */
+  static async start(fixture:Fixture,flavour:Flavour='claude',launch=()=>NativeGui.start(),asClaude=false) {
     fixture.captureSafe=false;
     const {ssh,companion}=await ownedCompanionSsh(fixture,undefined,{tmux:process.env.LAZYSH_TEST_TMUX??true});
     const script=await this.install(ssh.directory);
     // A short command to type: the pane's shell replaces itself with the agent.
     const {transcript,report}=flavours[flavour];
-    await writeFile(join(ssh.directory,'launch.sh'),`d=$(dirname "$0")\n${earlierOutput}\nexec bash '${script}' "$d/${transcript}" "$d/agent.log" '${companion}' "$d/state" ${report}\n`,{mode:0o700,flag:'wx'});
+    if(asClaude)await symlink('/bin/bash',join(ssh.directory,'claude'));
+    await writeFile(join(ssh.directory,'launch.sh'),`d=$(dirname "$0")\n${earlierOutput}\nexec ${asClaude?'"$d/claude"':'bash'} '${script}' "$d/${transcript}" "$d/agent.log" '${companion}' "$d/state" ${report}\n`,{mode:0o700,flag:'wx'});
     await chmod(join(ssh.directory,'launch.sh'),0o700);
     const gui=fixture.gui=await launch();
     const name=`agent-${ssh.nonce.slice(0,12)}`;

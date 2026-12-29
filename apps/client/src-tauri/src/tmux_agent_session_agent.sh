@@ -198,11 +198,17 @@ take_queued() {
   buf=
 }
 # After a `box` prompt the pane draws Claude Code's ruled input box around what is typed: Ctrl+E and Ctrl+U edit it as there, so the Agent view can read and write it.
+# As Claude Code, the rules span the pane and the caret is an inverse cell under a hidden terminal cursor, which the Agent view's guarded Send requires.
 input_box() {
-  local rule
-  printf -v rule '─%.0s' {1..40}
-  printf '\033[2J\033[H\r\n%s\r\n❯ %s\r\n%s\r\n  ⏸ %s · ? for shortcuts' "$rule" "${buf//$'\n'/$'\r\n  '}" "$rule" "${modes[$mode]}"
+  local rule width last=${buf##*$'\n'} breaks=${buf//[!$'\n']/}
+  width=$(stty size); width=${width#* }
+  printf -v rule '%*s' "$width" ''
+  rule=${rule// /─}
+  printf '\033[?25l\033[2J\033[H\r\n%s\r\n❯ %s\r\n%s\r\n  ⏸ %s · ? for shortcuts' "$rule" "${buf//$'\n'/$'\r\n  '}" "$rule" "${modes[$mode]}"
+  printf '\033[%d;%dH\033[7m \033[0m\b' "$((3 + ${#breaks}))" "$((3 + ${#last}))"
 }
+# Redrawn on a resize, as Claude Code does: rules left from a wider pane wrap into a box nobody can read.
+trap '((boxed)) && input_box' WINCH
 submit() {
   # Android can witness held work and then let the next composer prompt finish it, without host-side UI timing.
   if ((next_due)); then next_due=0; due=1; fi
