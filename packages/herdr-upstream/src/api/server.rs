@@ -639,6 +639,7 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
         Method::GuardClaudeSettingsTabsCapability(_) => {
             "lazysh.guard.claude_settings_tabs_capability"
         }
+        Method::GuardClaudeRewindCapability(_) => "lazysh.guard.claude_rewind_capability",
         Method::GuardPromptStreamCapability(_) => "lazysh.guard.prompt_stream_capability",
         Method::GuardRejectedCodexRecoveryCapability(_) => {
             "lazysh.guard.rejected_codex_recovery_capability"

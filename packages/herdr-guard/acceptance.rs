@@ -1534,6 +1534,71 @@ fn claude_settings_write_one_horizontal_key_only_to_the_live_card() {
     );
 }
 
+/// A restore chooser recorded from real Claude Code 2.1.354 takes its Enter only from a live `claude` process whose
+/// hidden caret is on that row. A caret elsewhere, another program or a changed row writes nothing.
+#[test]
+fn claude_rewind_restore_needs_the_live_claude_pane_and_its_caret_on_the_chosen_row() {
+    let captured = include_str!("fixtures/claude-2.1.354-rewind-restore.txt");
+    let rows: Vec<&str> = captured.trim_end().lines().collect();
+    let chosen = rows.iter().position(|row| row.contains('❯')).unwrap();
+    // The capture starts with Claude's frame line; the guarded block is everything under it.
+    let restore = json!({"kind":"claude_rewind","key":"restore_conversation","seen":&rows[1..]});
+    let down = json!({"kind":"claude_rewind","key":"down","seen":&rows[1..]});
+    for (session, program, caret, input, written) in [
+        ("proved", "claude", chosen, &restore, &b"\r"[..]),
+        ("moved", "claude", chosen, &down, b"\x1b[B"),
+        ("caret", "claude", chosen + 1, &restore, b""),
+        ("other", "codex", chosen, &restore, b""),
+    ] {
+        let mut fixture = Fixture::new();
+        let editor = fixture.base.join("owned-rewind.py");
+        let screen = fixture.base.join("owned-rewind.txt");
+        fs::write(&screen, rows.join("\r\n")).unwrap();
+        fs::write(
+            &editor,
+            r#"import os,sys,tty
+tty.setraw(0)
+os.write(1,b"\x1b[?25l\x1b[2J\x1b[H"+open(sys.argv[1],"rb").read()+b"\x1b[%d;3H"%(int(sys.argv[2])+1))
+with open("guard-ready","wb"):pass
+with open("guard-bytes","ab",buffering=0) as log:
+    while True:
+        key=os.read(0,1)
+        if not key:break
+        log.write(key)
+"#,
+        )
+        .unwrap();
+        let program = fixture.base.join(program);
+        std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
+        let launch = format!(
+            "'{}' '{}' '{}' {caret}; ",
+            program.display(),
+            editor.display(),
+            screen.display()
+        );
+        fixture.start_with(session, &launch);
+        let mut display = Peer::attach(&fixture, session, &"19".repeat(32));
+        let probed = fixture.api(
+            session,
+            "lazysh.guard.claude_rewind_capability",
+            json!({"boot":display.ownership["boot"],"ownership":display.ownership["ownership"]}),
+        );
+        assert_eq!(
+            probed["result"],
+            json!({"type":"guard_claude_rewind_capability","supported":true})
+        );
+        let binding = display.prepare(&fixture, session);
+        let reply = display.send_guarded(&fixture, session, answer(&binding, 1, input.clone()));
+        if written.is_empty() {
+            assert_eq!(reply["error"]["message"], "guard_stale", "{session}");
+            assert_eq!(fixture.bytes(session), b"", "{session}");
+        } else {
+            assert!(reply.get("error").is_none(), "{session}: {reply}");
+            wait_bytes(&fixture, session, written);
+        }
+    }
+}
+
 #[derive(Default)]
 struct Display {
     registration: Option<Value>,

@@ -39,7 +39,7 @@ path = "../../../packages/deep-link-vendor/tests/manifest.rs"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 lazysh-account-usage = { path = "../../../packages/account-usage" }
 tauri-plugin-lazysh-display-idle = { path = "../../../packages/display-idle" }
-lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review", "acp-form"] }
+lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review", "acp-form", "claude-rewind"] }
 lazysh-companion-release = { path = "../../../packages/companion-release" }
 lazysh-parakeet-runtime = { path = "../../../packages/parakeet-runtime", default-features = false, optional = true }
 lazysh-et-transport = { path = "../../../packages/et-transport" }

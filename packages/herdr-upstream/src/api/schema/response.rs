@@ -67,6 +67,9 @@ pub enum ResponseResult {
     GuardClaudeSettingsTabsCapability {
         supported: bool,
     },
+    GuardClaudeRewindCapability {
+        supported: bool,
+    },
     GuardPromptStreamCapability {
         supported: bool,
     },

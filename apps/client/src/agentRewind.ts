@@ -105,7 +105,7 @@ export async function dismissRewind({read,answer,pause=ms=>new Promise(resolve=>
 type ClaudeRewind = {kind: 'idle'; rows: readonly string[]} | {kind: 'list'; dialog: LiftedDialog} | {kind: 'draft' | 'other'};
 export function readClaudeRewind(screen: readonly string[]): ClaudeRewind {
   const lift = liftDialog(screen);
-  if (lift.kind === 'dialog' && lift.dialog.title === 'Rewind' && lift.dialog.body.join(' ') === 'Restore the code and/or conversation to the point before…' && lift.dialog.hint.at(-1)?.includes('Enter to continue · Esc to cancel')) return {kind: 'list', dialog: lift.dialog};
+  if (lift.kind === 'dialog' && lift.dialog.title === 'Rewind' && lift.dialog.body.join(' ') === 'Restore the code and/or conversation to the point before…' && lift.dialog.hint.at(-1)?.toLowerCase().includes('enter to continue · esc to cancel')) return {kind: 'list', dialog: lift.dialog};
   if (lift.kind !== 'none' || screen.some(line => working.test(line))) return {kind: 'other'};
   const box = readInputBox('Claude Code', screen).box;
   if (box.kind !== 'empty') return {kind: box.kind === 'text' ? 'draft' : 'other'};

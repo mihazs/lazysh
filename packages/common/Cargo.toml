@@ -6,6 +6,7 @@ license.workspace = true
 description = "Shared private storage and bounded service primitives"
 
 [features]
+claude-rewind = ["dep:serde"]
 acp-form = ["dep:serde_json", "dep:regex", "dep:chrono", "dep:url"]
 service = ["dep:axum", "dep:hyper-util", "dep:tokio", "secrets"]
 repository-review = ["dep:serde"]
