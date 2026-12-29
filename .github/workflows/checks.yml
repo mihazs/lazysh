@@ -1775,10 +1775,8 @@ jobs:
       - name: Exercise managed hook setup against native macOS ACLs, links and replacement races
         if: runner.os == 'macOS'
         run: cargo test --locked -p lazysh-agent --test hook_setup
-      # Informational until a run on main has passed it: pull requests do not run this job (#3189).
       - name: Start the real Antigravity CLI through the managed hooks on macOS, without an account
         if: runner.os == 'macOS'
-        continue-on-error: true
         timeout-minutes: 10
         run: *antigravity-hooks
       - name: Measure hook fixture setup on macOS
