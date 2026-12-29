@@ -6448,21 +6448,9 @@ class NativeWorkspaceTest {
                 observedWindow = window
                 windowObserver = observer
             }
-            val finger = android.view.MotionEvent.PointerProperties().apply {
-                id = 0
-                toolType = android.view.MotionEvent.TOOL_TYPE_FINGER
-            }
-            val coordinates = android.view.MotionEvent.PointerCoords().apply { x = point[0]; y = point[1]; pressure = 1f; size = 1f }
-            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            injectOwnedTransportTap(point, time) { action ->
                 nativeTap.get().put(if (action == android.view.MotionEvent.ACTION_DOWN) "downDelayMs" else "upDelayMs",
                     (android.os.SystemClock.uptimeMillis() - time).coerceIn(0, 65_535))
-                val event = android.view.MotionEvent.obtain(time, time, action, 1, arrayOf(finger), arrayOf(coordinates),
-                    0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
-                try {
-                    assertTrue("Android accepted the owned transport tap", instrumentation.uiAutomation.injectInputEvent(event, false))
-                } finally {
-                    event.recycle()
-                }
             }
             instrumentation.waitForIdleSync()
             val transportLabel = if (value == "mosh") {
@@ -6514,6 +6502,34 @@ class NativeWorkspaceTest {
             }
         }
     }
+    // An asynchronous injection succeeds even for an event the InputDispatcher then drops. DOWN stays
+    // asynchronous so the tap gains no dwell; only UP waits for the dispatcher's verdict.
+    private fun injectOwnedTransportTap(point: FloatArray, time: Long, beforeInject: (Int) -> Unit = {}) {
+        val finger = android.view.MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = android.view.MotionEvent.TOOL_TYPE_FINGER
+        }
+        val coordinates = android.view.MotionEvent.PointerCoords().apply { x = point[0]; y = point[1]; pressure = 1f; size = 1f }
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            beforeInject(action)
+            val event = android.view.MotionEvent.obtain(time, time, action, 1, arrayOf(finger), arrayOf(coordinates),
+                0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+            val up = action == android.view.MotionEvent.ACTION_UP
+            try {
+                assertTrue(if (up) "Android dispatched the owned transport tap" else "Android accepted the owned transport tap",
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.injectInputEvent(event, up))
+            } finally {
+                event.recycle()
+            }
+        }
+    }
+
+    @Test fun ownedTransportTapReportsADropByTheInputDispatcher() {
+        // No window is under this point: the dispatcher drops the tap after queuing it.
+        val failure = runCatching { injectOwnedTransportTap(floatArrayOf(-500f, -500f), android.os.SystemClock.uptimeMillis()) }
+        assertEquals("Android dispatched the owned transport tap", failure.exceptionOrNull()?.message)
+    }
+
     private fun grantOwnedNotifications() {
         // lazysh asks for POST_NOTIFICATIONS on a first connection; granting it first keeps any
         // system prompt off the WebView.
