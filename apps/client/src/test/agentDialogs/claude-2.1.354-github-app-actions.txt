@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Install GitHub App
+  GitHub Actions
+
+  With the app installed, you can also set up GitHub Actions workflows so Claude responds to
+  @claude mentions in issues and PRs.
+
+  ❯ 1. Set up GitHub Actions workflows
+    2. Not now
+
+  ↑/↓ to navigate · enter to continue · esc to cancel

@@ -1,6 +1,7 @@
 import {clip, lastWhere, liftDialog, type Lift, type LiftedDialog, type MemoryFocus} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
+import {githubAppTitle, readGithubApp} from './agentDialogLiftGithubApp';
 import type {StyledRun} from './terminalAdapter';
 import {dialogCopy} from './agentDialogScreen';
 
@@ -26,6 +27,10 @@ export type AgentDialog = Readonly<{
   /** The row the TUI highlights now: an index into `options`, `options.length` for `submit`, -1 when none is read. */
   selected: number;
   submit?: Readonly<{label: string; danger: Danger}>;
+  /** A `multi` dialog with no confirming row: Enter confirms from any check box. */
+  enterSubmits?: true;
+  /** Esc goes back a page. */
+  back?: true;
   /** The text box of an `input` dialog. `secret`: a key, token or code, which is typed in the terminal and never here. */
   input?: Readonly<{label: string; secret: boolean}>;
   /** The options sit side by side: Left and Right move the highlight, where a list takes Up and Down. */
@@ -68,6 +73,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'release-notes', when: /^Release notes$/},
   {agent: 'Claude Code', id: 'memory', when: /^Memory$/},
   {agent: 'Claude Code', id: 'add-directory', when: /^Add directory to workspace$/},
+  {agent: 'Claude Code', id: 'github-app', when: /^Install GitHub App$/, danger: [[/^Yes, make these changes$/, 'caution']]},
   {agent: 'Codex', id: 'folder-trust', when: /^Trust this folder\?|^Folder access$/, danger: [[/^Trust and continue/, 'caution']]},
   {agent: 'Codex', id: 'sign-in', when: /^Choose how you want to use Codex|^Sign in another way$/},
   {agent: 'Codex', id: 'permissions', when: /^Update Model Permissions$/, danger: [[/^Full Access/, 'dangerous'], [/^Approve for me/, 'caution']]},
@@ -175,6 +181,17 @@ function codeOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | un
     cancel: true, danger: 'none', hint: [lines[hintRow].trim()], text: textOf(agent, screen), rows: Object.freeze(lines.slice(from, hintRow + 1)), signature: JSON.stringify([title, body, label])};
 }
 
+/** The `/install-github-app` pages that are not a list: the repository field and the workflow check list, which Enter confirms from any box. */
+function githubOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
+  const page = agent === 'Claude Code' ? readGithubApp(screen) : undefined;
+  if (!page || page === 'unread' || page.kind === 'choice') return undefined;
+  const shared = {agent, id: 'github-app', title: githubAppTitle, body: page.body.map(clip), cancel: true, hint: [page.hint], text: textOf(agent, screen), rows: page.rows};
+  if (page.kind === 'input') return {...shared, kind: 'input', options: [], selected: -1, input: {label: page.label, secret: false}, danger: 'none', signature: JSON.stringify([shared.body, page.label])};
+  const danger: Danger = page.writes ? 'caution' : 'none';
+  return {...shared, kind: 'multi', options: page.options.map(option => ({...option, danger: 'none' as Danger})), selected: page.selected, submit: {label: 'Continue', danger}, danger, enterSubmits: true,
+    ...(page.back ? {back: true as const} : {}), signature: JSON.stringify([shared.body, page.options.map(option => option.label)])};
+}
+
 /** The dialog the agent has open on this screen, or `undefined` when none is. A dialog no reader takes exactly (tabs, a search box, a table, a footer not recorded) is `unknown`
  * with the terminal's own rows, never dropped; nothing is sent for it. */
 export function readDialog(agent: DialogAgent, screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): AgentDialog | undefined {
@@ -182,7 +199,7 @@ export function readDialog(agent: DialogAgent, screen: readonly string[], styled
   if (lifted.kind === 'none') return undefined;
   if (lifted.kind === 'dialog') return choiceOf(agent, lifted.dialog, screen);
   const text = textOf(agent, screen);
-  return multiOf(agent, screen) ?? inputOf(agent, screen) ?? codeOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
+  return githubOf(agent, screen) ?? multiOf(agent, screen) ?? inputOf(agent, screen) ?? codeOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
 }
 
 const moves = (from: number, to: number, across?: true) => Array<string>(Math.abs(to - from)).fill(to > from ? across ? 'Right' : 'Down' : across ? 'Left' : 'Up');
@@ -194,4 +211,4 @@ export const keysFor = (dialog: AgentDialog, index: number): readonly string[] =
 export const toggleKeys = (dialog: AgentDialog, index: number): readonly string[] =>
   dialog.kind === 'multi' && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index), 'Space'] : [];
 /** The keys that confirm the ticked set of a `multi` dialog: move to its confirming row, then Enter. */
-export const submitKeys = (dialog: AgentDialog): readonly string[] => dialog.kind === 'multi' && dialog.submit ? [...moves(dialog.selected, dialog.options.length), 'Enter'] : [];
+export const submitKeys = (dialog: AgentDialog): readonly string[] => dialog.kind === 'multi' && dialog.submit ? [...dialog.enterSubmits ? [] : moves(dialog.selected, dialog.options.length), 'Enter'] : [];

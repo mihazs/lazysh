@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Install GitHub App
+  app installation
+
+  In your browser, install the Claude GitHub App and grant it access to octo/demo. Continue here
+  once the app is installed.
+
+  If your browser didn't open, visit https://github.com/apps/claude
+
+  Learn more: https://github.com/anthropics/claude-code-action/blob/main/docs/setup.md
+
+  enter to continue · esc to cancel

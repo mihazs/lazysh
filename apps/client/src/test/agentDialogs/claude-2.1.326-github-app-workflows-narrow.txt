@@ -1,0 +1,18 @@
+────────────────────────────────────────────
+  Install GitHub App
+  Select GitHub workflows to install
+
+  We'll create a workflow file in your
+  repository for each one you select.
+  More workflow examples (issue triage, CI
+  fixes, etc.) at:
+  https://github.com/anthropics/claude-cod
+  e-action/blob/main/examples/
+
+    [✔] @Claude Code - Tag @claude in
+        issues and PR comments
+  ❯ [ ] Claude Code Review - Automated
+        code review on new PRs
+
+  ↑/↓ to navigate · Space to toggle ·
+  Enter to confirm · Esc to cancel
