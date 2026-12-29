@@ -169,7 +169,39 @@ mod tests {
     #[test]
     fn native_display_request_acquires_and_releases() {
         let mut hold = super::Hold::request().unwrap();
+        #[cfg(target_os = "macos")]
+        assert_listed(1);
         hold.release().unwrap();
         hold.release().unwrap();
+        #[cfg(target_os = "macos")]
+        assert_listed(0);
+    }
+
+    /// What the OS power manager lists for this process, not what the call returned.
+    #[cfg(target_os = "macos")]
+    fn assert_listed(expected: usize) {
+        let owner = format!("pid {}(", std::process::id());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let output = std::process::Command::new("/usr/bin/pmset")
+                .args(["-g", "assertions"])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let report = String::from_utf8_lossy(&output.stdout);
+            let listed = report
+                .lines()
+                .filter(|line| {
+                    line.contains(&owner)
+                        && line.contains("PreventUserIdleDisplaySleep")
+                        && line.contains("\"Supervising agents in lazysh\"")
+                })
+                .count();
+            if listed == expected {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "{report}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 }
