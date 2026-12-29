@@ -1,0 +1,7 @@
+- show a failed or sign-in MCP server as a line in Claude Code conversations
+- install and remove the managed Herdr on This device from Sessions (Linux)
+- answer OpenCode's question prompt without its service
+- open or discard a held agent draft after the app window is closed
+- view quick command output from local and managed Herdr in the Agent view
+- keep Send working after a new managed Herdr agent reports its first prompt
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.65.0
