@@ -1,0 +1,39 @@
+[38;2;215;119;87m▎[39m [38;2;168;168;168m]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes\https://code.claude.com/docs/en/permis]8;;\
+[38;2;215;119;87m▎[39m [38;2;168;168;168m]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes\sion-modes[39m]8;;\
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  [1mSettings[0m  Status  [1m[38;2;0;0;0m[48;2;177;185;249m Config [0m  Usage
+            Stats
+
+  [38;2;168;168;168m⌕ Search settings…[39m
+
+  [38;2;168;168;168m❯[39m Auto-compact
+      [38;2;168;168;168mon[39m
+    Auto-compact window
+      [38;2;168;168;168mauto (400k tokens) ›[39m
+    Idle compaction
+      [38;2;168;168;168mon[39m
+    Continue automatically at usage
+    limit
+      [38;2;168;168;168mon[39m
+    Switch models when a message is
+    flagged
+      [38;2;168;168;168mSwitch automatically ›[39m
+    Show tips
+      [38;2;168;168;168mon[39m
+    Reduce motion
+      [38;2;168;168;168moff[39m
+    [38;2;168;168;168mThinking mode[39m
+      [38;2;168;168;168mon[39m
+    Session recap
+      [38;2;168;168;168mon[39m
+    Rewind code (checkpoints)
+      [38;2;168;168;168mon[39m
+    Dynamic workflows
+      [38;2;168;168;168mon[39m
+    Ultracode keyword trigger
+      [38;2;168;168;168mon[39m
+    Dynamic workflow size
+      [38;2;168;168;168mmedium (default)[39m
+    Verbose output
+      [38;2;168;168;168moff[39m
+    [38;2;168;168;168m↓ 27 more[39m
