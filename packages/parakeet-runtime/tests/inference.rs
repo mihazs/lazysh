@@ -107,7 +107,7 @@ fn run_inference_acceptance() {
     let mut entries = fs::read_dir(parent.path()).unwrap();
     let model_directory = entries.next().unwrap().unwrap().path();
     assert!(entries.next().is_none(), "one owned model extraction");
-    assert_eq!(fs::read_dir(&model_directory).unwrap().count(), 4);
+    assert_eq!(fs::read_dir(&model_directory).unwrap().count(), 5);
     let start = Instant::now();
     let mut recognizer = Recognizer::new(bundle).expect("load verified real CPU model");
     let load_ms = ms(start);
