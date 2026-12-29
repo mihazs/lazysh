@@ -820,8 +820,9 @@ pub(crate) struct Session {
     pub(crate) handle: Arc<SshHandle>,
     pub(crate) bindings: crate::bindings::Bindings,
     file_control: Option<file_control::Control>,
-    /// The `mosh-server` this Mosh session's bootstrap started, when it named itself.
-    pub(crate) mosh_server: std::sync::OnceLock<u32>,
+    /// What names the host process above a Mosh or ET session's shell: the `mosh-server` pid its bootstrap reported, or
+    /// the variable its `etterminal` was started with (see `pty_foreground`).
+    pub(crate) shell_server: std::sync::OnceLock<String>,
     pub(crate) access: AccessState,
     creation: AccessLease,
     adopted: std::sync::atomic::AtomicBool,
@@ -879,7 +880,7 @@ impl Session {
             handle,
             bindings: crate::bindings::Bindings::default(),
             file_control: None,
-            mosh_server: Default::default(),
+            shell_server: Default::default(),
             input,
             cancel,
             validate_size,
@@ -2406,7 +2407,7 @@ async fn connect_mosh_inner(
                 .await?;
                 if let Some(pid) = server {
                     let session = state.session(&connected.session_id).await?;
-                    let _ = session.mosh_server.set(pid);
+                    let _ = session.shell_server.set(pid.to_string());
                 }
                 if let Some(app) = app {
                     let session = state.session(&connected.session_id).await?;
