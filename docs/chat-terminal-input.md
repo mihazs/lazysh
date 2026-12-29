@@ -399,8 +399,10 @@ takes the session id and the `paneTty` the companion recorded for the agent (`de
    session takes the one terminal held by the processes of its own connection (the `sshd` process above the command and
    everything below it), so zero or several terminals refuse (`no_session_tty`), as does any other terminal
    (`other_terminal`). A Mosh session takes the one terminal held below the `mosh-server` its own bootstrap reported
-   (`[mosh-server detached, pid = N]`), with the same refusals. An ET session, and a Mosh session opened straight into a
-   multiplexer, report no server process and always refuse `no_session_tty`.
+   (`[mosh-server detached, pid = N]`), with the same refusals. An ET session takes the one terminal held below the
+   `etterminal` its own bootstrap started: the client runs it with a random `LAZYSH_ET_SESSION` value in its environment and
+   looks for the one `etterminal` process carrying it, so none, or two, refuse. The value names the process and is not a
+   secret. A Mosh session opened straight into a multiplexer reports no server process and always refuses `no_session_tty`.
 2. The leader still exists (`gone`), is the group's own pid and has the recorded start time (`replaced`: a reused pid is another process).
 3. The leader is still on that terminal and its group is the terminal's foreground group (`not_foreground`): a prompt written
    at a shell would run as a command.
