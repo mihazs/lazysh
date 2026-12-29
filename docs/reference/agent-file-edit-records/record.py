@@ -186,7 +186,10 @@ def session(agent):
         for r in records(".codex/sessions/*/*/*/*.jsonl"):
             if r["type"] == "session_meta":
                 r["payload"].pop("base_instructions", None)
-            elif not (r["type"] == "event_msg" or r["type"] == "response_item" and "_call" in r["payload"]["type"]):
+            elif r["type"] == "world_state":
+                r["payload"]["state"] = {}  # instructions and tool lists; the record itself stays
+            elif not (r["type"] in ("event_msg", "token_usage_record")
+                      or r["type"] == "response_item" and "_call" in r["payload"]["type"]):
                 continue
             kept.append(r)
         # The reader refuses a gap in the ordinals, so the records that stay are numbered again.

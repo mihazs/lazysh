@@ -12,7 +12,8 @@ KIMI_DIR=~/tmp/kimi ./record.sh kimi-code ...                     # the unpacked
 
 `record.sh` runs `record.py` in a bubblewrap sandbox with no network, an empty `HOME` and a read-only `/usr`.
 `record.py` answers the CLI's model calls with fixed tool calls, fails unless the four changes are on disk, and keeps
-the session without system prompts and request dumps (Codex ordinals are numbered again after that).
+the session without system prompts and request dumps (a Codex `world_state` keeps only an empty `state`; Codex ordinals
+are numbered again after that).
 
 Then refresh what the companion projects, and check the cards:
 
