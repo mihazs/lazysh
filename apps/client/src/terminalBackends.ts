@@ -3,7 +3,7 @@ import {getPreferences} from './preferences';
 import {nativeCapabilities} from './nativeTerminalAdapter';
 import {createNativeTerminalAdapter, probeNativeCore} from './tauriNativeCoreBridge';
 import type {TerminalBackendId} from './terminalAdapter';
-import {createBackendRegistry, type BackendPreference, type BackendRegistration, type FailureMemory, type SelectOptions} from './terminalBackendRegistry';
+import {createBackendRegistry, LACKS_PREFIX, type BackendPreference, type BackendRegistration, type FailureMemory, type SelectOptions} from './terminalBackendRegistry';
 import {appVersion} from './version';
 import {createXtermTerminalAdapter, xtermCapabilities} from './xtermTerminalAdapter';
 
@@ -52,8 +52,11 @@ registerNativeBackend(registry);
 /** The failure that keeps Auto on xterm.js on this device (undefined: none), as the registry recorded it; Settings shows it. */
 export const recordedNativeFailure = () => registry.failure('native');
 
-/** The native engine broke in a live session: Auto keeps away from it from now on. */
-export const recordNativeFailure = (error: unknown) => registry.recordFailure('native', error);
+/** The shell's refusal to place a surface while VoiceOver is on (`native_terminal_surface/apple.rs`). */
+const VOICE_OVER_REFUSAL = 'VoiceOver requires the accessible terminal backend';
+
+/** The native engine broke in a live session: Auto keeps away from it from now on. A surface refused for a screen reader broke nothing, so only the reason is answered. */
+export const recordNativeFailure = (error: unknown) => String(error) === VOICE_OVER_REFUSAL ? `${LACKS_PREFIX}accessibility` : registry.recordFailure('native', error);
 
 /** What `createTerminalAdapter` can select, so a test can hold each registration to the adapter contract. */
 export const registeredBackends = () => registry.registrations();
