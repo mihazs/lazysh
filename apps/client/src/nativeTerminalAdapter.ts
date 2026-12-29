@@ -433,7 +433,24 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     return true;
   }
 
+  /** As under xterm.js, a screen with no history to scroll (alternate, or history off) takes the wheel as arrow keys unless the program takes wheel reports. */
+  wheelSendsArrows() {
+    const {mouseTracking, alternateScreen} = this.mirror.state.modes;
+    return (mouseTracking === 'none' || mouseTracking === 'x10') && (alternateScreen || this.history === 0);
+  }
+
+  private partialRows = 0;
+
   wheel({clientX, clientY, deltaY, unit}: Parameters<TerminalAdapter['wheel']>[0], modifiers?: WheelEvent) {
+    if (this.wheelSendsArrows()) {
+      if (modifiers?.shiftKey) return;
+      // xterm.js' defaults: Alt scrolls five times as fast, and pixels add up to whole rows.
+      let rows = (unit === 'line' ? deltaY : deltaY / (this.metrics().cellHeight || 16)) * (modifiers?.altKey ? 5 : 1);
+      if (unit === 'pixel') { this.partialRows += rows; rows = Math.trunc(this.partialRows); this.partialRows %= 1; }
+      const arrow = `\x1b${this.mirror.state.modes.applicationCursorKeys ? 'O' : '['}${deltaY < 0 ? 'A' : 'B'}`;
+      if (rows) this.sendInput(arrow.repeat(Math.ceil(Math.abs(rows))), 'pointer');
+      return;
+    }
     // A program that tracks the mouse gets a report per notch and nothing scrolls, as under xterm.js.
     if (this.mirror.state.modes.mouseTracking !== 'none') { if (deltaY) this.reportMouse('press', deltaY < 0 ? 'wheelUp' : 'wheelDown', clientX, clientY, modifiers); return; }
     const lines = unit === 'line' ? deltaY : deltaY / (this.metrics().cellHeight || 16);
