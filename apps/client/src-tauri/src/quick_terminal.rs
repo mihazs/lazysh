@@ -4,17 +4,16 @@
 //! command is the only user-typed shell text and it runs in the tab this call created, never in an
 //! existing pane. tmux and Zellij start the tab with the command as its first process (typed keys are
 //! lost while a slow shell starts); Herdr has no such start, so the tab is created in the background
-//! (`--no-focus`) and `herdr pane run` runs the command in the root pane the reply names. Over SSH with the host's own
-//! Herdr the tab is created by the companion's pinned actor instead, which can later read that pane back.
+//! (`--no-focus`) and `herdr pane run` runs the command in the root pane the reply names. Where the companion can pin
+//! the Herdr server, its actor creates the tab instead and can later read that pane back.
 use crate::app_lock::AccessLease;
-use crate::herdr_backend;
 use crate::herdr_create::{
     absolute_path, args, bounded, failed, json, server, text, Failure, Host, OnHost, Output, Remote,
 };
 use crate::herdr_pane_input::{self, Actor, Launch};
 use crate::local::LocalState;
 use crate::multiplexer::{tmux_word, Entry, MultiplexerKind};
-use crate::quick_terminal_output::{Launched, Receipt, Target, IDENTITY};
+use crate::quick_terminal_output::{self, Launched, Receipt, Target, IDENTITY};
 use crate::ssh::{AppState, Result, Session, SshError};
 use crate::tmux_server::Binary;
 use serde::{Deserialize, Serialize};
@@ -341,8 +340,10 @@ pub async fn terminal_tab_run(
     request: RunRequest,
     access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
-    // `None` for a terminal on this device, whose launches have no output receipt yet except tmux's.
-    let ssh = state.session(&session_id).await.ok();
+    // Where the output receipt goes; a session that is already gone fails below.
+    let kept = quick_terminal_output::slot(&state, &local, &session_id, &access)
+        .await
+        .ok();
     access
         .run(on_session(
             &state,
@@ -351,21 +352,22 @@ pub async fn terminal_tab_run(
             &multiplexer,
             &access,
             async |remote, host, _| {
-                // Only the host's own Herdr is read back; any failure here leaves the launch without output.
+                // Only Herdr needs an actor to be read back; any failure here leaves the launch without output.
+                let device = remote.host;
                 let pinned = async {
-                    match (host, &ssh) {
-                        (Host::Herdr(name), Some(session))
-                            if herdr_backend::captured(&session.handle).is_system() =>
-                        {
-                            herdr_pane_input::open(session, &access, name).await.ok()
+                    match (host, &kept) {
+                        (Host::Herdr(name), Some((_, closed))) => {
+                            herdr_pane_input::open_on(device, &access, name, closed.clone())
+                                .await
+                                .ok()
                         }
                         _ => None,
                     }
                 };
                 let mut outcome = execute(remote, host, &request, pinned).await?;
-                if let Some(session) = &ssh {
+                if let Some((kept, _)) = &kept {
                     access.with_current(|| {
-                        if let Ok(mut slot) = session.bindings.quick_output.lock() {
+                        if let Ok(mut slot) = kept.lock() {
                             *slot = outcome.output_target.take().map(|target| {
                                 outcome.output_receipt = Some(target.token().to_owned());
                                 Receipt {

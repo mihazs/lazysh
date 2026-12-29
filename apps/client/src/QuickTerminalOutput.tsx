@@ -1,4 +1,4 @@
-import {useId,useLayoutEffect,useRef,useState} from 'react';
+import {useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './access';
 import {t,useUi} from './i18n/core';
 import type {QuickTerminalLaunch} from './quickTerminal';
@@ -15,8 +15,10 @@ function parseOutput(value:unknown):Output|undefined {
 }
 
 /** A read-only look at the exact command pane, without selecting it or restarting the command. */
-export default function QuickTerminalOutput({sessionId,invoke,access,started}:{
+export default function QuickTerminalOutput({sessionId,invoke,access,started,children}:{
   sessionId:string;invoke:ReturnType<typeof bindProtectedInvoke>;access:AccessLease;started:QuickTerminalLaunch;
+  /** Replaces the default status line, for a multiplexer that also offers to select the tab. */
+  children?:ReactNode;
 }) {
   useUi();
   useAccessSnapshot();
@@ -47,7 +49,7 @@ export default function QuickTerminalOutput({sessionId,invoke,access,started}:{
 
   if(!access.current())return null;
   return <div className="agent-command-output">
-    <p className="agent-composer-note" role="status">{t('agentTerminalStarted',{name:started.name})}</p>
+    {children || <p className="agent-composer-note" role="status">{t('agentTerminalStarted',{name:started.name})}</p>}
     {receipt ? <>
       <div className="agent-command-output-actions">
         <button ref={button} type="button" className="subtle-button" aria-expanded={!!view}

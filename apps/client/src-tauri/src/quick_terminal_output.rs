@@ -3,12 +3,17 @@ use crate::{
     herdr_create::{args, OnHost, Remote},
     herdr_pane_input::Launch,
     host::Host,
+    local::LocalState,
     ssh::{AccessResult, AppState, Result, SshError},
     tmux_server::TmuxServer,
 };
 use serde::Serialize;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tauri::State;
+use tokio::sync::watch;
 
 pub(super) const IDENTITY: &str =
     "#{session_id}|#{window_id}|#{pane_id}|#{pid}|#{start_time}|#{pane_pid}";
@@ -158,6 +163,25 @@ pub(crate) struct Receipt {
     pub(super) target: Launched,
     pub(super) generation: u64,
 }
+/// Where a session keeps the receipt of its latest launch.
+pub(crate) type Slot = Arc<Mutex<Option<Receipt>>>;
+/// The receipt slot of session `id`, on this device or over SSH, and the session's close signal.
+pub(super) async fn slot(
+    state: &AppState,
+    local: &LocalState,
+    id: &str,
+    lease: &AccessLease,
+) -> Result<(Slot, watch::Receiver<bool>)> {
+    if id.starts_with("local:") {
+        return crate::local::quick_output(local, id, lease)
+            .map_err(|error| SshError::new("disconnected", error));
+    }
+    let session = state.session(id).await?;
+    Ok((
+        session.bindings.quick_output.clone(),
+        session.cancel.subscribe(),
+    ))
+}
 #[derive(Serialize)]
 pub struct QuickOutput {
     text: String,
@@ -173,19 +197,16 @@ fn unavailable() -> SshError {
 #[tauri::command]
 pub async fn terminal_tab_output(
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     session_id: String,
     receipt: String,
     access: AccessLease,
 ) -> AccessResult<QuickOutput> {
     access
         .run(async {
-            let session = state.session(&session_id).await?;
+            let (kept, closed) = slot(&state, &local, &session_id, &access).await?;
             let target = {
-                let current = session
-                    .bindings
-                    .quick_output
-                    .lock()
-                    .map_err(|_| unavailable())?;
+                let current = kept.lock().map_err(|_| unavailable())?;
                 current
                     .as_ref()
                     .filter(|current| {
@@ -196,24 +217,20 @@ pub async fn terminal_tab_output(
                     .target
                     .clone()
             };
-            let host = Host::Remote(session.clone());
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
             let output = target
                 .read(&mut OnHost {
                     host: &host,
                     access: &access,
                 })
                 .await?;
-            if !Arc::ptr_eq(&session, &state.session(&session_id).await?) {
+            if !Arc::ptr_eq(&kept, &slot(&state, &local, &session_id, &access).await?.0) {
                 return Err(unavailable());
             }
             // A newer launch or renewed renderer must not get an older command's capture.
             access.with_current(|| {
-                let current = session
-                    .bindings
-                    .quick_output
-                    .lock()
-                    .map_err(|_| unavailable())?;
-                if *session.cancel.borrow()
+                let current = kept.lock().map_err(|_| unavailable())?;
+                if *closed.borrow()
                     || !current
                         .as_ref()
                         .is_some_and(|current| current.target.token() == receipt)

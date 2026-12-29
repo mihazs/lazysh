@@ -908,6 +908,27 @@ impl LocalHost {
     /// The command with its constant environment, without the multiplexer variables a lazysh
     /// started inside one would leak, on the login PATH and starting in the home directory (as a
     /// relative path means over SSH). The caller chooses stdio and spawns it with `spawn`.
+    /// One long-lived `lazysh-agent …` command line on this device as a byte stream. Dropping the
+    /// stream ends the command.
+    pub(crate) async fn companion_duplex(
+        &self,
+        lease: &AccessLease,
+        line: &str,
+    ) -> Result<tokio::io::DuplexStream> {
+        let cmd = self.local_companion_command(lease, line, false).await?;
+        let mut child = self.spawn_stream(lease, &cmd).await?;
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        tauri::async_runtime::spawn(async move {
+            let (mut read, mut write) = tokio::io::split(far);
+            // Either end going away ends the command.
+            tokio::select! {
+                _ = tokio::io::copy(&mut read, &mut child.stdin) => {}
+                _ = tokio::io::copy(&mut child.stdout, &mut write) => {}
+            }
+            child.close().await;
+        });
+        Ok(near)
+    }
     async fn command(&self, lease: &AccessLease, cmd: &Cmd) -> Result<tokio::process::Command> {
         let wrapped;
         let cmd = match &self.wsl {

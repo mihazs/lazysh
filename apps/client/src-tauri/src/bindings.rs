@@ -12,7 +12,7 @@ pub(crate) struct Bindings {
     /// The tmux server the displayed terminal is attached to.
     pub(crate) tmux_server: Mutex<Option<crate::tmux_server::TmuxServer>>,
     pub(crate) clipboard: crate::host_clipboard::UploadSlot,
-    pub(crate) quick_output: Mutex<Option<crate::quick_terminal_output::Receipt>>,
+    pub(crate) quick_output: crate::quick_terminal_output::Slot,
     pub(crate) companion_install: Arc<Semaphore>,
 }
 impl Default for Bindings {
@@ -23,7 +23,7 @@ impl Default for Bindings {
             herdr_pane_input: crate::herdr_pane_input::Slot::default(),
             tmux_server: Mutex::new(None),
             clipboard: crate::host_clipboard::UploadSlot::default(),
-            quick_output: Mutex::new(None),
+            quick_output: Default::default(),
             companion_install: Arc::new(Semaphore::new(1)),
         }
     }
