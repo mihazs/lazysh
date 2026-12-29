@@ -2330,7 +2330,8 @@ jobs:
             tmux) if [[ "${LAZYSH_ANDROID_UI_NATIVE_TMUX:-0}" == 1 ]]; then bun run test:android-native-tmux; else bun run test:android-tmux; fi; exit $? ;;
             zellij) if [[ "${LAZYSH_ANDROID_UI_NATIVE_ZELLIJ:-0}" == 1 ]]; then bun run test:android-native-zellij; else bun run test:android-zellij; fi; exit $? ;;
             rmux) bun run test:android-native-rmux; exit $? ;;
-            terminal-core) bun run test:android-terminal-core:ci; exit $? ;;
+            terminal-core) sh .github/scripts/android-vt-conformance.sh run "$RUNNER_TEMP/lazysh-vt-android"; vt=$?;
+            bun run test:android-terminal-core:ci; core=$?; exit $(( vt || core )) ;;
             terminal-session) bun run test:android-native-session:ci; exit $? ;;
             ssh-parity) bun run test:android-ssh-parity; exit $? ;;
             mosh) bun run test:android-mosh; exit $? ;;
@@ -2501,6 +2502,9 @@ jobs:
       - run: sh .github/scripts/native-lib-size.sh x86_64
       - name: The debug library carries the software-GPU switch
         run: sh .github/scripts/software-gpu-switch.sh present apps/client/src-tauri/gen/android/app/src/main/jniLibs/x86_64/liblazysh_lib.so
+      # The VT conformance corpus against the core as built for Android (#5413); the emulator step runs it before the app cases.
+      - name: Build the VT conformance corpus for the emulator
+        run: sh .github/scripts/retry-zig-fetch.sh sh .github/scripts/android-vt-conformance.sh build "$RUNNER_TEMP/lazysh-vt-android"
       - *android-owned-kvm
       - *android-runtime-emulator
       - uses: actions/upload-artifact@v4
