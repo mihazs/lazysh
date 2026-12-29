@@ -461,6 +461,7 @@ const FAILED_TESTS: &[&str] = &[
     "claude_discards_prompts_tool_arguments_and_unknown_fields",
     "cline_root_lifecycle_preserves_native_identity_and_prints_without_profile_changes",
     "cline_distinct_roots_sharing_a_conversation_keep_separate_stable_report_rows",
+    "a_recorded_cline_report_names_the_session_its_discovery_finds",
     "cli_updates_apply_all_explicit_flags_and_new_processes_observe_them",
     "bootstrap_observation_tracks_real_store_per_thread",
     "concurrent_hooks_preserve_every_event",
