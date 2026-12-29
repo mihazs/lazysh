@@ -12,9 +12,11 @@ export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number; his
 /** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex, OpenCode and Gemini CLI park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
-const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true; bare?: true}>> = {
+const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true; bare?: true; below?: number}>> = {
   'Claude Code': {mark: '❯ ', dialog: liftDialog, placeholder: /^Try "/, suggests: true},
-  Codex: {mark: '› ', dialog: liftCodexDialog, placeholder: /^(?:Ask Codex to do anything|Ask a follow-up question)$/, bare: true},
+  Codex: {mark: '› ', dialog: liftCodexDialog, placeholder: /^(?:Ask Codex to do anything|Ask a follow-up question)$/, bare: true,
+    // Codex wraps its status line onto up to four rows in a narrow pane, above its hint row and the host's status bar.
+    below: 6},
 };
 /** Rows the agent may draw below the box: its mode line, a status line of the host, a warning. */
 const belowBox = 3;
@@ -26,6 +28,12 @@ const clippedRule = /^─── [↑↓] [1-9]\d* more ─+$/;
 const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
 const codexShortcuts = (row: string | undefined) => row === '? for shortcuts' || row === '← for agents · ? for shortcuts';
+/** The hint row under a Codex status line: the shortcuts, with or without a warning count, which in a narrow pane takes their place. */
+const codexHint = (row: string | undefined) => {
+  if (!row?.includes('⚠')) return codexShortcuts(row);
+  const left = row.slice(0, row.indexOf('⚠')).trimEnd();
+  return row.endsWith('· f2 to view') && (!left || left === '← for agents' || codexShortcuts(left));
+};
 
 /** The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read). `row` is the cursor row less the box's first text row, `column` its column less the text's first. */
 const caretAt = (parts: readonly string[], starts: readonly number[], row: number, column: number) =>
@@ -113,7 +121,7 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
     const clipped=claudeClippedBox(lines);
     if(clipped)return {box:unknown,clipped:screen.slice(clipped.top,clipped.footer+1)};
   }
-  const found = ruledBox(lines) ?? (profile.bare ? bareBox(lines, profile.mark, columns) : undefined);
+  const found = ruledBox(lines, profile.below) ?? (profile.bare ? bareBox(lines, profile.mark, columns) : undefined);
   if (!found) return {box: unknown};
   const {first, rows, width, below, history} = found;
   // The editor hint on the status row under a multi-line box is not a dialog footer (a dialog has no rule under its rows).
@@ -149,10 +157,10 @@ function claudeClippedBox(lines:readonly string[]) {
   return {top,footer};
 }
 /** The box between the last two rules (a rule is as wide as the pane), with at most `belowBox` rows under it. */
-function ruledBox(lines: readonly string[]): Found | undefined {
+function ruledBox(lines: readonly string[], limit = belowBox): Found | undefined {
   const rules = lines.flatMap((line, index) => rule.test(line.trim()) || historyRule.test(line.trim()) ? [index] : []);
   const [top, bottom] = rules.slice(-2);
-  if (rules.length < 2 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return undefined;
+  if (rules.length < 2 || lines.slice(bottom + 1).filter(Boolean).length > limit) return undefined;
   return {first: top + 1, rows: lines.slice(top + 1, bottom), width: lines[bottom].length, below: bottom + 1, ...historyRule.test(lines[top].trim()) && {history: true as const}};
 }
 /** Codex 0.174.0 draws no rules when the terminal has no color (`NO_COLOR`, or a `TERM` such as `xterm` without 256 colors): the box is the `› ` row and the rows that follow it, a blank row,
@@ -232,17 +240,19 @@ export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|
     if(bottom>=4&&lines.slice(bottom-4,bottom-1).every(row=>row==='  ┃')&&/^  ┃  Build · \S/.test(lines[bottom-1])&&lines[bottom+1]?.endsWith('ctrl+p commands'))return raw.slice(bottom-4,bottom+2);
     return;
   }
-  const profile=profiles[agent],ruled=ruledBox(lines), found=ruled??(profile.bare?bareBox(lines,profile.mark,columns):undefined);
+  const profile=profiles[agent],ruled=ruledBox(lines,profile.below), found=ruled??(profile.bare?bareBox(lines,profile.mark,columns):undefined);
   if(!found||found.history||found.rows.length!==1)return;
   // The terminal display can include its own status bar; the host captures only pane rows.
   const footer=raw[found.below]?.trim();
   if(!footer)return;
   let end=found.below+1;
-  if(agent==='Codex'){
-    if(!codexShortcuts(footer)){
-      if(!/^.+ · .+/.test(footer))return;
-      if(codexShortcuts(raw[end]?.trim()))end++;
-    }
+  if(agent==='Codex'&&!codexShortcuts(footer)){
+    // A status line wraps onto indented rows; the hint row ends the block, and the host expects every row of it.
+    let hint=end;
+    while(hint<found.below+4&&!codexHint(lines[hint]?.trim())&&/^ {2}\S/.test(lines[hint]??''))hint++;
+    const ended=codexHint(lines[hint]?.trim());
+    if(!/^.+ · .+/.test(lines.slice(found.below,ended?hint:end).map(row=>row.trim()).join(' ')))return;
+    if(ended)end=hint+1;
   }
   return raw.slice(ruled?found.first-1:found.first,end);
 }
