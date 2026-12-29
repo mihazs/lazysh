@@ -373,17 +373,20 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
   const now=useNow(1000,receipt?.phase==='accepted'&&!heldStream);
   const state=heldStream?undefined:receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
+  // A command that opens a dialog writes no conversation record: the dialog it opened is all the echo there will be.
+  const commandShown=dialogOpen && receipt?.phase==='accepted' && !!pickerCommand(conversation.agent,receipt.text);
+  useEffect(()=>{if(commandShown&&!stream)setReceipt(undefined);},[commandShown,stream]);
   // A new exact digest after the captured frontier can settle even if the final host acknowledgement was lost.
   useEffect(()=>{
     // A composition's latest text is saved on compositionend. Do not unlock the old stored draft first.
-    if(composing.current || discardFlight.current || !stream || stream.phase==='unverified' || discardAttempt===stream.id || !streamSettled(stream,runtime,promptDigests,queuedPrompts.length))return;
+    if(composing.current || discardFlight.current || !stream || stream.phase==='unverified' || discardAttempt===stream.id || !commandShown && !streamSettled(stream,runtime,promptDigests,queuedPrompts.length))return;
     const unchangedView=revision.current===streamRevision.current;
     const cleared=finishStreamReceipt(stored,stream.id,true);
     if(cleared===undefined)return;
     if(receipt?.streamed)rememberPrompt(key,receipt.text);
     if(cleared&&unchangedView){edit('');editor.dismiss();}
     setReceipt(undefined);setSavedStream({key:stored});setRecovered(false);
-  },[stream,runtime,promptDigests,queuedPrompts.length,stored,key,receipt,edit,editor,compositionActive,discardAttempt]);
+  },[stream,runtime,promptDigests,queuedPrompts.length,stored,key,receipt,edit,editor,compositionActive,discardAttempt,commandShown]);
   const [runtimeLimit,setRuntimeLimit]=useState<number>();
   const [rejection,setRejection]=useState<RejectedCodexInput>();
   const inspectRejectedCodex=control?.inspectRejectedCodex;
