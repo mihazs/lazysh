@@ -1,5 +1,225 @@
 # @lazysh/client
 
+## 2.64.0
+
+### Minor Changes
+
+- feat(agents): stop a running Claude Code workflow from its detail view ([#5409](https://github.com/mihazs/lazysh/pull/5409))
+
+  <details><summary>Details</summary>
+
+  The workflow explorer offers **Stop** while the run is going, for Claude Code in tmux. After you confirm, the app asks the agent to end the run with `TaskStop`, and the view shows it as stopped once Claude Code records that.
+
+  A run of more than 200 agents also shows its full agent count in the header. Update the host companion to get that.
+
+  </details>
+- feat(hooks): install Gemini CLI hooks on Windows hosts ([#5267](https://github.com/mihazs/lazysh/pull/5267))
+
+  <details><summary>Details</summary>
+
+  `lazysh-agent hooks status`, `install` and `remove` now manage Gemini CLI on a Windows host, and the Hooks
+  panel offers it. No default changes. Codex, Droid and Cursor CLI stay manual on Windows.
+
+  </details>
+- feat(agents): switch Grok Build's model and reasoning effort from the Agent view ([#5401](https://github.com/mihazs/lazysh/pull/5401))
+
+  <details><summary>Details</summary>
+
+  The model badge of a Grok Build session now shows what the session uses and opens the picker, under tmux, Zellij and
+  Herdr. Grok Build has no session-only switch, so the choice also becomes its default for new sessions; the picker says so.
+  Update the companion on the host to use it.
+
+  </details>
+- feat(companion): set up a new host's agent hooks and lazysh skills with one Always ([#5475](https://github.com/mihazs/lazysh/pull/5475))
+
+  <details><summary>Details</summary>
+
+  On a host without the companion, the **Set up this host** card now has one box, ticked by default, for the hooks of every
+  agent found there, so **Always** installs the companion, the browser shim and those hooks together. Claude Code and
+  Codex also get the `lazysh-host-setup` and `lazysh-agent-reporting` skills with their hooks, and removing lazysh from the
+  host removes them. Untick the box to choose agent by agent. Hosts need the updated companion for the skills.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): submit Codex prompts sent from Agent view on tmux and Zellij ([#5497](https://github.com/mihazs/lazysh/pull/5497))
+
+  <details><summary>Details</summary>
+
+  Codex 0.180 kept the message in its input box instead of sending it. Send now pastes it before pressing Enter. Long drafts are also no longer copied into the OpenCode or Codex input box when the agent would collapse them into a paste placeholder, which left them impossible to send.
+
+  </details>
+- fix(agent): notify each OpenCode or Kimi Code request asked back to back ([#5435](https://github.com/mihazs/lazysh/pull/5435))
+
+  <details><summary>Details</summary>
+
+  A second question or approval that arrived with nothing reported in between was taken for a retry of the first and raised
+  no inbox row or push notification. The provider's request ID now tells them apart, and a repeated report of one request
+  still notifies once. Update the host companion, then set up the OpenCode hooks again to replace the installed plugin.
+
+  </details>
+- fix(agents): show an OpenCode or Copilot CLI model switch before the next reply ([#5490](https://github.com/mihazs/lazysh/pull/5490))
+
+  <details><summary>Details</summary>
+
+  A `/models` pick in OpenCode's own screen (on tmux) and a `/model` switch in Copilot CLI now show on the Agent view's model badge and header at once. Copilot CLI needs the updated host companion.
+
+  </details>
+- fix(agents): keep the typed answer in view and name a Chat about this reply ([#5465](https://github.com/mihazs/lazysh/pull/5465))
+
+  <details><summary>Details</summary>
+
+  In the Agent view, opening the keyboard could scroll the typed answer field of a question out of sight. A question you
+  set aside with Chat about this showed the note Claude Code writes for its agent; it now says what you chose.
+
+  </details>
+- fix(ios): keep the app responding while the native terminal starts ([#5460](https://github.com/mihazs/lazysh/pull/5460))
+
+  <details><summary>Details</summary>
+
+  On iOS and macOS the native terminal created its GPU renderer on the app's main thread. While that ran the app answered nothing, so a switch back to xterm.js could not finish. The renderer now starts off the main thread.
+
+  </details>
+- fix(multiplexer): attaching to a listed Herdr session no longer starts a new one if it just stopped ([#5463](https://github.com/mihazs/lazysh/pull/5463))
+
+  <details><summary>Details</summary>
+
+  Reconnect, restore and attaching to a listed session now use the connect-only `client` mode of the host's own Herdr, so Herdr shows its connection error instead of creating an empty session with the same name. Opening a new named Herdr or Zellij session from a local terminal now creates it.
+
+  </details>
+- fix(agents): keep the agent's input box filled on tmux older than 3.5 ([#5603](https://github.com/mihazs/lazysh/pull/5603))
+
+  <details><summary>Details</summary>
+
+  On tmux 3.4 and older, as on Ubuntu 24.04, editing a draft in the Agent view emptied the agent's input box and then could not write the draft back. A single line is now written. A draft with line breaks or tabs still needs tmux 3.5 or newer to reach the box, and the box is no longer cleared for it.
+
+  </details>
+- fix(agents): keep the new agent's message box, focus and caret while a host read fails ([#5499](https://github.com/mihazs/lazysh/pull/5499))
+
+  <details><summary>Details</summary>
+
+  In a freshly started Claude Code or Codex pane (tmux or managed Herdr), one failed read of the report, the pane or the Herdr tree removed the message box while you were typing and rebuilt it on the next read. The box now stays where it is with Send held until the pane is read again, also right after the agent's first report.
+
+  </details>
+- fix(agents): discard a rejected Codex prompt whether its editor is ruled or shaded ([#5498](https://github.com/mihazs/lazysh/pull/5498))
+
+  <details><summary>Details</summary>
+
+  With current Codex, **Discard current agent input** could fail after a length refusal: on tmux when the
+  editor is shaded, and on managed Herdr when it is ruled. Both now accept both layouts, and the refusal
+  status says longer text can go to the agent as an attached file.
+
+  </details>
+- fix(agents): send Antigravity messages longer than 32 KB ([#5494](https://github.com/mihazs/lazysh/pull/5494))
+
+  <details><summary>Details</summary>
+
+  The Antigravity conversation in the Agent view no longer holds Send off for a message over 32 KB. This needs the updated
+  host companion; with an older one the message stays in the box and lazysh asks you to update it. A message whose turn
+  fails now returns to the box after you retry, and is not sent again by itself. After sending a message over 32 KB,
+  reloading or restoring that conversation's history is not offered.
+
+  </details>
+- fix(opencode): show OpenCode 2.6 sessions on the Agents page again ([#5420](https://github.com/mihazs/lazysh/pull/5420))
+
+  <details><summary>Details</summary>
+
+  The OpenCode plugin now reports working, done and the session title for OpenCode 2.6, which sends different events than earlier releases. Update the host companion, then set up the OpenCode hooks again to replace the installed plugin.
+
+  </details>
+- fix(agents): hold the draft while Grok Build asks a question, and keep its conversation readable ([#5381](https://github.com/mihazs/lazysh/pull/5381))
+
+  <details><summary>Details</summary>
+
+  A Grok Build question looked like a running turn, so a message sent from the Agent view went into the question card, where a digit answers it. It now shows as waiting for your answer and the draft is held. A conversation also no longer fails to open after a retried or failed model request, a hook message or a recap. Update the companion on the host to get this.
+
+  </details>
+- fix(agents): take only one first prompt for a new managed Herdr agent before it reports ([#5505](https://github.com/mihazs/lazysh/pull/5505))
+
+  <details><summary>Details</summary>
+
+  Until a new Claude Code or Codex agent in a managed Herdr pane reports its session, the host now accepts one first prompt for it. A second send from another device, or after reattaching, is refused with nothing written and the draft is kept. Once the agent reports, it takes prompts as before.
+
+  </details>
+- fix(agents): keep a long Codex follow-up answer in the Agent view ([#5491](https://github.com/mihazs/lazysh/pull/5491))
+
+  <details><summary>Details</summary>
+
+  A follow-up answer too long for one line of the Codex pane is no longer typed into Codex and left there unsent. The Agent view keeps the full draft and says to shorten it.
+
+  </details>
+- fix(terminal): copy, select all and paste shortcuts work on the Native engine ([#5342](https://github.com/mihazs/lazysh/pull/5342))
+
+  <details><summary>Details</summary>
+
+  With the Native engine (opt-in; Auto still uses xterm.js), Cmd+C, Ctrl+Insert and the Edit menu copy the selection, Cmd+A selects
+  the whole terminal on macOS and Ctrl+Shift+V pastes. A paste over 64 KiB now says it is too large instead of vanishing, and the
+  composer keeps its draft and sends no Enter. No default changes.
+
+  </details>
+- fix(agents): offer Skip on Codex's update page for standalone, Bun, pnpm and Homebrew installs ([#5476](https://github.com/mihazs/lazysh/pull/5476))
+
+  <details><summary>Details</summary>
+
+  On a managed Herdr host, a freshly started Codex that was not installed with npm now accepts **Skip** on its update page. On a narrow terminal, the standalone installer's command is also shown without a stray space inside its address.
+
+  </details>
+- fix(voice): download the Parakeet model again after its publisher replaced the archive ([#5522](https://github.com/mihazs/lazysh/pull/5522))
+
+  <details><summary>Details</summary>
+
+  On 2026-12-25 the publisher replaced the pinned archive with one that keeps the encoder weights in a separate file, so
+  the download was refused. The app now accepts the new archive (488,140,948 bytes) and extracts the weights file. A
+  model installed by an earlier version is not accepted: remove it and download it again.
+
+  </details>
+- fix(companion): retry a failed connection to the release server before reporting it unavailable ([#5514](https://github.com/mihazs/lazysh/pull/5514))
+
+  <details><summary>Details</summary>
+
+  Checking for, installing or updating the host companion no longer fails on one refused or reset connection to GitHub. A connection that was never established is tried twice more, after 250 ms and 1 s. TLS, redirect and release checks are unchanged.
+
+  </details>
+- fix(multiplexers): open the tab that holds a notification's pane ([#5331](https://github.com/mihazs/lazysh/pull/5331))
+
+  <details><summary>Details</summary>
+
+  With two connections to one host, a notification or inbox row could open the plain shell and focus
+  no pane. It now opens the tab attached to the tmux or rmux server, Zellij session or Herdr server
+  that the report names.
+
+  </details>
+- fix(agents): keep an Antigravity conversation open when its history is too long to reload ([#5462](https://github.com/mihazs/lazysh/pull/5462))
+
+  <details><summary>Details</summary>
+
+  Reload conversation history ended the conversation when the replay was over the size limit. It now stays open and says
+  the history could not be reloaded. Hosts need the updated companion.
+
+  </details>
+- feat(agents): show local tmux agents in the Agent view on macOS ([#5318](https://github.com/mihazs/lazysh/pull/5318))
+
+  <details><summary>Details</summary>
+
+  The Agent view of a local tmux terminal on macOS listed no report, because the tmux server could not be identified there. Both the app and the companion now identify it, so reports of the attached server appear, and approval requests from a macOS tmux pane can open their terminal. Update the companion to get it.
+
+  </details>
+- fix(agents): send to Codex when its status line wraps or carries a warning ([#5500](https://github.com/mihazs/lazysh/pull/5500))
+
+  <details><summary>Details</summary>
+
+  Codex 0.180.0 wraps its status line in a narrow pane, or once the thread title is added to it, and puts its warning count on the shortcuts row. lazysh did not recognise that footer as an idle editor, so Send refused, the first prompt of a new Codex pane included.
+
+  </details>
+- fix(agents): stop a question card's keys once a second question is pending ([#5484](https://github.com/mihazs/lazysh/pull/5484))
+
+  <details><summary>Details</summary>
+
+  In the Agent view, an answer that takes several keys (a multi-select, a typed answer, a review page) kept sending them after its card had turned read-only because another question, even an identical one, was still unanswered. The remaining keys are now withheld.
+
+  </details>
+
 ## 2.63.0
 
 ### Minor Changes

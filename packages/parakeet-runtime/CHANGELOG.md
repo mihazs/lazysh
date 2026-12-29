@@ -1,5 +1,19 @@
 # @lazysh/parakeet-runtime
 
+## 2.64.0
+
+### Patch Changes
+
+- fix(voice): download the Parakeet model again after its publisher replaced the archive ([#5522](https://github.com/mihazs/lazysh/pull/5522))
+
+  <details><summary>Details</summary>
+
+  On 2026-12-25 the publisher replaced the pinned archive with one that keeps the encoder weights in a separate file, so
+  the download was refused. The app now accepts the new archive (488,140,948 bytes) and extracts the weights file. A
+  model installed by an earlier version is not accepted: remove it and download it again.
+
+  </details>
+
 ## 2.63.0
 
 No changes in this release.

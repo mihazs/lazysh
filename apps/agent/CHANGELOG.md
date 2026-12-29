@@ -1,5 +1,37 @@
 # @lazysh/agent
 
+## 2.64.0
+
+### Minor Changes
+
+- feat(approvals): allow or deny Cline CLI tool approvals from the Agents board ([#5370](https://github.com/mihazs/lazysh/pull/5370))
+
+  <details><summary>Details</summary>
+
+  Opt-in: run `lazysh-agent cline-approvals` on the host with Cline's hub running (`cline hub start`). The prompt stays
+  answerable in the terminal, and the first answer wins. Verified with Cline CLI 3.0.77 on Linux. No defaults changed.
+
+  </details>
+
+### Patch Changes
+
+- fix(agent): notify each OpenCode or Kimi Code request asked back to back ([#5435](https://github.com/mihazs/lazysh/pull/5435))
+
+  <details><summary>Details</summary>
+
+  A second question or approval that arrived with nothing reported in between was taken for a retry of the first and raised
+  no inbox row or push notification. The provider's request ID now tells them apart, and a repeated report of one request
+  still notifies once. Update the host companion, then set up the OpenCode hooks again to replace the installed plugin.
+
+  </details>
+- fix(opencode): show OpenCode 2.6 sessions on the Agents page again ([#5420](https://github.com/mihazs/lazysh/pull/5420))
+
+  <details><summary>Details</summary>
+
+  The OpenCode plugin now reports working, done and the session title for OpenCode 2.6, which sends different events than earlier releases. Update the host companion, then set up the OpenCode hooks again to replace the installed plugin.
+
+  </details>
+
 ## 2.63.0
 
 ### Patch Changes

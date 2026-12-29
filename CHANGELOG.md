@@ -10,6 +10,42 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.64.0] - 2026-12-29
+
+### New
+
+- **agents:** stop a running Claude Code workflow from its detail view ([#5409](https://github.com/mihazs/lazysh/pull/5409))
+- **hooks:** install Gemini CLI hooks on Windows hosts ([#5267](https://github.com/mihazs/lazysh/pull/5267))
+- **agents:** switch Grok Build's model and reasoning effort from the Agent view ([#5401](https://github.com/mihazs/lazysh/pull/5401))
+- **companion:** set up a new host's agent hooks and lazysh skills with one Always ([#5475](https://github.com/mihazs/lazysh/pull/5475))
+- **agents:** show local tmux agents in the Agent view on macOS ([#5318](https://github.com/mihazs/lazysh/pull/5318))
+- **approvals:** allow or deny Cline CLI tool approvals from the Agents board ([#5370](https://github.com/mihazs/lazysh/pull/5370))
+
+### Fixed
+
+- **agents:** submit Codex prompts sent from Agent view on tmux and Zellij ([#5497](https://github.com/mihazs/lazysh/pull/5497))
+- **agent:** notify each OpenCode or Kimi Code request asked back to back ([#5435](https://github.com/mihazs/lazysh/pull/5435))
+- **agents:** show an OpenCode or Copilot CLI model switch before the next reply ([#5490](https://github.com/mihazs/lazysh/pull/5490))
+- **agents:** keep the typed answer in view and name a Chat about this reply ([#5465](https://github.com/mihazs/lazysh/pull/5465))
+- **ios:** keep the app responding while the native terminal starts ([#5460](https://github.com/mihazs/lazysh/pull/5460))
+- **multiplexer:** attaching to a listed Herdr session no longer starts a new one if it just stopped ([#5463](https://github.com/mihazs/lazysh/pull/5463))
+- **agents:** keep the agent's input box filled on tmux older than 3.5 ([#5603](https://github.com/mihazs/lazysh/pull/5603))
+- **agents:** keep the new agent's message box, focus and caret while a host read fails ([#5499](https://github.com/mihazs/lazysh/pull/5499))
+- **agents:** discard a rejected Codex prompt whether its editor is ruled or shaded ([#5498](https://github.com/mihazs/lazysh/pull/5498))
+- **agents:** send Antigravity messages longer than 32 KB ([#5494](https://github.com/mihazs/lazysh/pull/5494))
+- **opencode:** show OpenCode 2.6 sessions on the Agents page again ([#5420](https://github.com/mihazs/lazysh/pull/5420))
+- **agents:** hold the draft while Grok Build asks a question, and keep its conversation readable ([#5381](https://github.com/mihazs/lazysh/pull/5381))
+- **agents:** take only one first prompt for a new managed Herdr agent before it reports ([#5505](https://github.com/mihazs/lazysh/pull/5505))
+- **agents:** keep a long Codex follow-up answer in the Agent view ([#5491](https://github.com/mihazs/lazysh/pull/5491))
+- **terminal:** copy, select all and paste shortcuts work on the Native engine ([#5342](https://github.com/mihazs/lazysh/pull/5342))
+- **agents:** offer Skip on Codex's update page for standalone, Bun, pnpm and Homebrew installs ([#5476](https://github.com/mihazs/lazysh/pull/5476))
+- **voice:** download the Parakeet model again after its publisher replaced the archive ([#5522](https://github.com/mihazs/lazysh/pull/5522))
+- **companion:** retry a failed connection to the release server before reporting it unavailable ([#5514](https://github.com/mihazs/lazysh/pull/5514))
+- **multiplexers:** open the tab that holds a notification's pane ([#5331](https://github.com/mihazs/lazysh/pull/5331))
+- **agents:** keep an Antigravity conversation open when its history is too long to reload ([#5462](https://github.com/mihazs/lazysh/pull/5462))
+- **agents:** send to Codex when its status line wraps or carries a warning ([#5500](https://github.com/mihazs/lazysh/pull/5500))
+- **agents:** stop a question card's keys once a second question is pending ([#5484](https://github.com/mihazs/lazysh/pull/5484))
+
 ## [2.63.0] - 2026-12-28
 
 ### New
