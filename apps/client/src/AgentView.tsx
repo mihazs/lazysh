@@ -515,7 +515,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const fixedKind = !kept && fixedRow ? fixedModelAgent(fixedRow.agent) : undefined;
   const modelKind = kept ? modelAgent(kept.agent) : fixedKind;
   // OpenCode's `/models` pick reaches its session only with the next message: the row under its box names it at once.
-  const modelRowPane = shown && !childOpen && kept?.agent === 'opencode' && proof?.kind === 'tmux' ? proof.paneId : undefined;
+  // Every terminal that shows the followed pane is read (tmux, rmux, none); the host reads Zellij and Herdr panes itself.
+  const modelRowPane = shown && !childOpen && kept?.agent === 'opencode' && !selected && !zellijSession ? row?.paneId ?? undefined : undefined;
   const modelRow = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readOpenCodeModelRow, true);
   const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});

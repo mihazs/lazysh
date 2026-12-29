@@ -1758,14 +1758,20 @@ describe('OpenCode pane',()=>{
   // The companion's own output for a real OpenCode session; the hook report names the same session id.
   const opencodeRow=(session=opencodeSession)=>({...row('OpenCode','%3'),sessionId:session});
   const mount=async(rows:unknown[],discovered:unknown=opencodeDiscovery,page:unknown=opencodePage)=>{discoveryHost(rows,discovered,[page]);await mountTmux();};
+  /** The OpenCode service behind the model badge: the models it lists, and what it answers a switch with. */
+  const modelService=(models:unknown[],outcome?:unknown)=>{
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_models_list'
+      ?{schemaVersion:1,agent:'opencode',models,capability:{version:1,canModel:true,canEffort:true,midTurn:'queue',mechanism:'openCodeService'},actions:{listModels:true,setModel:true,setEffort:true}}
+      :command==='agent_models_set'?outcome:base(command,args));
+  };
+  const standModel=(id:string,name:string)=>({id:`stand/${id}`,name,group:'stand',reportedAs:id,efforts:[{id:'low'},{id:'high'}]});
+  const standModels=[standModel('alpha','Alpha Model'),standModel('beta','Beta Model')];
 
 
   it('switches the session by its id through the model badge in Zellij, naming the pane whose screen the host reads back',async()=>{
     discoveryHost([{...opencodeRow(),paneId:'zellij:work:7'}],opencodeDiscovery,[{...opencodePage,session:{model:'gpt-5',effort:'low'}}]);
-    const base=vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_models_list'
-      ?{schemaVersion:1,agent:'opencode',models:[{id:'openai/gpt-5',name:'GPT-5',group:'openai',reportedAs:'gpt-5',efforts:[{id:'low'},{id:'high'}]}],capability:{version:1,canModel:true,canEffort:true,midTurn:'queue',mechanism:'openCodeService'},actions:{listModels:true,setModel:true,setEffort:true}}
-      :command==='agent_models_set'?{schemaVersion:1,result:'applied',observed:{model:'openai/gpt-5',effort:'high'}}:base(command,args));
+    modelService([{id:'openai/gpt-5',name:'GPT-5',group:'openai',reportedAs:'gpt-5',efforts:[{id:'low'},{id:'high'}]}],{schemaVersion:1,result:'applied',observed:{model:'openai/gpt-5',effort:'high'}});
     render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={{backend:'zellij',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);
     expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'opencode',paneId:'zellij:work:7',server:undefined,agentSessionId:opencodeSession}]);
     fireEvent.click(screen.getByRole('button',{name:'Model GPT-5, effort low. Change'}));await advance(0);
@@ -1776,11 +1782,7 @@ describe('OpenCode pane',()=>{
   it('shows the model a /models pick put under the OpenCode box before the session records it, over the badge the next message will replace',async()=>{
     // Its own session: the recorded box holds typed text, which the composer keeps as that conversation's draft.
     discoveryHost([opencodeRow(opencodeToolSession)],{...opencodeDiscovery,sessions:[{...opencodeDiscovery.sessions[0],sessionId:opencodeToolSession}]},[{...opencodeToolPage,session:{model:'beta',effort:'high'}}]);
-    const base=vi.mocked(invoke).getMockImplementation()!;
-    const model=(id:string,name:string)=>({id:`stand/${id}`,name,group:'stand',reportedAs:id,efforts:[{id:'low'},{id:'high'}]});
-    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_models_list'
-      ?{schemaVersion:1,agent:'opencode',models:[model('alpha','Alpha Model'),model('beta','Beta Model')],capability:{version:1,canModel:true,canEffort:true,midTurn:'queue',mechanism:'openCodeService'},actions:{listModels:true,setModel:true,setEffort:true}}
-      :base(command,args));
+    modelService(standModels);
     // Real 2.6.7 screens: the session row still held Beta, high after Alpha was picked in the TUI.
     const pane=fakeTerminal(dialogScreen('opencode-2.6.7-model-row-picked'));
     await mountOnTerminal(pane);
@@ -1795,6 +1797,29 @@ describe('OpenCode pane',()=>{
     // A screen with no model row (a prompt over the box) keeps what it last named.
     pane.set(['  Permission required']);await advance(200);
     expect(screen.getByRole('button',{name:'Model Beta Model, effort low. Change'})).toBeTruthy();
+  });
+
+  // The companion has no screen for these terminals (#5489): the app's own read of the row is the only check.
+  const launched='0123456789abcdef0123456789abcdef';
+  it.each([
+    ['over rmux','applied','%3',{paneServer:'rmux:lab',terminalInput:{backend:'rmux' as const,hostLabel:'host',terminalLabel:'work'}}],
+    ['with no multiplexer','queued',`lazysh:${launched}`,{launchedTerminal:launched}],
+  ])('does not show a switch %s as %s while the row under the box still names the /models pick',async(_terminal,result,paneId,props)=>{
+    discoveryHost([{...opencodeRow(opencodeToolSession),paneId,paneServer:'paneServer' in props?props.paneServer:undefined}],{...opencodeDiscovery,sessions:[{...opencodeDiscovery.sessions[0],sessionId:opencodeToolSession}]},[{...opencodeToolPage,session:{model:'beta',effort:'high'}}]);
+    modelService(standModels,{schemaVersion:1,result,observed:{model:'stand/beta'}});
+    const pane=fakeTerminal(dialogScreen('opencode-2.6.7-model-row-picked'));
+    render(<AgentView sessionId="ssh" shown tmux={false} {...props} terminal={pane.terminal} onShowTerminal={()=>{}}/>);
+    await advance(0);await advance(0);await advance(400);
+    fireEvent.click(screen.getByRole('button',{name:'Model Alpha Model. Change'}));await advance(0);
+    const picker=screen.getByRole('dialog',{name:'Model and effort'});
+    fireEvent.click(within(picker).getByRole('option',{name:'Beta Model'}));await advance(0);
+    expect(calls('agent_models_set')).toHaveLength(1);
+    expect(within(picker).getByRole('status').textContent).toContain('the agent did not confirm');
+    // The TUI draws the asked model: the answer stands.
+    pane.set(dialogScreen('opencode-2.6.7-model-row-variant').map(line=>line.replace(' · low','')));await advance(200);
+    expect(screen.queryByRole('dialog',{name:'Model and effort'})).toBeNull();
+    expect(screen.queryByText(/the agent did not confirm/)).toBeNull();
+    expect(screen.getByRole('button',{name:'Model Beta Model. Change'})).toBeTruthy();
   });
 
   it('binds from the hook report of this pane through its database and reads the session',async()=>{
