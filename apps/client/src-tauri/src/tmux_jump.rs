@@ -1008,6 +1008,14 @@ async fn establish(
         if rows != ["1\t1"] {
             return Err(unavailable());
         }
+        // tmux hands `load-buffer -w` to the most recently active client, and this control client, newer than the
+        // terminal client's last key, would swallow the copy. A key that is bound to nothing and never reaches a pane
+        // makes the terminal client the newer one for good: control commands are not activity (#5526).
+        if control.binary == Binary::Tmux {
+            let touch = format!("send-keys -K -c {} User999", control.identity.tty);
+            // A refusal keeps the binding: navigation and Chat work without this.
+            let _ = control.command(&touch, &mut budget).await;
+        }
         Ok::<_, SshError>(())
     };
     let result = tokio::select! {biased; _=lease.cancelled()=>None, result=tokio::time::timeout_at(deadline,operation)=>Some(result)};
