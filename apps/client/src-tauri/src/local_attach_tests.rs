@@ -57,8 +57,13 @@ fn an_attach_entry_becomes_argv_with_every_name_literal() {
             ["zellij", "attach", "--create", name]
         );
     }
+    // Existing-only uses Herdr's connect-only `client` mode; the plain command starts a missing server.
     assert_eq!(
         argv(json!({"kind":"herdr","name":"work_1.a-b"})),
+        ["herdr", "--session", "work_1.a-b", "client"]
+    );
+    assert_eq!(
+        argv(json!({"kind":"herdr","name":"work_1.a-b","createIfMissing":true})),
         ["herdr", "--session", "work_1.a-b"]
     );
 }
@@ -501,6 +506,14 @@ mod real {
             .workspaces
             .iter()
             .any(|item| item.workspace_id == workspace.workspace_id && item.focused));
+        desktop::disconnect(&app.state::<LocalState>(), &id);
+        // Existing-only attach reaches the same running server through `client`.
+        let (id, mut rx, _lease) = attach(
+            &app.state::<LocalState>(),
+            json!({"kind":"herdr","name":name,"createIfMissing":false}),
+        )
+        .await;
+        attached_screen(&mut rx).await;
         desktop::disconnect(&app.state::<LocalState>(), &id);
         herdr(&["server", "stop"]).await;
     }
@@ -1534,7 +1547,8 @@ esac
         ]));
         let (id, mut rx, lease) = attach(
             &state,
-            json!({"kind":"herdr","name":name,"createIfMissing":true}),
+            // The server runs already, so this is the existing-only attach of a listed session.
+            json!({"kind":"herdr","name":name,"createIfMissing":false}),
         )
         .await;
         let shown = until(&mut rx, "GUARD_LOCAL").await;

@@ -1501,6 +1501,12 @@ jobs:
           # A renamed case must not turn this step into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --list --ignored --exact | grep -c ': test$' | grep -Fx 1
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --ignored --exact
+      - name: Refuse to recreate a stock Herdr session that vanishes after the preflight (SSH and Mosh)
+        shell: bash
+        env:
+          CASE_NAME: ssh::tmux_jump_fixture::real_stock_existing_attach_never_recreates_after_preflight
+          LAZYSH_TEST_HERDR_STOCK: ${{ runner.temp }}/lazysh-stock-herdr/herdr
+        run: *exact-ignored-case
       - name: Install the pinned official rmux 0.11.0 release outside the checkout
         env:
           LAZYSH_RMUX_FIXTURE_RELEASE: 0.11.0
