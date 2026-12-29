@@ -681,8 +681,16 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   been replaced. Herdr's own `agent prompt` and `pane send-text` take the whole text as one argv
   argument, which the host's argument limit bounds far below 1 MiB. So a stock Herdr pane keeps
   the 4,096-byte send limit: a longer draft stays in the native composer with its recovery, and
-  nothing is written. Arbitrary-size delivery needs an upstream or managed primitive; a one-request
-  adapter below the 1 MiB bound is tracked on the issue.
+  nothing is written.
+
+  PTY receipt and identity are checked against owned servers in CI
+  (`apps/agent/tests/herdr_pane_input_stock.rs`): a `pane.send_input` line of exactly 1,048,576
+  bytes before its newline reaches the pane's PTY once, byte for byte, and a line one byte longer is
+  closed with nothing written. When the foreground program ends and another takes over, the pane keeps
+  its `pane_id` and `terminal_id`, and the next request is accepted and reaches the new program. A
+  one-request adapter below the bound is therefore not offered: it could not refuse a changed
+  destination. Longer stock prompts need an upstream staged write with an expected-revision check,
+  which neither 0.9.5 nor the 2026-12-05 preview has; managed Herdr already streams them.
 
 ### HTML in messages
 

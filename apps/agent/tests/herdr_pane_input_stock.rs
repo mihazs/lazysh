@@ -5,7 +5,11 @@
 use serde_json::{json, Value};
 use std::{
     fs,
-    os::unix::fs::{symlink, PermissionsExt},
+    io::{BufRead, BufReader, Write},
+    os::unix::{
+        fs::{symlink, PermissionsExt},
+        net::UnixStream,
+    },
     path::{Path, PathBuf},
     process::{Child, Command as Std, Stdio},
     time::{Duration, Instant},
@@ -25,6 +29,11 @@ case "$LAZYSH_MODE" in
   kitty) printf '\033[>1u' ;;
 esac
 printf 'READY'
+# A foreground program that ends and is followed by another one in the same pane.
+if [ "$LAZYSH_MODE" = replaced ]; then
+  cat > "$LAZYSH_RECV_DIR/$LAZYSH_NAME.bin"
+  exec cat > "$LAZYSH_RECV_DIR/$LAZYSH_NAME.next"
+fi
 exec cat > "$LAZYSH_RECV_DIR/$LAZYSH_NAME.bin"
 "#;
 
@@ -161,6 +170,31 @@ impl Server {
             assert!(Instant::now() < deadline, "receiver {name} did not start");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+    /// Writes one raw `pane.send_input` request whose line is exactly `size` bytes before its newline, and returns its text and
+    /// the server's answer, empty when the server closed the connection instead.
+    fn request(&self, pane: &str, size: usize) -> (String, String) {
+        let line = |text: &str| {
+            let params = json!({"pane_id":pane,"text":text,"keys":["enter"]});
+            json!({"id":"bound","method":"pane.send_input","params":params}).to_string()
+        };
+        // Multi-line Unicode; the newline is two bytes on the wire and one in the PTY.
+        let unit = "héllo wörld 🙂\n";
+        let room = size - line("").len();
+        let width = serde_json::to_string(unit).unwrap().len() - 2;
+        let text = unit.repeat(room / width) + &"x".repeat(room % width);
+        let mut request = line(&text);
+        assert_eq!(request.len(), size);
+        request.push('\n');
+        let mut stream = UnixStream::connect(self.socket()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        // A refused request is closed mid-write, so this may fail; the answer is what counts.
+        let _ = stream.write_all(request.as_bytes());
+        let mut answer = String::new();
+        let _ = BufReader::new(stream).read_line(&mut answer);
+        (text, answer)
     }
     fn actor(&self) -> Actor {
         let mut command = Command::new(binary::path());
@@ -342,6 +376,61 @@ async fn a_restarted_server_retires_the_epoch_and_the_new_server_receives_nothin
     );
     assert!(actor.ended_with_failure().await);
     assert!(second.bytes().is_empty());
+}
+
+/// #4603: what a stock server can and cannot do for a large prompt. It takes one request of up to 1 MiB once, closes a
+/// larger one without writing, and names a pane, not the program in it: there is nothing to stage or compare against,
+/// so lazysh keeps long drafts of a stock pane unsent.
+#[tokio::test]
+#[ignore = "requires an unchanged stock Herdr in LAZYSH_TEST_HERDR_STOCK; runs owned headless servers"]
+async fn one_request_up_to_one_mebibyte_arrives_once_and_a_replaced_program_keeps_the_pane_identity(
+) {
+    const BOUND: usize = 1024 * 1024;
+    let mut server = Server::new();
+    server.start();
+    let pane = server.receiver("replaced", "replaced");
+    let (text, answer) = server.request(&pane.pane, BOUND);
+    assert!(
+        text.len() > 64 * 1024 && answer.contains(r#""result""#),
+        "{answer}"
+    );
+    let once = format!("{text}\r").into_bytes();
+    pane.expect(&once);
+    let (_, answer) = server.request(&pane.pane, BOUND + 1);
+    assert_eq!(answer, "");
+    pane.expect(&once);
+
+    // The program the draft was written for ends and another takes over the same PTY.
+    let identity = || {
+        let info = server.herdr(&["pane", "get", &pane.pane]);
+        let pane = &info["result"]["pane"];
+        (pane["pane_id"].clone(), pane["terminal_id"].clone())
+    };
+    let before = identity();
+    let info = server.herdr(&["pane", "process-info", "--pane", &pane.pane]);
+    let program = info["result"]["process_info"]["foreground_processes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|process| process["name"] == "cat")
+        .unwrap_or_else(|| panic!("{info}"))["pid"]
+        .to_string();
+    assert!(Std::new("kill").arg(program).status().unwrap().success());
+    let next = Receiver {
+        pane: pane.pane.clone(),
+        terminal: pane.terminal.clone(),
+        file: pane.file.with_extension("next"),
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !next.file.exists() {
+        assert!(Instant::now() < deadline, "the next program did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(identity(), before);
+    // A request composed for the first program is accepted and reaches the second one.
+    let (text, answer) = server.request(&pane.pane, 1024);
+    assert!(answer.contains(r#""result""#), "{answer}");
+    next.expect(format!("{text}\r").as_bytes());
 }
 
 fn workspace_of(pane: &str) -> String {
