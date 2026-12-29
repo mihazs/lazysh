@@ -178,6 +178,14 @@ fn dense(sparse: &Value) -> Value {
     full
 }
 
+/// The checkout's fixtures; `LAZYSH_VT_FIXTURES` names the copy on a device that has no checkout (Android).
+fn fixtures_dir() -> PathBuf {
+    std::env::var_os("LAZYSH_VT_FIXTURES").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        PathBuf::from,
+    )
+}
+
 fn observe(fixture: &Fixture) -> Value {
     let mut runtime = TerminalRuntime::new(Config {
         size: Size::new(fixture.cols, fixture.rows),
@@ -199,12 +207,9 @@ fn observe(fixture: &Fixture) -> Value {
             Step::WriteBase64 { write_base64 } => base64::engine::general_purpose::STANDARD
                 .decode(write_base64)
                 .expect("base64"),
-            Step::WriteFile { write_file } => std::fs::read(
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("fixtures")
-                    .join(write_file),
-            )
-            .expect("capture"),
+            Step::WriteFile { write_file } => {
+                std::fs::read(fixtures_dir().join(write_file)).expect("capture")
+            }
             Step::Resize { resize } => {
                 runtime
                     .request_size(Size::new(resize.0, resize.1))
@@ -292,7 +297,7 @@ fn observe(fixture: &Fixture) -> Value {
 
 /// Every intentional difference from xterm.js, with the reason and who has to approve it.
 fn divergences() -> BTreeMap<String, Value> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/divergences.json");
+    let path = fixtures_dir().join("divergences.json");
     let all: BTreeMap<String, Value> =
         serde_json::from_slice(&std::fs::read(path).expect("divergences.json")).expect("parse");
     for (id, entry) in &all {
@@ -307,7 +312,7 @@ fn divergences() -> BTreeMap<String, Value> {
 }
 
 fn fixtures() -> Vec<(String, Fixture)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/vt");
+    let dir = fixtures_dir().join("vt");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .expect("fixtures/vt")
         .map(|entry| entry.expect("entry").path())
@@ -387,7 +392,7 @@ struct KeyFixture {
 }
 
 fn key_fixtures() -> Vec<KeyFixture> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/keys.json");
+    let path = fixtures_dir().join("keys.json");
     serde_json::from_slice(&std::fs::read(path).expect("keys.json")).expect("parse")
 }
 
@@ -450,7 +455,7 @@ struct MouseFixture {
 }
 
 fn mouse_fixtures() -> Vec<MouseFixture> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/mouse.json");
+    let path = fixtures_dir().join("mouse.json");
     serde_json::from_slice(&std::fs::read(path).expect("mouse.json")).expect("parse")
 }
 
