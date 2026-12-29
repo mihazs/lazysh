@@ -65,6 +65,26 @@ fn chosen_events_become_event_messages_in_place_and_the_rest_stays_hidden() {
     assert_eq!(page.messages[1]["id"], "r1");
 }
 
+/// Recorded from Claude Code 2.1.354 against a local stand-in model, with a server that exits at start, one that
+/// answers 401 and one still starting; then with only a healthy server.
+#[test]
+fn a_failed_or_sign_in_mcp_server_is_a_line_and_a_healthy_startup_adds_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("c.jsonl");
+    let event = |message: &Value| message["event"].clone();
+    fs::write(&path, include_str!("fixtures/claude-mcp-failed.jsonl")).unwrap();
+    assert_eq!(
+        shape(&path, event),
+        vec![
+            json!("user"),
+            json!({"kind":"mcpFailed","text":"broken","signIn":"signin"}),
+            json!("assistant"),
+        ]
+    );
+    fs::write(&path, include_str!("fixtures/claude-mcp-healthy.jsonl")).unwrap();
+    assert_eq!(shape(&path, event), vec![json!("user"), json!("assistant")]);
+}
+
 #[test]
 fn the_records_view_keeps_its_message_shapes() {
     let directory = tempfile::tempdir().unwrap();
