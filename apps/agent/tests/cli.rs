@@ -1636,14 +1636,14 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
         assert!(output.status.success());
         let preview: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(preview["agent"], agent);
-        // A Windows host runs Claude Code's hook in the exec form (template version 2), not a POSIX line.
-        let windows_exec = cfg!(windows) && agent == "claude";
+        // A Windows host runs Claude Code's hook in the exec form and Gemini CLI's through PowerShell
+        // (template version 2), not a POSIX line.
         assert_eq!(
             preview["dialect"],
-            if windows_exec {
-                "shell-free-exec"
-            } else {
-                dialect
+            match agent {
+                "claude" if cfg!(windows) => "shell-free-exec",
+                "gemini" if cfg!(windows) => "powershell",
+                _ => dialect,
             }
         );
         assert_eq!(preview["reporting"], "notChecked");
