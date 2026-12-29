@@ -699,6 +699,12 @@ impl Input {
         matches!(self, Self::Pick { across: true, .. })
     }
 
+    /// An ordinary free-text answer that would leave the editor's row is refused before any byte.
+    pub(crate) fn overflows_answer_row(&self, width: u16) -> bool {
+        matches!(self, Self::TypeAsyncQuestion { seen, text }
+            if !async_editor_text_fits(seen, text, usize::from(width)))
+    }
+
     /// Selected Other needs a fresh styled empty-editor proof before any text.
     pub(crate) fn other_text(&self) -> Option<(&[String], &str)> {
         match self {
@@ -974,6 +980,20 @@ mod tests {
         let mut wrong = seen;
         wrong[2] = "← to answer".into();
         assert!(!Input::OpenAsyncQuestion { seen: wrong }.valid());
+    }
+
+    #[test]
+    fn a_free_text_answer_that_would_wrap_overflows_the_row() {
+        let seen: Vec<String> = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt"
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let typed = |length| Input::TypeAsyncQuestion {
+            text: "a".repeat(length),
+            seen: seen.clone(),
+        };
+        assert!(!typed(37).overflows_answer_row(42));
+        assert!(typed(39).overflows_answer_row(42));
     }
 
     #[test]
