@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {useState} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import TerminalComposer from './TerminalComposer';
@@ -139,4 +140,16 @@ it('offers a floating panel its own move, collapse and close controls, keeps the
   view.rerender(<TerminalComposer value="" onChange={()=>{}} onSubmit={()=>{}} onClose={()=>{}} sendEnter disabled={false}/>);
   expect(screen.queryByRole('button',{name:'Move composer'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Collapse composer'})).toBeNull();
+});
+it('keeps a pasted draft over the limit whole and refuses to send it',async()=>{
+  const onSubmit=vi.fn(),pasted='x'.repeat(65_600);
+  function Draft() {const [value,setValue]=useState('');return <TerminalComposer value={value} onChange={setValue} onSubmit={onSubmit} onClose={()=>{}} sendEnter disabled={false}/>;}
+  render(<Draft/>);
+  const editor=screen.getByRole('textbox',{name:'Compose text'});
+  await userEvent.click(editor);await userEvent.paste(pasted);
+  expect(editor).toHaveProperty('value',pasted);
+  expect(screen.getByRole('alert').textContent).toContain('65,536');
+  expect(screen.getByRole('button',{name:'Send'})).toHaveProperty('disabled',true);
+  expect(screen.getByRole('button',{name:'Insert'})).toHaveProperty('disabled',true);
+  fireEvent.keyDown(editor,{key:'Enter',ctrlKey:true});expect(onSubmit).not.toHaveBeenCalled();
 });

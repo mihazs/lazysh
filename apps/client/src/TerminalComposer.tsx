@@ -92,7 +92,9 @@ export default function TerminalComposer({value,onChange,onSubmit,onClose,disabl
   },[value,spans.length>0]);
   // A floating panel lifts itself, from its terminal area rather than from its own edge.
   useKeyboardInset(sheet,!floating,'--terminal-composer-keyboard');
-  const sendReady=!disabled&&composerDraftReady(value,true),insertReady=!disabled&&composerDraftReady(value,false);
+  // Shown and refused, never `maxLength`: that clips a paste without saying so.
+  const tooLong=value.length>65536;
+  const sendReady=!disabled&&!tooLong&&composerDraftReady(value,true),insertReady=!disabled&&!tooLong&&composerDraftReady(value,false);
   const characters=Array.from(value).length, lines=value?value.split('\n').length:0;
   const keys=`${appleShortcut()?'⌘':'Ctrl'}+Enter`,otherKeys=`${appleShortcut()?'⌘':'Ctrl'}+Shift+Enter`;
   const keyDown=(event:KeyboardEvent<HTMLDivElement>)=>{
@@ -185,12 +187,13 @@ export default function TerminalComposer({value,onChange,onSubmit,onClose,disabl
       {spans.length>0&&<div ref={mirror} className="terminal-composer-mirror" aria-hidden="true">
         {spans.map((span,index)=><Fragment key={span.start}>{value.slice(index?spans[index-1].end:0,span.start)}<mark data-kind={span.attachment.kind}>{value.slice(span.start,span.end)}</mark></Fragment>)}{value.slice(spans.at(-1)!.end)}{' '}
       </div>}
-      <textarea id={editorId} ref={setEditor} rows={floating?3:6} maxLength={65536} value={value} aria-describedby={hintId}
+      <textarea id={editorId} ref={setEditor} rows={floating?3:6} value={value} aria-describedby={hintId}
         onChange={event=>edit(event.target.value)} onSelect={select} onClick={pointerSelect}
         onScroll={event=>{if(mirror.current)mirror.current.scrollTop=event.currentTarget.scrollTop;}}
         onCompositionStart={compositionStart} onCompositionEnd={event=>compositionEnd(event.currentTarget.value)}/>
     </div>
     <span className="sr-only" role="status">{announcement}</span>
+    {tooLong&&<p className="terminal-composer-limit" role="alert">{t('terminalDraftLimit')}</p>}
     <div className="terminal-compose-actions terminal-draft-actions">
       <div className="terminal-composer-secondary">
         {!floating&&<button type="button" className="icon-button" title={t('terminalCloseComposer')} aria-label={t('terminalCloseComposer')} onClick={onClose}><X size={20} aria-hidden="true"/></button>}

@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
+import userEvent from "@testing-library/user-event";
 import ChatPanel, { parseTranscript } from "./ChatPanel";
 import {readFileSync} from 'node:fs';
 import {accessSnapshot,applyAccessStatus,captureAccess} from './access';
@@ -570,4 +571,16 @@ it('keeps old assistant text as a fallback when recorded async question metadata
   }
   expect(parsed([question],'claude')).toEqual({type:'text',text:'Original recorded text'});
   expect(parsed([question],'codex','user')).toEqual({type:'text',text:'Original recorded text'});
+});
+
+it("keeps a pasted draft over the limit whole and refuses to stage it", async () => {
+  const staged = vi.fn(); window.addEventListener("lazysh-prompt-draft", staged);
+  render(<ChatPanel sessionId="ssh-specific" />);
+  const input = screen.getByLabelText("Draft for this terminal"), pasted = "x".repeat(65_600);
+  await userEvent.click(input); await userEvent.paste(pasted);
+  expect(input).toHaveProperty("value", pasted);
+  expect(screen.getByRole("alert").textContent).toContain("65,536");
+  expect(screen.getByRole("button", { name: "Stage in terminal" })).toHaveProperty("disabled", true);
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true }); expect(staged).not.toHaveBeenCalled();
+  window.removeEventListener("lazysh-prompt-draft", staged);
 });
