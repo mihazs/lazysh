@@ -194,19 +194,23 @@ for(const [label,width,height] of screens)test.describe(label,()=>{
     await openMenu(page);
     await tab(page,'Workspaces').tap();
     const tools=sidebar(page).getByRole('navigation',{name:'Workspace tools',exact:true});
-    for(const [name,shown] of [['Files','files'],['Diff','diff'],['Preview','preview']] as const) {
+    const opened=[['Files','files'],['Diff','diff'],['Preview','preview']] as const;
+    // All three are on screen as the tab opens: the spaces list, which grows with the server, follows them.
+    for(const [name] of opened)await onScreen(page,tools.getByRole('button',{name,exact:true}),`the ${name} tool as Workspaces opens`);
+    for(const [name,shown] of opened) {
       const tool=tools.getByRole('button',{name,exact:true});
-      // With a Herdr server the spaces list sits above the tool grid.
-      const found=await reachByScroll(page,tool,`the ${name} tool`);
-      await tool.tap();
+      await (await onScreen(page,tool,`the ${name} tool`)).tap();
       await view(page,shown);
       await (await onScreen(page,back(page),`Back from ${name}`)).tap();
       await view(page,'terminal');
-      map.add(`terminal → ${name}`,3,found);
+      map.add(`terminal → ${name}`,3,'on screen without scrolling');
       map.add(`${name} → the same terminal`,1);
       if(name!=='Preview'){await openMenu(page);await tab(page,'Workspaces').tap();}
     }
 
+    await openMenu(page);
+    await tab(page,'Workspaces').tap();
+    await reachByScroll(page,sidebar(page).locator('.herdr-navigation-row').filter({hasText:'web'}).first(),'the second space, below the tools');
     await openMenu(page);
     await tab(page,'Connections').tap();
     const settings=sidebar(page).getByRole('button',{name:'Preferences',exact:true});

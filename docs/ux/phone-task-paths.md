@@ -35,14 +35,14 @@ A step is one tap or one swipe. Each path starts where the one above it ended.
 | Terminal → AI usage | 1 | 2 | 2 |
 | AI usage → the same terminal | 1 | 1 | 1 |
 | Agents → AI usage → back to Agents | 2 | 2 | 2 |
-| Terminal → Files, Diff or Preview | 3 and a scroll | 3 and a scroll (Files) | 3 and a scroll (Files) |
+| Terminal → Files, Diff or Preview | 3 | 3 | 3 |
 | Files, Diff or Preview → the same terminal | 1 | 1 | 1 |
 | Terminal → Preferences | 3 | 3 and a scroll | 3 and a scroll |
 | Failing host: start → saved host → terminal | 1 | 1 | 1 |
 | Failing host: terminal → why no agent is listed, with retry | 1 | 1 | 1 |
 | Failing host: → why no activity is listed | 1 | 1 | 1 |
 
-Apart from the rows marked with a scroll, each target was whole inside the screen on arrival and the page never scrolled sideways. At 360×640 and 291×631, Diff and Preview were visited after Files, with the Workspaces page still scrolled to the grid.
+Apart from the rows marked with a scroll, each target was whole inside the screen on arrival and the page never scrolled sideways.
 
 ## Hierarchy, back and disclosure
 
@@ -53,7 +53,7 @@ A review of what `main` does against the map, not an owner review.
 - **Drafts.** Unsent composer text survived a visit to AI usage, and the composer stayed on screen with the keyboard up.
 - **Disclosure.** A host with a stored credential connects from its row, without the connection dialog. When the host has sessions or recent directories to offer, a sheet covers the terminal until you pick one or Skip; no field takes focus and raises the keyboard while it is open. The failing host offers nothing, so no sheet appears.
 - **Short screens.** At 700 px of height or less the terminal drops its status row, so the usage shortcut moves into the side page and costs one more step.
-- **Gap.** The spaces list sits above the Workspace tools grid, so the tools need a scroll, and more spaces push them further: [#5308](https://github.com/mihazs/lazysh/issues/5308).
+- **Order.** On Workspaces the tool grid comes before the spaces list, so the tools stay on screen at any number of spaces; the list follows on the same page, a scroll away on short screens.
 
 ## Still unmeasured
 
