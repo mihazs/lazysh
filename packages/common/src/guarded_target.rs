@@ -1,5 +1,5 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0
-//! Exact shared target-shape boundary for guarded Herdr input.
+//! Exact shared boundaries for guarded Herdr input: the target's shape, and the only screens that take a secret.
 pub fn valid_guarded_target(ids: [&str; 4], generation: u64, width: u16, height: u16) -> bool {
     ids.into_iter().all(|value| {
         !value.is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
@@ -20,6 +20,29 @@ pub fn valid_guarded_process<T>(
         })
 }
 
+/// A text box (`╭──╮`, `│ text │`, `╰──╯`) under a heading that names a key, token, secret, password or pasted code, or the sign-in code prompt: the only fields
+/// a typed secret may go into.
+pub fn secret_box_seen(seen: &[String]) -> bool {
+    let top = seen
+        .iter()
+        .position(|row| row.trim_start().starts_with('╭'));
+    let boxed = top.is_some_and(|top| {
+        let field = |at: usize| seen.get(at).map(|row| row.trim());
+        field(top + 1).is_some_and(|row| row.starts_with('│') && row.ends_with('│'))
+            && field(top + 2).is_some_and(|row| row.starts_with('╰'))
+    });
+    // The sign-in code page has no box: its prompt over an empty `>`.
+    let code = seen
+        .windows(2)
+        .any(|rows| rows[0].trim() == "Paste code here if prompted" && rows[1].trim() == ">");
+    (boxed || code)
+        && seen.iter().any(|row| {
+            let row = row.to_lowercase();
+            ["api key", "token", "secret", "password", "paste code"]
+                .iter()
+                .any(|word| row.contains(word))
+        })
+}
 #[cfg(test)]
 mod tests {
     use super::{valid_guarded_process, valid_guarded_target};

@@ -373,6 +373,10 @@ impl Registry {
         {
             return Err("guard_invalid");
         }
+        // A secret goes only to a process proven at preparation to be the first-run dialog's agent.
+        if matches!(input, Input::TypeSecret { .. }) && binding.target.dialog_process.is_none() {
+            return Err("guard_invalid");
+        }
         if input.is_prompt_stage() && binding.target.prompt_process.is_none() {
             return Err("guard_invalid");
         }

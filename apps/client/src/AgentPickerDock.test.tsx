@@ -889,6 +889,14 @@ it.each([
   await waitFor(() => expect(keys()[0]).toEqual({kind: 'pick', rows: expect.any(Number), enter: false}));
   expect(keys()[0]).toMatchObject({rows});
 });
+it.each([['codex-0.175.0-status-overview-narrow'], ['codex-0.175.0-status-configuration']])('opens Codex usage settings on this device and sends the pane no key (%s)', async name => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue({opener: null} as never);
+  mount(onTmux(fixture(name)), {agent: 'Codex'});
+  fireEvent.click(option('Open usage settings'));
+  await waitFor(() => expect(opened).toHaveBeenCalledWith('https://chatgpt.com/settings/usage', expect.anything(), expect.anything()));
+  expect(keys()).toEqual([]);
+  opened.mockRestore();
+});
 it.each([
   ['', 'configuration', 'Configuration', 1, 'Permissions'],
   ['provider-', 'configuration-narrow', 'Configuration', 1, 'Permissions'],

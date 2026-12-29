@@ -636,6 +636,7 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
             "lazysh.guard.fresh_codex_update_skip_capability"
         }
         Method::GuardFreshThemeCapability(_) => "lazysh.guard.fresh_theme_capability",
+        Method::GuardFreshCodexSigninCapability(_) => "lazysh.guard.fresh_codex_signin_capability",
         Method::GuardClaudeSettingsTabsCapability(_) => {
             "lazysh.guard.claude_settings_tabs_capability"
         }

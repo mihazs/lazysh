@@ -2987,6 +2987,8 @@ export const english = {
   agentCodexStatusOverview: "Overview",
   agentCodexStatusConfiguration: "Configuration",
   agentCodexStatusClose: "Close session status",
+  agentCodexUsageSettings: "Open usage settings",
+  agentCodexUsageSettingsFailed: "Could not open the usage settings page.",
   agentPickerRememberTitle: "Confirm a choice that is kept",
   agentPickerRemember: "This choice is kept: the agent will not ask about it again. It will choose:",
   agentPickerRememberCancel: "Back",

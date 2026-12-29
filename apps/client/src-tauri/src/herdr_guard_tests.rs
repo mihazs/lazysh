@@ -484,6 +484,7 @@ fn fixture_codex_recovery(source: Source, local: Local, next: u32) -> Control {
         blocking_notes: false,
         blocking_pages: false,
         async_other: false,
+        fresh_codex_signin: false,
         prompt_stream: true,
         discard_rejected_codex: true,
         claude_rewind: false,
@@ -525,6 +526,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         blocking_notes: false,
         blocking_pages: false,
         async_other: false,
+        fresh_codex_signin: false,
         prompt_stream: false,
         discard_rejected_codex: false,
         claude_rewind: false,
@@ -1735,6 +1737,28 @@ fn the_managed_guard_takes_one_horizontal_key_only_on_claude_settings_or_codex_s
     for refused in [tab(1, true), tab(2, false), tab(0, false)] {
         assert!(refused.validate_for(&claude).is_err());
     }
+}
+
+#[test]
+fn the_managed_guard_takes_a_typed_secret_only_on_codexs_first_run_dialog() {
+    let secret = Input::TypeSecret {
+        text: "sk-test".into(),
+        seen: [
+            "Use your own OpenAI API key",
+            "╭API key──╮",
+            "│Paste it │",
+            "╰─────────╯",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    };
+    let on = |agent, view| -> Source {
+        serde_json::from_value(json!({"agent":agent,"path":"","view":view,"inlineImages":false}))
+            .unwrap()
+    };
+    assert!(guarded_input(&secret, &on("codex", "dialog")).is_ok());
+    assert!(guarded_input(&secret, &on("claude", "dialog")).is_err());
+    assert!(guarded_input(&secret, &on("codex", "records")).is_err());
 }
 
 #[test]

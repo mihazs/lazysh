@@ -10,6 +10,8 @@ import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useDockedCard, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
 import {t} from './i18n/core';
+import {api} from './bridge';
+import {openWebPage} from './webPage';
 import ClaudeRewindDock from './ClaudeRewindDock';
 import {rule as claudeRule} from './agentDialogLift';
 import {askBlock} from './agentQuestionPage';
@@ -126,6 +128,8 @@ const optionLabel = (option: LiftedDialog['options'][number]) => option.key ? t(
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
  * A dialog it cannot read exactly stays visible as a native read-only card; no guessed keys. */
+// The address Codex's own "u usage settings" opens (`tui/src/status/card.rs`).
+const codexUsageSettings = 'https://chatgpt.com/settings/usage';
 export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, managedFresh}: {
   sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean; managedFresh?: boolean;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
@@ -154,7 +158,10 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const folderTrust = dialog?.id === 'folder-trust';
   const freshUpdate = managedFresh===true && fresh===true && agent==='Codex' && dialog?.id==='update';
   const freshTheme=fresh&&agent==='Claude Code'&&dialog?.id==='theme'&&dialog.noCancel&&dialog.options.length===7&&control?.freshTheme;
-  const answerable=canAnswer && !readFailed && (!managedFresh || folderTrust || (freshUpdate && control?.freshCodexUpdateSkip===true) || !!freshTheme);
+  // A managed guard with the sign-in proof answers Codex's two first-run method lists and types into its key box.
+  const managedSignin=managedFresh===true && agent==='Codex' && control?.freshCodexSignin===true;
+  const freshSignin=managedSignin && !!dialog?.rows[0]?.trim().startsWith('Welcome to Codex,') && dialog.rows.some(row=>row.trim()==='Press enter to continue');
+  const answerable=canAnswer && !readFailed && (!managedFresh || folderTrust || (freshUpdate && control?.freshCodexUpdateSkip===true) || !!freshTheme || freshSignin);
   const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
   const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
   // A queue is an asynchronous prompt, not a dialog consuming the main composer.
@@ -641,6 +648,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // The card is gone once the dialog closes; one that is still open says so.
     finish(await settles(() => !onScreen() && !highlightsChosen()) ? 'idle' : 'still');
   }
+  const [usageFailed, setUsageFailed] = useState(false);
   const [confirmation, setConfirmation] = useState<{signature: string; index: number}>();
   const confirm = confirmation?.signature === signature ? confirmation?.index : undefined;
   useEffect(() => setConfirmation(undefined), [signature]);
@@ -673,6 +681,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog?.listScroll?.next ? [{id: 'list-next', label: t(listBelow), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
+    ...dialog?.statusTabs && / u usage\b/.test(dialog.rows[dialog.rows.length-1]) ? [{id: 'usage', label: t('agentCodexUsageSettings'), onClick: () => {setUsageFailed(false); openWebPage(url => api.openWebUrl(url), codexUsageSettings).catch(() => setUsageFailed(true));}}] : [],
     ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
@@ -739,7 +748,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     note:dialog.memory?.clipped?t('agentPickerMemoryClipped'):dialog.memory&&!control?.memoryFocus?t('agentPickerMemoryFocusUnavailable'):undefined,
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
     hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.options.some(option => option.unavailable) ? [t('agentPickerAlwaysInTerminal')] : [], ...dialog.more && !dialog.listScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
-    alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
+    alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : usageFailed && dialog.statusTabs ? t('agentCodexUsageSettingsFailed') : undefined, actions,
     children: dialog.statusTabs ? <pre className="agent-dialog-screen">{dialog.body.join('\n')}</pre> : confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
       <p><code>{optionLabel(dialog.options[confirm])}</code></p>
@@ -751,7 +760,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }}/>;
   // A check list or a text box of the typed model is a form of its own; a box that takes a secret says so and sends nothing.
   const form = shown && !asyncOnly && !ownCard && !incompleteTrust && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
-  if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh}/>;
+  if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable || (managedSignin && canAnswer && !readFailed && form.kind === 'input' && !!form.input?.secret)} guard={guard} fresh={fresh}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): show its native read-only state. So is a
   // Grok Build question, which no conversation card shows.

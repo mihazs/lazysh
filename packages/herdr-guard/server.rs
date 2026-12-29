@@ -165,9 +165,10 @@ impl HeadlessServer {
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::claude_rewind::ClaudeRewindAction;
 use crate::guarded_input::protocol::{
-    dialog_at_end, observed_async_other, observed_claude_rewind, observed_empty_other_for_text,
-    shows_once, Cancellation, ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess,
-    Input, OtherEditKey, PreparedReply, PromptDigest, CHALLENGE_KIND, CHALLENGE_TTL,
+    codex_key_box_at_end, dialog_at_end, observed_async_other, observed_claude_rewind,
+    observed_empty_other_for_text, shows_once, Cancellation, ClientChallenge, Commit, DialogAgent,
+    DialogKey, DialogProcess, Input, OtherEditKey, PreparedReply, PromptDigest, CHALLENGE_KIND,
+    CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -323,6 +324,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardFreshThemeCapability(_)
         );
+        let fresh_signin_probe = matches!(
+            &message.request.method,
+            Method::GuardFreshCodexSigninCapability(_)
+        );
         let claude_settings_probe = matches!(
             &message.request.method,
             Method::GuardClaudeSettingsTabsCapability(_)
@@ -361,6 +366,7 @@ impl HeadlessServer {
             | Method::GuardAsyncOtherCapability(params)
             | Method::GuardFreshCodexUpdateSkipCapability(params)
             | Method::GuardFreshThemeCapability(params)
+            | Method::GuardFreshCodexSigninCapability(params)
             | Method::GuardClaudeSettingsTabsCapability(params)
             | Method::GuardClaudeRewindCapability(params)
             | Method::GuardPromptStreamCapability(params)
@@ -384,6 +390,8 @@ impl HeadlessServer {
                         ResponseResult::GuardFreshCodexUpdateSkipCapability { supported: true }
                     } else if fresh_theme_probe {
                         ResponseResult::GuardFreshThemeCapability { supported: true }
+                    } else if fresh_signin_probe {
+                        ResponseResult::GuardFreshCodexSigninCapability { supported: true }
                     } else if claude_settings_probe {
                         ResponseResult::GuardClaudeSettingsTabsCapability { supported: true }
                     } else if claude_rewind_probe {
@@ -886,7 +894,9 @@ impl HeadlessServer {
                 let screen = runtime.visible_text();
                 !shows_once(&screen, seen)
                     || ((target.dialog_process.is_some() || input.requires_tail())
-                        && !dialog_at_end(&screen, seen))
+                        && !dialog_at_end(&screen, seen)
+                        && !(target.dialog_process.is_some()
+                            && codex_key_box_at_end(&screen, seen)))
             }) || input.overflows_answer_row(runtime.current_size().1)
             {
                 return Err("guard_stale");
@@ -908,6 +918,11 @@ impl HeadlessServer {
                     if submit {
                         text.push('\r');
                     }
+                    text.into_bytes()
+                }
+                // One write, as typed: Codex's key box takes the line and its Enter together (checked on 0.180.0).
+                Input::TypeSecret { mut text, .. } => {
+                    text.push('\r');
                     text.into_bytes()
                 }
                 Input::RequestStop

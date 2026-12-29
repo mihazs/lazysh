@@ -1718,6 +1718,39 @@ fn fresh_codex_update_skip_sends_only_one_escape_to_its_original_process() {
     assert_eq!(fixture.bytes("left"), b"\x1b");
 }
 
+/// The first-run API key box of a new Codex takes the typed line and its Enter, with its two key hints below the block.
+#[test]
+fn fresh_codex_signin_types_the_secret_line_into_its_key_box() {
+    let mut fixture = Fixture::new();
+    let screen = [
+        "  Welcome to Codex, OpenAI's command-line coding agent",
+        "",
+        "> Use your own OpenAI API key for usage-based billing",
+        "",
+        "╭API key──────────────────────╮",
+        "│Paste or type your API key   │",
+        "╰─────────────────────────────╯",
+        "  Press enter to save",
+        "  Press esc to go back",
+    ];
+    fresh_dialog_fixture(&mut fixture, "codex", &screen, 13);
+    let mut original = Peer::attach(&fixture, "left", &"11".repeat(32));
+    let probe = fixture.api(
+        "left",
+        "lazysh.guard.fresh_codex_signin_capability",
+        json!({"boot":original.ownership["boot"],"ownership":original.ownership["ownership"]}),
+    );
+    assert_eq!(
+        probe["result"],
+        json!({"type":"guard_fresh_codex_signin_capability","supported":true})
+    );
+    let binding = prepare_fresh_dialog(&fixture, &mut original, "codex")["result"]["guard"].clone();
+    let secret = json!({"kind":"type_secret","text":"sk-test-dummy","seen":&screen[..7]});
+    let result = commit_fresh_dialog(&fixture, &mut original, &binding, secret);
+    assert!(result.get("error").is_none(), "key box: {result}");
+    wait_bytes(&fixture, "left", b"sk-test-dummy\r");
+}
+
 /// A named foreground process in an owned pane emits the same trust dialog twice, as a user
 /// declining one new process and starting another can. No provider or real folder trust changes.
 #[test]

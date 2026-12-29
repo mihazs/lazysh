@@ -16,7 +16,7 @@ const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;claudeRewind?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string};
+type Host={freshCodexSignin?:boolean;freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;claudeRewind?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={terminal:'term-one',pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
@@ -35,6 +35,10 @@ function herdr(host:Partial<Host>={}) {
       const {kind}=(args as {action:{kind:string}}).action;
       if(kind==='fresh_codex_update_skip_capability'&&state.guard){
         if(!state.freshCodexUpdateSkip)throw new Error('Unknown guard capability');
+        return {kind,supported:true};
+      }
+      if(kind==='fresh_codex_signin_capability'&&state.guard){
+        if(!state.freshCodexSignin)throw {kind:'herdr_chat_unavailable',message:'older guard'};
         return {kind,supported:true};
       }
       if(kind==='claude_settings_tabs_capability'&&state.guard){
@@ -94,6 +98,32 @@ describe('startup dialogs before a Herdr transcript exists',()=>{
     expect(inputs().map(action=>withoutSeen(action.input!))).toEqual(freshCodexUpdateSkip?[{kind:'dismiss'}]:[]);
     expect(keys()).toEqual([]);
     if(freshCodexUpdateSkip)expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+  });
+
+  it.each([true,false])('picks a Codex sign-in method only through a capable managed guard (supported: %s)',async supported=>{
+    const host=herdr({guard:true,freshCodexSignin:supported,agent:'codex',session:undefined,messages:[],screen:dialogScreen('codex-0.174.0-signin')});
+    host.press=()=>{host.screen=dialogScreen('codex-0.174.0-signin-other');};
+    await mount();await advance(3400);await advance(400);
+    const option=within(dock()).getByRole('button',{name:/^Sign in another way/});
+    expect(option).toHaveProperty('disabled',!supported);
+    await act(async()=>{fireEvent.click(option);await vi.advanceTimersByTimeAsync(3400);});
+    expect(inputs().map(action=>withoutSeen(action.input!))).toEqual(supported?[{kind:'pick',rows:2,enter:false}]:[]);
+    expect(keys()).toEqual([]);
+  });
+
+  it.each([true,false])('types the Codex API key in a masked field only through a capable managed guard (supported: %s)',async supported=>{
+    const host=herdr({guard:true,freshCodexSignin:supported,agent:'codex',session:undefined,messages:[],screen:dialogScreen('codex-0.174.0-signin-apikey')});
+    host.press=input=>{if(input.kind==='type_secret')host.screen=[];};
+    await mount();await advance(3400);await advance(400);
+    const field=screen.getByRole('region',{name:/^Welcome to Codex/}).querySelector('input[type="password"]');
+    expect(!!field).toBe(supported);
+    if(field){
+      fireEvent.change(field,{target:{value:'sk-test-dummy'}});
+      await act(async()=>{fireEvent.submit(field.closest('form')!);await vi.advanceTimersByTimeAsync(3400);});
+    }
+    expect(inputs().map(action=>withoutSeen(action.input!))).toEqual(supported?[{kind:'type_secret',text:'sk-test-dummy'}]:[]);
+    expect(keys()).toEqual([]);
+    expect(JSON.stringify(localStorage)).not.toContain('sk-test-dummy');
   });
 
   it.each([true,false])('qualifies a fresh theme against the live managed guard (supported: %s)',async supported=>{

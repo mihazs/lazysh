@@ -64,6 +64,9 @@ pub enum ResponseResult {
     GuardFreshThemeCapability {
         supported: bool,
     },
+    GuardFreshCodexSigninCapability {
+        supported: bool,
+    },
     GuardClaudeSettingsTabsCapability {
         supported: bool,
     },

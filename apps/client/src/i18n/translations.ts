@@ -2985,6 +2985,8 @@ const translations = {
   agentCodexStatusOverview: ["Visão geral", "Resumen"],
   agentCodexStatusConfiguration: ["Configuração", "Configuración"],
   agentCodexStatusClose: ["Fechar status da sessão", "Cerrar estado de la sesión"],
+  agentCodexUsageSettings: ["Abrir configurações de uso", "Abrir la configuración de uso"],
+  agentCodexUsageSettingsFailed: ["Não foi possível abrir a página de configurações de uso.", "No se pudo abrir la página de configuración de uso."],
   agentPickerRememberTitle: ["Confirme uma escolha que fica guardada", "Confirma una elección que se guarda"],
   agentPickerRemember: ["Esta escolha fica guardada: o agente não vai perguntar de novo. Será escolhido:", "Esta elección se guarda: el agente no volverá a preguntar. Se elegirá:"],
   agentPickerRememberCancel: ["Voltar", "Volver"],
