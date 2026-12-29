@@ -33,6 +33,15 @@ it('keeps outcomes that happened between two polls in order with a distinct labe
   expect(getInbox().rows[0]).toMatchObject({ agent: 'Codex', project: '/work', paneId: '%1', paneServer: 'tmux:x', hostId: 'host1', sessionId: 'ssh1', journalKey: journalKey(JOURNAL, entryId(4)) });
 });
 
+it('keeps a failed turn and the host\'s own events apart from a blocker, unread and alerting', async () => {
+  await poll([page([], '0')]);
+  const host = { agent: 'Host', project: '', paneId: null, paneServer: null };
+  const { alerts } = await poll([page([entry(1, 'failed'), entry(2, 'host_restarted', { ...host, sessionId: entryId(2) }), entry(3, 'multiplexer_failed', { ...host, sessionId: entryId(3) })], '3')]);
+  expect(alerts.map(row => row.reason)).toEqual(['failed', 'host_restarted', 'multiplexer_failed']);
+  // The stored inbox keeps them over a reload.
+  expect(parseInbox(JSON.parse(localStorage.getItem('lazysh.inbox.v1')!)).rows.filter(isUnread).map(row => row.reason)).toEqual(['multiplexer_failed', 'host_restarted', 'failed']);
+});
+
 it('reads the entry ID as the stable read identity: a reload, a reconnect and a retried page add nothing and keep what was read', async () => {
   await poll([page([], '0')]);
   await poll([page([entry(1, 'question')], '1')]);
