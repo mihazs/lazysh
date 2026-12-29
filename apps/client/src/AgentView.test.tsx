@@ -3558,15 +3558,17 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
   const empty=['',rule,'❯ ',rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'];
   // The host's tmux names the pane's own process in `freshPid` only for a pane it started as `claude` or `codex` with nothing between them.
   function freshHost(){
-    const state={freshPid:pid as number|undefined,paneCommand:'claude',lifecycle:false,rows:empty};
+    const state={freshPid:pid as number|undefined,paneCommand:'claude',lifecycle:false,rows:empty,offline:undefined as 'report'|'pane'|undefined};
     vi.mocked(invoke).mockImplementation(async(command,args)=>{
       if(command==='tmux_chat'){
         const {action}=args as {action:{kind:string;input?:{kind:string;last?:boolean}}};
+        if(action.kind==='snapshot'&&state.offline==='pane')throw new Error('Pane read unavailable');
         if(action.kind==='snapshot')return {...tmuxChatSnapshot,paneCommand:state.paneCommand,...(state.freshPid?{freshPid:state.freshPid}:{})};
         if(action.input?.kind==='commit_prompt')return {kind:'delivered',nextOperation:(action as unknown as {operation:number}).operation+1,promptSha256:'a'.repeat(64)};
         if(action.input?.kind==='stage_prompt'&&action.input.last)return {kind:'delivered',nextOperation:(action as unknown as {operation:number}).operation+1,stagedSha256:'a'.repeat(64)};
         return tmuxChatReply(command,args);
       }
+      if(command==='agent_snapshot'&&state.offline==='report')throw new Error('Report read unavailable');
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:state.lifecycle?[{...row('Claude Code','%3','done'),sessionId}]:[]};
       if(command==='agent_reported_startup')return {schemaVersion:1,status:'missing'};
       if(command==='agent_reported_history_reference')return {schemaVersion:1,status:'available',sessionId,reference,paneId:'%3',reportedAt:'2026-11-09T10:05:00Z'};
@@ -3586,6 +3588,12 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
   };
   const inputs=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;source?:unknown;input?:{kind:string}}}).action).filter(action=>action.kind==='input');
   const draftBox=()=>screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+
+  const expectKept=(draft:HTMLTextAreaElement)=>{
+    expect(draftBox()).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.value).toBe('Keep this draft');expect([draft.selectionStart,draft.selectionEnd]).toEqual([2,5]);
+  };
 
   it('offers the native editor for the pane process and binds only that process',async()=>{
     const {terminal}=freshHost();
@@ -3626,11 +3634,42 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
     const draft=draftBox();
     await typeThenReport(draft,()=>{state.lifecycle=true;});
     expect(screen.getByText('First answer')).toBeTruthy();
-    expect(draftBox()).toBe(draft);
-    expect(document.activeElement).toBe(draft);
-    expect(draft.value).toBe('Keep this draft');expect([draft.selectionStart,draft.selectionEnd]).toEqual([2,5]);
+    expectKept(draft);
     // The ordinary conversation editor mirrors its draft into the agent's box; nothing is submitted.
     expect(inputs().filter(action=>['send','send_long','stage_prompt','commit_prompt'].includes(action.input?.kind??''))).toEqual([]);
+  });
+
+  it.each(['report','pane'] as const)('keeps the editor, focus, caret and draft while the %s read fails, holding Send until the pane is read again',async offline=>{
+    const {state,terminal}=freshHost();
+    await mount(terminal);
+    const draft=draftBox(),send=()=>screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'});
+    fireEvent.change(draft,{target:{value:'Keep this draft'}});
+    draft.focus();draft.setSelectionRange(2,5);
+    await advance(0);
+    state.offline=offline;
+    await advance(5000);
+    expectKept(draft);
+    expect(send().disabled).toBe(true);
+    state.offline=undefined;
+    await advance(5000);
+    expect(draftBox()).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(send().disabled).toBe(false);
+    expect(inputs()).toEqual([]);
+  });
+
+  it('keeps the editor that was carried into the reported conversation while the report read fails',async()=>{
+    const {state,terminal}=freshHost();
+    await mount(terminal);
+    const draft=draftBox();
+    await typeThenReport(draft,()=>{state.lifecycle=true;});
+    state.offline='report';
+    await advance(5000);
+    expect(draftBox()).toBe(draft);
+    state.offline=undefined;
+    await advance(5000);
+    expect(draftBox()).toBe(draft);
+    expect(document.activeElement).toBe(draft);
   });
 
   describe('the first prompt a launch kept for its new pane',()=>{
@@ -3689,14 +3728,19 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
     });
   });
 
-  it('gives a different process of the same pane an empty editor and never its predecessor draft',async()=>{
+  it.each([['',undefined],[', also while the report read fails','report']] as const)('gives a different process of the same pane an empty editor and never its predecessor draft%s',async(_when,offline)=>{
     const {state,terminal}=freshHost();
     await mount(terminal);
     const draft=draftBox();
     fireEvent.change(draft,{target:{value:'For the first process'}});
     await advance(0);
-    state.freshPid=pid+1;
+    state.offline=offline;state.freshPid=pid+1;
     await advance(5000);
+    if(offline){
+      expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+      state.offline=undefined;
+      await advance(5000);
+    }
     expect(draftBox()).not.toBe(draft);
     expect(draftBox().value).toBe('');
     // A report that arrives for the new process cannot adopt the old process's draft either.

@@ -102,6 +102,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [paneCommand, setPaneCommand] = useState<string>();
   const [paneId, setPaneId] = useState<string>();
   const [freshPid, setFreshPid] = useState<number>();
+  // The last pane read that named a fresh agent's process, and whether a failed read is being waited out since.
+  const freshRead = useRef<{scope:string;observed:string}|undefined>(undefined);
+  const [freshStale, setFreshStale] = useState(false);
   const [sessions,setSessions] = useState<AgentSession[]>([]);
   const [picked,setPicked] = useState<Selection>();
   const [selecting,setSelecting] = useState(false);
@@ -245,6 +248,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         setPaneCommand(destination?.paneCommand);
         setPaneId(destination?.destination.paneId);
         setFreshPid(destination?.freshPid);
+        freshRead.current = destination?.freshPid && directScope && observed ? {scope: directScope, observed} : undefined;
+        setFreshStale(false);
         setBinding(previous => {
           if(startup && directScope && observed)return {kind:'startup',tmuxEvidence:{scope:directScope,observed},
             conversation:previous.kind==='startup'&&!previous.checking&&previous.tmuxEvidence.observed===observed
@@ -265,7 +270,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           return {kind:'partial',row};
         });
       } catch {
-        if (alive && access.current()) {setSessions([]);setBinding(previous=>recheckDraft(previous,directScope,observed));setPaneCommand(undefined);setPaneId(undefined);setFreshPid(undefined);}
+        if (alive && access.current()) {
+          setSessions([]);setBinding(previous=>recheckDraft(previous,directScope,observed));
+          // A failed read is no evidence that the fresh pane's process changed: its editor stays, unbound, until a read says so.
+          const last=freshRead.current;
+          if(last && last.scope===directScope && (observed===undefined || observed===last.observed))setFreshStale(true);
+          else {freshRead.current=undefined;setFreshStale(false);setPaneCommand(undefined);setPaneId(undefined);setFreshPid(undefined);}
+        }
       } finally { flight = false; }
     }
     void bind();
@@ -572,15 +583,22 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const paneHasAgent=binding.kind==='bound' || binding.kind==='partial' || !!startup || !!focus?.agent;
   const focusedFolder=herdrSession ? navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.cwd ?? undefined : undefined;
   const viewFolder=selected ? selected.cwd ?? selected.row?.project : row?.project ?? focusedFolder;
-  const listing=!!herdrSession && !selected && !pending && !remembered && (!reader || choosing);
+  const listed=!!herdrSession && !selected && !pending && !remembered && (!reader || choosing);
   // A freshly started agent has no report and no transcript until its first dialog is answered (login, folder trust, an update), yet its pane shows that dialog:
   // the card reads the terminal's screen, for an agent the pane names itself or a report names without a conversation. Read-only until the host can prove the pane.
   const freshAgent = tmux && !herdrSession && !zellijSession && !selected && !reader && !records
     ? binding.kind === 'partial' ? (hasDialogProfile(binding.row.agent) ? binding.row.agent : undefined) : binding.kind === 'none' && paneCommand ? paneAgents[paneCommand] : undefined : undefined;
   const freshHerdrAgent=pending && (focus?.agent?.agent==='claude'||focus?.agent?.agent==='codex') ? focus.agent : undefined;
   const freshHerdrName=freshHerdrAgent?.agent==='claude'?'claude':freshHerdrAgent?.agent==='codex'?'codex':undefined;
-  const freshHerdr = useMemo(()=>freshHerdrName && freshHerdrAgent && navigation.data?.server ? {herdrSession:navigation.data.server,workspace:freshHerdrAgent.workspace_id,tab:freshHerdrAgent.tab_id,pane:freshHerdrAgent.pane_id,terminal:freshHerdrAgent.terminal_id,agent:freshHerdrName} as const:undefined,
+  const liveFreshHerdr = useMemo(()=>freshHerdrName && freshHerdrAgent && navigation.data?.server ? {herdrSession:navigation.data.server,workspace:freshHerdrAgent.workspace_id,tab:freshHerdrAgent.tab_id,pane:freshHerdrAgent.pane_id,terminal:freshHerdrAgent.terminal_id,agent:freshHerdrName} as const:undefined,
     [freshHerdrName,navigation.data?.server,freshHerdrAgent?.workspace_id,freshHerdrAgent?.tab_id,freshHerdrAgent?.pane_id,freshHerdrAgent?.terminal_id]);
+  // The same holds for a fresh Herdr runtime while the tree read fails.
+  const keptFreshHerdr=useRef<{sessionId:string;server:string;target:NonNullable<typeof liveFreshHerdr>}|undefined>(undefined);
+  if(focus)keptFreshHerdr.current=liveFreshHerdr && {sessionId,server:liveFreshHerdr.herdrSession,target:liveFreshHerdr};
+  const staleFreshHerdr=shown && !focus && !selected && !choosing && navigation.failure?.host===sessionId && access.current()
+    && keptFreshHerdr.current?.sessionId===sessionId && keptFreshHerdr.current.server===herdrSession ? keptFreshHerdr.current.target : undefined;
+  const freshHerdr=liveFreshHerdr ?? staleFreshHerdr;
+  const freshRechecking=freshStale || !!staleFreshHerdr;
   const freshHerdrScreen=useMemo(()=>freshHerdr && hostScreen(async()=>hostRead(await invoke('herdr_fresh_agent_screen',{sessionId,target:freshHerdr}))),[freshHerdr,sessionId,invoke]);
   const freshHerdrGuard=useCallback(async()=>{
     if(!freshHerdr || !shown || !access.current())return false;
@@ -621,7 +639,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   }
   // A managed Herdr launch left its first prompt for the one runtime it made (pane and terminal): the first report of exactly that runtime takes it into its conversation once, never over a draft that conversation has, and never sends it.
   const herdrClaims = useRef(0);
-  const reported = selected?.linked && selected.conversation.herdr && (selected.conversation.agent==='claude'||selected.conversation.agent==='codex') ? selected.conversation : undefined;
+  const followedNow = recheckingHerdr ? linkedKept : selected;
+  const reported = followedNow?.linked && followedNow.conversation.herdr && (followedNow.conversation.agent==='claude'||followedNow.conversation.agent==='codex') ? followedNow.conversation : undefined;
   if(draftsReady && draftOwner && reported?.herdr && adoptDraft(paneDraftKey(draftOwner,reported.agent,herdrRuntimeId(reported.herdr.paneId,reported.herdr.terminalId)),draftKey(hostKey ?? sessionId,reported.agent,reported.path)))herdrClaims.current++;
   // The text waits for the agent's first report; until then say so, so a started pane is not taken for a lost prompt.
   const heldForReport = draftsReady && !!draftOwner && !!freshHerdr && !!readDraft(paneDraftKey(draftOwner,freshHerdr.agent,herdrRuntimeId(freshHerdr.pane,freshHerdr.terminal)))?.text;
@@ -636,6 +655,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     adoptDraft(promoted.stored,to) || adoptFreshReceipt(promoted.stored,to,{path:reportedFresh.path,reference:reportedFresh.reference===true});
   }
   else if(!freshConversation)freshComposer.current=undefined;
+  const listing=listed && !staleFreshHerdr;
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
     invoke={invoke} access={access} returnFocus={()=>trigger.current}
     close={()=>{setNativeCodex(false);requestAnimationFrame(()=>trigger.current?.focus());}}/>;
@@ -698,7 +718,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current?.key,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
-    {rechecking && <p role="status">{t('agentViewRecheckingDraft')}</p>}
+    {(rechecking || freshRechecking && !!freshConversation) && <p role="status">{t('agentViewRecheckingDraft')}</p>}
     {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && !freshConversation && <div className="agent-view-fallback">
       {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
       {fixedKind && row && <div className="agent-view-model"><AgentModelChip session={{model: records ? info?.model : row.model}} picker={modelPicker} agent={row.agent.replace(/ CLI$/, '')}/></div>}
@@ -763,10 +783,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
     {freshConversation?.fresh && freshComposer.current && !childOpen && terminalInput && <AgentComposer
       key={freshComposer.current.id} sessionId={sessionId} hostId={hostKey ?? sessionId}
-      conversation={freshConversation} access={access} invoke={invoke} shown={shown && fresh} rechecking={freshDialog}
+      conversation={freshConversation} access={access} invoke={invoke} shown={shown && (fresh || freshRechecking)} rechecking={freshDialog || freshRechecking}
       labels={terminalInput} stage={false} promptDigests={freshDigests}
       proof={freshConversation.fresh.terminalId?{kind:'herdr',pane:freshConversation.fresh.paneId,terminal:freshConversation.fresh.terminalId}:{kind:'tmux',paneId:freshConversation.fresh.paneId}}
-      holdSend={freshDialog} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
+      holdSend={freshDialog || freshRechecking} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && childOpen !== 'conversation'} covered={childOpen === 'workflow'}
