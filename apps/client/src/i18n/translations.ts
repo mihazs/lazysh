@@ -918,6 +918,8 @@ const translations = {
   muxServerIdentityMissing: ["Este servidor tmux não informou uma identidade, então fechar, renomear e redimensionar não estão disponíveis. Atualize e tente de novo.", "Este servidor tmux no informó una identidad, así que cerrar, renombrar y redimensionar no están disponibles. Actualice e inténtelo de nuevo."],
   muxConfirmClosePane: ["Fechar o painel {{id}} ({{command}} em {{path}})? O programa em execução nele é encerrado.", "¿Cerrar el panel {{id}} ({{command}} en {{path}})? El programa que se ejecuta en él se detiene."],
   muxConfirmCloseSession: ["Fechar a sessão {{name}}? Todas as janelas e painéis dela são fechados e seus programas são encerrados.", "¿Cerrar la sesión {{name}}? Todas sus ventanas y paneles se cierran y sus programas se detienen."],
+  muxRexTitle: ["Rex (experimental)", "Rex (experimental)"],
+  muxRexHint: ["Exige um servidor Rex em execução e o companion neste host SSH. Anexar abre um terminal; fechar a aba dele deixa o programa em execução.", "Requiere un servidor Rex en ejecución y el companion en este servidor SSH. Adjuntar abre una terminal; cerrar su pestaña deja el programa en ejecución."],
   muxDetachHint: ["Feche a aba do terminal anexado para desconectar seu cliente. Sessões e agentes continuam em execução no host.", "Cierra la pestaña del terminal adjunto para desconectar tu cliente. Las sesiones y los agentes siguen en ejecución en el servidor."],
   herdrTitle: ["Áreas de trabalho Herdr {{name}}", "Espacios de trabajo Herdr {{name}}"],
   herdrRefresh: ["Atualizar árvore Herdr", "Actualizar árbol Herdr"],

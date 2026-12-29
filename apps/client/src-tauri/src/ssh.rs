@@ -89,7 +89,10 @@ fn deserialize_default_multiplexer<'de, D: serde::Deserializer<'de>>(
     };
     // A kind added by a newer client imports as no default instead of rejecting the host.
     if value["kind"].is_string()
-        && crate::multiplexer::MultiplexerKind::deserialize(&value["kind"]).is_err()
+        && !matches!(
+            crate::multiplexer::MultiplexerKind::deserialize(&value["kind"]),
+            Ok(kind) if !matches!(kind, crate::multiplexer::MultiplexerKind::Rex)
+        )
     {
         return Ok(None);
     }
@@ -4493,6 +4496,8 @@ pub async fn attach_multiplexer(
             let command = if guarded { crate::herdr_guard::attach_command(&name) } else { ordinary_command };
             let command = if matches!(kind, crate::multiplexer::MultiplexerKind::Herdr) {
                 crate::herdr_backend::resolve(&parent, &lease, &command).await?
+            } else if matches!(kind, crate::multiplexer::MultiplexerKind::Rex) {
+                crate::companion::command(&parent, command, &lease).await?
             } else { command };
             let (mut channel, initial) = tokio::select! { biased;
                 _ = cancellation.changed() => return Err(SshError::new("disconnected", "Session closed")),
@@ -5113,6 +5118,19 @@ mod tests {
             .unwrap()
             .default_multiplexer
             .is_none());
+        // A Rex block id is not a saved default: it reads as none, and saving one is refused.
+        let mut rex = base.clone();
+        rex["defaultMultiplexer"] =
+            serde_json::json!({"kind":"rex","name":"block:00000000-0000-7000-8000-000000000002"});
+        assert!(serde_json::from_value::<Host>(rex)
+            .unwrap()
+            .default_multiplexer
+            .is_none());
+        assert!(crate::multiplexer::default_entry_command(
+            crate::multiplexer::MultiplexerKind::Rex,
+            "block:00000000-0000-7000-8000-000000000002",
+        )
+        .is_err());
         for invalid in [
             serde_json::json!({"kind":7,"name":"work"}),
             serde_json::json!({"kind":"tmux","name":""}),
@@ -8006,13 +8024,18 @@ mod tests {
         server.commands.lock().unwrap().clear();
         let app = tauri::test::mock_app();
         app.manage(state.clone());
+        let name = if matches!(kind, crate::multiplexer::MultiplexerKind::Rex) {
+            REX_BLOCK
+        } else {
+            "notes"
+        };
         let attached = attach_multiplexer(
             access_lease(),
             app.state(),
             parent.session_id.clone(),
             None,
             kind,
-            "notes".into(),
+            name.into(),
             80,
             24,
             Channel::new(|_| Ok(())),
@@ -8037,6 +8060,43 @@ mod tests {
         };
         server_task.abort();
         (outcome, commands)
+    }
+    const REX_BLOCK: &str = "block:00000000-0000-7000-8000-000000000002";
+
+    #[tokio::test]
+    async fn a_rex_reattach_attaches_only_the_exact_block_the_companion_still_lists() {
+        let listing = |block: &str| {
+            serde_json::json!({"schemaVersion":1,"sessions":[{"id":"session:00000000-0000-7000-8000-000000000001",
+                "label":"work","blocks":[{"id":block,"label":"shell","placement":"placed"}]}]})
+            .to_string()
+        };
+        let other = listing("block:00000000-0000-7000-8000-000000000003");
+        let (outcome, commands) = attach_persistent(
+            crate::multiplexer::MultiplexerKind::Rex,
+            Some(false),
+            &other,
+        )
+        .await;
+        assert_eq!(outcome, "multiplexer_unavailable");
+        assert!(
+            commands
+                .iter()
+                .all(|command| !command.contains("rex attach")),
+            "{commands:?}"
+        );
+        let (outcome, commands) = attach_persistent(
+            crate::multiplexer::MultiplexerKind::Rex,
+            Some(false),
+            &listing(REX_BLOCK),
+        )
+        .await;
+        assert_eq!(outcome, "attached");
+        assert!(
+            commands
+                .iter()
+                .any(|command| command.ends_with(&format!("lazysh-agent rex attach '{REX_BLOCK}'"))),
+            "{commands:?}"
+        );
     }
     async fn attach_zellij(
         create_if_missing: Option<bool>,

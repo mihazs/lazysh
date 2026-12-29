@@ -26,7 +26,7 @@ import {useMultiplexerStrip} from './useMultiplexerStrip';
 import {expandComposerDraft,insertComposerToken,liveComposerAttachments,nextComposerAttachmentNumber,onComposerAttachment,type ComposerAttachment} from './composerTokens';
 import TerminalSelectionTools from './TerminalSelectionTools';
 import {endTextComposition, isTextEditingActive, markTyping, registerTextInteraction} from './textInteraction';
-import { api as nativeApi } from "./bridge";
+import { api as nativeApi, type MultiplexerKind } from "./bridge";
 import { bodyGestureSlots, getPreferences, terminalPreferences, toolbarKeyHeights, gestureLabelKeys, parseChord, parseChordSteps, savePreferences, toolbarKeyHasAlternate, toolbarKeyLabel, toolbarNavigationActions, toolbarRows, usePreferences, type GestureAction, type GestureSlot, type ToolbarAlternate, type ToolbarKey } from "./preferences";
 import { isMultiplexerAction, multiplexerSteps, resolveGesture, storedPrefix, validPrefix, type MultiplexerAction } from "./multiplexerGestures";
 import type {TerminalAdapter, UnappliedTerminalEdit} from "./terminalAdapter";
@@ -376,7 +376,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   // Auto: phones with a multiplexer, while the key toolbar is shown and there is something to switch between. Always: whenever attached.
   const tabStripMode = preferences.tabStrip ?? "auto";
   // A local Herdr terminal is a plain terminal until Herdr's tree and actions run on this device.
-  const attachment = session.local && session.attached?.kind === 'herdr' ? undefined : session.attached;
+  // A Rex terminal has no tabs, prefix keys or gestures here either: it behaves as a plain terminal.
+  const attachment = session.attached?.kind === 'rex' || session.local && session.attached?.kind === 'herdr' ? undefined : session.attached;
   const tabStrip = useMultiplexerStrip({sessionId: session.id, attached: attachment, onError: reportError,
     enabled: active && session.connected && !!attachment && (tabStripMode === "on" || (tabStripMode === "auto" && phone && toolbarVisible))});
   const tabStripShown = !!tabStrip.strip && (tabStripMode === "on" || tabStrip.strip.tabs.length > 1 || tabStrip.strip.group.choices.length > 1);
@@ -467,7 +468,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     element.addEventListener('touchstart',start,{passive:false});
     return()=>element.removeEventListener('touchstart',start);
   },[active,session.id,session.adapter,session.connected,dpadEnabled,preferences.screenReader]);
-  const multiplexer = attachment?.kind;
+  const multiplexer = attachment?.kind as Exclude<MultiplexerKind,'rex'>|undefined;
   const nativeTapFocus = native && softKeyboard.open !== null;
   const customTouch = !preferences.screenReader && (nativeTapFocus || preferences.pinchZoom || Object.values(preferences.gestures).some(action => action !== "none") || bodyGestureSlots.some(slot => preferences.bodyGestures[slot] !== "none") || (!!multiplexer && preferences.bodyGestures.pinch !== "none"));
   const multiTap = customTouch && (preferences.bodyGestures.doubleTap !== "none" || preferences.bodyGestures.tripleTap !== "none");

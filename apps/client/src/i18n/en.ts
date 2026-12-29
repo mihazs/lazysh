@@ -888,6 +888,8 @@ export const english = {
   muxServerIdentityMissing: "This tmux server did not report an identity, so close, rename and resize are not available. Refresh and try again.",
   muxConfirmClosePane: "Close pane {{id}} ({{command}} in {{path}})? The program running in it stops.",
   muxConfirmCloseSession: "Close session {{name}}? Every window and pane in it closes and their programs stop.",
+  muxRexTitle: "Rex (experimental)",
+  muxRexHint: "Needs a running Rex server and the host companion on this SSH host. Attach opens one terminal; closing its tab leaves the program running.",
   muxDetachHint: "Close the attached terminal tab to detach your client. Sessions and agents keep running on the host.",
   herdrTitle: "Herdr {{name}} workspaces",
   herdrRefresh: "Refresh Herdr tree",
