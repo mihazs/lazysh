@@ -79,3 +79,22 @@ test('a connected host without reports still offers the merged board, and the bo
   await expect(root.getByText('No agent events yet.',{exact:true})).toHaveCount(0);
   expect(await root.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
 });
+
+// #5277: an endless spin on every working row kept WebKit busy for as long as the board was open.
+test('working rings stop spinning once they have settled, never spin under reduced motion, and still read as working',async({page})=>{
+  await openLocalizedApp(page,'en');
+  const root=await mount(page);
+  const rings=root.locator('.status-ring[data-tone="working"] > .status-ring-svg');
+  await expect(rings).toHaveCount(2);
+  const spinning=()=>rings.evaluateAll(nodes=>nodes.flatMap(node=>node.getAnimations()).filter(animation=>animation.playState==='running').length);
+  expect(await spinning()).toBe(2);
+  await expect.poll(spinning,{timeout:10_000}).toBe(0);
+
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await mount(page);
+  await expect(rings).toHaveCount(2);
+  expect(await rings.evaluateAll(nodes=>nodes.flatMap(node=>node.getAnimations()).length)).toBe(0);
+  // Without motion a working ring is a partial arc; a finished one is closed.
+  const arc=(tone:string)=>root.locator(`.status-ring[data-tone="${tone}"] .status-ring-arc`).first().evaluate(node=>getComputedStyle(node).strokeDasharray);
+  expect(await arc('working')).not.toBe(await arc('done'));
+});
