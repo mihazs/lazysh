@@ -13,6 +13,18 @@ const listed = (shown: Shown, models: ModelEntry[], host?: Shown): Shown => {
   const hit = named.length === 1 ? named[0] : named.find(model => model.id === host?.model);
   return hit ? {...shown, model: hit.id} : shown;
 };
+/** The listed model OpenCode's own model row names (`Build · Beta Model Stand In · high`) and its variant. Of two providers' models with one
+ * name, only the one already held is picked. */
+const onModelRow = (row: string | undefined, models: ModelEntry[], held: Shown) => {
+  const parts = row?.split(' · ') ?? [];
+  for (const [index, part] of parts.entries()) {
+    const named = models.filter(model => part === model.name || part.startsWith(`${model.name} `)).sort((a, b) => b.name.length - a.name.length);
+    if (!named.length) continue;
+    const same = named.filter(model => model.name === named[0].name);
+    const hit = same.length === 1 ? same[0] : same.find(model => model.id === held.model);
+    return hit && {id: hit.id, reportedAs: hit.reportedAs ?? hit.id, effort: hit.efforts.find(level => level.id === parts[index + 1])?.id};
+  }
+};
 export type AgentModelPicker = {
   status: 'loading' | 'ready' | 'readonly' | 'error';
   models: ModelEntry[];
@@ -21,8 +33,10 @@ export type AgentModelPicker = {
   readOnly?: string;
   /** The model and effort the agent's own settings name, for an agent that reports no session of its own. Configured, not confirmed. */
   configured?: Shown;
-  /** What the agent itself confirmed: the transcript's value, or the host's read-back after a change. Never only what was asked. */
+  /** What the agent itself confirmed: its own screen's model row, the transcript's value, or the host's read-back after a change. Never only what was asked. */
   current: Shown;
+  /** The model and effort the screen's model row names, the model as a transcript would name it; absent without a row. */
+  onScreen?: Shown;
   /** The change waiting for the host or for the end of the turn, shown muted until it is read back. */
   requested?: Shown;
   pending: boolean;
@@ -36,7 +50,7 @@ export type AgentModelPicker = {
 
 /** The picker's state for one live pane: the host's model list, the change in flight and the value the agent confirmed.
  * `target` is absent when no live pane can be driven (a history view, Zellij, no multiplexer): the chip then says why. */
-export function useAgentModelPicker({target, session, turnRunning, invoke, lazy = false}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke; lazy?: boolean}): AgentModelPicker {
+export function useAgentModelPicker({target, session, turnRunning, invoke, lazy = false, modelRow}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke; lazy?: boolean; modelRow?: string}): AgentModelPicker {
   const key = target ? JSON.stringify(target) : '';
   const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string; hostCurrent?: Shown; configured?: Shown}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
   const [confirmed, setConfirmed] = useState<{shown: Shown; baseline: Shown}>();
@@ -70,8 +84,11 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
   // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived, and for good: a later
   // change in the TUI back to that value is again the agent's report, not the read-back.
   useEffect(() => { setConfirmed(held => held && held.baseline.model === session.model && held.baseline.effort === session.effort ? held : undefined); }, [session.model, session.effort]);
-  const current = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, state.models, state.hostCurrent),
+  const held = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, state.models, state.hostCurrent),
     [confirmed, session, state.models, state.hostCurrent]);
+  // The next message uses what the agent's screen names, also over a read-back its screen did not take.
+  const row = onModelRow(modelRow, state.models, held);
+  const current = row ? {model: row.id, effort: row.effort} : held;
 
   const run = useCallback(async (change: ModelChange) => {
     const at = latest.current;
@@ -110,6 +127,6 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
   // A confirmation fades from the note after a moment; a failure stays until the next try.
   useEffect(() => { if (note?.kind !== 'applied') return; const timer = setTimeout(() => setNote(undefined), 2500); return () => clearTimeout(timer); }, [note]);
 
-  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, configured: state.configured, current, requested, pending, note, apply,
+  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, configured: state.configured, current, onScreen: row && {model: row.reportedAs, effort: row.effort}, requested, pending, note, apply,
     retry: () => { if (latest.current.last) void run(latest.current.last); }, reload: () => setReloads(count => count + 1), open: () => { if (lazy) { asked.current = key; setReloads(count => count + 1); } }};
 }

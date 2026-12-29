@@ -43,12 +43,25 @@ const joinRows = (parts: readonly string[], lengths: readonly number[], width: n
   });
   return {text, starts};
 };
+/** The `╹▀▀▀` row that closes OpenCode's box, -1 when there is none. */
+const openCodeFloor = (lines: readonly string[]) => lines.flatMap((line, index) => /^ *╹▀{10,}$/.test(line) ? [index] : []).at(-1) ?? -1;
+
+/** The model row of OpenCode's box, above `╹▀▀▀` and under a blank `┃` row: `Build · Big Pickle OpenCode · high`, or `Big Pickle · high` in a narrow pane.
+ * It follows a `/models` pick at once, which the session records only with the next message. */
+export function readOpenCodeModelRow(screen: ScreenSource): string | undefined {
+  const {length, rows} = screen.viewport();
+  const lines = (screen.readRows?.(length - rows, rows) ?? []).map(line => line.trimEnd()), bottom = openCodeFloor(lines);
+  if (bottom < 2) return;
+  const bar = `${' '.repeat(lines[bottom].indexOf('╹'))}┃`;
+  return lines[bottom - 2] === bar && lines[bottom - 1].startsWith(`${bar} `) ? lines[bottom - 1].slice(bar.length).trim() : undefined;
+}
+
 /** OpenCode 2.3.2 draws its box as the last run of `┃` rows above a `╹▀▀▀` row: a blank row, the text rows (at least one), a blank row and the
  * agent and model row (`Build · Big Pickle OpenCode`). The slash list is rows above it that also end in `┃`. A row holds as many columns as the `╹▀▀▀`
  * row has less two (measured on the session box and the narrower start screen box). Its placeholder shows on the start screen only. */
 function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
   const lines = screen.map(line => line.trimEnd());
-  const bottom = lines.flatMap((line, index) => /^ *╹▀{10,}$/.test(line) ? [index] : []).at(-1) ?? -1;
+  const bottom = openCodeFloor(lines);
   if (bottom < 0 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
   const margin = lines[bottom].indexOf('╹'), bar = `${' '.repeat(margin)}┃`;
   let top = bottom;
