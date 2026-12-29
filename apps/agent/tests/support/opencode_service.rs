@@ -264,6 +264,10 @@ fn route(method: &str, path: &str, body: &[u8], state: &Mutex<State>) -> (u16, V
             json!({"data": state.running.iter().map(|id| (id.clone(), json!({"type": "running"}))).collect::<serde_json::Map<_, _>>()}),
         ),
         ("GET", ["api", "model"]) => (200, json!({"data": state.models})),
+        ("GET", ["api", "provider"]) => (
+            200,
+            json!({"data": [{"id": "openai", "name": "Stand-in"}, {"id": "github-copilot", "name": "Copilot Stand-in"}]}),
+        ),
         ("GET", ["api", "model", "default"]) => (200, json!({"data": state.models[0]})),
         (_, ["api", "session", session, ..]) if *session != SESSION => {
             (404, json!({"_tag": "SessionNotFoundError"}))

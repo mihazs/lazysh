@@ -5,6 +5,9 @@
 mod binary;
 #[path = "support/opencode_service.rs"]
 mod fixture;
+#[allow(dead_code)]
+#[path = "support/model_panes.rs"]
+mod model_panes;
 
 use fixture::{Service, SESSION};
 use serde_json::{json, Value};
@@ -955,4 +958,55 @@ fn a_service_that_cannot_be_used_makes_the_list_read_only_with_a_reason_and_refu
         );
     }
     assert!(posted_models(&host).is_empty());
+}
+
+/// What `set-model` answers for the session's `openai/gpt-5` while its tmux pane shows a recorded OpenCode 2.6.7 screen; none
+/// where tmux is not installed.
+fn switch_under(screen: &str, effort: &str) -> Option<Value> {
+    let host = Host::new();
+    let script = host.dir.path().join("show.sh");
+    let recorded = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/opencode-model-row")
+        .join(screen);
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\ncat '{}'\nexec sleep 60\n", recorded.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let rig = model_panes::start_when(model_panes::Kind::Tmux, &script, false, "╹▀")?;
+    let pane = rig.pane_args();
+    host.report(SESSION, &pane[1]);
+    let mut command = host.command(&["set-model", "--agent", "opencode", "--session-id", SESSION]);
+    command
+        .args(["--model", "openai/gpt-5", "--effort", effort])
+        .args(&pane)
+        // tmux is not in `/usr/bin` on every host.
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .envs(rig.env());
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{screen}");
+    assert_eq!(posted_models(&host).len(), 1, "{screen}");
+    Some(serde_json::from_slice(&output.stdout).unwrap())
+}
+
+#[test]
+fn a_tui_that_still_names_another_model_is_never_reported_as_applied() {
+    // A `/models` pick not yet sent stays on screen over the session's row; so does another variant.
+    for (screen, effort, result) in [
+        ("2.6.7-picked.txt", "low", "refused"),
+        ("2.6.7-followed.txt", "high", "refused"),
+        ("2.6.7-followed.txt", "low", "applied"),
+        ("2.6.7-narrow.txt", "low", "applied"),
+    ] {
+        let Some(done) = switch_under(screen, effort) else {
+            return;
+        };
+        assert_eq!(done["result"], result, "{screen} {effort}: {done}");
+        assert_eq!(
+            done["reason"].as_str(),
+            (result == "refused").then_some("not_confirmed"),
+            "{screen} {effort}"
+        );
+    }
 }
