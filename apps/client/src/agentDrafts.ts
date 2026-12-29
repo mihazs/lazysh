@@ -6,7 +6,8 @@ import {parseStreamReceipt,type StreamReceipt,type StoredStreamReceipt} from './
 /** An uploaded file a draft refers to; the preview image is not stored. */
 export type DraftAttachment=Omit<ComposerAttachment,'preview'>;
 export type Draft=Readonly<{text:string;attachments:readonly DraftAttachment[];streamReceipt?:StoredStreamReceipt}>;
-type Stored=Draft&Readonly<{at:number}>;
+/** `heldFor`: the draft that already had text when this one could not move onto it, so that conversation still reaches this text after the app closed. */
+type Stored=Draft&Readonly<{at:number;heldFor?:string}>;
 
 /** Unsent Agent composer drafts on this device, one per conversation (host, agent, the agent's own session). */
 const storageKey='lazysh.agentDrafts.v1';
@@ -67,7 +68,7 @@ function entry(value:unknown):Stored|undefined {
   const intact=raw!==null && attachments.length===raw.length;
   const kept=intact?row.text:row.text.replace(/\[(?:Image|File) #\d+\]/g,token=>attachments.some(attachment=>composerTokenText(attachment)===token)?token:'');
   const streamReceipt=receipt&&receipt.phase!=='unverified'&&!intact?{...receipt,edited:true}:receipt;
-  return kept || attachments.length || streamReceipt ? {text:kept,attachments,at,...streamReceipt&&{streamReceipt}} : undefined;
+  return kept || attachments.length || streamReceipt ? {text:kept,attachments,at,...streamReceipt&&{streamReceipt},...str(row.heldFor)&&{heldFor:row.heldFor as string}} : undefined;
 }
 
 function validated(value:unknown):Record<string,Stored> {
@@ -208,14 +209,16 @@ export function readDraft(key:string):Draft|undefined {
 }
 
 /** Updates the given parts of a draft; storage is written shortly after, and at once when the page is hidden. */
-export function saveDraft(key:string,patch:Partial<Draft>) {
+export function saveDraft(key:string,patch:Partial<Draft>&{heldFor?:string}) {
   const base=current(key);
   const existing=base?.streamReceipt;
   const streamReceipt=Object.hasOwn(patch,'streamReceipt')?patch.streamReceipt:existing && existing.phase!=='unverified'?{...existing,edited:true}:existing;
   const next={text:base?.text??'',attachments:base?.attachments??[],...patch,streamReceipt};
+  // A held draft that was emptied while open and typed into again is still held.
+  const heldFor=patch.heldFor??base?.heldFor??[...moves].find(([to,from])=>from===key&&to!==key)?.[0];
   for(const file of next.attachments as readonly ComposerAttachment[])if(file.preview)previews.set(file.path,file.preview);
   for(const {path} of base?.attachments??[])if(!next.attachments.some(file=>file.path===path))previews.delete(path);
-  pending.set(key,next.text || next.attachments.length || streamReceipt ? {text:next.text,attachments:next.attachments.map(({kind,number,name,path})=>({kind,number,name,path})),...streamReceipt&&{streamReceipt},at:Date.now()} : null);
+  pending.set(key,next.text || next.attachments.length || streamReceipt ? {text:next.text,attachments:next.attachments.map(({kind,number,name,path})=>({kind,number,name,path})),...streamReceipt&&{streamReceipt},...heldFor&&{heldFor},at:Date.now()} : null);
   clearTimeout(timer);timer=setTimeout(flushDrafts,delay);
   if(database&&existing)void flushDrafts();
 }
@@ -243,6 +246,7 @@ function move(db:IDBDatabase,from:string,to:string,change:(row:Stored)=>Stored) 
         used=pending.has(from)?pending.get(from):all[from];
         moved=!!used&&!all[to]&&!pending.has(to)&&content(all[from])===content(memory[from]);
         if(moved){all[to]=change(used!);delete all[from];}
+        else if(all[from]&&!all[from].streamReceipt)all[from]={...all[from],heldFor:to};
         return all;
       });
       setStorageFailed(false);
@@ -262,7 +266,7 @@ function move(db:IDBDatabase,from:string,to:string,change:(row:Stored)=>Stored) 
 
 /** True when moved at once (legacy storage); with a database the move runs as one transaction and may be refused. */
 function transfer(from:string,to:string,change:(row:Draft)=>Draft) {
-  if(database){move(database,from,to,row=>({...change(row),at:Date.now()}));return false;}
+  if(database){move(database,from,to,row=>({...change(row),heldFor:undefined,at:Date.now()}));return false;}
   saveDraft(to,change(readDraft(from)!));
   saveDraft(from,{text:'',attachments:[],streamReceipt:undefined});flushDrafts();
   return true;
@@ -271,8 +275,27 @@ function transfer(from:string,to:string,change:(row:Draft)=>Draft) {
 /** A fresh pane's unsent draft becomes the draft of the conversation its agent then reported: moved once, never over a draft that conversation already has, and never a sent one. */
 export function adoptDraft(from:string,to:string) {
   const held=readDraft(from);
-  if(!held || held.streamReceipt || (!held.text && !held.attachments.length) || readDraft(to))return false;
+  if(!held || held.streamReceipt || (!held.text && !held.attachments.length))return false;
+  if(readDraft(to)){
+    if(current(from)!.heldFor!==to){saveDraft(from,{heldFor:to});void flushDrafts();}
+    return false;
+  }
   return transfer(from,to,row=>row);
+}
+
+/** The other unsent draft of the conversation `to`: one held for it, or its own while the editor is on a held one. */
+export function useOtherDraft(to:string,shown:string) {
+  return useSyncExternalStore(subscribe,()=>{
+    const keys=shown===to?[...Object.keys(database?memory:load()),...pending.keys()].filter(key=>current(key)?.heldFor===to):[to];
+    return keys.find(key=>{const row=current(key);return !!row&&(!!row.text||!!row.attachments.length);});
+  },()=>undefined);
+}
+/** Puts the editor of `to` on `key`. The entry stays when that is `to` itself, so a refused move is not tried again. */
+export function showDraft(to:string,key:string) {
+  moves.set(to,key);listeners.forEach(listener=>listener());
+}
+export function discardDraft(key:string) {
+  clearDraft(key);listeners.forEach(listener=>listener());
 }
 
 /** A fresh runtime names its draft by its pane and process: a tmux pane by its process id, a managed Herdr runtime by the terminal Herdr reported for it. */
@@ -333,7 +356,11 @@ function retainedDrafts(all:Record<string,Stored>) {
   return all;
 }
 function merged(all:Record<string,Stored>,changes:ReadonlyMap<string,Stored|null>) {
-  for(const [key,row] of changes){const kept=entry(row);if(kept)all[key]=kept;else delete all[key];}
+  for(const [key,row] of changes){
+    const kept=entry(row),heldFor=all[key]?.heldFor;
+    // A write made before the move was refused does not know the mark.
+    if(kept)all[key]=heldFor?{...kept,heldFor}:kept;else delete all[key];
+  }
   return retainedDrafts(all);
 }
 
