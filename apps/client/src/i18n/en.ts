@@ -3216,6 +3216,7 @@ export const english = {
   agentLaunchArgumentsPlain: "Arguments here cannot be empty or hold a backslash.",
   agentLaunchYolo: "YOLO: skip approval prompts ({{flag}})",
   agentLaunchYoloRemember: "Remember for {{agent}}: start with YOLO ticked next time",
+  agentYoloDefaultsTitle: "YOLO at agent start",
   agentLaunchCursorYolo: "YOLO: allow commands automatically ({{flag}})",
   agentLaunchCursorYoloHint: "Cursor YOLO ({{flag}}) allows commands without asking; explicit deny rules may still apply depending on the version. Leave it off unless you trust what it will do.",
   agentLaunchKimiYolo: "YOLO: enable automatic approvals ({{flag}})",
