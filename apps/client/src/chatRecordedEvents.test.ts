@@ -73,3 +73,9 @@ it.each(['pi','droid','cursor','kimi'])('opens a %s records view that holds Not 
 it('refuses a records view line that no records reader writes',()=>{
   expect(()=>parseTranscript(page([goal],'droid','record_stream'))).toThrow();
 });
+
+// The Grok Build conversation reader labels an unknown update this way; refusing the line lost the whole page.
+it('opens a Grok Build conversation that holds a Not shown natively line',()=>{
+  const line={id:'g',role:'event',blocks:[],event:{kind:'unmapped',text:'plugin_status'}};
+  expect(parseTranscript(page([line],'grok-acp')).messages).toHaveLength(1);
+});
