@@ -3563,6 +3563,7 @@ export const english = {
   authFailGeneric: "The sign-in tunnel on localhost:{{port}} could not start.",
   authBlocked: "Sign-in tunnels are off for {{host}}, so the sign-in waiting on localhost:{{port}} cannot finish on this device. Turn them on in Settings under Sign-in on hosts.",
   authLinkNeedsTunnelValue1: "This sign-in link sends the browser back to localhost:{{value1}} on the host. Allow the sign-in tunnel in the banner first, then open the link again.",
+  authLinkTwoPortsValue1: "This link was not opened. It needs these localhost ports on this device: {{value1}}. A sign-in tunnel carries only one callback, so this sign-in cannot finish through it.",
   authSettingsTitle: "Sign-in on hosts",
   authSettingsIntro: "Commands such as aws sso login, gcloud auth login and codex login send your browser back to localhost on the host. lazysh can carry that callback to this device. These choices stay on this device and are never synced.",
   authSettingsTunnel: "Auto tunnel for auth callbacks",

@@ -366,6 +366,9 @@ export function createSignIn(deps: SignInDeps) {
       // An address the checker rejects still goes to the ordinary opener, which says why.
       const ports = (await Promise.resolve().then(() => deps.inspect(url)).catch(() => undefined))?.callbackPorts ?? [];
       if (!ports.length) return deps.openWeb(url);
+      // A tunnel carries one callback and the open call takes one tunnel, so allowing one would not help (#5563).
+      const distinct = new Set(ports);
+      if (distinct.size > 1) throw new LocalUiError('authLinkTwoPortsValue1', [...distinct].join(', '));
       const waiting = ports.find(port => controller.tunnelOf(sessionId, port) === undefined);
       if (waiting !== undefined) throw new LocalUiError('authLinkNeedsTunnelValue1', String(waiting));
       await deps.openAuth(sessionId, url, controller.tunnelOf(sessionId, ports[0]!)!);
