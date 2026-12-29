@@ -1,0 +1,19 @@
+{"role":"_checkpoint","id":0}
+{"role":"user","content":"Edit edit.txt, create create.txt, delete delete.txt and rename rename.txt."}
+{"role":"_checkpoint","id":1}
+{"role":"assistant","content":[],"tool_calls":[{"type":"function","id":"call_0","function":{"name":"ReadFile","arguments":"{\"path\": \"/tmp/proj/edit.txt\"}"}}]}
+{"role":"tool","content":[{"type":"text","text":"<system>3 lines read from file starting from line 1. Total lines in file: 3. End of file reached.</system>"},{"type":"text","text":"     1\talpha\n     2\tbeta\n     3\tgamma\n"}],"tool_call_id":"call_0"}
+{"role":"_checkpoint","id":2}
+{"role":"assistant","content":[],"tool_calls":[{"type":"function","id":"call_1","function":{"name":"StrReplaceFile","arguments":"{\"path\": \"/tmp/proj/edit.txt\", \"edit\": {\"old\": \"beta\", \"new\": \"delta\"}}"}}]}
+{"role":"tool","content":"<system>File successfully edited. Applied 1 edit(s) with 1 total replacement(s).</system>","tool_call_id":"call_1"}
+{"role":"_checkpoint","id":3}
+{"role":"assistant","content":[],"tool_calls":[{"type":"function","id":"call_2","function":{"name":"WriteFile","arguments":"{\"path\": \"/tmp/proj/create.txt\", \"content\": \"new file\\n\"}"}}]}
+{"role":"tool","content":"<system>File successfully overwritten. Current size: 9 bytes.</system>","tool_call_id":"call_2"}
+{"role":"_checkpoint","id":4}
+{"role":"assistant","content":[],"tool_calls":[{"type":"function","id":"call_3","function":{"name":"Shell","arguments":"{\"command\": \"rm delete.txt\"}"}}]}
+{"role":"tool","content":"<system>Command executed successfully.</system>","tool_call_id":"call_3"}
+{"role":"_checkpoint","id":5}
+{"role":"assistant","content":[],"tool_calls":[{"type":"function","id":"call_4","function":{"name":"Shell","arguments":"{\"command\": \"mv rename.txt renamed.txt\"}"}}]}
+{"role":"tool","content":"<system>Command executed successfully.</system>","tool_call_id":"call_4"}
+{"role":"_checkpoint","id":6}
+{"role":"assistant","content":"All four changes are made."}
