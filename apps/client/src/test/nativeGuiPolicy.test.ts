@@ -1,9 +1,16 @@
 import {chmod,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {executable} from '../../native-e2e/tools';
-import {expect,it} from 'vitest';
-import {disposableVaultArguments,secretServicePid,credentialItemPaths} from '../../native-e2e/fixture';
+import {expect,it,vi} from 'vitest';
+import {NativeGui,disposableVaultArguments,secretServicePid,credentialItemPaths} from '../../native-e2e/fixture';
 import {assertDirectDriverEnvironment,guiEnvironment,hostRootArguments,ibusDaemonArguments,ibusEnvironment,inputMethodEnvironment,listenerInode,namespaceArguments} from '../../native-e2e/policy';
+
+vi.mock('node:os',async original=>({...await original<typeof import('node:os')>(),
+  networkInterfaces:()=>({lo:[{internal:true}],eth0:[{internal:false}]})}));
+
+it.runIf(process.platform==='linux')('refuses to start the owned GUI on a network that other host processes can reach',async()=>{
+  await expect(NativeGui.start()).rejects.toThrow('private loopback network');
+});
 
 it('refuses a WebDriver client proxy instead of sending owned loopback traffic through it',()=>{
   expect(()=>assertDirectDriverEnvironment({})).not.toThrow();
