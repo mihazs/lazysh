@@ -1,0 +1,29 @@
+   New session                   +
+
+     Switched model to Beta Model (high)
+
+  ┃
+  ┃  hello there/models
+  ┃
+
+     Build · Beta Model · 14.3s ·
+     interrupted
+
+     Switched variant to low
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Alpha
+  ┃
+  ┃  Build · Beta Model Stand In · low
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /redacted/proj:master  shift+tab agents  ctrl+p commands
