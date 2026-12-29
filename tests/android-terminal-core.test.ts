@@ -25,6 +25,7 @@ test('sequential terminal runs retain the earlier failed report before a later p
 
 const core='app.lazysh.client.NativeTerminalCoreTest',composition='app.lazysh.client.NativeTerminalCompositionTest';
 const cases:[string,string][]=[[core,'theCoreInsideTheAppParsesTheOutputOfARealShellAndReadsItBack'],[core,'theProbeRefusesASoftwareRasterizerUnlessTheDebugSwitchAllowsOne'],
+  [core,'aWindowTakenBackUnderTheRendererLeavesItToDrawTheNextSurface'],
   [composition,'thePageShowsTheSurfaceThroughItsNativePaneWithItsOverlayAboveAndTheWebViewIsOpaqueAgainWhenItEnds'],[composition,'aPlacedSurfaceChangesNothingOnAPageThatIsNotANativePane'],
   [composition,'aRecreatedActivityStartsOpaqueAndShowsTheSurfaceAgainOnceItsPagePlacesIt']];
 const report=(rows:string[])=>`<?xml version="1.0"?><testsuites><testsuite tests="${rows.length}">${rows.join('')}</testsuite></testsuites>`;
