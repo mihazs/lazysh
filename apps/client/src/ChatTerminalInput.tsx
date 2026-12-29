@@ -168,9 +168,16 @@ export const LONG_SEND_BYTES=65536;
 export const DIALOG_TEXT_BYTES=1000;
 /** The most a draft may hold for this backend: tmux can paste a long prompt when the caller allows it, a Herdr pane cannot. */
 export const draftLimit=(backend:TerminalInputLabels['backend'],long:boolean)=>long && (backend==='tmux' || backend==='rmux')?LONG_SEND_BYTES:SEND_BYTES;
+// A keystroke validates the same draft many times, and each scan of a very large one takes tens of milliseconds.
+let scanned='',scannedValid=false;
 export function validTerminalDraft(text:string,limit=SEND_BYTES):boolean {
-  // Validate UTF-16 before TextEncoder can replace an isolated surrogate.
-  return !!text && wellFormed(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]/.test(text) && (limit===Infinity||utf8(text)<=limit);
+  if(text!==scanned){
+    // Validate UTF-16 before TextEncoder can replace an isolated surrogate.
+    scannedValid=wellFormed(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]/.test(text);
+    scanned=text;
+  }
+  // UTF-8 never takes fewer bytes than the string has UTF-16 units, so an over-long draft needs no encoding.
+  return !!text && scannedValid && (limit===Infinity||(text.length<=limit && utf8(text)<=limit));
 }
 export function parseTerminalSnapshot(value:unknown):Snapshot {
   const keys=['kind','destination','sessionName','windowName','paneIndex'];
