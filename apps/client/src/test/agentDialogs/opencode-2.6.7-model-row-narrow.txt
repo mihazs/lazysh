@@ -1,0 +1,29 @@
+   New session                  +
+
+    Switched model to Beta Model
+    (high)
+
+ ┃
+ ┃  hello there/models
+ ┃
+
+    Build · Beta Model ·
+    interrupted
+
+    Switched variant to low
+
+
+
+
+
+
+
+
+
+
+ ┃
+ ┃ Alpha
+ ┃
+ ┃ Beta Model · low
+ ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ /redacted/proj:master

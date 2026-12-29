@@ -1,0 +1,5 @@
+{"type":"session.start","data":{"selectedModel":"alpha"},"timestamp":"2026-12-28T15:48:32.494Z"}
+{"type":"session.model_change","data":{"source":"startup","newModel":"alpha","previousModel":"alpha","reasoningEffort":null},"timestamp":"2026-12-28T15:48:32.845Z"}
+{"type":"user.message","data":{"content":"hello"},"timestamp":"2026-12-28T15:48:51.333Z"}
+{"type":"assistant.message","data":{"model":"alpha","content":"ok"},"timestamp":"2026-12-28T15:48:52.273Z"}
+{"type":"session.model_change","data":{"source":"model_command","newModel":"beta","previousModel":"alpha","reasoningEffort":null},"timestamp":"2026-12-28T15:48:58.296Z"}

@@ -31,6 +31,8 @@ import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel
 import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
+import {useScreenValue} from './usePromptSuggestion';
+import {readOpenCodeModelRow} from './agentInputLift';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents, startupConversationSource} from './agentConversationSource';
@@ -469,8 +471,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // An agent with no way to switch needs no pane: its badge only asks the host for the reason (and Cline for its configured model).
   const fixedKind = !kept && row ? fixedModelAgent(row.agent) : undefined;
   const modelKind = kept ? modelAgent(kept.agent) : fixedKind;
-  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : row?.model} : {model: info?.model, effort: info?.effort}, invoke,
+  // OpenCode's `/models` pick reaches its session only with the next message: the row under its box names it at once.
+  const modelRowPane = shown && !childOpen && kept?.agent === 'opencode' && proof?.kind === 'tmux' ? proof.paneId : undefined;
+  const modelRow = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readOpenCodeModelRow, true);
+  const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : row?.model} : {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});
+  const pillInfo = modelPicker.onScreen ? {...headerInfo, ...modelPicker.onScreen} : headerInfo;
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = !startup && !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
@@ -643,7 +649,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {where && <span className="agent-view-where">{where}</span>}
           {state && <span className="agent-view-state" data-tone={state.tone} title={row && !selected?.status ? t('agentViewLastReportedState', {state: state.name}) : undefined}>{state.name}{waiting && waited && <> · <time dateTime={waited.waitingSince ?? waited.updatedAt}>{formatRelativeTime(waited.waitingSince ?? waited.updatedAt, now)}</time></>}</span>}
           {unlinked && <span className="agent-view-other">{t('agentViewOtherPane')}</span>}
-          {(reader || records) && <AgentHeaderPills session={headerInfo}/>}
+          {(reader || records) && <AgentHeaderPills session={pillInfo}/>}
         </AgentHeaderRegion>
       </div>
       <button ref={trigger} type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
@@ -674,7 +680,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {reader && info?.info && <AgentMenuItem icon={Info} aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</AgentMenuItem>}
       {rewind.available && <AgentMenuItem icon={Undo2} disabled={!rewindSource || rewindFor===rewindSource} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
       {modelFallback && <AgentMenuItem icon={Cpu} disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</AgentMenuItem>}
-      {reader && <AgentSessionDetails session={headerInfo}/>}
+      {reader && <AgentSessionDetails session={pillInfo}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
     {launching && launchProps && <AgentLaunchFlow {...launchProps} close={()=>setLaunching(false)}/>}

@@ -229,6 +229,20 @@ it('names no provider model as the current one while two share the reported id a
   expect(within(dialog).getAllByRole('option').filter(option => option.getAttribute('aria-selected') === 'true')).toEqual([]);
 });
 
+it.each([
+  // Two providers list `Big Model`: the row cannot say which, so only the one already held is named.
+  ['Build · Big Model Two · max', {model: 'two/big'}, 'Model Big Model, effort max. Change'],
+  ['Build · Big Model Two · max', {model: 'small'}, 'Model Small. Change'],
+  // The longer of two names that both start the row, and a variant the model does not list.
+  ['Plan · Small Pro Provider · turbo', {model: 'small'}, 'Model Small Pro. Change'],
+  ['Allow once   Allow always', {model: 'small', effort: 'low'}, 'Model Small, effort low. Change'],
+])('reads OpenCode\'s model row %s over %o', async (modelRow, session, label) => {
+  answers.list = () => catalog({}, [provider('one', 'small', 'Small', ['low']), provider('one', 'small-pro', 'Small Pro', []), provider('one', 'big', 'Big Model', ['max']), provider('two', 'big', 'Big Model', ['max'])]);
+  const Row = () => <AgentModelChip session={session} picker={useAgentModelPicker({target: service, session, turnRunning: false, invoke, modelRow})} agent="OpenCode" />;
+  render(<Row />);
+  expect(await screen.findByRole('button', {name: label})).toBeTruthy();
+});
+
 const gemini = [{id: 'auto', name: 'Auto', description: 'Let Gemini CLI decide', section: 'main', defaultEffort: null, efforts: []},
   {id: 'gemini-2.5-pro', name: 'gemini-2.5-pro', section: 'main', defaultEffort: null, efforts: []}, {id: 'gemini-3-flash-preview', name: 'gemini-3-flash-preview', section: 'main', defaultEffort: null, efforts: []}];
 const geminiCatalog = () => ({schemaVersion: 1, agent: 'gemini', models: gemini, capability: {...capability, canEffort: false}, actions: {listModels: true, setModel: true, setEffort: false}});
