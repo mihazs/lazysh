@@ -19,3 +19,7 @@ apps/client/src/test/agentDialogs/opencode-2.3.2-stream-editor.txt whitespace=-b
 
 # Captured OpenCode permission screens keep their final blank terminal row.
 apps/client/src/test/agentDialogs/opencode-2.6.7-permission*.ansi.txt whitespace=-blank-at-eof
+
+# Recorded terminal screens keep their final blank rows.
+apps/client/src/test/agentDialogs/*.txt whitespace=-blank-at-eof
+packages/common/tests/fixtures/*.ansi whitespace=-blank-at-eof
