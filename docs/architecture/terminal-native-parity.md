@@ -10,7 +10,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 | Gap | Known not to work on native. |
 | N/A | No engine dependency, or xterm.js-only machinery. |
 
-**Summary: 54 features. Works 45, Partial 6, Unproven 0, Gap 0, N/A 3.**
+**Summary: 54 features. Works 46, Partial 5, Unproven 0, Gap 0, N/A 3.**
 
 
 ## Input
@@ -51,7 +51,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 | 27 | Pinch zoom | Works | `TerminalPane.test.tsx` 'resizes the text with a pinch, up to the largest size, and sends the renderer the new look' ([PR #2509](https://github.com/mihazs/lazysh/pull/2509)); the grid refit: `nativeTerminalAdapter.fit.test.ts`. Real touch on an Android surface: [#2501](https://github.com/mihazs/lazysh/issues/2501). |
 | 28 | Tap, swipe and two-finger gestures (configured actions) | Works | `TerminalPane.test.tsx` 'runs a configured two-finger swipe, tap and swipe action, and nothing while text is selected' ([PR #2509](https://github.com/mihazs/lazysh/pull/2509)). Double tap, triple tap and pull share the same handlers and are not driven separately. |
 | 29 | Grid follows the pane: font change, display density, rotation, keyboard insets, remote PTY resize | Partial | `nativeTerminalAdapter.fit.test.ts`; `nativeTerminalAdapter.realCore.test.ts` 'sizes the real core to its pane'; `NativeTerminalSessionTest` reads the remote `stty size` after rotation, keyboard insets and Activity recreation ([#2502](https://github.com/mihazs/lazysh/issues/2502)). Open defects: rows hidden under the key bar after a resize ([#5270](https://github.com/mihazs/lazysh/issues/5270)), grid stale after keyboard dismissal ([#4617](https://github.com/mihazs/lazysh/issues/4617)). |
-| 30 | Mosh canonical resize | Partial | `nativeTerminalAdapter.test.ts` (canonical resize cases); `App.nativeSession.test.tsx` (Mosh session on the core). The Android Mosh case runs xterm.js: [#5198](https://github.com/mihazs/lazysh/issues/5198). |
+| 30 | Mosh canonical resize | Works | `nativeTerminalAdapter.test.ts` (canonical resize cases); `App.nativeSession.test.tsx` (Mosh session on the core). The Android case 'actual Android native Mosh changes the remote PTY grid and keeps its original shell on rotation' checks the native pane, the remote PTY size and the same shell (`native-android-terminal-session`, [hosted run](https://github.com/mihazs/lazysh/actions/runs/52320320709/job/161817172578)). |
 | 31 | Alternate screen, application cursor keys, mouse and bracketed-paste modes | Works | `terminalAdapter.contract.ts` 'reports modes from the stream'. |
 | 32 | Shell directory (OSC 7) for relative host paths | Works | `terminalAdapter.contract.ts` 'reports the shell directory (OSC 7) and clipboard writes (OSC 52) as events'. |
 | 33 | Title and bell events | N/A | Both adapters forward them (`nativeTerminalAdapter.test.ts`); nothing in the app consumes them for xterm.js either. |
@@ -76,9 +76,9 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 
 | # | Feature | Native | Evidence or issue |
 | --- | --- | --- | --- |
-| 45 | tmux, Zellij, Herdr, rmux: Jump To, window and pane controls, tab strip, copy mode, gestures | Works | `NativeWorkspaceTest.ownedTmuxControlsWithNativeEngine` (Jump To, numbered windows, copy mode, OSC 52 consent), `ownedZellijTabsWithNativeEngine` (tab switching, detach, reattach) and `ownedSharedHerdrNavigationWithNativeEngine` ([hosted run](https://github.com/mihazs/lazysh/actions/runs/50690354028/job/156425956637)); rmux attach and window switch in `native-android-terminal-rmux` ([hosted run](https://github.com/mihazs/lazysh/actions/runs/48524792137/job/149077349845)) ([#2500](https://github.com/mihazs/lazysh/issues/2500)). |
+| 45 | tmux, Zellij, Herdr, rmux: Jump To, window and pane controls, tab strip, copy mode, gestures | Works | `NativeWorkspaceTest.ownedTmuxControlsWithNativeEngine` (Jump To, numbered windows, copy mode, OSC 52 consent), `ownedZellijTabsWithNativeEngine` (tab switching, detach, reattach) and `ownedSharedHerdrNavigationWithNativeEngine` ([hosted run](https://github.com/mihazs/lazysh/actions/runs/50690354028/job/156425956637)); rmux attach and window switch in `native-android-terminal-rmux` ([hosted run](https://github.com/mihazs/lazysh/actions/runs/48524792137/job/149077349845)). |
 | 46 | Herdr phone navigation cells | Works | `herdrNavigationCells.test.ts` runs the same cases over xterm.js and the native adapter on the stand-in core. |
-| 47 | Herdr history swipe over a native pane | Works | `TerminalPane.test.tsx` 'sends a Herdr history swipe over a native pane to the owned display, with no mouse report or terminal input'. Not yet checked on an emulator: [#5198](https://github.com/mihazs/lazysh/issues/5198). |
+| 47 | Herdr history swipe over a native pane | Works | `TerminalPane.test.tsx` 'sends a Herdr history swipe over a native pane to the owned display, with no mouse report or terminal input'. `NativeWorkspaceTest.ownedGuardedHerdrHistorySwipeWithNativeEngine` swipes a guarded Herdr history pane with one finger on the emulator, and the host reads the scroll offset back (`native-android-terminal-herdr-navigation`, [#5198](https://github.com/mihazs/lazysh/issues/5198)). |
 | 48 | Attachments: paste an uploaded file's path into the terminal | Works | `attachmentPaste.test.tsx` covers the bytes; `NativeAcceptanceTest` case `attachment-path-paste` uploads and pastes over two native sessions, green on an owned API 36 emulator ([#2698](https://github.com/mihazs/lazysh/issues/2698)). |
 | 49 | Agent view, agent board, hooks | N/A | Host-side hooks and transcripts; the app reads the terminal adapter only in `TerminalPane`, `TerminalSelectionTools`, the screen-reader mirror, the attachment paste and the session setup in `App.tsx` (grep of `apps/client/src`). |
 
@@ -139,6 +139,5 @@ Every row that is not **Works** or **N/A** and the issue that closes it, in prio
 | P0 | [#2489](https://github.com/mihazs/lazysh/issues/2489) | 1 | SwiftKey fluency and latency on a physical device. |
 | P0 | [#2457](https://github.com/mihazs/lazysh/issues/2457) | 16 | Owner retest of drawing on a physical device. |
 | P1 | [#5270](https://github.com/mihazs/lazysh/issues/5270), [#4617](https://github.com/mihazs/lazysh/issues/4617) | 29 | Grid defects after a resize or keyboard dismissal. |
-| P1 | [#5198](https://github.com/mihazs/lazysh/issues/5198) | 30 (and the emulator check of 47) | Native Mosh resize and Herdr history swipe on the CI emulator. |
 | P1 | [#1329](https://github.com/mihazs/lazysh/issues/1329) | 50 | Screen-reader access to the native surface. |
 | P2 | [#5413](https://github.com/mihazs/lazysh/issues/5413) | 17 | VT conformance on the Android build of the core. |

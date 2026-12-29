@@ -3865,6 +3865,65 @@ class NativeWorkspaceTest {
         }
     }
 
+    // One real finger moves down over the native pane and Herdr scrolls its own history (#5198).
+    // The host then reads the pane's scroll offset and the receiver's zero bytes back from Herdr.
+    private fun verifyNativeHerdrHistorySwipe(scenario: ActivityScenario<MainActivity>, herdr: JSONObject, parent: String) {
+        val name = herdr.getString("name")
+        require(name == "owned-guard")
+        val tab = herdr.getJSONObject("history").getString("tabId")
+        require(tab.length <= 50 && Regex("w[0-9]+:t[0-9]+").matches(tab))
+        fun click(text: String) = onWebView().withElement(findElement(Locator.XPATH, "//button[normalize-space(.)='$text']")).perform(webScrollIntoView()).perform(webClick())
+        fun hasButton(text: String) = "Array.from(document.querySelectorAll('button')).filter(x=>x.textContent.trim()===${JSONObject.quote(text)}).length===1"
+        fun sessions() {
+            sessionView(scenario, "Sessions")
+            awaitDocument(scenario, "owned Herdr available", hasButton("List herdr sessions"))
+            click("List herdr sessions")
+        }
+        var primaryFailure: Throwable? = null
+        try {
+            sessions()
+            awaitDocument(scenario, "owned Herdr listed", hasButton("Attach herdr $name"))
+            click("Attach herdr $name")
+            awaitDocument(scenario, "owned guarded child attached", "document.querySelectorAll('[role=tab]').length===2")
+            sessions()
+            awaitDocument(scenario, "owned Herdr browse action", hasButton("Browse Herdr $name"))
+            click("Browse Herdr $name")
+            awaitDocument(scenario, "owned history tab action", hasButton("Focus $tab"))
+            click("Focus $tab")
+            awaitDocument(scenario, "owned history tab focus acknowledged",
+                "Array.from(document.querySelectorAll('button')).find(x=>x.textContent.trim()==='Focus $tab')?.closest('details')?.querySelector('summary')?.textContent.endsWith(' · focused')===true")
+            sessionView(scenario, "Terminal")
+            awaitNativeMultiplexerSurface(scenario, "the owned Herdr history display uses the native terminal")
+            closeSoftKeyboard()
+            val id = PageDriver.poll("newest history row in the native core", 45) {
+                PageDriver.onActivity { TerminalSurfaces.ids() }.firstOrNull { nativeCoreText(scenario, it)?.contains("NEW512") == true }
+            }
+            val (centre, scale) = elementOnScreen(scenario, ownedCanvas)
+            val pointer = android.view.MotionEvent.PointerProperties().apply { this.id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER }
+            val epoch = android.os.SystemClock.uptimeMillis()
+            val start = floatArrayOf(centre[0], (centre[1] - 60 * scale).toFloat())
+            val end = floatArrayOf(centre[0], (centre[1] + 60 * scale).toFloat())
+            // One move carries the whole travel. The app sends no wheel for the move that asks for guarded history,
+            // so a host that refused it cannot pass through the mouse-report fallback of a later move.
+            sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_DOWN, start)
+            try {
+                Thread.sleep(50)
+                sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_MOVE, end)
+            } finally {
+                sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_UP, end)
+            }
+            PageDriver.poll("older history rows after the swipe", 45) {
+                nativeCoreText(scenario, id)?.takeIf { !it.contains("NEW512") && Regex("OLD[0-9]{3}").containsMatchIn(it) }
+            }
+            println("lazysh native Herdr history: one finger swipe over the native pane scrolled the owned history pane")
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
+        } finally {
+            closeOwnedDisplay(scenario, "$parent / $name", primaryFailure)
+        }
+    }
+
     // The attached display a multiplexer case opened is closed whatever the case did; a failure to close it never replaces the case's own failure.
     private fun closeOwnedDisplay(scenario: ActivityScenario<MainActivity>, child: String, primaryFailure: Throwable?) {
         try {
@@ -5345,6 +5404,10 @@ class NativeWorkspaceTest {
     @Test fun ownedSharedHerdrNavigationWithNativeEngine() {
         Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
         ownedSshUi(true, requireSharedHerdr = true, nativeHerdr = true)
+    }
+    @Test fun ownedGuardedHerdrHistorySwipeWithNativeEngine() {
+        Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
+        ownedSshUi(true, nativeHerdr = true)
     }
     @Test fun ownedStockHerdrChatThroughRealUi() = ownedSshUi(true, requireSharedHerdr = true, requireStockChat = true)
     @Test fun ownedMoshDefaultHerdrChatThroughRealUi() = ownedSshUi(true, requireHerdrMosh = true)
@@ -7510,6 +7573,14 @@ class NativeWorkspaceTest {
                             setEngine("xterm")
                             closeSoftKeyboard()
                         }
+                    }
+                } else if (nativeHerdr) {
+                    try {
+                        setEngine("native")
+                        verifyNativeHerdrHistorySwipe(scenario, fixture.getJSONObject("herdr"), name)
+                    } finally {
+                        setEngine("xterm")
+                        closeSoftKeyboard()
                     }
                 } else if (requireHerdr) verifyGuardedHerdrChat(scenario, fixture.getJSONObject("herdr"), name, label)
             }
