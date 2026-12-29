@@ -63,3 +63,13 @@ it('keeps an MCP server line in the turn it was recorded in, between the prompt 
   expect(foldWork(turns[0].activity).map(part=>Array.isArray(part)?'fold':part.id)).toEqual(['m']);
   expect(()=>parseTranscript(page([{...mcp,event:{...mcp.event,signIn:'y'.repeat(5000)}}]))).toThrow();
 });
+
+// The records readers label an unknown record and a compaction this way; refusing either line lost the whole page.
+it.each(['pi','droid','cursor','kimi'])('opens a %s records view that holds Not shown natively and compaction lines',agent=>{
+  const lines=[{id:'u',role:'event',blocks:[],event:{kind:'unmapped',text:'session.warning'}},{id:'c',role:'event',blocks:[],event:{kind:'compacted',text:''}}];
+  expect(parseTranscript(page(lines,agent,'record_stream')).messages).toHaveLength(2);
+});
+
+it('refuses a records view line that no records reader writes',()=>{
+  expect(()=>parseTranscript(page([goal],'droid','record_stream'))).toThrow();
+});

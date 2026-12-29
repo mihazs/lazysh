@@ -140,7 +140,9 @@ export function parseTranscript(value: unknown): Page {
       typeof message.id !== "string" ||
       message.id.length > 4096 ||
       !(["user", "assistant", "tool"].includes(message.role) || (page.agent === "antigravity-jsonl" && message.role === "record")
-        || (message.role === "event" && ["claude", "codex", "opencode", "gemini"].includes(page.agent) && page.view === "active_branch")) ||
+        || (message.role === "event" && ((page.view === "active_branch" && ["claude", "codex", "opencode", "gemini"].includes(page.agent))
+          // The records readers write only these two lines.
+          || (page.view === "record_stream" && ["unmapped", "compacted"].includes(message.event?.kind as string))))) ||
       !Array.isArray(message.blocks) ||
       message.blocks.length > 1000
     )
