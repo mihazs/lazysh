@@ -1,0 +1,65 @@
+[
+  {
+    "blocks": [
+      {
+        "text": "Read notes.txt",
+        "type": "text"
+      }
+    ],
+    "id": "record-400",
+    "role": "user"
+  },
+  {
+    "blocks": [
+      {
+        "text": "The notes are in notes.txt, so read it.",
+        "type": "thinking"
+      }
+    ],
+    "id": "record-807",
+    "role": "assistant"
+  },
+  {
+    "blocks": [
+      {
+        "id": "call_2",
+        "name": "Read",
+        "text": "{\"path\":\"/tmp/proj/notes.txt\"}",
+        "type": "tool_use"
+      }
+    ],
+    "id": "record-1192",
+    "role": "assistant"
+  },
+  {
+    "blocks": [
+      {
+        "id": "call_2",
+        "text": "1\talpha\n2\tbeta",
+        "type": "tool_result"
+      }
+    ],
+    "id": "record-1627",
+    "role": "tool"
+  },
+  {
+    "blocks": [
+      {
+        "text": "Two lines came back.",
+        "type": "thinking"
+      }
+    ],
+    "id": "record-2632",
+    "role": "assistant"
+  },
+  {
+    "blocks": [
+      {
+        "text": "notes.txt holds alpha and beta.",
+        "type": "text"
+      }
+    ],
+    "id": "record-2998",
+    "role": "assistant"
+  }
+]

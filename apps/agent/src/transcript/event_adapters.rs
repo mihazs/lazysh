@@ -239,7 +239,7 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
                 "tool.call" | "tool.result" if event["toolCallId"].is_string() => None,
                 "content.part" => event["part"]["type"]
                     .as_str()
-                    .filter(|kind| *kind != "text"),
+                    .filter(|kind| !matches!(*kind, "text" | "think")),
                 kind => Some(kind),
             };
             if let Some(kind) = kind {
@@ -262,10 +262,16 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
         if record["type"] == "context.append_loop_event" {
             let event = &record["event"];
             let (role, block) = match event["type"].as_str()? {
-                "content.part" if event["part"]["type"] == "text" => (
-                    "assistant",
-                    block("text", string(&event["part"], "text")?, None, None),
-                ),
+                "content.part" => {
+                    // A text or thinking part, each with its words in the field named after it.
+                    let part = &event["part"];
+                    let (kind, field) = match part["type"].as_str()? {
+                        "text" => ("text", "text"),
+                        "think" => ("thinking", "think"),
+                        _ => return None,
+                    };
+                    ("assistant", block(kind, string(part, field)?, None, None))
+                }
                 "tool.call" => (
                     "assistant",
                     block(
