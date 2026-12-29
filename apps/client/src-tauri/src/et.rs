@@ -64,6 +64,8 @@ impl Options {
 pub(crate) struct Bootstrap {
     secret: SessionSecret,
     endpoint: SocketAddr,
+    /// `NAME=value` in the environment of this session's `etterminal`, and of nothing else on the host but its children.
+    marker: String,
 }
 
 pub(crate) async fn read_bootstrap(
@@ -126,7 +128,14 @@ pub(crate) async fn bootstrap(
     ));
     let operation = async {
         lease.check()?;
-        channel.exec(true, options.command()).await?;
+        // The variable marks this session's `etterminal` among the host's others; it is a name, not a secret.
+        let marker = format!(
+            "LAZYSH_ET_SESSION={}",
+            Alphanumeric.sample_string(&mut rand::rng(), 16)
+        );
+        channel
+            .exec(true, format!("env {marker} {}", options.command()))
+            .await?;
         channel.data(input.as_bytes()).await?;
         channel.eof().await?;
         let (output, status, _) = read_bootstrap(
@@ -145,7 +154,11 @@ pub(crate) async fn bootstrap(
                 "The host did not return valid bounded ET bootstrap credentials",
             )
         })?;
-        Ok(Bootstrap { secret, endpoint })
+        Ok(Bootstrap {
+            secret,
+            endpoint,
+            marker,
+        })
     };
     let result = tokio::select! { _ = cancelled.changed() => Err(SshError::new("cancelled", "ET connection was cancelled")), result = timeout(Duration::from_secs(15), operation) => match result { Ok(result) => result, Err(_) => Err(SshError::new("et_bootstrap", "ET bootstrap timed out")) } };
     let _ = timeout(Duration::from_secs(2), channel.close()).await;
@@ -194,6 +207,7 @@ pub(crate) async fn connect_et_inner(
             crate::ssh::check_size(cols, rows)?;
             let bootstrap = bootstrap(&parent, &lease, options).await?;
             let recovery_events = events.clone();
+            let marker = bootstrap.marker.clone();
             let connected = crate::ssh::spawn_native_terminal(
                 &state,
                 lease.clone(),
@@ -216,8 +230,9 @@ pub(crate) async fn connect_et_inner(
                 },
             )
             .await?;
+            let session = state.session(&connected.session_id).await?;
+            let _ = session.shell_server.set(marker);
             if let Some(app) = app {
-                let session = state.session(&connected.session_id).await?;
                 crate::ssh::file_control::start_automatic(
                     app,
                     state.inner().clone(),
@@ -677,6 +692,39 @@ pub(crate) mod tests {
         })
         .await
         .unwrap();
+        // The pty proof names the terminal of this session's own shell, below the `etterminal` its bootstrap marked.
+        let tty = directory.join("et-tty.txt");
+        crate::ssh::write_stdin(
+            access_lease(),
+            app.state(),
+            id.clone(),
+            format!("tty > '{}'\r", tty.display()),
+            None,
+        )
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap();
+        let written = timeout(Duration::from_secs(8), async {
+            loop {
+                match std::fs::read_to_string(&tty) {
+                    Ok(name) if name.ends_with('\n') => break name,
+                    _ => tokio::time::sleep(Duration::from_millis(50)).await,
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let terminal = crate::pty_foreground::session_terminal(
+            &crate::host::Host::Remote(app.state::<AppState>().session(&id).await.unwrap()),
+            &Default::default(),
+            &id,
+            &access_lease(),
+        )
+        .await
+        .unwrap()
+        .expect("an ET session names its terminal");
+        assert_eq!(written.trim(), format!("/dev/{terminal}"));
         crate::ssh::write_stdin(
             access_lease(),
             app.state(),
