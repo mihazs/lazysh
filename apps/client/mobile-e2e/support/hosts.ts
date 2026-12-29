@@ -7,12 +7,13 @@ import {TmuxFixture} from '../../../../tests/support/androidTmux';
 import {ZellijFixture} from '../../../../tests/support/androidZellij';
 import {SshFixture} from '../../../../tests/support/sshFixture';
 import type {Adb} from './device';
+import {startFreshCodexHost} from './freshCodexHost';
 
 // Owned SSH, Mosh, Herdr, tmux, rmux and Zellij hosts for the suite: the fixtures of the instrumented and desktop suites, started in onPrepare
 // and reached from the guest through `adb reverse` (Mosh needs the emulator host address for UDP). Nothing here touches a personal server.
 
-export type HostKind = 'ssh' | 'mosh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'tmux' | 'tmux-launch' | 'rmux' | 'zellij' | 'sftp';
-export const HOST_KINDS: readonly HostKind[] = ['ssh', 'mosh', 'herdr', 'herdr-guarded', 'herdr-agents', 'tmux', 'tmux-launch', 'rmux', 'zellij', 'sftp'];
+export type HostKind = 'ssh' | 'mosh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'herdr-fresh-codex' | 'tmux' | 'tmux-launch' | 'rmux' | 'zellij' | 'sftp';
+export const HOST_KINDS: readonly HostKind[] = ['ssh', 'mosh', 'herdr', 'herdr-guarded', 'herdr-agents', 'herdr-fresh-codex', 'tmux', 'tmux-launch', 'rmux', 'zellij', 'sftp'];
 /** What a spec needs to reach one owned host. `privateKey` is a secret: never log it or put it on a screen that is captured. */
 export interface Endpoint {kind: HostKind; host: string; port: number; username: string; fingerprint: string; privateKey: string; prompt: string; directory: string}
 export interface Fixture {ssh: Pick<SshFixture, 'port' | 'username' | 'fingerprint' | 'privateKey' | 'prompt' | 'directory'>; stop(): Promise<void>; history?(offset?: number): ReturnType<HerdrFixture['history']>; historyDiagnostic?(): ReturnType<HerdrFixture['historyDiagnostic']>}
@@ -45,6 +46,7 @@ export const defaultFixtures: FixtureFactories = {
     try { await herdr.startAgents(); } catch (error) { await herdr.stop().catch(() => undefined); throw error; }
     return herdrFixture(herdr);
   },
+  'herdr-fresh-codex': startFreshCodexHost,
   tmux: async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
   'tmux-launch': async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined, 'tmux', false, true); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
   rmux: async () => { const rmux = await TmuxFixture.start(undefined, undefined, 'rmux'); return {ssh: rmux.ssh, stop: () => rmux.stop()}; },

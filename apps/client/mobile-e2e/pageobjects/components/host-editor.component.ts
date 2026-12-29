@@ -21,6 +21,13 @@ class HostEditorComponent extends Page {
   }
   /** Choose the owned host transport explicitly, not Auto. */
   async useTransport(transport: 'ssh' | 'mosh') { await this.in(async () => { await $('[data-testid=host-transport-open]').click(); await this.transport.waitForDisplayed(); await this.transport.selectByAttribute('value', transport); await $('[data-testid=host-transport-back]').click(); }); }
+  async useManagedHerdr(session: string) {
+    await this.in(async () => {
+      await $('label*=Default multiplexer').$('select').selectByAttribute('value', 'herdr');
+      await $('label*=Herdr backend').$('select').selectByAttribute('value', 'managed');
+    });
+    await this.enter(() => this.root.$('input[maxlength="200"]'), session);
+  }
   async saveHost() { await this.closeKeyboard(); await this.tap(() => this.save); }
 }
 export default new HostEditorComponent();
