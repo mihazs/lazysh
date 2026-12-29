@@ -31,8 +31,8 @@ export function parseManagedHerdrRemoval(value:unknown):Outcome {
 }
 const messages={installed:'managedHerdrDone',reused:'managedHerdrReused',uncertain:'managedHerdrUncertain',removed:'managedHerdrRemoved',absent:'managedHerdrAbsent'} as const;
 
-/** The explicit, per-host install and removal of the managed Herdr; nothing about the system Herdr or its servers changes. */
-export default function ManagedHerdrPanel({sessionId}:{sessionId:string}) {
+/** The explicit, per-host (or this-device) install and removal of the managed Herdr; nothing about the system Herdr or its servers changes. */
+export default function ManagedHerdrPanel({sessionId,onChanged}:{sessionId:string;onChanged?:()=>void}) {
   useUi();const api=useProtectedApi(nativeApi);const {access,mounted}=useMountedAccess();
   const [busy,setBusy]=useState<'install'|'remove'>();const [outcome,setOutcome]=useState<Outcome>();const [error,setError]=useState<UiErrorCause>('');
   const revision=useRef(0),pending=useRef(false);
@@ -44,16 +44,18 @@ export default function ManagedHerdrPanel({sessionId}:{sessionId:string}) {
     setBusy(action);setOutcome(undefined);setError('');
     try {
       const value=action==='install'?parseManagedHerdrInstall(await api.installManagedHerdr(sessionId,()=>{})):parseManagedHerdrRemoval(await api.removeManagedHerdr(sessionId));
-      if(owns())setOutcome(value);
+      if(owns()){setOutcome(value);onChanged?.();}
     } catch(failure) {
       const kind=failure && typeof failure==='object' && 'kind' in failure?failure.kind:undefined;
       if(owns())setError(typeof kind==='string' && Object.hasOwn(failures,kind)?new LocalUiError(failures[kind as keyof typeof failures]):captureUiError(failure));
     }
     finally {if(revision.current===current)pending.current=false;if(owns())setBusy(undefined);}
   }
-  return <details className="managed-herdr" aria-label={t('managedHerdrTitle')} open={!!busy || !!outcome || !!error}>
-    <summary>{t('managedHerdrTitle')}</summary>
-    <p className="security-note">{t('managedHerdrNote')}</p>
+  const local=sessionId.startsWith('local:');
+  const title=t(local?'managedHerdrLocalTitle':'managedHerdrTitle');
+  return <details className="managed-herdr" aria-label={title} open={!!busy || !!outcome || !!error}>
+    <summary>{title}</summary>
+    <p className="security-note">{t(local?'managedHerdrLocalNote':'managedHerdrNote')}</p>
     <div className="tool-bar">
       <button className="subtle-button" disabled={!!busy || !access.current()} onClick={()=>void run('install')}>{busy==='install'?t('managedHerdrWorking'):t('managedHerdrInstall')}</button>
       <button className="subtle-button" disabled={!!busy || !access.current()} onClick={()=>void run('remove')}>{busy==='remove'?t('managedHerdrWorking'):t('managedHerdrRemove')}</button>

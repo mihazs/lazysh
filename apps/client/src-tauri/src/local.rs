@@ -1159,7 +1159,7 @@ mod desktop {
             command.env_remove(name);
         }
         let path = if matches!(entry.kind, crate::multiplexer::MultiplexerKind::Herdr) {
-            crate::host::with_herdr_install(path, home.clone())
+            crate::host::with_herdr_install(path, home.clone(), None)
         } else {
             path
         };

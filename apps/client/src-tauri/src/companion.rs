@@ -347,18 +347,20 @@ pub async fn check_companion_update(
         })
         .await
 }
-/// Installs the managed Herdr: the verified release file for this host is uploaded over this connection and published
-/// by one rename. The system Herdr, its configuration, its servers and the saved default are never touched.
+/// Installs the managed Herdr: the verified release file for this host is uploaded over this connection (or staged on
+/// this device for a local Linux session) and published by one rename. The system Herdr, its configuration, its servers
+/// and the saved default are never touched.
 #[tauri::command]
 pub async fn install_managed_herdr(
     session_id: String,
     access: AccessLease,
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     progress: Channel<Progress>,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
     install_from(
         state,
-        None,
+        Some(&local),
         session_id,
         progress,
         access,
@@ -463,11 +465,16 @@ pub async fn managed_herdr_offer(
 #[tauri::command]
 pub async fn remove_managed_herdr(
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     session_id: String,
     access: AccessLease,
 ) -> std::result::Result<Guarded<Removed>, GuardedError<SshError>> {
     access
         .run(async {
+            if session_id.starts_with("local:") {
+                let host = Host::resolve(&state, &local, &session_id, &access).await?;
+                return install::remove_on_device(&host, &access).await;
+            }
             let session = state.session(&session_id).await?;
             install::remove_herdr(session, &access).await
         })
@@ -484,16 +491,21 @@ async fn install_from(
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
     access
         .run(async {
-            // A WSL session has no SSH session: the distribution installs it through `wsl.exe`.
+            // A local session has no SSH session: a WSL distribution installs the companion through `wsl.exe`,
+            // and this Linux device installs the managed Herdr itself.
             if let (Some(local), true) = (local, session_id.starts_with("local:")) {
                 let host = Host::resolve(&state, local, &session_id, &access)
                     .await
                     .map_err(InstallFailure::from)?;
                 return match route {
                     install::Route::Host => install::wsl::run(&host, &access, progress).await,
+                    install::Route::Herdr => {
+                        let publisher = release::Publisher::new()?;
+                        install::install_on_device(&host, &access, &publisher).await
+                    }
                     _ => Err(InstallFailure::from(SshError::new(
                         "companion_install_unsupported",
-                        "Only the in-distribution install runs in a WSL target",
+                        "This install does not run in a local session",
                     ))),
                 };
             }

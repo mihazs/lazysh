@@ -376,8 +376,10 @@ type View =
   | "hostBrowser"
   | "apple";
 type LocalTool='files'|'repository'|'attachments'|'previews'|'companion'|'devices'|'tmux'|'rmux'|'herdr'|'zellij';
-type LocalCapability={available:boolean;reason:string;targets?:{id:string;label?:string;tools?:Partial<Record<LocalTool,boolean>>&{companionSource?:string|null}}[]};
+type LocalCapability={available:boolean;reason:string;platform?:string;targets?:{id:string;label?:string;tools?:Partial<Record<LocalTool,boolean>>&{companionSource?:string|null}}[]};
 const localViewTools:Partial<Record<View,LocalTool>>={files:'files',diff:'repository',attachments:'attachments',preview:'previews',agents:'companion',chat:'companion',apple:'companion',devices:'devices'};
+/** Linux only, on this device's own shell: Sessions installs the managed Herdr there, with or without a multiplexer yet. */
+function localManagedHerdr(capability:LocalCapability,target='default') {return capability.platform==='linux' && target==='default';}
 /** A local session offers its terminal tools plus the host tools its own target reports. */
 function localTools(capability:LocalCapability,target='default') {return capability.targets?.find(item=>item.id===target)?.tools;}
 function localTool(capability:LocalCapability,tool:LocalTool,target='default') {return localTools(capability,target)?.[tool];}
@@ -385,7 +387,7 @@ function localTool(capability:LocalCapability,tool:LocalTool,target='default') {
 function localMultiplexers(capability:LocalCapability,target='default') {return (['tmux','rmux','herdr','zellij'] as const).some(tool=>localTool(capability,tool,target)===true);}
 function localView(capability:LocalCapability,id:View,target='default') {
   if(id==='terminal' || id==='voice' || id==='usage')return true;
-  if(id==='sessions')return localMultiplexers(capability,target);
+  if(id==='sessions')return localMultiplexers(capability,target) || localManagedHerdr(capability,target);
   const tool=localViewTools[id];
   return !!tool && localTool(capability,tool,target)===true;
 }
@@ -1682,6 +1684,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useEffect(()=>{setAgentMounted(ids=>ids.every(id=>sessions.some(session=>session.id===id))?ids:ids.filter(id=>sessions.some(session=>session.id===id)));},[sessions]);
   const navigationState=useRef(navigation);navigationState.current=navigation;
   const remoteActive=!!active?.connected && !active.local;
+  const managedHerdrHere=!!active?.connected && !!active.local && localManagedHerdr(localCapability,active.target);
   const localHerdr=!!active?.connected && !!active.local && (active.target??'default')==='default' && localTool(localCapability,'herdr',active.target)===true;
   /** The Agents board, transcripts and usage run through the companion: the host's for a remote session, this device's for a local one that has it. */
   const companionActive=!!active?.connected && (!active.local || localView(localCapability,'agents',active.target));
@@ -2999,7 +3002,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <RepositoryPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id&&filesTarget.view==='diff'?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />
                 )}
                 {companionActive && <div hidden={view!=='apple'}><AppleStatusPanel key={active.id} sessionId={active.id} usage={appleUsage[active.id] ?? null} onReview={id=>{setReviewFocus(id?{id}:undefined);showNavigation('agents');}} /></div>}
-                {hostMultiplexers && view === "sessions" && (
+                {active.connected && (hostMultiplexers || managedHerdrHere) && view === "sessions" && (
                   <MuxPanel
                     key={active.id}
                     sessionId={active.id}
@@ -3007,6 +3010,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     requested={muxLaunch?.sessionId===active.id ? muxLaunch : undefined}
                     onCancel={active.local && pendingMuxRequest ? ()=>{setMuxLaunch(undefined);setView('terminal');} : undefined}
                     onTools={tools=>{const sessionId=active.id;setMuxTools(value=>({...value,[sessionId]:tools}));}}
+                    onLocalHerdrChanged={managedHerdrHere ? refreshLocalCapability : undefined}
                     onAttach={(name, kind, server, existing) => attachTmux(active, name, kind, server,
                       muxLaunch?.sessionId===active.id ? muxLaunch.lease : lease, undefined, undefined, true, existing)}
                   />

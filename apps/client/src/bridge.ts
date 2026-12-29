@@ -126,8 +126,8 @@ function createRemoteSession(command:string,args:{sessionId:string}&Record<strin
   return createSession(command,args,onEvent);
 }
 function installCompanionVia(command:'install_companion'|'install_companion_from_device'|'install_managed_herdr'|'install_setup_managed_herdr'|'rollback_companion',sessionId:string,onProgress:(value:unknown)=>void,extra:Record<string,string>={}) {
-  // Only the host route reaches a local session: a WSL distribution installs the companion itself.
-  if(sessionId.startsWith('local:') && command!=='install_companion')return Promise.reject(new Error('This tool requires an SSH connection.'));
+  // A local session takes the host route (a WSL distribution installs the companion itself) and the managed Herdr (this Linux device).
+  if(sessionId.startsWith('local:') && command!=='install_companion' && command!=='install_managed_herdr')return Promise.reject(new Error('This tool requires an SSH connection.'));
   const progress=new Channel<unknown>();progress.onmessage=guardAccessCallback(onProgress);
   return invoke<unknown>(command,{sessionId,...extra,progress}).finally(()=>{progress.onmessage=()=>{};});
 }
@@ -203,7 +203,7 @@ export const api = {
   },
   installSetupManagedHerdr: (sessionId:string,onProgress:(value:unknown)=>void) => installCompanionVia('install_setup_managed_herdr',sessionId,onProgress),
   /** Deletes only the managed Herdr binary: never a server, a session or the system Herdr. */
-  removeManagedHerdr: (sessionId:string) => remoteInvoke<unknown>('remove_managed_herdr',{sessionId}),
+  removeManagedHerdr: (sessionId:string) => invoke<unknown>('remove_managed_herdr',{sessionId}),
   clipboardIsAndroid: () => invoke<boolean>('clipboard_is_android'),
   clipboardRead: (request: {token: string; kind: 'text' | 'image'}) => invoke<unknown>('clipboard_read', {request}),
   clipboardCancel: (token: string) => acknowledgeInvoke<void>('clipboard_cancel', {token}),
