@@ -67,6 +67,8 @@ pub enum Command {
         expected_plan: String,
     },
 }
+/// The empty lock file a change leaves in the profile.
+pub const LOCK: &str = ".lazysh-product-skills.lock";
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -436,7 +438,7 @@ mod unix {
         }
         let lock = inspected
             .profile
-            .open_file(".lazysh-product-skills.lock", libc::O_RDWR | libc::O_CREAT)?;
+            .open_file(LOCK, libc::O_RDWR | libc::O_CREAT)?;
         if !private::owner_only(&lock.metadata()?, false) || lock.metadata()?.len() != 0 {
             return Err(rejected("SkillUnsafeLock"));
         }

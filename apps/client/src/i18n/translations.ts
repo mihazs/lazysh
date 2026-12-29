@@ -3642,6 +3642,8 @@ const translations = {
   hostSetupStepHooks: ["Configurando os hooks dos agentes em {{host}}…", "Configurando los hooks de los agentes en {{host}}…"],
   hostSetupHooksTitle: ["Configurar os hooks dos agentes em {{host}}", "Configurar los hooks de los agentes en {{host}}"],
   hostSetupItemHooks: ["Hooks de ciclo de vida de {{agent}}, na pasta de perfil dele", "Hooks de ciclo de vida de {{agent}}, en su carpeta de perfil"],
+  hostSetupItemHooksSkills: ["Hooks de ciclo de vida e skills do lazysh para {{agent}}, na pasta de perfil dele", "Hooks de ciclo de vida y skills de lazysh para {{agent}}, en su carpeta de perfil"],
+  hostSetupItemFoundHooks: ["Hooks de ciclo de vida para cada agente encontrado neste host, e skills do lazysh para Claude Code e Codex. Desmarque para escolher um por um.", "Hooks de ciclo de vida para cada agente encontrado en este host, y skills de lazysh para Claude Code y Codex. Desmarca para elegirlos uno por uno."],
   hostSetupHooksConflict: ["{{agent}} já tem hooks próprios lá. Eles ficam como estão.", "{{agent}} ya tiene hooks propios allí. Se quedan como están."],
   hostSetupHooksApply: ["Configurar hooks", "Configurar hooks"],
   hostSetupHooksDone: ["Hooks configurados em {{host}}: {{agents}}.", "Hooks configurados en {{host}}: {{agents}}."],

@@ -10,6 +10,7 @@ use serde::de::IgnoredAny;
 const LIMIT: usize = 128 * 1024;
 /// The companion records at most this many agents.
 const MAX_HOOKS: usize = 16;
+const SKILLS: &str = " --skills";
 /// What the usage error of an older `lazysh-agent` (2) or a missing one (126, 127) exits with.
 const UNKNOWN_COMMAND: [u32; 3] = [2, 126, 127];
 
@@ -63,6 +64,10 @@ impl Request {
                 }
                 if !names.is_empty() {
                     line += &format!(" --hooks {}", names.join(" "));
+                }
+                // The card that asked lists the product skills with these two agents.
+                if names.iter().any(|name| matches!(*name, "claude" | "codex")) {
+                    line += SKILLS;
                 }
                 (line, "apply")
             }
@@ -209,6 +214,13 @@ fn interpret(output: ssh::ExecOutput, action: &str) -> Result<Outcome> {
     Err(invalid())
 }
 
+/// A companion whose `setup` predates `--skills` answers like one without `setup`: the line without it still
+/// sets up everything else.
+fn older_line<'a>(outcome: &Outcome, line: &'a str) -> Option<&'a str> {
+    line.strip_suffix(SKILLS)
+        .filter(|_| *outcome == Outcome::CompanionTooOld)
+}
+
 #[tauri::command]
 pub async fn companion_setup(
     state: State<'_, AppState>,
@@ -222,7 +234,17 @@ pub async fn companion_setup(
             let (line, action) = request.command()?;
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
             // Hooks are bound to the companion's own path, so it runs from a lasting one (see `hooks`).
-            interpret(host.companion_status_at(&access, line, true).await?, action)
+            let answer = host
+                .companion_status_at(&access, line.clone(), true)
+                .await?;
+            let outcome = interpret(answer, action)?;
+            match older_line(&outcome, &line) {
+                Some(line) => interpret(
+                    host.companion_status_at(&access, line.into(), true).await?,
+                    action,
+                ),
+                None => Ok(outcome),
+            }
         })
         .await
 }
@@ -274,11 +296,15 @@ mod tests {
         );
         assert_eq!(
             line(json!({"action": "apply", "hooks": ["codex", "kimi-code", "claude", "codex"]})),
-            "lazysh-agent setup --apply --json --hooks claude codex kimi-code"
+            "lazysh-agent setup --apply --json --hooks claude codex kimi-code --skills"
+        );
+        assert_eq!(
+            line(json!({"action": "apply", "hooks": ["gemini"]})),
+            "lazysh-agent setup --apply --json --hooks gemini"
         );
         assert_eq!(
             line(json!({"action": "apply", "shim": true, "hooks": ["claude"]})),
-            "lazysh-agent setup --apply --json --shim --hooks claude"
+            "lazysh-agent setup --apply --json --shim --hooks claude --skills"
         );
         assert_eq!(
             line(json!({"action": "uninstall"})),
@@ -426,6 +452,23 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Outcome::CompanionTooOld).unwrap(),
             json!({"status": "companionTooOld"})
+        );
+    }
+    #[test]
+    fn only_a_refused_skills_flag_is_retried_without_it() {
+        let line = "lazysh-agent setup --apply --json --hooks claude --skills";
+        assert_eq!(
+            older_line(&Outcome::CompanionTooOld, line),
+            Some("lazysh-agent setup --apply --json --hooks claude")
+        );
+        let done = interpret(output(0, &report("apply").to_string(), ""), "apply").unwrap();
+        assert_eq!(older_line(&done, line), None);
+        assert_eq!(
+            older_line(
+                &Outcome::CompanionTooOld,
+                "lazysh-agent setup --check --json"
+            ),
+            None
         );
     }
     #[test]

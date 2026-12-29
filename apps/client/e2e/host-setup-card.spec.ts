@@ -18,7 +18,7 @@ test('the first connect lists what will be written, writes nothing before Always
   await openLocalizedApp(page,'en');
   let root=await mount(page);
   await expect(root.getByRole('heading',{name:'Set up lazysh on Build box'})).toBeVisible();
-  await expect(root.getByRole('listitem')).toHaveCount(2);
+  await expect(root.getByRole('listitem')).toHaveCount(3);
   await expect(root.getByRole('button')).toHaveText(['Always','Not now','Never']);
   expect(await root.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath('host-setup-card.png')});
@@ -36,6 +36,18 @@ test('the first connect lists what will be written, writes nothing before Always
   await expect.poll(()=>page.evaluate(()=>window.hostSetup.calls.length)).toBe(2);
   await expect(root.locator('.host-setup')).toHaveCount(0);
   expect(await written(page)).toBe(0);
+});
+
+test('one Always on a host without the companion also sets up the hooks of the agents it finds',async({page},testInfo)=>{
+  await openLocalizedApp(page,'en');
+  const root=await mount(page,['claude']);
+  await expect(root.getByRole('checkbox',{name:/every agent found on this host/})).toBeChecked();
+  expect(await root.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('host-setup-card-fresh.png')});
+  await root.getByRole('button',{name:'Always'}).click();
+  await expect(root.getByText('Hooks are set up on Build box: Claude Code.')).toBeVisible();
+  await expect(root.getByRole('button',{name:'Set up hooks'})).toHaveCount(0);
+  expect(await page.evaluate(()=>window.fakeHost)).toMatchObject({companion:true,shim:true,hooks:['claude']});
 });
 
 test('a detected agent is offered its hooks, which are written only on the answer and once',async({page},testInfo)=>{
