@@ -1,0 +1,37 @@
+[cli]
+auto_update = false
+
+[marketplace]
+default_skills_installs_purged = true
+
+[models]
+default = "alpha"
+web_search = "alpha"
+
+[model.alpha]
+model = "fixture-alpha"
+base_url = "http://127.0.0.1:18765/v1"
+name = "Fixture Alpha"
+description = "Stand-in reasoning model"
+api_key = "test-key"
+context_window = 128000
+reasoning_efforts = [ { value = "low", label = "Low" }, { value = "medium", label = "Medium" }, { value = "high", label = "High", default = true }, { value = "xhigh", label = "Extra high" } ]
+
+[model.beta]
+model = "fixture-beta"
+base_url = "http://127.0.0.1:18765/v1"
+name = "Fixture Beta"
+description = "Stand-in without effort"
+api_key = "test-key"
+context_window = 128000
+
+[model.gamma]
+model = "fixture-gamma"
+base_url = "http://127.0.0.1:18765/v1"
+name = "Gamma Long Name Model"
+api_key = "test-key"
+context_window = 64000
+reasoning_efforts = [ { value = "low", label = "Low", default = true }, { value = "high", label = "High" } ]
+
+[endpoints]
+models_base_url = "http://127.0.0.1:18765/v1"
