@@ -1,6 +1,6 @@
 /**
  * The NativeCoreBridge over the app's `terminal_core_*` Tauri commands (docs/architecture/terminal-adapter.md, "Native backend").
- * The transport feeds the core in Rust, so the bridge has no `feed` and no `resize`: it asks for state and sends input.
+ * The transport feeds the core in Rust, so the bridge has no `feed`, and no `resize` until the transport's closing notice: it asks for state and sends input.
  * Commands belong to the renderer's access lease (a locked app is refused and told nothing); `terminal_core_close` is allowed
  * while locked, like a disconnect, and so are the probe's `terminal_core_available` and `native_terminal_probe`, which read the build and the device, nothing of the user's.
  */
@@ -81,7 +81,12 @@ export async function createNativeTerminalAdapter(options: NativeTerminalOptions
   const events = new Channel<NativeCoreEvent | SshEvent>();
   const listeners = new Set<(event: NativeCoreEvent) => void>();
   const disposeOutput = channelSessionOutput(events, event => {
-    if (isCoreEvent(event)) listeners.forEach(listener => listener(event)); else { onTransportEvent?.(event); adapter.transport?.onEvent?.(event); }
+    if (isCoreEvent(event)) listeners.forEach(listener => listener(event));
+    else {
+      // No transport is left to size the core, and the pane still changes size under an ended session (#4617).
+      if (event.type === 'closed') bridge.resize = ({columns, rows}) => snapshot('terminal_core_resize', {cols: columns, rows});
+      onTransportEvent?.(event); adapter.transport?.onEvent?.(event);
+    }
   });
   try {
     // The colours the core reports to the programs that ask for them, and the Mosh mode, are fixed before its first byte.

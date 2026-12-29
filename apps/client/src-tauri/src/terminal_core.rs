@@ -483,8 +483,11 @@ impl Drop for Prepared {
     }
 }
 
-/// How the renderer asked for a core: built when the transport session for the same `Channel` starts.
-pub(crate) type Factory = Box<dyn FnOnce() -> Result<Prepared, String> + Send>;
+/// How the renderer asked for a core: built when the transport session for the same `Channel` starts, on the
+/// transport's own handle of it. Each command that receives a Channel numbers its messages from zero and the page
+/// delivers them in that order, so the core and the transport must share one handle or the closing notice never
+/// arrives (#4617).
+pub(crate) type Factory = Box<dyn FnOnce(Channel<SshEvent>) -> Result<Prepared, String> + Send>;
 
 /// Offers waiting for their terminal to start. A renderer that offers and never connects cannot
 /// grow this: the oldest offer is dropped past the cap.
@@ -525,7 +528,7 @@ pub(crate) fn offer(channel: &Channel<SshEvent>, factory: Factory) {
 /// offered for that channel, built now, or `None` when the renderer wants the Channel path.
 pub(crate) fn prepare(channel: &Channel<SshEvent>) -> Result<Option<Prepared>, String> {
     let factory = registry().take_offer(channel.id());
-    factory.map(|factory| factory()).transpose()
+    factory.map(|factory| factory(channel.clone())).transpose()
 }
 
 /// The registry is process-wide, so in tests any renderer replacement would close the cores of
@@ -1700,7 +1703,7 @@ mod native {
         scrollback_lines: Option<u32>,
         open: CoreConfig,
         lease: AccessLease,
-        events: Channel<SshEvent>,
+        opened: Channel<SshEvent>,
     ) -> Result<Factory, String> {
         let defaults = Config::default();
         let theme = open.theme.as_ref().map(theme_of).transpose()?;
@@ -1717,8 +1720,10 @@ mod native {
                 .cursor_style
                 .map(|style| style.with_blink(open.cursor_blink)),
         };
-        Ok(Box::new(move || {
+        Ok(Box::new(move |events: Channel<SshEvent>| {
             let (core, link) = create(config, &lease, move |event| {
+                // Held for the core's life and never sent on: dropping it before the first event ends the page's Channel.
+                let _held = &opened;
                 let _ = events.send(event.into());
             })?;
             Ok(Prepared::new(Arc::new(core), link))
@@ -2196,6 +2201,43 @@ mod native {
                 "the resize did not ring"
             );
             core.close();
+        }
+
+        #[tokio::test]
+        #[allow(clippy::await_holding_lock)] // the guard only keeps other tests' renderer replacements away
+        async fn a_transports_notice_follows_the_cores_events_in_the_order_the_page_reads() {
+            use std::str::FromStr;
+            let _kept = tests_keeping_cores().read();
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let seen = sent.clone();
+            let app = tauri::test::mock_builder()
+                .channel_interceptor(move |_, _, index, _| {
+                    seen.lock().unwrap().push(index);
+                    true
+                })
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+                .build()
+                .unwrap();
+            // The open command and the connect command each receive the page's one Channel.
+            let command_channel = || {
+                tauri::ipc::JavaScriptChannelId::from_str("__CHANNEL__:4617")
+                    .unwrap()
+                    .channel_on::<_, SshEvent>(window.as_ref().clone())
+            };
+            let lease = crate::app_lock::AccessState::disabled()
+                .lease(None)
+                .unwrap();
+            terminal_core_open(lease, command_channel(), 80, 24, None, None)
+                .await
+                .unwrap();
+            let transport = command_channel();
+            let prepared = prepare(&transport).unwrap().expect("the offer");
+            Core::resize(prepared.core.as_ref(), 40, 7).unwrap();
+            crate::terminal_core::OutputSink::closed(&transport, "gone".into(), false).unwrap();
+            // The page holds back a number it has already passed, for good.
+            assert_eq!(*sent.lock().unwrap(), [0, 1]);
         }
 
         #[test]
@@ -3085,7 +3127,7 @@ mod tests {
     fn an_offer_is_taken_once_by_the_channel_it_was_made_for() {
         let (core, prepared) = ChecksumCore::prepared();
         let (mine, other) = (channel(), channel());
-        offer(&mine, Box::new(move || Ok(prepared)));
+        offer(&mine, Box::new(move |_| Ok(prepared)));
         assert!(
             prepare(&other).unwrap().is_none(),
             "another channel gets no core"
@@ -3381,7 +3423,7 @@ mod tests {
         let channel = channel();
         offer(
             &channel,
-            Box::new(|| Err("scrollback budget exhausted".into())),
+            Box::new(|_| Err("scrollback budget exhausted".into())),
         );
         assert_eq!(
             prepare(&channel).err().as_deref(),
@@ -3410,7 +3452,7 @@ mod tests {
         let cores: Vec<_> = (0..=MAX_OFFERS as u32)
             .map(|channel| {
                 let (core, prepared) = ChecksumCore::prepared();
-                offers.offer(channel, Box::new(move || Ok(prepared)));
+                offers.offer(channel, Box::new(move |_| Ok(prepared)));
                 core
             })
             .collect();

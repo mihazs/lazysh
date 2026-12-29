@@ -237,6 +237,21 @@ describe('the native core over the Tauri commands', () => {
     expect(commands()).toEqual(['terminal_core_open']);
   });
 
+  it('sizes the core itself once the session has ended, since no transport resize will reach it', async () => {
+    const opening = await open();
+    const sizes = () => invoke.mock.calls.filter(([command]) => command === 'terminal_core_resize').map(([, args]) => args);
+    opening.adapter.requestSize({columns: 80, rows: 14});
+    await flush();
+    expect(sizes()).toEqual([]);
+    opening.events.onmessage!({type: 'closed', message: 'The remote program exited with status 124'} as never);
+    invoke.mockImplementation(async () => ({...answer, state: {...answer.state, columns: 80, rows: 28}}));
+    opening.adapter.requestSize({columns: 80, rows: 28});
+    await flush();
+    expect(sizes()).toEqual([{sessionId: 'local:7', cols: 80, rows: 28}]);
+    expect(opening.adapter.size()).toEqual({columns: 80, rows: 28});
+    await opening.adapter.dispose();
+  });
+
   it('sends typed text and pasted bytes to the core as the text the program should receive', async () => {
     const {adapter} = await open();
     adapter.sendInput('ls\r', 'keyboard');
