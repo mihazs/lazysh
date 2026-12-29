@@ -21,6 +21,12 @@ enum Request {
         #[serde(rename = "sessionId")]
         session_id: Option<String>,
     },
+    /// An earlier slice of the next `Prompt`, for a message that does not fit one frame.
+    PromptPart {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        text: String,
+    },
     Prompt {
         #[serde(rename = "sessionId")]
         session_id: String,
@@ -143,11 +149,14 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
         .await?;
     }
     let mut driver: Option<PromptDriver> = None;
+    let mut parts = String::new();
     loop {
         tokio::select! {
             request = read_request(&mut input, &mut pending) => match request? {
                 None => return Ok(()),
+                Some(Request::PromptPart { session_id, text }) if session_id == session => parts.push_str(&text),
                 Some(Request::Prompt { session_id, text }) if session_id == session => {
+                    let text = std::mem::take(&mut parts) + &text;
                     if let Some(driver) = driver.as_mut() { driver.prompt(&text)?; }
                     else { driver = Some(owner.prompt_with_options(&binding, &text, permissions, forms)?); }
                     emit(&mut output, json!({"type":"accepted","action":"prompt","sessionId":session})).await?;

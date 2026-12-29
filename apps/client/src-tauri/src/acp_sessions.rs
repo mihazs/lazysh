@@ -15,6 +15,13 @@ use tokio::sync::Mutex;
 
 const MAX_FRAME: usize = 64 * 1024;
 const MAX_SESSIONS: usize = 4;
+// A companion of any version takes this much text in one `prompt` frame.
+const WHOLE_PROMPT: usize = MAX_FRAME / 2;
+// JSON escapes one byte into at most six, so a part of an eighth of a frame always fits.
+const PROMPT_PART: usize = MAX_FRAME / 8;
+// An older companion rejects the flag and exits 2, which reads as `PARTS_MISSING`.
+const PARTS_PROBE: &str = "lazysh-agent antigravity-acp-stream --prompt-parts --help";
+const PARTS_MISSING: &str = "lazysh-acp-prompt-parts-companion-required-v1";
 type Protected<T> = std::result::Result<Guarded<T>, GuardedError<SshError>>;
 
 #[derive(Default)]
@@ -589,9 +596,29 @@ pub async fn acp_open(
         .await
 }
 
+/// The frames of one prompt: `promptPart` slices ahead of the `prompt` that submits them.
+fn prompt_frames(session: &str, mut text: &str) -> Vec<Value> {
+    let mut frames = Vec::new();
+    if text.len() > WHOLE_PROMPT {
+        while text.len() > PROMPT_PART {
+            let mut end = PROMPT_PART;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            let (part, rest) = text.split_at(end);
+            frames.push(json!({"type":"promptPart","sessionId":session,"text":part}));
+            text = rest;
+        }
+    }
+    frames.push(json!({"type":"prompt","sessionId":session,"text":text}));
+    frames
+}
+
 #[tauri::command]
 pub async fn acp_prompt(
     access: AccessLease,
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     sessions: State<'_, AcpSessions>,
     host_session: String,
     id: String,
@@ -600,18 +627,28 @@ pub async fn acp_prompt(
     access
         .run(async {
             let entry = sessions.owned(&access, &host_session, &id).await?;
-            if text.is_empty() || text.len() > MAX_FRAME / 2 {
+            if text.is_empty() {
                 return Err(invalid());
+            }
+            if text.len() > WHOLE_PROMPT {
+                let host = Host::resolve(&state, &local, &host_session, &access).await?;
+                let probe = host
+                    .companion_required(&access, PARTS_PROBE.into(), PARTS_MISSING)
+                    .await?;
+                if probe.trim() == PARTS_MISSING {
+                    return Err(SshError::new(
+                        "companion_outdated",
+                        "Update the companion to send this message",
+                    ));
+                }
             }
             let mut permissions = entry.permissions.lock().await;
             if permissions.active {
                 return Err(invalid());
             }
-            send(
-                &entry.stream,
-                json!({"type":"prompt","sessionId":entry.provider_session,"text":text}),
-            )
-            .await?;
+            for frame in prompt_frames(&entry.provider_session, &text) {
+                send(&entry.stream, frame).await?;
+            }
             permissions.active = true;
             permissions.cancelling = false;
             Ok(())
@@ -813,6 +850,29 @@ mod tests {
         )
         .await;
         (sessions, authority, access)
+    }
+
+    #[test]
+    fn long_prompt_splits_into_frames_that_each_fit_and_join_back() {
+        let text = |frames: &[Value]| {
+            frames
+                .iter()
+                .map(|frame| frame["text"].as_str().unwrap())
+                .collect::<String>()
+        };
+        let short = "a".repeat(WHOLE_PROMPT);
+        assert_eq!(prompt_frames("s", &short).len(), 1);
+        // Control characters take six JSON bytes each; `é` straddles a part boundary.
+        let long = format!("x{}{}", "é".repeat(WHOLE_PROMPT), "\u{1}".repeat(MAX_FRAME));
+        let frames = prompt_frames("s", &long);
+        assert_eq!(text(&frames), long);
+        assert_eq!(frames.last().unwrap()["type"], "prompt");
+        for frame in &frames[..frames.len() - 1] {
+            assert_eq!(frame["type"], "promptPart");
+        }
+        for frame in &frames {
+            assert!(serde_json::to_vec(frame).unwrap().len() < MAX_FRAME);
+        }
     }
 
     #[tokio::test]
