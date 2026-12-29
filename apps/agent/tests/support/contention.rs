@@ -13,7 +13,9 @@
 //! a quiet Windows runner and 5.4 s in the failed release runs of issue #2114,
 //! and sixteen commits at about 190 ms cannot fit any three-second budget. A
 //! burst therefore waits for the volume to be quiet instead of racing the
-//! slowdown, and fails explicitly if it never is. The budget under test is
+//! slowdown, and fails explicitly if it never is. A slowdown can also start
+//! after that probe, inside the burst (#5621), so a burst that refused writers
+//! while its own commits were that slow runs again. The budget under test is
 //! unchanged.
 use std::{
     fs::{File, OpenOptions},
@@ -124,6 +126,28 @@ pub fn await_quiet_volume() {
     }
 }
 
+/// Whether successful commits, given by when each writer finished, came further apart than a burst allows.
+pub fn commits_slowed(mut finished: Vec<Duration>) -> bool {
+    finished.sort();
+    match finished[..] {
+        [first, .., last] => (last - first) / (finished.len() as u32 - 1) > MAX_COMMIT,
+        _ => false,
+    }
+}
+
+/// Run a burst, and run it again, at most twice, while the volume slowed inside it. The caller asserts the result.
+pub fn rerun_while_slowed<T>(mut burst: impl FnMut() -> T, slowed: impl Fn(&T) -> bool) -> T {
+    let mut outcome = burst();
+    for _ in 0..2 {
+        if !slowed(&outcome) {
+            break;
+        }
+        eprintln!("the volume slowed inside a storage burst; running it again");
+        outcome = burst();
+    }
+    outcome
+}
+
 /// Hold for one ordinary companion run or in-process durable write.
 pub fn shared_run() -> Gate<RwLockReadGuard<'static, ()>> {
     gate(
@@ -152,5 +176,23 @@ mod tests {
         );
         let never = wait_for_quiet(|| slow, Duration::from_millis(1), Duration::from_millis(20));
         assert_eq!(never, Err(slow));
+    }
+
+    #[test]
+    fn a_burst_reruns_only_while_its_own_commits_are_slow() {
+        let spaced = |gap: Duration| (1..=8).map(|n| gap * n).collect::<Vec<_>>();
+        assert!(commits_slowed(spaced(MAX_COMMIT * 2)));
+        // Refusals beside fast commits, or with too few commits to time, are the store's own.
+        assert!(!commits_slowed(spaced(MAX_COMMIT)));
+        assert!(!commits_slowed(vec![MAX_COMMIT * 40]));
+        assert!(!commits_slowed(Vec::new()));
+        let mut runs = 0;
+        let mut count = || {
+            runs += 1;
+            runs
+        };
+        assert_eq!(rerun_while_slowed(&mut count, |run| *run < 2), 2);
+        assert_eq!(rerun_while_slowed(&mut count, |_| true), 5);
+        assert_eq!(rerun_while_slowed(&mut count, |_| false), 6);
     }
 }
