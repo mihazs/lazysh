@@ -39,6 +39,15 @@ export const fixtures: readonly Fixture[] = [
   unknown('claude-2.1.354-question-narrow-page2', 'Claude Code', '2.1.354'),
   unknown('claude-2.1.354-question-narrow-review', 'Claude Code', '2.1.354'),
   unknown('claude-2.1.354-question-single', 'Claude Code', '2.1.354'),
+  // 2.1.354 writes its footers in lower case (#5453); pages that only changed case are derived from 2.1.326 in `agentDialogLift.test.ts`.
+  choice('claude-2.1.354-firstrun-trust', 'Claude Code', '2.1.354', 'folder-trust', 'dangerous', 2, 0),
+  choice('claude-2.1.354-firstrun-apikey', 'Claude Code', '2.1.354', 'api-key', 'caution', 2, 1),
+  choice('claude-2.1.354-model', 'Claude Code', '2.1.354', 'model', 'none', 5, 0),
+  choice('claude-2.1.354-export', 'Claude Code', '2.1.354', 'export', 'none', 2, 0),
+  choice('claude-2.1.354-hooks-empty', 'Claude Code', '2.1.354', 'hooks', 'none', 1, 0),
+  // Redrawn since 2.1.326 with no reader yet: a path field without a box, and release notes as a searchable changelog.
+  unknown('claude-2.1.354-add-dir', 'Claude Code', '2.1.354'),
+  unknown('claude-2.1.354-release-notes', 'Claude Code', '2.1.354'),
   choice('claude-2.1.326-firstrun-apikey', 'Claude Code', '2.1.326', 'api-key', 'caution', 2, 1),
   choice('claude-2.1.326-firstrun-bypass', 'Claude Code', '2.1.326', 'bypass-permissions', 'dangerous', 2, 0),
   choice('claude-2.1.326-firstrun-mcp-single', 'Claude Code', '2.1.326', 'mcp-approval', 'dangerous', 3, 2),

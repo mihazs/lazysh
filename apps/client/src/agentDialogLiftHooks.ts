@@ -2,8 +2,8 @@ import {clip,lastWhere,rule,unliftable,type Lift,type LiftedDialog} from './agen
 
 const emptyHelp = 'This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more';
 const matcherHelp = 'To add hooks, edit settings.json directly or ask Claude';
-const hooksFooter = 'Enter to view · Esc to close';
-const eventsFooter = /^(?:↑\/↓ to navigate · )?Enter to open · Esc to go back$/;
+const hooksFooter = /^Enter to view · Esc to close$/i;
+const eventsFooter = /^(?:↑\/↓ to navigate · )?Enter to open · Esc to go back$/i;
 
 export function liftClaudeHooks(screen: readonly string[]): Lift | undefined {
   const lines = screen.map(line => line.trimEnd());
@@ -25,7 +25,7 @@ export function liftClaudeHooks(screen: readonly string[]): Lift | undefined {
 
   if (title === 'Hooks') {
     if (body[0] !== 'no hooks yet') return undefined; // Configured hooks are handled by the existing list reader.
-    if (hint[0] !== hooksFooter || body.at(-1) !== '❯ All events' || body.slice(1,-1).join(' ') !== emptyHelp) return unliftable;
+    if (!hooksFooter.test(hint[0]) || body.at(-1) !== '❯ All events' || body.slice(1,-1).join(' ') !== emptyHelp) return unliftable;
     return dialog({id:'hooks',body:body.slice(0,1),options:[{label:'All events'}],highlighted:0});
   }
 
@@ -35,7 +35,7 @@ export function liftClaudeHooks(screen: readonly string[]): Lift | undefined {
     // A long event description can push its heading above the viewport. Accept only the exact empty pane's footer in that case.
     if (titleRow < 0 && (!bodyRows.every(line => /^ {2,3}\S/.test(line)) ||
       !body.some(line => line.startsWith('Input to command is JSON')))) return undefined;
-    if (hint[0] !== 'Esc to go back' || empty < 0 || body.slice(empty+1).join(' ') !== matcherHelp) return unliftable;
+    if (!/^Esc to go back$/i.test(hint[0]) || empty < 0 || body.slice(empty+1).join(' ') !== matcherHelp) return unliftable;
     return dialog({id:'claude-hook-matchers',body:body.slice(0,empty+1).map(clip),options:[],highlighted:-1});
   }
 
