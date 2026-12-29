@@ -3042,7 +3042,7 @@ const translations = {
   agentDiscardCurrentInputConfirm: ["Descartar entrada atual", "Descartar entrada actual"],
   agentDiscardCurrentInputCancel: ["Manter entrada do agente", "Conservar entrada del agente"],
   agentDiscardCurrentInputUnverified: ["Não foi possível verificar o descarte. Seu rascunho foi mantido; o envio permanece bloqueado.", "No se verificó el descarte. Tu borrador se conserva; el envío sigue bloqueado."],
-  agentRuntimePromptLimit: ["O Codex informa um limite de {{limit}} caracteres no editor atual. O envio permanece bloqueado até a transferência ser resolvida.", "Codex indica un máximo de {{limit}} caracteres en el editor actual. El envío sigue bloqueado hasta que se resuelva la transferencia."],
+  agentRuntimePromptLimit: ["O Codex informa um limite de {{limit}} caracteres no editor atual. O envio permanece bloqueado até a transferência ser resolvida. Um texto maior pode ser enviado ao agente como arquivo anexado.", "Codex indica un máximo de {{limit}} caracteres en el editor actual. El envío sigue bloqueado hasta que se resuelva la transferencia. Un texto más largo puede enviarse al agente como archivo adjunto."],
   agentPromptCancelStream: ["Cancelar transferência da mensagem", "Cancelar transferencia del mensaje"],
   agentMirrorSubmitUnverified: ["Seu rascunho está aqui. Ainda não é possível verificar a mensagem do agente para enviar com segurança.", "Tu borrador sigue aquí. Aún no se puede verificar la entrada del agente para enviarlo con seguridad."],
   agentComposerInsert: ["Inserir", "Insertar"],

@@ -648,7 +648,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   display clipping. The start screen does not yet have a verified large-paste path. OpenCode
   removes both leading and trailing whitespace from its large paste token, so
   such drafts remain intact and the native composer explains how to trim them.
-  If Codex reports a length refusal, the native status names its limit. A separately
+  If Codex reports a length refusal, the native status names its limit and notes that
+  longer text can go to the agent as an attached file. A separately
   confirmed **Discard current agent input** removes whatever occupies the verified
   Codex editor (an equal character count does not establish its hidden contents).
   The composer keeps the draft and attachments. Only a fresh, positively verified
