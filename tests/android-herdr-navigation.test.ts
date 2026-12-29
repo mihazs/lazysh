@@ -92,6 +92,13 @@ test('display clients are the interactive Herdr processes of one session, never 
   expect(herdrDisplayClients([],binary,'owned-guard')).toBe(0);
 });
 
+test('an existing-only attach through the Herdr `client` mode is a display client, but never of a guarded display',()=>{
+  const binary='/fixture/bin/herdr',attach=[{exe:binary,argv:[binary,'--session','owned-guard','client']}];
+  expect(herdrDisplayClients(attach,binary,'owned-guard')).toBe(1);
+  expect(herdrDisplayClients(attach,binary,'other')).toBe(0);
+  expect(herdrDisplayClients(attach,binary,'owned-guard','ssh')).toBe(0);
+});
+
 test('owned host context projects only unique validated label/cwd readback and omits private fields',()=>{
   const snapshot={workspaces:[{workspace_id:'w1',label:'owned-workspace',private:'not-exported'}],tabs:[{workspace_id:'w1',tab_id:'w1:t2',label:'owned-tab',private:'not-exported'}],private:'not-exported'};
   const agent={workspaceId:'w1',tabId:'w1:t2',paneId:'w1:p3',terminalId:'owned-terminal'};

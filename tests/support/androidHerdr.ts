@@ -90,14 +90,16 @@ export function herdrHistoryFailureStage(error:unknown) {
 
 /**
  * The interactive display clients of one Herdr session among `processes`: the fixture's own binary run as `herdr --session NAME`
- * and nothing else. The server (`... server`), an API call (`... pane list`) and another session's client are not displays.
+ * and nothing else, or for a host's own unguarded Herdr also `... client`, which the app runs for an existing-only attach (#3457).
+ * The server (`... server`), an API call (`... pane list`) and another session's client are not displays.
  */
 type HerdrDisplayMode='unguarded'|'ssh'|'mosh';
 export function herdrDisplayClients(processes:readonly {exe:string;argv:readonly string[]}[],binary:string,session:string,mode:HerdrDisplayMode='unguarded') {
   const args=['--session',session];
   if(mode!=='unguarded')args.push('--guarded-attach');
   if(mode==='mosh')args.push('--startup-fd','3');
-  return processes.filter(({exe,argv})=>exe===binary && argv.length===args.length+1 && args.every((arg,index)=>argv[index+1]===arg)).length;
+  const forms=mode==='unguarded'?[args,[...args,'client']]:[args];
+  return processes.filter(({exe,argv})=>exe===binary && forms.some(form=>argv.length===form.length+1 && form.every((arg,index)=>argv[index+1]===arg))).length;
 }
 
 /** The display clients of `session` among the live processes of this host that run `binary`. */
