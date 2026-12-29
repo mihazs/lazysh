@@ -1790,13 +1790,14 @@ class NativeWorkspaceTest {
     @Test fun aNewActivityDeletesLeftoverCaptureFilesOnly() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val pictures = requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES))
+        // Recreate the shared activity: closing a second one would exit the process (NativeActivityFixture).
+        val scenario = NativeActivityFixture.scenario
         val capture = File(pictures, "JPEG_20000101_000000_${UUID.randomUUID()}.jpg").apply { writeText("capture") }
         val other = File(pictures, "lazysh-kept-${UUID.randomUUID()}.jpg").apply { writeText("kept") }
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
-                assertFalse("A leftover capture must be gone once a new activity exists", capture.exists())
-                assertTrue("No other picture may be touched", other.isFile)
-            }
+            scenario.recreate()
+            assertFalse("A leftover capture must be gone once a new activity exists", capture.exists())
+            assertTrue("No other picture may be touched", other.isFile)
         } finally {
             capture.delete()
             other.delete()
