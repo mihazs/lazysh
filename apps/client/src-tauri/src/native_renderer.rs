@@ -475,6 +475,17 @@ impl Loop {
         }
     }
 
+    fn first_surface(&mut self, target: Target, generation: u32) -> Result<(), String> {
+        // A closed session fails the surface just below, so there is nothing to tell.
+        if self.look.cursor.is_some() {
+            self.session
+                .with(|runtime| runtime.set_cursor_default(self.look.cursor))
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+        }
+        self.surface(target, generation)
+    }
+
     fn surface(&mut self, target: Target, generation: u32) -> Result<(), String> {
         if generation <= self.generation {
             return Err(format!(
@@ -614,14 +625,27 @@ impl Host {
         generation: u32,
         look: Look,
     ) -> Result<Self, String> {
+        let (answer, answered) = mpsc::sync_channel(1);
+        let host = Self::start(session, inbox, surface, generation, look, move |drawn| {
+            let _ = answer.send(drawn);
+        })?;
+        answered
+            .recv()
+            .map_err(|_| "The terminal renderer stopped".to_string())??;
+        Ok(host)
+    }
+
+    /// [`Self::attach`] without the wait: `started` gets the first surface's outcome on the loop's thread. A UI
+    /// thread uses this, since a device and its pipelines can take long enough to stall the whole app (#3435).
+    pub(crate) fn start(
+        session: Session,
+        inbox: Inbox,
+        surface: Target,
+        generation: u32,
+        look: Look,
+        started: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> Result<Self, String> {
         let Inbox(from, wake) = inbox;
-        // A closed session fails the first surface just below, so there is nothing to tell.
-        if look.cursor.is_some() {
-            session
-                .with(|runtime| runtime.set_cursor_default(look.cursor))
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
-        }
         let state = Loop {
             session,
             wake: wake.clone(),
@@ -654,8 +678,16 @@ impl Host {
             wake,
             thread: Some(thread),
         };
-        host.surface(surface, generation)?;
+        host.run(move |state| started(state.first_surface(surface, generation)))?;
         Ok(host)
+    }
+
+    /// Run `call` on the loop's thread without waiting for it; the loop then draws what changed.
+    fn run(&self, call: impl FnOnce(&mut Loop) + Send + 'static) -> Result<(), String> {
+        self.wake
+            .to
+            .send(Message::Run(Box::new(call)))
+            .map_err(|_| "The terminal renderer stopped".to_string())
     }
 
     /// Run `call` on the loop's thread and wait for its answer; the loop then draws what changed.
@@ -664,12 +696,12 @@ impl Host {
         call: impl FnOnce(&mut Loop) -> R + Send + 'static,
     ) -> Result<R, String> {
         let (answer, answered) = mpsc::sync_channel(1);
-        let run = Message::Run(Box::new(move |state| {
+        self.run(move |state| {
             let _ = answer.send(call(state));
-        }));
-        let gone = || "The terminal renderer stopped".to_string();
-        self.wake.to.send(run).map_err(|_| gone())?;
-        answered.recv().map_err(|_| gone())
+        })?;
+        answered
+            .recv()
+            .map_err(|_| "The terminal renderer stopped".to_string())
     }
 
     #[cfg(all(debug_assertions, target_os = "android"))]
