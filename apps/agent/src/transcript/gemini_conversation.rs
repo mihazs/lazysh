@@ -533,24 +533,13 @@ pub(crate) fn running_agents(session_id: &str, since: DateTime<Utc>) -> Option<u
     )
 }
 
-/// Whether the session's newest message is a tool call the person cancelled at or after `since` (seconds since the epoch):
-/// a rejected permission dialog, which runs no hook (#5365). The records are read unreplayed: the CLI follows the
-/// cancellation with a notice and a `$rewindTo` that drops the cancelled message.
+/// Whether the person cancelled the session's newest turn at or after `since` (seconds since the epoch): a rejected
+/// permission dialog (#5365) or Esc on a running turn (#5567). Neither runs a hook of its own.
+// shortcut: parses the whole file for every unfinished row of a snapshot, read a tail if sessions get too large for it.
 pub(crate) fn cancelled_since(session_id: &str, since: f64) -> bool {
-    let Some(records) = session_records(session_id) else {
-        return false;
-    };
-    records
-        .iter()
-        .rev()
-        .find(|record| matches!(record["type"].as_str(), Some("user" | "gemini")))
-        .filter(|message| activity(std::slice::from_ref(*message)) == Some("stopped"))
-        .and_then(|message| message["toolCalls"].as_array())
-        .into_iter()
-        .flatten()
-        .filter(|call| call["status"] == "cancelled")
-        .filter_map(|call| DateTime::parse_from_rfc3339(call["timestamp"].as_str()?).ok())
-        .any(|at| at.timestamp_micros() as f64 / 1_000_000.0 >= since)
+    session_records(session_id)
+        .and_then(|records| cancelled_at(&records))
+        .is_some_and(|at| at.timestamp_micros() as f64 / 1_000_000.0 >= since)
 }
 
 /// The records of the session's file, or `None` when it is not found, cannot be read or is another session's.

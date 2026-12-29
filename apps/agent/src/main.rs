@@ -1452,7 +1452,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             let directory = lazysh_agent::state_directory()?;
             lazysh_agent::setup::repair_after_update(&directory);
             let mut store = Store::open(&directory)?;
-            // Claude Code and Gemini CLI send no hook when a permission dialog is rejected (#1795, #5365).
+            // Claude Code and Gemini CLI send no hook when a dialog is rejected or a turn interrupted (#1795, #1956, #5365, #5567).
             for agent in [Agent::Claude, Agent::Gemini] {
                 let admission = store.admission(
                     &directory,
