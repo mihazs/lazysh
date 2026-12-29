@@ -102,6 +102,19 @@ it('moves a live native session to xterm.js: the snapshot first, then the new Ch
   expect(mocks.terminal.write).toHaveBeenCalledTimes(2);
 });
 
+it('moves a session whose surface is refused for VoiceOver to xterm.js without recording a failure of the engine', async () => {
+  withCore(command => command === 'terminal_core_release' ? {ansi: 'SNAPSHOT', columns: 80, rows: 24} : undefined);
+  Object.assign(mocks.terminal, {resize: vi.fn()});
+  mocks.terminal.write.mockImplementation((_bytes: Uint8Array, applied?: () => void) => applied?.());
+  const {session, onEvent} = await connectNative('voice-over');
+  onEvent.link!.bind(Promise.resolve('voice-over'));
+  vi.mocked(localStorage.setItem).mockClear();
+  await act(async () => { await session.leaveNative!('VoiceOver requires the accessible terminal backend'); });
+  expect(session.adapter.backend).toBe('xterm');
+  expect(session.selection).toEqual({id: 'xterm', reason: 'fallback', fallbacks: [{id: 'native', reason: 'lacks accessibility'}]});
+  expect(localStorage.setItem).not.toHaveBeenCalledWith('lazysh.terminal.failure.native', expect.anything());
+});
+
 /** The status bar's right-hand text, where the terminal type is shown. */
 const statusBar = () => document.querySelector('.workspace-footer')!.textContent;
 
