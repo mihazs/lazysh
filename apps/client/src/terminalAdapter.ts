@@ -106,6 +106,8 @@ export type TerminalEvent =
   | {type: 'modes'; modes: TerminalModes}
   | {type: 'title'; title: string}
   | {type: 'bell'}
+  /** A paste was larger than the backend takes in one write; nothing of it was sent. */
+  | {type: 'pasteRefused'}
   /** The shell reported its working directory (OSC 7 `file://host/path`); `path` is the decoded path. */
   | {type: 'cwd'; path: string}
   /** The program asked to write `text` to the clipboard (OSC 52); the UI decides whether to allow it. */
@@ -184,8 +186,8 @@ export interface TerminalAdapter {
   observeInput?(listener: (data: string, userInput: boolean) => void, acceptsInput?: () => boolean, onUnappliedEdit?: (edit: UnappliedTerminalEdit | null) => void): TerminalInputObserver;
   /** Present with the `canonicalMoshResize` capability; call before the first output of a Mosh transport. */
   enableCanonicalResize?(): CanonicalResize;
-  /** Bracketed-paste aware. */
-  paste(text: string): void;
+  /** Bracketed-paste aware. False: the backend refused it as too large (a `pasteRefused` event says so), so keep the text. */
+  paste(text: string): void | false;
 
   requestSize(size: TerminalSize): void;
   /** The grid's size; free to call on every event, unlike `metrics`, which measures the drawn screen. */
