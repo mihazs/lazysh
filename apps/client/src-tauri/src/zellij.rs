@@ -7,9 +7,9 @@ use lazysh_multiplexer_protocol::zellij::ResizeDirection;
 use tauri::State;
 
 pub(crate) use lazysh_multiplexer_protocol::zellij::{
-    attached_clients, client_focus, command, history_command, jump_snapshot, panes_command,
-    parse_panes, parse_tabs, session_command, tabs_command, JumpClients, ZellijAction,
-    ZellijJumpTabs, ZellijPane, ZellijTab,
+    attached_clients, attached_clients_by_command, client_focus, command, history_command,
+    jump_snapshot, panes_command, parse_panes, parse_tabs, session_command, tabs_command,
+    JumpClients, ZellijAction, ZellijJumpTabs, ZellijPane, ZellijTab,
 };
 
 #[tauri::command]
@@ -48,12 +48,17 @@ pub async fn zellij_tabs(
 async fn jump_clients(host: &Host, access: &AccessLease, name: &str) -> Result<JumpClients> {
     let clients = session_command(name, vec!["list-clients".into()])?;
     let listing = host.run(access, &clients).await?;
-    let mut joined = resolve_jump_clients(attached_clients(&listing), async {
+    let structured = async {
         let session = crate::ssh::quote(&format!("--session={name}"));
         host.companion(access, format!("lazysh-agent zellij-clients {session}"))
             .await
-    })
-    .await?;
+    };
+    let by_command = async {
+        let panes = host.run(access, &panes_command(name).ok()?).await.ok()?;
+        attached_clients_by_command(&listing, &panes)
+    };
+    let mut joined =
+        resolve_jump_clients(attached_clients(&listing), structured, by_command).await?;
     joined.pane = one_client_pane(joined.clients, &listing);
     Ok(joined)
 }
@@ -69,10 +74,11 @@ fn one_client_pane(clients: usize, listing: &str) -> Option<u32> {
 async fn resolve_jump_clients(
     legacy: Result<usize>,
     structured: impl std::future::Future<Output = Result<String>>,
+    by_command: impl std::future::Future<Output = Option<usize>>,
 ) -> Result<JumpClients> {
     if !matches!(legacy, Ok(0 | 1)) {
-        // Multiline commands can print extra rows. Relax a refusal only after a
-        // structured snapshot for this session has been verified by the companion.
+        // Multiline commands can print extra rows. Relax a refusal only after the companion's structured
+        // snapshot for this session, or else the panes' own commands, account for every line.
         let verified = structured
             .await
             .ok()
@@ -81,6 +87,15 @@ async fn resolve_jump_clients(
             verified.filter(|result| (result.clients == 1) == result.current_tab.is_some())
         {
             return Ok(result);
+        }
+        if legacy.is_ok() {
+            if let Some(clients) = by_command.await {
+                return Ok(JumpClients {
+                    clients,
+                    current_tab: None,
+                    pane: None,
+                });
+            }
         }
     }
     legacy.map(|clients| JumpClients {
@@ -255,33 +270,39 @@ mod tests {
             let structured = async {
                 Ok(serde_json::json!({"clients": count, "currentTab": current}).to_string())
             };
-            let attached = resolve_jump_clients(attached_clients(listing), structured)
-                .await
-                .unwrap();
+            let attached =
+                resolve_jump_clients(attached_clients(listing), structured, async { None })
+                    .await
+                    .unwrap();
             assert_eq!((attached.clients, attached.current_tab), (count, current));
         }
-        let unsupported = async { Err(SshError::new("remote_command_failed", "Unsupported")) };
-        assert_eq!(
-            resolve_jump_clients(attached_clients(listing), unsupported)
-                .await
-                .unwrap()
-                .clients,
-            2
-        );
+        // Without a companion snapshot (Zellij before 0.46.1), the panes' own commands settle the count, if they can.
+        for (by_command, clients) in [(None, 2), (Some(1), 1)] {
+            let unsupported = async { Err(SshError::new("remote_command_failed", "Unsupported")) };
+            let attached =
+                resolve_jump_clients(attached_clients(listing), unsupported, async { by_command })
+                    .await
+                    .unwrap();
+            assert_eq!(attached.clients, clients);
+        }
         for malformed in [r#"{"clients":1.5}"#, r#"{"clients":1}"#] {
-            assert!(resolve_jump_clients(attached_clients("unreadable"), async {
-                Ok(malformed.into())
-            })
+            assert!(resolve_jump_clients(
+                attached_clients("unreadable"),
+                async { Ok(malformed.into()) },
+                async { panic!("an unreadable listing has no rows to account for") }
+            )
             .await
             .is_err());
         }
         for unambiguous in [0, 1] {
             let unexpected = async { panic!("a conclusive listing needs no extra query") };
             assert_eq!(
-                resolve_jump_clients(Ok(unambiguous), unexpected)
-                    .await
-                    .unwrap()
-                    .clients,
+                resolve_jump_clients(Ok(unambiguous), unexpected, async {
+                    panic!("a conclusive listing needs no extra query")
+                })
+                .await
+                .unwrap()
+                .clients,
                 unambiguous
             );
         }
@@ -635,7 +656,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires zellij on PATH; runs an isolated temporary session"]
     async fn real_local_session_lists_zellij_sessions_and_switches_tabs() {
-        use crate::host::tests::local::{lease, ok, Isolated};
+        use crate::host::tests::local::{kind, lease, ok, Isolated};
         use crate::multiplexer::MultiplexerKind;
         use std::io::Read;
         use std::sync::{Arc, Mutex};
@@ -703,27 +724,33 @@ mod tests {
         });
         listed.await;
         // The client gives the headless session focus state: only an attached client has an active tab.
-        let (pty, mut builder) = zellij_client();
-        builder.args(["attach", &name]);
-        for (key, value) in command().get_envs() {
-            match value {
-                Some(value) => builder.env(key, value),
-                None => builder.env_remove(key),
+        let display = || {
+            let (pty, mut builder) = zellij_client();
+            builder.args(["attach", &name]);
+            for (key, value) in command().get_envs() {
+                match value {
+                    Some(value) => builder.env(key, value),
+                    None => builder.env_remove(key),
+                }
             }
-        }
-        let mut reader = pty.master.try_clone_reader().unwrap();
-        let client = pty.slave.spawn_command(builder).unwrap();
-        drop(pty.slave);
-        let startup = Arc::new(Mutex::new(Vec::new()));
-        let sample = startup.clone();
-        let drain = std::thread::spawn(move || {
-            let mut bytes = [0; 4096];
-            while let Ok(count @ 1..) = reader.read(&mut bytes) {
-                let mut sample = sample.lock().unwrap();
-                let remaining = 4096 - sample.len();
-                sample.extend_from_slice(&bytes[..count.min(remaining)]);
-            }
-        });
+            let mut reader = pty.master.try_clone_reader().unwrap();
+            let client = pty.slave.spawn_command(builder).unwrap();
+            drop(pty.slave);
+            let startup = Arc::new(Mutex::new(Vec::new()));
+            let sample = startup.clone();
+            let drain = std::thread::spawn(move || {
+                // Owns the master side, which keeps the display attached until its client exits.
+                let _master = pty.master;
+                let mut bytes = [0; 4096];
+                while let Ok(count @ 1..) = reader.read(&mut bytes) {
+                    let mut sample = sample.lock().unwrap();
+                    let remaining = 4096 - sample.len();
+                    sample.extend_from_slice(&bytes[..count.min(remaining)]);
+                }
+            });
+            (client, startup, drain)
+        };
+        let (client, startup, drain) = display();
         attached.client = Some(client);
         attached.drain = Some(drain);
         // Zellij lists a session before its client has attached, and only an attached client has an active tab.
@@ -801,50 +828,82 @@ mod tests {
         until("the next tab", state, || active(1, 2)).await;
         act(ZellijAction::PreviousTab).await;
         until("the previous tab", state, || active(0, 2)).await;
-        if host_version.trim() == "zellij 0.46.1"
-            && std::env::var_os("LAZYSH_TEST_BUNDLE_DIR").is_some()
-        {
-            let target = tabs_now[1].id.expect("the second tab has a stable id");
-            let opened = zellij(&[
-                "--session",
-                &name,
-                "action",
-                "new-pane",
-                "--",
-                "sh",
-                "-c",
-                "sleep 120\n123 terminal_654 fixture-row-like",
-            ]);
-            assert!(opened.status.success(), "{opened:?}");
-            until("the row-shaped command continuation", state, || async {
-                let listing = zellij(&["--session", &name, "action", "list-clients"]);
-                (attached_clients(&String::from_utf8_lossy(&listing.stdout)).ok() == Some(2))
-                    .then_some(())
-            })
-            .await;
-            let snapshot = ok(zellij_jump_tabs(
+        // With a bundled companion (0.46.1) the structured snapshot settles this; otherwise the panes' commands do.
+        let target = tabs_now[1].id.expect("the second tab has a stable id");
+        let opened = zellij(&[
+            "--session",
+            &name,
+            "action",
+            "new-pane",
+            "--",
+            "sh",
+            "-c",
+            "sleep 120\n123 terminal_654 fixture-row-like",
+        ]);
+        assert!(opened.status.success(), "{opened:?}");
+        until("the row-shaped command continuation", state, || async {
+            let listing = zellij(&["--session", &name, "action", "list-clients"]);
+            (attached_clients(&String::from_utf8_lossy(&listing.stdout)).ok() == Some(2))
+                .then_some(())
+        })
+        .await;
+        let snapshot = ok(zellij_jump_tabs(
+            app.state(),
+            app.state(),
+            id.clone(),
+            name.clone(),
+            lease(),
+        ))
+        .await;
+        assert_eq!(snapshot.clients, 1);
+        let listing = zellij(&["--session", &name, "action", "list-clients"]);
+        let focused = client_focus(&String::from_utf8_lossy(&listing.stdout));
+        assert!(focused.is_some(), "{listing:?}");
+        assert_eq!(snapshot.pane, focused.map(|(_, pane)| pane));
+        assert!(snapshot
+            .tabs
+            .iter()
+            .any(|tab| tab.position == 0 && tab.active));
+        let displays = |count: usize| {
+            let answer = Box::pin(zellij_jump_tabs(
                 app.state(),
                 app.state(),
                 id.clone(),
                 name.clone(),
                 lease(),
+            ));
+            async move {
+                let snapshot = answer.await.ok()?.into_inner().ok()?;
+                (snapshot.clients == count).then_some(())
+            }
+        };
+        let refused = || {
+            kind(zellij_action(
+                app.state(),
+                app.state(),
+                id.clone(),
+                name.clone(),
+                ZellijAction::Jump { tab_id: target },
+                lease(),
             ))
-            .await;
-            assert_eq!(snapshot.clients, 1);
-            let listing = zellij(&["--session", &name, "action", "list-clients"]);
-            let focused = client_focus(&String::from_utf8_lossy(&listing.stdout));
-            assert!(focused.is_some(), "{listing:?}");
-            assert_eq!(snapshot.pane, focused.map(|(_, pane)| pane));
-            assert!(snapshot
-                .tabs
-                .iter()
-                .any(|tab| tab.position == 0 && tab.active));
-            act(ZellijAction::Jump { tab_id: target }).await;
-            until("the guarded jump with a multiline command", state, || {
-                active(1, 2)
-            })
-            .await;
-        }
+        };
+        let (mut second, _, second_drain) = display();
+        until("a second display", state, || displays(2)).await;
+        assert_eq!(refused().await, "zellij_client_ambiguous");
+        second.kill().unwrap();
+        second.wait().unwrap();
+        second_drain.join().unwrap();
+        until("one display again", state, || displays(1)).await;
+        act(ZellijAction::Jump { tab_id: target }).await;
+        until("the guarded jump with a multiline command", state, || {
+            active(1, 2)
+        })
+        .await;
+        let client = attached.client.as_mut().unwrap();
+        client.kill().unwrap();
+        client.wait().unwrap();
+        until("no display", state, || displays(0)).await;
+        assert_eq!(refused().await, "zellij_client_unavailable");
     }
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]

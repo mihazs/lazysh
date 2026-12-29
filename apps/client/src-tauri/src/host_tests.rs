@@ -26,7 +26,9 @@ pub(crate) mod local {
             }
         }
     }
-    fn kind<T>(answer: impl Future<Output = Answer<T>>) -> impl Future<Output = &'static str> {
+    pub(crate) fn kind<T>(
+        answer: impl Future<Output = Answer<T>>,
+    ) -> impl Future<Output = &'static str> {
         let answer = Box::pin(answer);
         async move {
             match answer.await {
