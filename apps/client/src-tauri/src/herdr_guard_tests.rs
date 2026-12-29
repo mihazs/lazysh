@@ -874,6 +874,19 @@ async fn a_reported_conversation_binds_after_a_passive_observation_instead_of_be
     }
 }
 
+#[tokio::test]
+async fn a_send_waits_behind_a_passive_observation_instead_of_being_refused() {
+    let send = Action::Input {
+        receipt: "22345678-1234-4234-8234-123456789abc".into(),
+        source: source("owned"),
+        operation: 1,
+        input: Input::Send {
+            text: "owned".into(),
+        },
+    };
+    wait_behind_fresh_observation(send, EXCLUSIVE).await;
+}
+
 async fn wait_behind_fresh_observation(action: Action, permit_kind: u8) {
     let (binding, mut queue, lease) = queued_binding();
     let (stop, mut cancel) = watch::channel(false);
@@ -908,7 +921,7 @@ async fn wait_behind_fresh_observation(action: Action, permit_kind: u8) {
         match work.action {
             Action::Input {
                 operation: 1,
-                input: Input::StagePrompt { .. },
+                input: Input::StagePrompt { .. } | Input::Send { .. },
                 ..
             }
             | Action::PromptStreamCapability
