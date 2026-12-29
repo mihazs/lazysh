@@ -2,3 +2,6 @@ language: rust
 layer: library
 stack: systems
 tags: [cargo, companion]
+tasks:
+  test-rust: {args: --all-features}
+  lint: {args: [clippy, --locked, --all-features, --all-targets, --, -D, warnings], options: {mergeArgs: replace}}
