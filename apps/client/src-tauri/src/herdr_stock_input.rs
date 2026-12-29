@@ -5,12 +5,20 @@
 //! the agent session the conversation belongs to. The check and the prompt are two host calls, so a pane replaced
 //! between them is the one window left open.
 //!
+//! Herdr has no Gemini CLI integration, so it reports no session for one, and on Node 24 or newer it lists no agent for
+//! its pane either. That pane is named by the companion's own hook report (`herdr:SESSION:PANE`) and written through
+//! `pane` commands instead of `agent` ones. Before every key the pane still has to be that terminal with Gemini CLI in
+//! its foreground, and the newest report naming it still has to be that session, not ended and its process not gone.
+//! Its message is one bracketed paste, then Enter as a second call: Gemini CLI reads an Enter that arrives with the text
+//! as a new line (#5483).
+//!
 //! A dialog answer is a few named keys sent with `agent send-keys` (the agent profile's digit, arrows and Enter, nothing else), or one
 //! typed line and its Enter written with `pane send-text`, after the same check. `herdr_agent_screen` reads the pane's visible screen with `agent read` so the Agent view can show the dialog that
 //! is open and read back the highlight between keys; it grants nothing.
 use crate::{
     agent_screen::HostScreen,
     app_lock::AccessLease,
+    host::CmdExec,
     ssh::{self, quote, Result, Session, SshError},
     tmux_jump::chat::{Input, RewindKey, SEND_MAX},
 };
@@ -31,7 +39,7 @@ impl StockTarget {
         text(&self.herdr_session, 200)
             && text(&self.terminal, 256)
             && lazysh_common::valid_herdr_id(&self.pane, Some('p'))
-            && matches!(self.agent.as_str(), "claude" | "codex")
+            && matches!(self.agent.as_str(), "claude" | "codex" | "gemini")
             && uuid::Uuid::parse_str(&self.agent_session_id)
                 .is_ok_and(|id| id.to_string() == self.agent_session_id)
     }
@@ -53,6 +61,9 @@ pub(crate) fn status_card<'a>(agent: &str, input: &'a Input) -> Option<&'a [Stri
 }
 
 fn command(target: &StockTarget, input: &Input) -> Option<String> {
+    let gemini = target.agent == "gemini";
+    // Which of Herdr's command groups takes keys for this pane.
+    let verb = if gemini { "pane" } else { "agent" };
     let rest = match input {
         // A rewind's keys belong to the one recorded agent's pane.
         Input::Rewind { key, .. } if !key.for_agent(&target.agent) => return None,
@@ -60,7 +71,9 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             key: RewindKey::Cancel,
             ..
         } => return None,
-        Input::Send { text } => format!("agent prompt {} {}", quote(&target.pane), quote(text)),
+        Input::Send { text } if !gemini => {
+            format!("agent prompt {} {}", quote(&target.pane), quote(text))
+        }
         // Cancelling a dialog is the same Escape; only tmux reads the pane again before it.
         Input::RequestStop
         | Input::Dismiss { .. }
@@ -68,8 +81,10 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             key: RewindKey::Open | RewindKey::ClaudeOpen,
             ..
         } => {
-            format!("agent send-keys {} esc", quote(&target.pane))
+            format!("{verb} send-keys {} esc", quote(&target.pane))
         }
+        // No Gemini CLI dialog is read, so none of its typed lines is taken.
+        Input::Type { .. } if gemini => return None,
         // The line and its Enter are one literal write, as tmux's `Send` writes them. `agent prompt` would refuse the agent that waits for this answer.
         Input::Type { text } => format!(
             "pane send-text {} {}",
@@ -88,21 +103,21 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::Back { .. }
         | Input::Next { .. } => {
             format!(
-                "agent send-keys {} {}",
+                "{verb} send-keys {} {}",
                 quote(&target.pane),
                 input.dialog_keys().join(" ").to_lowercase()
             )
         }
         // The composer text goes into the agent's own box without Enter: one bracketed paste (`pane send-text` writes bytes as they are, so the
         // paste markers are added by the host's own `printf`, which also keeps a leading `-` or `/` from reading as an option or a command), and
-        // Ctrl+U to empty the box first.
-        Input::Insert { text } if text.len() <= SEND_MAX => format!(
+        // Ctrl+U to empty the box first. Gemini CLI's message is this paste too; `deliver` presses its Enter next.
+        Input::Insert { text } | Input::Send { text } if text.len() <= SEND_MAX => format!(
             "pane send-text {} \"$(printf '\\033[200~%s\\033[201~' {})\"",
             quote(&target.pane),
             quote(text)
         ),
         Input::Clear { .. } => format!(
-            "agent send-keys {} {}",
+            "{verb} send-keys {} {}",
             quote(&target.pane),
             [
                 vec!["ctrl+e"; usize::from(input.clear_end())],
@@ -113,6 +128,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         ),
         // Stock input has no long-paste path and no mode key profile: those stay in the terminal.
         Input::SendLong { .. }
+        | Input::Send { .. }
         | Input::Insert { .. }
         | Input::CycleMode {}
         | Input::OpenAsyncQuestion { .. }
@@ -183,6 +199,95 @@ fn after_send(error: SshError) -> SshError {
     }
 }
 
+/// Whether a foreground process of the pane is Gemini CLI: its own program, or the script Node or Bun runs.
+fn runs_gemini(info: &str) -> bool {
+    let Ok(info) = serde_json::from_str::<serde_json::Value>(info) else {
+        return false;
+    };
+    let named = |word: &str| {
+        word.split('/').any(|part| {
+            let part = part.strip_suffix(".js").unwrap_or(part);
+            part == "gemini" || part == "gemini-cli"
+        })
+    };
+    info["result"]["process_info"]["foreground_processes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|process| {
+            let mut argv = process["argv"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|word| word.as_str());
+            let program = argv.next().and_then(|word| word.rsplit('/').next());
+            match program {
+                Some("node" | "nodejs" | "bun") => {
+                    argv.find(|word| !word.starts_with('-')).is_some_and(named)
+                }
+                program => program == Some("gemini"),
+            }
+        })
+}
+/// The newest companion report naming this Herdr pane, while it is this Gemini CLI session's and still stands.
+fn gemini_report<'a>(
+    snapshot: &'a serde_json::Value,
+    target: &StockTarget,
+) -> Option<&'a serde_json::Value> {
+    let pane = format!("herdr:{}:{}", target.herdr_session, target.pane);
+    snapshot["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["paneId"] == pane.as_str())
+        .max_by_key(|row| row["updatedAt"].as_str())
+        .filter(|row| {
+            row["agent"] == "Gemini CLI"
+                && row["sessionId"] == target.agent_session_id.as_str()
+                && row["summary"] != "Session ended"
+                && row["processGone"] != true
+        })
+}
+/// The proof that the pane still runs the followed conversation's agent, read right before a key. True while the report
+/// says a Gemini CLI dialog waits for the user.
+async fn check_pane(session: &Session, lease: &AccessLease, target: &StockTarget) -> Result<bool> {
+    if target.agent != "gemini" {
+        crate::herdr::check_selected(
+            session,
+            &target.herdr_session,
+            &target.pane,
+            &target.terminal,
+            &target.agent,
+            &target.agent_session_id,
+            lease,
+        )
+        .await?;
+        return Ok(false);
+    }
+    let info = crate::herdr::command(
+        &target.herdr_session,
+        &["pane", "process-info", "--pane", &target.pane],
+    )?;
+    let (tree, info, reports) = tokio::join!(
+        crate::herdr::read_tree_ssh(session, &target.herdr_session, lease),
+        session.exec_cmd(lease, &info, ssh::OP_TIMEOUT, ssh::FILE_LIMIT as usize),
+        crate::companion::exec(session, "lazysh-agent snapshot --limit 50".into(), lease)
+    );
+    let same_terminal = tree?.panes.iter().any(|pane| {
+        pane.pane_id == target.pane && pane.terminal_id.as_deref() == Some(&target.terminal)
+    });
+    let reports: serde_json::Value = serde_json::from_str(&reports?)?;
+    match gemini_report(&reports, target) {
+        Some(report) if same_terminal && runs_gemini(&info?) => {
+            Ok(report["state"] == "needs_attention")
+        }
+        _ => Err(refused(
+            "herdr_target_missing",
+            "The pane no longer runs this Gemini CLI session",
+        )),
+    }
+}
+
 pub(crate) async fn deliver(
     session: &Session,
     lease: &AccessLease,
@@ -199,17 +304,21 @@ pub(crate) async fn deliver(
     let Some(command) = command else {
         return Err(invalid());
     };
-    crate::herdr::check_selected(
-        session,
-        &target.herdr_session,
-        &target.pane,
-        &target.terminal,
-        &target.agent,
-        &target.agent_session_id,
-        lease,
-    )
-    .await
-    .map_err(before_send)?;
+    let waiting = check_pane(session, lease, target)
+        .await
+        .map_err(before_send)?;
+    // Herdr's `agent prompt` refuses a blocked agent; a pane write has no such check of its own.
+    if waiting
+        && matches!(
+            input,
+            Input::Send { .. } | Input::Insert { .. } | Input::Clear { .. }
+        )
+    {
+        return Err(refused(
+            "herdr_chat_blocked",
+            "The agent is waiting for an answer in the terminal",
+        ));
+    }
     // Left and Right go only to a pane that shows the status card they were chosen from, once, right now.
     if let Some(seen) = status_card(&target.agent, input) {
         if !crate::tmux_jump::chat::shows_once(&screen(session, lease, target).await?.rows, seen) {
@@ -220,7 +329,8 @@ pub(crate) async fn deliver(
         }
     }
     // The paste markers of an insert are written by a POSIX `printf`: a host not positively known as Unix gets nothing typed.
-    if matches!(input, Input::Insert { .. })
+    let submit = target.agent == "gemini" && matches!(input, Input::Send { .. });
+    if (submit || matches!(input, Input::Insert { .. }))
         && !crate::herdr_path::admit(session, lease)
             .await
             .map_err(before_send)?
@@ -232,8 +342,29 @@ pub(crate) async fn deliver(
         .map_err(before_send)?;
     ssh::exec_for_access(session, command, lease)
         .await
-        .map(drop)
-        .map_err(after_send)
+        .map_err(after_send)?;
+    if submit {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let enter = format!(
+            "herdr --session {} pane send-keys {} enter",
+            quote(&target.herdr_session),
+            quote(&target.pane)
+        );
+        // The text is in the box by now, so any failure here leaves the delivery unconfirmed.
+        let unconfirmed = |_| {
+            refused(
+                "herdr_chat_uncertain",
+                "Herdr delivery could not be confirmed; it was not resent",
+            )
+        };
+        let enter = crate::herdr_backend::resolve(session, lease, &enter)
+            .await
+            .map_err(unconfirmed)?;
+        ssh::exec_for_access(session, enter, lease)
+            .await
+            .map_err(unconfirmed)?;
+    }
+    Ok(())
 }
 
 /// Reads the visible screen of the pane that runs the followed agent. Display only: the pane is checked again on every key.
@@ -249,8 +380,13 @@ pub(crate) async fn screen(
         ));
     }
     let command = format!(
-        "herdr --session {} agent read {} --source visible --format ansi",
+        "herdr --session {} {} read {} --source visible --format ansi",
         quote(&target.herdr_session),
+        if target.agent == "gemini" {
+            "pane"
+        } else {
+            "agent"
+        },
         quote(&target.pane)
     );
     let command = crate::herdr_path::select(
@@ -716,6 +852,83 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_gemini_pane_is_written_with_pane_commands_and_its_enter_apart() {
+        let gemini = StockTarget {
+            agent: "gemini".into(),
+            ..target()
+        };
+        assert!(gemini.valid());
+        let paste = "herdr --session 'it'\\''s' pane send-text 'w2E:pF' \"$(printf '\\033[200~%s\\033[201~' 'hi')\"";
+        for input in [
+            Input::Send { text: "hi".into() },
+            Input::Insert { text: "hi".into() },
+        ] {
+            assert_eq!(command(&gemini, &input).unwrap(), paste);
+        }
+        assert_eq!(
+            command(&gemini, &Input::RequestStop).unwrap(),
+            "herdr --session 'it'\\''s' pane send-keys 'w2E:pF' esc"
+        );
+        assert_eq!(command(&gemini, &Input::Type { text: "x".into() }), None);
+    }
+    #[test]
+    fn a_gemini_pane_is_proven_by_its_foreground_process_and_the_newest_report_naming_it() {
+        let gemini = StockTarget {
+            agent: "gemini".into(),
+            ..target()
+        };
+        let running = |argv: &[&str]| {
+            runs_gemini(&serde_json::json!({"result": {"process_info": {"foreground_processes": [{"argv": argv}]}}}).to_string())
+        };
+        for argv in [
+            &["node", "/home/u/.npm/bin/gemini"][..],
+            &[
+                "/usr/bin/node",
+                "--max-old-space-size=8192",
+                "/usr/lib/node_modules/@google/gemini-cli/bundle/gemini.js",
+            ],
+            &["bun", "/opt/gemini-cli/dist/index.js"],
+            &["/usr/local/bin/gemini"],
+        ] {
+            assert!(running(argv), "{argv:?}");
+        }
+        for argv in [
+            &["bash"][..],
+            &["cat", "gemini"],
+            &["node", "server.js", "gemini"],
+            &["vim", "/home/u/gemini-cli/README.md"],
+        ] {
+            assert!(!running(argv), "{argv:?}");
+        }
+        assert!(!runs_gemini("not json"));
+        let report = serde_json::json!({"agent": "Gemini CLI", "sessionId": gemini.agent_session_id,
+            "paneId": "herdr:it's:w2E:pF", "updatedAt": "2026-12-28T10:00:00.000000Z", "summary": "Turn finished"});
+        let with = |key: &str, value: serde_json::Value| {
+            let mut row = report.clone();
+            row[key] = value;
+            row
+        };
+        let stands = |rows: &[&serde_json::Value]| {
+            gemini_report(&serde_json::json!({"sessions": rows}), &gemini).is_some()
+        };
+        assert!(stands(&[&report]));
+        for (key, value) in [
+            ("summary", "Session ended".into()),
+            ("processGone", true.into()),
+            ("paneId", "herdr:other:w2E:pF".into()),
+            ("sessionId", "another".into()),
+            ("agent", "Claude Code".into()),
+        ] {
+            assert!(!stands(&[&with(key, value)]), "{key}");
+        }
+        assert!(!stands(&[]));
+        // A later report of the same pane takes it over, in whatever order the rows come.
+        let mut later = with("sessionId", "another".into());
+        later["updatedAt"] = "2026-12-28T11:00:00.000000Z".into();
+        assert!(!stands(&[&report, &later]));
+        assert!(!stands(&[&later, &report]));
+    }
     #[test]
     fn accepts_only_an_exact_pane_and_a_known_agent_session() {
         assert!(target().valid());

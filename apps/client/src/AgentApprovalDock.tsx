@@ -14,7 +14,7 @@ export default function AgentApprovalDock({sessionId, shown, row, zellijSession,
   const agent: 'claude' | 'codex' | undefined = reported === 'Claude Code' ? 'claude' : reported === 'Codex' ? 'codex' : undefined;
   // Under Herdr a request names `herdr:<session>:<pane id>`: only the focused pane of the attached server answers it. A request that names no pane (an older companion) matches by session id alone.
   // In Zellij only a pane of the attached session can be this terminal's; any other id belongs to another terminal.
-  const match: {agent: 'claude' | 'codex'; agentSessionId: string; paneId: string; unnamed?: boolean} | undefined = herdr ? {agent: herdr.agent, agentSessionId: herdr.agentSessionId, paneId: herdrPaneIdentity(herdr.server, herdr.pane), unnamed: true}
+  const match: {agent: 'claude' | 'codex'; agentSessionId: string; paneId: string; unnamed?: boolean} | undefined = herdr ? herdr.agent === 'gemini' ? undefined : {agent: herdr.agent, agentSessionId: herdr.agentSessionId, paneId: herdrPaneIdentity(herdr.server, herdr.pane), unnamed: true}
     : agent && row?.paneId && (!zellijSession || zellijPane(row.paneId)?.session === zellijSession) ? {agent, agentSessionId: row.sessionId, paneId: row.paneId} : undefined;
   if (!match) return null;
   async function validate() {

@@ -625,3 +625,51 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
 });
+
+describe('a Gemini CLI conversation in a Herdr pane',()=>{
+  const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
+  const report={sessionId:SESSION,agent:'Gemini CLI',project:'/work',state:'done',updatedAt:'2026-12-28T10:00:00Z',summary:'Turn finished',paneId:'herdr:owned:w2E:pF',eventCount:3};
+  /** Herdr reports no session for the Gemini CLI of the focused pane, and lists no agent there when `listed` is false (Node 24 or newer); the companion's own report names that pane. */
+  function gemini(last:Record<string,unknown>={},listed=true) {
+    const state={reports:[{...report,...last}] as unknown[]};
+    vi.mocked(invoke).mockImplementation(async(command)=>{
+      if(command==='multiplexer_sessions')return [{name:'owned'}];
+      if(command==='herdr_tree')return {...herdrNavigationTree,agents:listed?[{...herdrNavigationTree.agents[0],agent:'gemini',agent_status:'idle'}]:[]};
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:state.reports};
+      if(command==='agent_reported_history_reference')return {schemaVersion:1,sessionId:SESSION,status:'available',reference,reportedAt:report.updatedAt,paneId:report.paneId};
+      if(command==='agent_reported_conversation')return {schemaVersion:1,agent:'gemini',view:'active_branch',messages:[{id:'a',role:'assistant',blocks:[{type:'text',text:'From Gemini'}]}],nextOffset:0,hasMore:false};
+      if(command==='herdr_agent_screen')return [];
+      if(command==='herdr_agent_input')return undefined;
+      throw new Error(`Unexpected ${command}`);
+    });
+    return state;
+  }
+
+  it.each([true,false])('is followed by its pane report and sends through the pane-checked commands, never the guard (Herdr lists it: %s)',async listed=>{
+    gemini({},listed);
+    await mount();await advance(400);
+    expect(screen.getByText('From Gemini')).toBeTruthy();
+    expect(calls('agent_herdr_conversation')).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await vi.advanceTimersByTimeAsync(0);});
+    expect(calls('herdr_agent_input')).toEqual([{sessionId:'ssh',target:{herdrSession:'owned',pane:'w2E:pF',terminal:'term-one',agent:'gemini',agentSessionId:SESSION},input:{kind:'send',text:'Run the tests'}}]);
+    expect(calls('herdr_chat').map(args=>(args as {action:{kind:string}}).action.kind).filter(kind=>kind!=='observe')).toEqual([]);
+  });
+
+  it.each([{summary:'Session ended'},{processGone:true},{paneId:'herdr:owned:w2E:pG'}])('is not followed once its report no longer stands in the pane (%o)',async last=>{
+    gemini(last);
+    await mount();await advance(6000);
+    expect(screen.queryByText('From Gemini')).toBeNull();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(calls('agent_reported_history_reference')).toEqual([]);
+  });
+
+  it('is dropped when a newer report takes over the pane',async()=>{
+    const state=gemini();
+    await mount();await advance(400);
+    expect(screen.getByText('From Gemini')).toBeTruthy();
+    state.reports=[{...report,sessionId:'00000002-0000-4000-8000-000000000000',agent:'Claude Code',updatedAt:'2026-12-28T11:00:00Z'},report];
+    await advance(6000);
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+  });
+});

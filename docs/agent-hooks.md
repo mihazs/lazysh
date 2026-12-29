@@ -352,7 +352,7 @@ nearer agent of another provider in the chain makes the owner ambiguous, so none
 For each displayed snapshot row, the companion revalidates the exact recorded process against the local
 owner, start time and agent type. Only successful checks add `liveProcess: true` and a Live process label on
 the existing Agent activity row; the identity itself remains private. Unprovable or exited processes leave
-the report intact without a label. This is informational and never authorizes input or transcript access.
+the report intact without a label. This is informational and never authorizes input or transcript access. On Linux, a report whose recorded process no longer checks out carries `processGone: true`; a report that never recorded one, and any report on another system, carries neither.
 
 ### Sessions no hook reported
 

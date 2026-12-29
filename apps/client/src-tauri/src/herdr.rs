@@ -35,7 +35,7 @@ async fn read_tree(host: &Host, name: &str, access: &AccessLease) -> Result<Herd
             .await?,
     )
 }
-async fn read_tree_ssh(
+pub(crate) async fn read_tree_ssh(
     session: &crate::ssh::Session,
     name: &str,
     access: &AccessLease,

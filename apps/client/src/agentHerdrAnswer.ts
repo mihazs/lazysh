@@ -1,22 +1,36 @@
 import {parseSnapshot} from './AgentPanel';
+import {herdrPaneIdentity} from './agentPaneIdentity';
+import type {AgentSession} from './agentReports';
 import {parseHerdrAgents} from './useHerdrNavigation';
 import type {bindProtectedInvoke} from './access';
 import type {ScreenSource} from './AgentPickerDock';
 import {faintInInk} from './faintInk';
 
-/** The followed Claude Code or Codex agent of a Herdr pane: the pane and terminal Herdr reports for this one conversation. */
-export type HerdrAgentTarget = Readonly<{server: string; pane: string; terminal: string; agent: 'claude' | 'codex'; agentSessionId: string}>;
+/** The followed Claude Code, Codex or Gemini CLI agent of a Herdr pane: the pane and terminal Herdr reports for this one conversation. */
+export type HerdrAgentTarget = Readonly<{server: string; pane: string; terminal: string; agent: 'claude' | 'codex' | 'gemini'; agentSessionId: string}>;
 type Invoke = ReturnType<typeof bindProtectedInvoke>;
+
+/** The Gemini CLI report that names a Herdr pane. Herdr has no integration for it (and on Node 24 or newer lists no agent there at all), so the companion's own hook report names the pane: the newest report there, while it is Gemini CLI's, has not ended and its process is not known to be gone. */
+export function geminiReport(reports: readonly AgentSession[], server: string, pane: string): AgentSession | undefined {
+  const identity = herdrPaneIdentity(server, pane);
+  const [newest] = reports.filter(row => row.paneId === identity).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return newest?.agent === 'Gemini CLI' && newest.summary !== 'Session ended' && !newest.processGone ? newest : undefined;
+}
 
 /** Reads the Herdr tree again: true only while exactly one live agent names this session, in this pane and terminal; with `focused`, also only while Herdr reports that very pane as the one focused pane. */
 export async function herdrStillRuns(invoke: Invoke, sessionId: string, target: HerdrAgentTarget, focused = false): Promise<boolean> {
   try {
     const tree = await invoke('herdr_tree', {sessionId, name: target.server});
-    const mine = parseHerdrAgents(tree)
-      .filter(row => row.agent_session?.agent === target.agent && row.agent_session.value === target.agentSessionId);
-    const focus = (tree as {panes: {pane_id: string; terminal_id?: string; focused: boolean}[]}).panes.filter(pane => pane.focused);
-    return mine.length === 1 && mine[0].agent === target.agent && mine[0].pane_id === target.pane && mine[0].terminal_id === target.terminal
-      && (!focused || focus.length === 1 && focus[0].pane_id === target.pane && focus[0].terminal_id === target.terminal);
+    const rows = parseHerdrAgents(tree);
+    const {panes} = tree as {panes: {pane_id: string; terminal_id?: string; focused: boolean}[]};
+    const here = (pane: {pane_id: string; terminal_id?: string}) => pane.pane_id === target.pane && pane.terminal_id === target.terminal;
+    const focus = panes.filter(pane => pane.focused);
+    if (focused && !(focus.length === 1 && here(focus[0]))) return false;
+    // Herdr names no Gemini CLI session: the pane it keeps and the companion's report of that pane are the proof; the host also reads its process before a key.
+    if (target.agent === 'gemini') return panes.some(here)
+      && geminiReport(parseSnapshot(await invoke('agent_snapshot', {sessionId})), target.server, target.pane)?.sessionId === target.agentSessionId;
+    const mine = rows.filter(row => row.agent_session?.agent === target.agent && row.agent_session.value === target.agentSessionId);
+    return mine.length === 1 && mine[0].agent === target.agent && here({pane_id: mine[0].pane_id, terminal_id: mine[0].terminal_id});
   } catch {return false;}
 }
 

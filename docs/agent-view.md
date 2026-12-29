@@ -760,6 +760,7 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 | A managed Herdr pane (the app's own running guard) whose Claude Code or Codex has not reported yet | The empty card and a native editor of that exact pane and terminal Herdr reported. Send needs the running guard to advertise prompt streaming (`prompt_stream_capability`) and to prove the foreground process of that runtime: the prompt goes in as chunked staging and one commit into the exact empty editor, once, and the guard binding is released at the commit, so nothing more is staged through it. A guard that cannot stream, a replaced runtime, an editor that holds text and a dialog refuse and write nothing; without streaming the editor says so and keeps the whole draft (no Terminal button is offered). The committed prompt's receipt is stored on this device under the runtime before the commit and survives a reload, a reconnect and a competing display. When the first report of exactly that pane and terminal arrives, the same field, focus, caret and draft move to its conversation, and the receipt moves with them (its source becomes that conversation) unless the conversation already has a draft; only that conversation's own new exact prompt settles it. A background read that finds the guard busy with a staged send keeps the proof and the editor. |
 | A tmux or Zellij pane whose agent has reported its session but has written no message yet (just started) | The normal chat: header with the state, the empty card ("No messages yet"), and the composer at the bottom. The first message appears in place when the agent writes its transcript. The list of last-reported sessions is not shown instead of the chat for a pane with a known agent; it stays under **Last-reported agent sessions** in the options. With the keyboard up the card shrinks to its title. The companion answers a read of a reported transcript that does not exist yet with an empty conversation; a companion that predates this shows the read error until the first message. |
 | Herdr: the focused pane runs Claude Code or Codex that has not reported a session yet | The same empty card with "Waiting for {agent} to start its live session", no list of agents and no composer (Herdr's guarded input needs the reported session as proof). The next 3 s read opens the linked conversation; **Choose another agent** in the options lists the live agents. |
+| Herdr: the focused pane runs Gemini CLI, and the companion's hook report names that pane (`herdr:SESSION:PANE`) | That conversation, with the composer and Stop. Herdr has no Gemini CLI integration, and on Node 24 or newer lists no agent for its pane at all, so the report is what names it: the newest one for the pane, not ended, its process not gone. See [Gemini CLI on Herdr](#gemini-cli-on-herdr). |
 | Herdr: the focused pane runs no agent, others do | The live agents of the server, with the reason; a pick is marked **Not this pane** and dropped when focus moves. |
 | Herdr: no agent runs | "No agent is running in this session", **Start an agent** (the workspace launcher), **Start in a new worktree**. Without the workspace launcher, **New agent** uses a reviewed child session where supported; otherwise **Start in a folder** is review-only. |
 | Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Native actions require a verified live conversation."), with the agent's last reported hook state in the header. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
@@ -1765,6 +1766,24 @@ Interaction patterns were studied from public projects and documentation (Collie
 Warp, herdr-app, Orca, and the Claude Code, Codex, OpenCode and Agent Client Protocol
 docs). lazysh re-implements behaviour only; it copies no code, assets, names or UI
 copy from them.
+
+## Gemini CLI on Herdr
+
+A Gemini CLI pane has no session Herdr can name, and the managed guard proves a pane by that session, so stock and managed
+Herdr take the same path. Before every key the host checks three things: the pane is still the same terminal, a foreground
+process of it is Gemini CLI (`herdr pane process-info`), and the newest companion report naming the pane is this session's,
+has not ended and its process is not known to be gone (`processGone`, Linux hosts only). Keys go through `herdr pane`
+commands. A message is one bracketed paste, then Enter as a second call, because Gemini CLI reads an Enter that arrives with
+the text as a new line. While the report says a dialog waits, no message or draft is written; dialogs are answered in the
+terminal. The screen read is `herdr pane read`.
+
+Limits:
+
+- Gemini CLI reports from its first prompt, so a session with no prompt yet is not followed.
+- Gemini CLI 0.72.0 runs no hook on `/resume`: until the next prompt the view keeps the session from before it, and a
+  message sent then reaches the resumed one.
+- On a macOS host a Gemini CLI that was killed and started again in the same pane keeps the old report until its first
+  prompt.
 
 ## Zellij input
 
