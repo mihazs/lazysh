@@ -184,6 +184,28 @@ pub(crate) struct Selected {
     pub screen: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
 }
 
+/// Whether the platform abandoned the window, which it does before the app hears `surfaceDestroyed`. wgpu-hal
+/// `expect`s the Vulkan surface it then cannot make: a panic, which aborts a release build (#5594).
+// shortcut: a window abandoned between this check and the surface's creation still panics; drop the check when
+// wgpu returns that error instead of unwrapping it.
+#[cfg(target_os = "android")]
+fn taken_back(window: Window) -> bool {
+    #[link(name = "android")]
+    extern "C" {
+        fn ANativeWindow_getWidth(window: *mut c_void) -> i32;
+    }
+    match window.0 {
+        WindowTarget::Raw {
+            window: RawWindowHandle::AndroidNdk(handle),
+            ..
+        } => {
+            // SAFETY: `Window::new`'s caller keeps the window alive.
+            unsafe { ANativeWindow_getWidth(handle.a_native_window.as_ptr()) < 0 }
+        }
+        _ => false,
+    }
+}
+
 /// With a `window`, only an adapter that can present on it is chosen, at `size` device pixels.
 pub(crate) fn select(
     policy: &Policy,
@@ -221,6 +243,11 @@ pub(crate) fn select_seen(
         descriptor = descriptor.with_display_handle(Box::new(window));
     }
     let instance = wgpu::Instance::new(descriptor);
+    #[cfg(target_os = "android")]
+    if window.is_some_and(taken_back) {
+        let why = RenderError::Unsupported("the platform took the window back");
+        return (Err(why), Vec::new());
+    }
     let surface = window
         .map(|w| {
             let target = match w.0 {
