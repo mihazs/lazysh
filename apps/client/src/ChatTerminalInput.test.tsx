@@ -201,6 +201,14 @@ it('checks actual UTF-8 limits and malformed Unicode before TextEncoder replacem
   for(const value of ['\ud800','\udfff','a\ud800z'])expect(validTerminalDraft(value)).toBe(false);
   expect(encode).not.toHaveBeenCalled();
 });
+it('scans an unchanged very large draft once however often a render validates it',()=>{
+  const draft='a'.repeat(65537),scan=vi.spyOn(RegExp.prototype,'test'),encode=vi.spyOn(TextEncoder.prototype,'encode');
+  for(let call=0;call<10;call++){expect(validTerminalDraft(draft,Infinity)).toBe(true);expect(validTerminalDraft(draft,65536)).toBe(false);}
+  expect(scan.mock.calls.filter(([value])=>value===draft)).toHaveLength(2);
+  expect(encode).not.toHaveBeenCalled();
+  expect(validTerminalDraft(draft+'\x1b',Infinity)).toBe(false);
+  expect(validTerminalDraft(draft,Infinity)).toBe(true);
+});
 it.each(['one line','first\nsecond'])('does not dispatch during IME composition for %j',async draft=>{
   const {props}=fixture({draft});await confirm();props.composing.current=true;
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalSend')}));fireEvent.click(screen.getByRole('button',{name:t('chatTerminalStop')}));
