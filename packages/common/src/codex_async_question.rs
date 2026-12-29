@@ -124,15 +124,21 @@ pub fn async_other_seen(seen: &[String]) -> bool {
     async_other_row(seen).is_some_and(|(_, _, value)| value == "Other")
 }
 
-/// Reserve room even when the terminal assigns two cells to ambiguous-width glyphs.
+/// Codex 0.175 keeps two blank columns at the right edge and moves the caret down with the
+/// text. An answer that leaves its row cannot be read back, so it would stay unsent in the editor.
+/// Room is reserved even when the terminal assigns two cells to ambiguous-width glyphs.
+fn fits_answer_row(prefix: usize, value: &str, width: usize) -> bool {
+    prefix + value.width_cjk() + 2 < width
+}
+
 pub fn async_other_text_fits(seen: &[String], value: &str, width: usize) -> bool {
     async_other_row(seen).is_some_and(|(_, prefix, label)| {
         label == "Other"
             && !value.is_empty()
             && value != "Other (write an answer)"
             && value.trim() == value
-            && other_cell_width(value)
-                .is_some_and(|cells| prefix + cells.max(value.width_cjk()) < width)
+            && other_cell_width(value).is_some()
+            && fits_answer_row(prefix, value, width)
     })
 }
 
@@ -162,10 +168,12 @@ pub fn async_editor_text_fits(seen: &[String], text: &str, width: usize) -> bool
     if async_other_seen(seen) {
         return async_other_text_fits(seen, text, width);
     }
-    text == ASYNC_TEXT_PLACEHOLDER
-        && async_editable_editor(seen).is_some_and(|(_, prefix, value)| {
-            value == ASYNC_TEXT_PLACEHOLDER && prefix + value.len() < width
-        })
+    if text != ASYNC_TEXT_PLACEHOLDER {
+        return async_text_seen(seen) && fits_answer_row(2, text, width);
+    }
+    async_editable_editor(seen).is_some_and(|(_, prefix, value)| {
+        value == ASYNC_TEXT_PLACEHOLDER && fits_answer_row(prefix, value, width)
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -426,9 +434,9 @@ mod tests {
             )
         };
         assert_eq!(classify("\x1b[2mOther\x1b[0m", 7), Some(("", true)));
-        assert!(async_other_text_fits(&form, "Other", 13));
+        assert!(async_other_text_fits(&form, "Other", 15));
         for (value, width) in [
-            ("Other", 12),
+            ("Other", 14),
             (" Other", 100),
             ("Other ", 100),
             ("Other (write an answer)", 100),
@@ -502,6 +510,20 @@ mod tests {
         ] {
             assert!(!async_text_seen(&rows(&invalid)));
         }
+    }
+
+    #[test]
+    fn an_answer_that_would_leave_its_row_is_never_typed() {
+        // Real Codex 0.175.0 at 42 columns: 32 characters stay on the Other row, 33 move the
+        // caret off it and 34 wrap; a free-text row takes 37 with its caret.
+        let other = selected_other();
+        assert!(async_editor_text_fits(&other, &"a".repeat(32), 42));
+        assert!(!async_editor_text_fits(&other, &"a".repeat(33), 42));
+        assert!(async_editor_text_fits(&other, &"日".repeat(16), 42));
+        assert!(!async_editor_text_fits(&other, &"日".repeat(17), 42));
+        let text = rows("• Queued follow-up inputs\n\n  What name should we use?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt");
+        assert!(async_editor_text_fits(&text, &"a".repeat(37), 42));
+        assert!(!async_editor_text_fits(&text, &"a".repeat(39), 42));
     }
 
     #[test]
