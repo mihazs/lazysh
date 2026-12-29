@@ -889,29 +889,33 @@ it.each([
   await waitFor(() => expect(keys()[0]).toEqual({kind: 'pick', rows: expect.any(Number), enter: false}));
   expect(keys()[0]).toMatchObject({rows});
 });
-it('reads a Codex status tab after guarded horizontal movement and closes without Enter', async () => {
-  const overview = fixture('codex-0.175.0-status-overview-narrow');
-  const configuration = fixture('codex-0.175.0-status-configuration');
+it.each([
+  ['', 'configuration', 'Configuration', 1, 'Permissions'],
+  ['provider-', 'configuration-narrow', 'Configuration', 1, 'Permissions'],
+  ['provider-', 'session-narrow', 'Session', 2, 'Collaboration mode'],
+] as const)('reads a Codex status tab after guarded horizontal movement and closes without Enter (%s%s)', async (provider, tab, label, moved, shown) => {
+  const overview = fixture(`codex-0.175.0-status-${provider}overview-narrow`);
+  const next = fixture(`codex-0.175.0-status-${provider}${tab}`);
   bindTo(async input => {
     answers.push(input);
-    screenOf.set(input.kind === 'pick' && !input.enter ? onTmux(configuration) : closed);
+    screenOf.set(input.kind === 'pick' && !input.enter ? onTmux(next) : closed);
     return true;
   });
   mount(onTmux(overview), {agent: 'Codex'});
   const card = screen.getByRole('region', {name: 'Session status'});
   expect(option('Overview').getAttribute('aria-current')).toBe('true');
   expect(card.textContent).toContain('Token usage');
-  await waitFor(() => expect(option('Configuration').disabled).toBe(false));
-  fireEvent.click(option('Configuration'));
-  await waitFor(() => expect(option('Configuration').getAttribute('aria-current')).toBe('true'));
-  expect(card.textContent).toContain('Permissions');
+  await waitFor(() => expect(option(label).disabled).toBe(false));
+  fireEvent.click(option(label));
+  await waitFor(() => expect(option(label).getAttribute('aria-current')).toBe('true'));
+  expect(card.textContent).toContain(shown);
   expect(card.textContent).not.toContain('Token usage');
   await waitFor(() => expect(option('Close session status').disabled).toBe(false));
   fireEvent.click(option('Close session status'));
   await waitFor(() => expect(card.isConnected).toBe(false));
   expect(answers).toEqual([
-    {kind: 'pick', rows: 1, across: true, enter: false, seen: overview.slice(0,-1)},
-    {kind: 'dismiss', seen: configuration.slice(0,-1)},
+    {kind: 'pick', rows: moved, across: true, enter: false, seen: overview.slice(0,-1)},
+    {kind: 'dismiss', seen: next.slice(0,-1)},
   ]);
 });
 

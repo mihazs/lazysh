@@ -386,6 +386,9 @@ fn status_tab_move(seen: &[String], rows: i8) -> bool {
         Some(
             "  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close"
                 | "  ←→  ↑/↓/j/k  c all  u usage  esc"
+                // A custom `model_provider` offers no usage settings.
+                | "  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close"
+                | "  ←→  ↑/↓/j/k  c all  esc"
         )
     ) {
         return false;
@@ -394,7 +397,7 @@ fn status_tab_move(seen: &[String], rows: i8) -> bool {
     let current = match (
         has("  Token usage:") && has("  Limits:"),
         has("  Permissions:") && has("  Directory:"),
-        has("  Account:") && has("  Session:"),
+        has("  Session:") && (has("  Account:") || has("  Collaboration mode:")),
     ) {
         (true, false, false) => 0,
         (false, true, false) => 1,
@@ -1415,6 +1418,27 @@ mod tests {
             let mut other = status.clone();
             other[0] = title.into();
             assert!(!pick(other, 1, false, false).valid(), "{title}");
+        }
+        // A custom `model_provider`: no usage action in the footer, no Account on the Session tab.
+        for footer in [
+            "  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close",
+            "  ←→  ↑/↓/j/k  c all  esc",
+        ] {
+            let session: Vec<String> = [
+                "  >_ Session status          v0.175.0",
+                "",
+                "  ‹  Configuration   Session",
+                "",
+                "  Collaboration mode:  Default",
+                "  Session:",
+                "                00000000-0000-0000-00",
+                "",
+                footer,
+            ]
+            .map(String::from)
+            .to_vec();
+            assert!(pick(session.clone(), -2, false, false).valid(), "{footer}");
+            assert!(!pick(session, 1, false, false).valid(), "{footer}");
         }
         let screen = status.join("\n");
         assert!(dialog_at_end(&screen, &status));
