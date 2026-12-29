@@ -678,6 +678,34 @@ it('shows the model an Antigravity hook reported on a read-only badge with the h
   expect(screen.queryByRole('button',{name:/Model/})).toBeNull();
 });
 
+it.each([
+  ['Zellij','zellijSession','zellij:owned:7'],
+  ['Herdr','herdrSession',`herdr:owned:${herdrNavigationTree.panes[0].pane_id}`],
+] as const)('keeps the Antigravity and read-only model badges in a %s terminal, naming its pane to the host',async(_,terminal,paneId)=>{
+  modelHost=()=>({schemaVersion:1,agent:'antigravity',models:[],capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'none',readOnly:'unsupported_version'},actions:{listModels:false,setModel:false,setEffort:false}});
+  const mount=async(label:string,model?:string)=>{
+    const rows=[{...row(label,paneId),model}];
+    const tree={...herdrNavigationTree,agents:[{...herdrNavigationTree.panes[0],agent:label.toLowerCase(),agent_status:'idle'}]};
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='agent_models_list')return modelHost(command,args);
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:rows};
+      if(command==='multiplexer_sessions')return [{name:'owned'}];
+      if(command==='herdr_tree')return tree;
+      throw new Error('unavailable');
+    });
+    const view=render(<AgentView sessionId="ssh" shown tmux={false} {...{[terminal]:'owned'}} onEnterHerdr={vi.fn()} onShowTerminal={()=>{}}/>);
+    await advance(0);await advance(5000);
+    return view;
+  };
+  const {unmount}=await mount('Antigravity','gemini-3.6-flash-medium');
+  expect(screen.getByRole('button',{name:/gemini-3\.6-flash-medium/})).toBeTruthy();
+  expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'antigravity',paneId,server:undefined,agentSessionId:'Antigravity-session'}]);
+  unmount();vi.mocked(invoke).mockClear();
+  await mount('Droid');
+  expect(screen.getAllByRole('button',{name:/Model/})).toHaveLength(1);
+  expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'droid'}]);
+});
+
 // An agent the view has no reader for: turning on reported history cannot help, so the label says it shows state only.
 // Pi has no hooks, Cursor CLI and Amp keep records the report cannot be tied to (no session id in the path): none is claimed.
 it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose records are not tied to the report, as native state only with no composer',async agent=>{
