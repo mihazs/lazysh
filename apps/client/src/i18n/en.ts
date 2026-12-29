@@ -2905,6 +2905,7 @@ export const english = {
   agentQuestionStep: "Question {{n}} of {{m}}",
   agentQuestionYours: "your answer",
   agentQuestionDeclined: "You declined this question.",
+  agentQuestionChatAbout: "You chose to chat about this instead of answering.",
   agentQuestionTimedOut: "No answer in time. The agent continued without one.",
   agentQuestionReadOnly: "Native answering is not available for this question yet.",
   agentQuestionStalled: "The agent did not move to the next page, so nothing more was sent. Wait for a live update.",

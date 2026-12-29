@@ -710,6 +710,43 @@ test('a pending question without live input retains its disabled native options 
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
+test('the question card fits a 360 px phone, also with the keyboard open for the typed answer, and leaves the terminal where it was',async({page})=>{
+  await page.setViewportSize({width:360,height:740});
+  await open(page);
+  const questions=[colorQuestion,{...sizeQuestion,options:[{label:'Small',description:'Fits the narrowest phone screen without scrolling sideways, a_single_unbroken_word_longer_than_the_card_is_wide'},{label:'Large'}]}];
+  await claudeHere(page,{state:'needs_attention',transcript:{activity:'waiting',messages:askMessages(questions)}});
+  const terminal=page.locator('.terminal-pane:visible');
+  const top=(await terminal.boundingBox())!.y;
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Question',exact:true});
+  await showQuestionDialog(page,questions.map(question=>question.question),questions.map(question=>question.options.map(option=>option.label)));
+  await expect(card).toContainText('1 of 3',{timeout:8000});
+  await card.getByRole('button',{name:'Red',exact:true}).click();
+  await expect(card).toContainText('2 of 3');
+  await expect(card.getByRole('button',{name:'Back',exact:true})).toBeEnabled();
+  const other=card.getByRole('textbox',{name:'Or type your own answer'});
+  await expect(other).toBeEnabled();await expect(other).not.toBeFocused();
+  // The card can be taller than the dock, which scrolls: the dock stays on screen and nothing in it is wider than the phone.
+  const dock=page.locator('.agent-dialog-dock:visible');
+  const fits=async()=>{
+    const view=page.viewportSize()!,box=(await dock.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(view.width);expect(box.y+box.height).toBeLessThanOrEqual(view.height);
+    expect(await dock.evaluate(node=>node.scrollWidth<=node.clientWidth&&document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    for(const control of await card.locator('button:visible,input:visible,textarea:visible').all()) {
+      const size=(await control.boundingBox())!;
+      expect({control:await control.evaluate(node=>node.textContent||node.getAttribute('aria-label')),tall:size.height>=44}).toMatchObject({tall:true});
+    }
+  };
+  await fits();
+  await other.focus();
+  await page.setViewportSize({width:360,height:420});
+  await expect(other).toBeFocused();await expect(other).toBeInViewport({ratio:0.99});
+  await fits();
+  await page.setViewportSize({width:360,height:740});
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
+  await expect.poll(async()=>(await terminal.boundingBox())!.y).toBe(top);
+});
+
 /** The message box of the open Agent view and the dialog dock that replaces it while the agent has a dialog open. */
 const draftOf=(page:Page)=>agentView(page).getByRole('textbox',{name:'Draft for this terminal',exact:true});
 /** Every control of the dock is at least 44 px, and the dock stays inside the screen, at any of the sizes a phone has with and without its keyboard. */
