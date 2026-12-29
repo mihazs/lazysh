@@ -201,7 +201,8 @@ input[type="search"] {
 .status-ring > b { font-size: 15px; font-weight: 800; line-height: 1; }
 .status-ring[data-tone="working"] { color: var(--status-working); }
 .status-ring[data-tone="working"] .status-ring-arc { stroke-dasharray: 28 100; }
-.status-ring[data-tone="working"] > .status-ring-svg { animation: status-ring-spin 1.4s linear infinite; }
+/* Three turns, then the arc stands still: an endless spin per working row kept WebKit busy (#5277). */
+.status-ring[data-tone="working"] > .status-ring-svg { animation: status-ring-spin 1.4s linear 3; }
 .status-ring[data-tone="attention"] { color: var(--status-attention); }
 .status-ring[data-tone="done"] { color: var(--status-done); }
 .status-ring[data-tone="idle"] .status-ring-arc { stroke-dasharray: 0 100; }
