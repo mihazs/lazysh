@@ -2275,17 +2275,35 @@ impl Binding {
     }
 }
 
-/// Keep the input turn reserved until the caller's view command/channel settles.
-pub(crate) async fn retire_for_view(
-    session: &ssh::Session,
+/// The guard of an SSH or adopted local session, if it has one, and the session's close signal.
+async fn session_binding(
+    state: &AppState,
+    local: &crate::local::LocalState,
+    session_id: &str,
     lease: &AccessLease,
-) -> Result<Option<Arc<Permit>>> {
+) -> Result<(Option<Binding>, watch::Receiver<bool>)> {
+    if session_id.starts_with("local:") {
+        return crate::local::herdr_binding(local, session_id, lease)
+            .map_err(|_| Fault::Unavailable.error());
+    }
+    let session = state.session(session_id).await?;
     let binding = session
         .bindings
         .herdr
         .lock()
         .map_err(|_| Fault::Unavailable.error())?
         .clone();
+    Ok((binding, session.cancel.subscribe()))
+}
+
+/// Keep the input turn reserved until the caller's view command/channel settles.
+pub(crate) async fn retire_for_view(
+    state: &AppState,
+    local: &crate::local::LocalState,
+    session_id: &str,
+    lease: &AccessLease,
+) -> Result<Option<Arc<Permit>>> {
+    let (binding, mut cancel) = session_binding(state, local, session_id, lease).await?;
     let Some(binding) = binding else {
         return Ok(None);
     };
@@ -2293,12 +2311,7 @@ pub(crate) async fn retire_for_view(
         .reserve_waiting(EXCLUSIVE, VIEW_CHANGE_WAIT, |_| true)
         .await?;
     binding
-        .call_reserved(
-            lease,
-            &mut session.cancel.subscribe(),
-            Action::RetireForView,
-            permit.clone(),
-        )
+        .call_reserved(lease, &mut cancel, Action::RetireForView, permit.clone())
         .await?;
     Ok(Some(permit))
 }
@@ -2324,19 +2337,7 @@ pub(crate) async fn chat(
 ) -> Result<Reply> {
     lease.check()?;
     action.validate().map_err(Fault::error)?;
-    let (binding, mut cancel) = if session_id.starts_with("local:") {
-        crate::local::herdr_binding(local, session_id, lease)
-            .map_err(|_| Fault::Unavailable.error())?
-    } else {
-        let session = state.session(session_id).await?;
-        let binding = session
-            .bindings
-            .herdr
-            .lock()
-            .map_err(|_| Fault::Unavailable.error())?
-            .clone();
-        (binding, session.cancel.subscribe())
-    };
+    let (binding, mut cancel) = session_binding(state, local, session_id, lease).await?;
     if matches!(action, Action::Status) {
         return Ok(Reply::Status {
             available: binding

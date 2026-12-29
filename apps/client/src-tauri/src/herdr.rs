@@ -412,6 +412,23 @@ pub async fn herdr_action(
                 HerdrAction::FocusPane { target } => Some(target.as_str()),
                 _ => None,
             };
+            // Closing a tab, pane or workspace moves the view like a focus does, so the input turn bound to the old view is retired first.
+            let moves_view = matches!(
+                action,
+                HerdrAction::FocusWorkspace { .. }
+                    | HerdrAction::FocusTab { .. }
+                    | HerdrAction::FocusPane { .. }
+                    | HerdrAction::FocusAgent { .. }
+                    | HerdrAction::CloseTab { .. }
+                    | HerdrAction::ClosePane { .. }
+                    | HerdrAction::CloseWorkspace { .. }
+            );
+            let retire = async {
+                if !moves_view {
+                    return Ok(None);
+                }
+                crate::herdr_guard::retire_for_view(&state, &local, &session_id, &access).await
+            };
             let output = match &host {
                 Host::Remote(session) => {
                     let command = cmd.render();
@@ -421,33 +438,20 @@ pub async fn herdr_action(
                         command
                     };
                     let command = crate::herdr_backend::resolve(session, &access, &command).await?;
-                    // Closing a tab, pane or workspace moves the view like a focus does, so the input turn bound to the old view is retired first.
-                    let moves_view = matches!(
-                        action,
-                        HerdrAction::FocusWorkspace { .. }
-                            | HerdrAction::FocusTab { .. }
-                            | HerdrAction::FocusPane { .. }
-                            | HerdrAction::FocusAgent { .. }
-                            | HerdrAction::CloseTab { .. }
-                            | HerdrAction::ClosePane { .. }
-                            | HerdrAction::CloseWorkspace { .. }
-                    );
-                    let retained = if moves_view {
-                        crate::herdr_guard::retire_for_view(session, &access)
-                            .await?
-                            .map(|permit| permit as std::sync::Arc<dyn Send + Sync>)
-                    } else {
-                        None
-                    };
+                    let retained = retire
+                        .await?
+                        .map(|permit| permit as std::sync::Arc<dyn Send + Sync>);
                     crate::ssh::exec_bounded(session, command, &access, OP_TIMEOUT, FILE_LIMIT as usize, retained).await
                 }
-                // No input guard is bound to a local session yet, so a view change has no turn to retire.
                 #[cfg(desktop)]
-                Host::Local(_) if pane.is_some() => {
-                    host.companion_required(&access, cmd.render(), FOCUS_COMPANION_REQUIRED).await
+                Host::Local(_) => {
+                    let _turn = retire.await?;
+                    if pane.is_some() {
+                        host.companion_required(&access, cmd.render(), FOCUS_COMPANION_REQUIRED).await
+                    } else {
+                        host.run(&access, &cmd).await
+                    }
                 }
-                #[cfg(desktop)]
-                Host::Local(_) => host.run(&access, &cmd).await,
             }
             .map_err(missing_target)?;
             if let Some(pane) = pane {
