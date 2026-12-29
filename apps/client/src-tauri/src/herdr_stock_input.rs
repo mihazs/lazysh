@@ -383,7 +383,7 @@ mod tests {
             "herdr --session 'it'\\''s' pane send-text 'w2E:pF' \"$(printf '\\033[200~%s\\033[201~' 'it'\\''s\ntwo')\""
         );
         assert_eq!(
-            command(&target(), &Input::Clear { lines: 2, end: false }).unwrap(),
+            command(&target(), &Input::Clear { lines: 2, end: false, paste: false }).unwrap(),
             "herdr --session 'it'\\''s' agent send-keys 'w2E:pF' ctrl+u ctrl+u ctrl+u ctrl+u ctrl+u"
         );
         assert_eq!(
@@ -391,7 +391,8 @@ mod tests {
                 &target(),
                 &Input::Clear {
                     lines: 1,
-                    end: true
+                    end: true,
+                    paste: false
                 }
             )
             .unwrap(),
@@ -671,7 +672,7 @@ mod tests {
             // The box is emptied (Ctrl+U for the line, the break and once more, 0x15 each) and the text arrives as one bracketed paste, a leading dash,
             // a quote, a dollar and a new line included, with no Enter.
             (
-                Input::Clear { lines: 1, end: false },
+                Input::Clear { lines: 1, end: false, paste: false },
                 "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15",
             ),
             (
@@ -792,6 +793,7 @@ mod tests {
             Input::Clear {
                 lines: 1,
                 end: false,
+                paste: false,
             },
         ]
         .iter()

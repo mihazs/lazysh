@@ -218,7 +218,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
   const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
-    ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
+    ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end},...backend==='tmux' && /[\n\t]/.test(draft) && {paste:true as const}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [first,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const [recovered,setRecovered]=useState(false);
   const [takingBack,setTakingBack]=useState(false);

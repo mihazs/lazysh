@@ -167,7 +167,8 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
    native engine, Herdr and Zellij read it as text, [#4371](https://github.com/mihazs/lazysh/issues/4371)): it is typed over by the paste of step 4, which is read back, and an emptied draft
    leaves it in the box and is not given it back as a draft. A box that still holds other text after 4 rounds, or whose paste does not read back, is not written to further. The record of the last sync follows what each round left in the box, so a stuck write does not turn the next one into "other text".
 4. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
-   line and nothing is submitted, with the caret at its end.
+   line and nothing is submitted, with the caret at its end. tmux older than 3.5 cannot prove that the pane takes bracketed paste: there a single printable line is still written, and a draft with a line
+   break or a tab is not; its `clear_input` asks for the same proof, so the box is not emptied for it.
 
 A write that the host failed is tried again twice, 1.5 s apart; one that was refused (other text in the box, a box that did not empty) is not repeated until the draft changes. Writes run one at a time: text typed while one runs is written
 after it, as one write of the latest draft. The clear rounds of #4371 were run against a real Claude Code 2.1.326 in tmux (a suggestion drawn back after Ctrl+U, a wrapped one-line box, a two-line box, a box while a turn runs): Ctrl+E then Ctrl+U
