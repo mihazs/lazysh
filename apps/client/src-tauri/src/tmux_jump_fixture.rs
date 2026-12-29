@@ -1332,6 +1332,103 @@ async fn product_actor_probe() {
 }
 
 #[tokio::test]
+#[ignore = "requires owned local OpenSSH sshd and tmux 3.4+; in-pane clipboard copy acceptance"]
+async fn real_tmux_jump_bound_control_keeps_in_pane_clipboard_copies() {
+    timeout(Duration::from_secs(30), clipboard_probe())
+        .await
+        .expect("bounded clipboard fixture");
+}
+/// `load-buffer -w` in the pane reaches the attached terminal as one OSC 52, whichever client was used last (#5526).
+async fn clipboard_probe() {
+    let f = Fixture::new().await;
+    // Each line the pane reads is copied as Codex copies inside tmux.
+    let copier = format!(
+        "while read -r line; do printf %s \"$line\" | {} load-buffer -w -; done",
+        f.prefix()
+    );
+    let alpha = f.local(&[
+        "new-session",
+        "-d",
+        "-s",
+        "alpha",
+        "-P",
+        "-F",
+        "#{session_id}",
+        &copier,
+    ]);
+    let (mut channel, mut output, identity, _) = attach_alpha(&f, "").await;
+    let (_access, lease) = unlocked_authority();
+    // Attached after the terminal, so this is now the newest client.
+    let control = crate::tmux_jump::prepare_command(
+        f.handle(),
+        identity,
+        format!(
+            "{} -C attach-session -f no-output,ignore-size -t {}",
+            f.prefix(),
+            quote(&alpha)
+        ),
+        &lease,
+        crate::tmux_server::Binary::Tmux,
+    )
+    .await
+    .unwrap();
+    let (_cancel, mut cancellation) = watch::channel(false);
+    let binding = crate::tmux_jump::start(control, cancellation.clone());
+
+    // Without a key from the terminal: the input arrives as the Agent view sends it, beside the terminal.
+    f.local(&["send-keys", "-t", "alpha", "before-any-key", "Enter"]);
+    read_copy(&mut channel, &mut output, "before-any-key").await;
+    // The visible terminal was used last.
+    channel.data(&b"after-terminal-key\r"[..]).await.unwrap();
+    read_copy(&mut channel, &mut output, "after-terminal-key").await;
+    // The control client was used last.
+    binding.call(&lease, &mut cancellation, None).await.unwrap();
+    f.local(&["send-keys", "-t", "alpha", "after-control-command", "Enter"]);
+    read_copy(&mut channel, &mut output, "after-control-command").await;
+
+    while let Ok(Some(message)) = timeout(Duration::from_millis(500), channel.wait()).await {
+        if let ChannelMsg::Data { data } = message {
+            output.extend_from_slice(&data);
+        }
+    }
+    assert_eq!(
+        count(&output, b"\x1b]52;"),
+        3,
+        "one clipboard write per copy"
+    );
+    for copied in [
+        "before-any-key",
+        "after-terminal-key",
+        "after-control-command",
+    ] {
+        assert_eq!(count(&output, &clipboard_end(copied)), 1, "{copied}");
+    }
+}
+fn clipboard_end(copied: &str) -> Vec<u8> {
+    use base64::Engine;
+    format!(
+        ";{}\x07",
+        base64::engine::general_purpose::STANDARD.encode(copied)
+    )
+    .into_bytes()
+}
+fn count(bytes: &[u8], needle: &[u8]) -> usize {
+    bytes.windows(needle.len()).filter(|w| *w == needle).count()
+}
+async fn read_copy(channel: &mut OwnedChannel, output: &mut Vec<u8>, copied: &str) {
+    let end = clipboard_end(copied);
+    timeout(BOUND, async {
+        while count(output, &end) == 0 {
+            if let ChannelMsg::Data { data } = channel.wait().await.expect("terminal stays open") {
+                output.extend_from_slice(&data);
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the copy {copied:?} never reached the terminal"));
+}
+
+#[tokio::test]
 #[ignore = "requires owned local OpenSSH sshd and tmux 3.4+; pane-level Jump To acceptance"]
 async fn real_tmux_jump_pane_exact_target() {
     timeout(Duration::from_secs(30), pane_target_probe())
