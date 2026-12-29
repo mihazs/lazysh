@@ -90,6 +90,11 @@ fn main() {
     let args: Vec<String> = args.collect();
     match Path::new(&name).file_stem().and_then(|name| name.to_str()) {
         Some("adb") => adb(&args),
+        // A booted emulator outlives the request that started it.
+        Some("emulator") if args.first().is_some_and(|flag| flag == "-avd") => {
+            announce("boot");
+            std::thread::sleep(Duration::from_secs(20));
+        }
         Some("emulator") => println!("Pixel_API_36"),
         Some("ffmpeg") => ffmpeg(&args),
         _ => std::process::exit(2),

@@ -38,6 +38,8 @@ mod managed_directory;
 #[path = "managed_directory_windows.rs"]
 mod managed_directory;
 pub mod vendor_background;
+#[cfg(windows)]
+mod windows_handles;
 // The process table is read on Unix only; elsewhere only the declared parent session applies.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub mod nested_agent;
