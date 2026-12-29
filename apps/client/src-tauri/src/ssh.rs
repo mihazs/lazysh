@@ -787,6 +787,8 @@ pub(crate) struct SshHandle {
     /// The Herdr this connection runs, fixed on its first Herdr use.
     pub(crate) herdr_backend: crate::herdr_backend::Capture,
     pub(crate) host_probe: crate::companion::HostProbe,
+    /// Set once the server refuses the `sftp` subsystem; a new connection asks again.
+    sftp_refused: std::sync::atomic::AtomicBool,
     /// Execs started on this connection, so a test can assert how many a user action costs.
     #[cfg(test)]
     pub(crate) execs: std::sync::atomic::AtomicU64,
@@ -1268,6 +1270,7 @@ where
         herdr_unix: crate::herdr_path::new_cache(),
         herdr_backend: Default::default(),
         host_probe: Default::default(),
+        sftp_refused: Default::default(),
         #[cfg(test)]
         execs: Default::default(),
         open_owner_gone: watch::channel(false).0,
@@ -2820,11 +2823,52 @@ async fn sftp_channel_for(
     handle: &SshHandle,
     lease: &AccessLease,
 ) -> Result<russh::ChannelStream<client::Msg>> {
-    let channel =
-        open_owned_channel(handle, lease, tokio::time::Instant::now() + OP_TIMEOUT).await?;
+    Ok(open_sftp(handle, lease, None).await?.into_stream())
+}
+/// OpenSSH keeps the session channel open after refusing a subsystem on it, so the reply
+/// is awaited: a refused channel is dropped (closed) and this connection is not asked again.
+async fn open_sftp(
+    handle: &SshHandle,
+    lease: &AccessLease,
+    retained: Option<Arc<dyn Send + Sync>>,
+) -> Result<OwnedChannel> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let refused = || {
+        SshError::new(
+            "sftp_unavailable",
+            "The host refused SFTP. Enable the sftp subsystem in its SSH server, then reconnect",
+        )
+    };
+    if handle.sftp_refused.load(Relaxed) {
+        return Err(refused());
+    }
+    let deadline = tokio::time::Instant::now() + OP_TIMEOUT;
+    let mut channel =
+        open_owned_retained(handle, lease, deadline, ChannelRequest::Session, retained).await?;
     lease.check()?;
     channel.request_subsystem(true, "sftp").await?;
-    Ok(channel.into_stream())
+    let reply = async {
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => return Ok(()),
+                Some(ChannelMsg::Failure) => {
+                    handle.sftp_refused.store(true, Relaxed);
+                    return Err(refused());
+                }
+                None | Some(ChannelMsg::Close | ChannelMsg::Eof) => {
+                    return Err(SshError::new(
+                        "ssh_error",
+                        "The SFTP channel closed while opening",
+                    ))
+                }
+                _ => {}
+            }
+        }
+    };
+    tokio::time::timeout_at(deadline, reply)
+        .await
+        .map_err(|_| SshError::new("timeout", "Opening SFTP timed out"))??;
+    Ok(channel)
 }
 pub(crate) async fn installer_sftp(
     session: &Session,
@@ -2832,15 +2876,7 @@ pub(crate) async fn installer_sftp(
     stop: watch::Receiver<bool>,
     retained: Arc<dyn Send + Sync>,
 ) -> Result<russh_sftp::client::RawSftpSession> {
-    let channel = open_owned_channel_retained(
-        &session.handle,
-        lease,
-        tokio::time::Instant::now() + OP_TIMEOUT,
-        retained.clone(),
-    )
-    .await?;
-    lease.check()?;
-    channel.request_subsystem(true, "sftp").await?;
+    let channel = open_sftp(&session.handle, lease, Some(retained.clone())).await?;
     let cancellation = || {
         let access = lease.clone();
         let mut disconnected = session.cancel.subscribe();
@@ -5765,8 +5801,8 @@ mod tests {
             _name: &str,
             session: &mut server::Session,
         ) -> std::result::Result<(), Self::Error> {
+            // Like OpenSSH: refuse, and leave the channel for the client to close.
             session.channel_failure(channel)?;
-            session.close(channel)?;
             Ok(())
         }
         async fn pty_request(
@@ -7543,6 +7579,27 @@ mod tests {
     #[tokio::test]
     async fn cancelled_device_open_closes_late_confirmation() {
         cancelled_auxiliary_open(Auxiliary::Device).await;
+    }
+    #[tokio::test]
+    async fn a_refused_sftp_subsystem_closes_its_channel_and_is_not_asked_again() {
+        let lease = access_lease();
+        let (_state, _dir, _host, server, task, session) = auxiliary_fixture(lease.clone()).await;
+        let opened = server.session_opens.load(Ordering::SeqCst);
+        for _ in 0..12 {
+            let error = sftp(&session, &lease).await.err().unwrap();
+            assert_eq!(error.kind, "sftp_unavailable");
+        }
+        timeout(Duration::from_secs(2), server.closed.notified())
+            .await
+            .expect("the refused channel must be closed");
+        assert_eq!(server.session_opens.load(Ordering::SeqCst), opened + 1);
+        assert_eq!(server.closed_channels.lock().unwrap().len(), 1);
+        // The connection still serves other work.
+        let deadline = tokio::time::Instant::now() + OP_TIMEOUT;
+        open_owned_channel(&session.handle, &lease, deadline)
+            .await
+            .unwrap();
+        task.abort();
     }
     async fn cancelled_auxiliary_open(kind: Auxiliary) {
         let access = unlocked_access();
