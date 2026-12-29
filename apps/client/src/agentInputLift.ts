@@ -64,6 +64,21 @@ export function readOpenCodeModelRow(screen: ScreenSource): string | undefined {
   return lines[bottom - 2] === bar && lines[bottom - 1].startsWith(`${bar} `) ? lines[bottom - 1].slice(bar.length).trim() : undefined;
 }
 
+/** The row closing Gemini CLI's box, directly over its footer's `workspace … /model` headings; -1 when there is none. */
+const geminiFloor = (lines: readonly string[]) => {
+  const bottom = lines.flatMap((line, index) => /^▀{20,}$/.test(line) ? [index] : []).at(-1) ?? -1;
+  return bottom >= 0 && /^ workspace \(\/directory\) .*\/model$/.test(lines[bottom + 1] ?? '') ? bottom : -1;
+};
+
+/** The model Gemini CLI's footer names under `/model`: `Auto`, or an id. It follows a `/model` pick at once, which the chat file records only with the next reply.
+ * A footer cut short by a narrow pane names none. */
+export function readGeminiFooterModel(screen: ScreenSource): string | undefined {
+  const {length, rows} = screen.viewport();
+  const lines = (screen.readRows?.(length - rows, rows) ?? []).map(line => line.trimEnd()), bottom = geminiFloor(lines);
+  const value = bottom < 0 ? undefined : lines[bottom + 2]?.split(/ {2,}/).at(-1);
+  return value && /^(?:Auto|[a-z][\w.:/-]*-[\w.:/-]+)$/.test(value) ? value : undefined;
+}
+
 /** OpenCode 2.3.2 draws its box as the last run of `┃` rows above a `╹▀▀▀` row: a blank row, the text rows (at least one), a blank row and the
  * agent and model row (`Build · Big Pickle OpenCode`). The slash list is rows above it that also end in `┃`. A row holds as many columns as the `╹▀▀▀`
  * row has less two (measured on the session box and the narrower start screen box). Its placeholder shows on the start screen only. */
@@ -91,8 +106,8 @@ function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
  * A row holds the columns of the box less six; a row that wraps also counts the space after its last word. A full row is a split word or an exact fit, which look the same. */
 function liftGeminiBox(screen: readonly string[], cursor?: Cursor): InputBox {
   const lines = screen.map(line => line.trimEnd());
-  const bottom = lines.flatMap((line, index) => /^▀{20,}$/.test(line) ? [index] : []).at(-1) ?? -1;
-  if (bottom < 0 || !/^ workspace \(\/directory\) .*\/model$/.test(lines[bottom + 1] ?? '') || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
+  const bottom = geminiFloor(lines);
+  if (bottom < 0 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
   let top = bottom - 1;
   while (top >= 0 && !/^▄{20,}$/.test(lines[top])) top--;
   const rows = lines.slice(top + 1, bottom), width = lines[bottom].length;

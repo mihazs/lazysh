@@ -32,7 +32,7 @@ import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './ag
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useScreenValue} from './usePromptSuggestion';
-import {readOpenCodeModelRow} from './agentInputLift';
+import {readGeminiFooterModel, readOpenCodeModelRow} from './agentInputLift';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents, startupConversationSource} from './agentConversationSource';
@@ -514,10 +514,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const fixedRow = herdrSession ? herdrPaneRow : row;
   const fixedKind = !kept && fixedRow ? fixedModelAgent(fixedRow.agent) : undefined;
   const modelKind = kept ? modelAgent(kept.agent) : fixedKind;
-  // OpenCode's `/models` pick reaches its session only with the next message: the row under its box names it at once.
-  const modelRowPane = shown && !childOpen && kept?.agent === 'opencode' && proof?.kind === 'tmux' ? proof.paneId : undefined;
-  const modelRow = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readOpenCodeModelRow, true);
-  const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
+  // OpenCode's `/models` and Gemini CLI's `/model` picks reach the session only with the next message: the agent's screen names them at once.
+  const readModel = kept?.agent === 'opencode' ? readOpenCodeModelRow : kept?.agent === 'gemini' ? readGeminiFooterModel : undefined;
+  const modelRowPane = shown && !childOpen && readModel && proof?.kind === 'tmux' ? proof.paneId : undefined;
+  const screenModel = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readModel ?? readOpenCodeModelRow, true);
+  const modelPicker = useAgentModelPicker({...kept?.agent === 'gemini' ? {footerModel: screenModel} : {modelRow: screenModel}, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});
   const pillInfo = modelPicker.onScreen ? {...headerInfo, ...modelPicker.onScreen} : headerInfo;
   // The `/model` send is only for a companion too old to switch models itself.
