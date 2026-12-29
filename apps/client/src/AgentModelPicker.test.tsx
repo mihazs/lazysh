@@ -259,3 +259,13 @@ it('offers Retry when Gemini CLI is busy and its list cannot be read, and reads 
   await within(dialog).findByRole('option', {name: /Auto/});
   expect(calls.filter(([command]) => command === 'agent_models_list')).toHaveLength(2);
 });
+
+it('says that the choice is also saved as the default only for an agent whose switch does that', async () => {
+  const note = t('agentModelSavesDefault', {agent: 'Claude Code'});
+  const plain = render(<Harness />);
+  expect(within(await open()).queryByText(note)).toBeNull();
+  plain.unmount();
+  answers.list = () => catalog({mechanism: 'grokModelCommand'});
+  render(<Harness />);
+  expect(within(await open()).getByText(note)).toBeTruthy();
+});

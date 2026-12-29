@@ -13,7 +13,7 @@ async function open(page: Page, answers: Record<string, unknown>, agent = 'claud
     const sent: unknown[] = [];
     (window as unknown as {sent: unknown[]}).sent = sent;
     const {mountAgentModelHarness} = await import('/e2e/fixtures/AgentModelHarness.tsx');
-    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline' | 'gemini');
+    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline' | 'gemini' | 'grok');
   }, [answers, agent] as const);
 }
 const sent = (page: Page) => page.evaluate(() => (window as unknown as {sent: [string, Record<string, unknown>][]}).sent);
@@ -103,4 +103,18 @@ test('Gemini CLI: its models are read when the badge opens, with no effort and t
   await expect(dialog).toBeHidden();
   const [, set] = (await sent(page)).find(([command]) => command === 'agent_models_set')!;
   expect(set).toMatchObject({agent: 'gemini', model: 'gemini-3-flash-preview'});
+});
+
+test('Grok Build switches from the badge and the picker says the choice becomes its default, on a phone and a desktop', async ({page}) => {
+  const models = [{id: 'grok-4.6', name: 'Grok 4.6', efforts: efforts(['low', 'high'])}, {id: 'grok-4.5', name: 'Grok 4.5', efforts: []}];
+  await open(page, {agent_models_list: {schemaVersion: 1, agent: 'grok', models, capability: {...catalog.capability, mechanism: 'grokModelCommand'}},
+    agent_models_set: {schemaVersion: 1, result: 'applied', observed: {model: 'grok-4.5'}}}, 'grok');
+  await page.getByRole('button', {name: 'Model Grok 4.6, effort high. Change'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Model and effort'});
+  await expect(dialog.getByText('Grok Build also saves this choice as its default for new sessions.')).toBeInViewport();
+  await dialog.getByRole('option', {name: 'Grok 4.5'}).click();
+  await expect(dialog).toBeHidden();
+  const [, set] = (await sent(page)).find(([command]) => command === 'agent_models_set')!;
+  expect(set).toMatchObject({paneId: '%7', agentSessionId: 's-1', model: 'grok-4.5'});
+  await expect(page.getByRole('button', {name: 'Model Grok 4.5. Change'})).toBeVisible();
 });
