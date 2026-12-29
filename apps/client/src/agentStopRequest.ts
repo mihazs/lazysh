@@ -6,8 +6,8 @@ import type {StatusItem} from './agentBackgroundWork';
  * `TaskStop` tool; the end is then read back from the recorded `TaskStop` result like any other. */
 const identifier = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** Background commands, monitors and sub-agents. A workflow is left out: `TaskStop` was not verified on one. */
-export const stoppable = (item: StatusItem) => item.state === 'running' && item.kind !== 'workflow' && !!item.taskId && identifier.test(item.taskId);
+/** Background commands, monitors, sub-agents and dynamic workflows (Claude Code records a `TaskStop` on one as `local_workflow`). */
+export const stoppable = (item: StatusItem) => item.state === 'running' && !!item.taskId && identifier.test(item.taskId);
 
 export const stopMessage = (taskId: string) => `Stop background task ${taskId} with the TaskStop tool, then reply only "stopped".`;
 
