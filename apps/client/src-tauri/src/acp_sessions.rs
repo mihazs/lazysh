@@ -359,7 +359,7 @@ impl AcpSessions {
         let mut entries = self.0.lock().await;
         let mut closed = self.1.lock().await;
         let retained_for = access.with_current(|| {
-            if entries.remove(id).is_some() && remember && idle && !entry.form_enabled {
+            if entries.remove(id).is_some() && remember && idle {
                 let now = tokio::time::Instant::now();
                 closed.retain(|_, receipt| receipt.expires > now);
                 if closed.len() < MAX_SESSIONS {
@@ -502,6 +502,32 @@ async fn send(stream: &AcpTransport, value: Value) -> Result<()> {
     stream.send(bytes).await
 }
 
+async fn handshake(stream: &AcpTransport, start: &Value) -> Result<(Value, Vec<u8>)> {
+    send(stream, start.clone()).await?;
+    let mut pending = Vec::new();
+    let ready = tokio::time::timeout(Duration::from_secs(12), frame(stream, &mut pending))
+        .await
+        .map_err(|_| SshError::new("timeout", "ACP session did not start"))??;
+    Ok((ready, pending))
+}
+
+/// Opens with question forms, then without them: a companion too old to know `--forms` ends
+/// before its first frame. Returns whether the stream offers forms.
+pub(crate) async fn start_stream<F: std::future::Future<Output = Result<AcpTransport>>>(
+    open: impl Fn(bool) -> F,
+    start: &Value,
+) -> Result<(AcpTransport, bool, Value, Vec<u8>)> {
+    let mut forms = true;
+    loop {
+        let stream = open(forms).await?;
+        match handshake(&stream, start).await {
+            Ok((ready, pending)) => return Ok((stream, forms, ready, pending)),
+            Err(error) if forms && error.kind != "timeout" => forms = false,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn acp_open(
@@ -531,16 +557,15 @@ pub async fn acp_open(
                 || permissions.unwrap_or(false),
                 |receipt| receipt.permission_enabled,
             );
-            let stream = AcpTransport::open(&host, &access, permissions).await?;
             let mut start = json!({"type":"start","cwd":cwd});
             if let Some(receipt) = &restored {
                 start["sessionId"] = json!(receipt.provider_session);
             }
-            send(&stream, start).await?;
-            let mut pending = Vec::new();
-            let ready = tokio::time::timeout(Duration::from_secs(12), frame(&stream, &mut pending))
-                .await
-                .map_err(|_| SshError::new("timeout", "ACP session did not start"))??;
+            let (stream, forms, ready, mut pending) = start_stream(
+                |forms| AcpTransport::open(&host, &access, permissions, forms),
+                &start,
+            )
+            .await?;
             if !exact_keys(&ready, &["type", "schemaVersion", "sessionId"])
                 || ready.get("type").and_then(Value::as_str) != Some("ready")
                 || ready.get("schemaVersion").and_then(Value::as_u64) != Some(1)
@@ -578,7 +603,7 @@ pub async fn acp_open(
                 pending: Mutex::new(pending),
                 permissions: Mutex::new(PermissionState::default()),
                 permission_enabled: permissions,
-                form_enabled: crate::acp_transport::FORM_FIXTURE,
+                form_enabled: forms,
             });
             let mut entries = sessions.0.lock().await;
             access.with_current(|| {

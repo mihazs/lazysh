@@ -27,8 +27,6 @@ native-terminal = ["dep:lazysh-terminal-runtime", "dep:lazysh-terminal-renderer-
 sync-tls-acceptance = []
 # Owned desktop Gotify fixture only; never enabled for product builds.
 gotify-tls-acceptance = []
-# Debug-only owned ACP form integration fixture; never enable in product builds.
-acp-form-test-fixtures = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

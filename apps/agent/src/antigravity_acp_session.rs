@@ -69,10 +69,14 @@ pub(crate) struct ResumeCandidate {
 }
 
 impl ResumeCandidate {
-    pub(crate) async fn prepare(mut command: Command, load_history: bool) -> Result<Option<Self>> {
+    pub(crate) async fn prepare(
+        mut command: Command,
+        load_history: bool,
+        forms: bool,
+    ) -> Result<Option<Self>> {
         let mut child = super::antigravity_acp::spawn(&mut command)?;
         let result = timeout(BUDGET, async {
-            let (input, output, capabilities) = initialize(&mut child, false).await?;
+            let (input, output, capabilities) = initialize(&mut child, forms).await?;
             let capability = if load_history { "load" } else { "resume" };
             Ok((input, output, capabilities["sessions"][capability] == true))
         })
@@ -226,6 +230,7 @@ impl SessionOwner {
         host: &str,
         cwd: &str,
         session: String,
+        forms: bool,
     ) -> Result<(Binding, Vec<Value>)> {
         if self.connection.is_some()
             || host.is_empty()
@@ -235,7 +240,7 @@ impl SessionOwner {
         {
             return Err(unavailable());
         }
-        let candidate = ResumeCandidate::prepare(command, true)
+        let candidate = ResumeCandidate::prepare(command, true, forms)
             .await?
             .ok_or_else(unavailable)?;
         let previous = Binding {
@@ -253,9 +258,6 @@ impl SessionOwner {
         cwd: &str,
         forms: bool,
     ) -> Result<Binding> {
-        if forms && !cfg!(any(test, feature = "acp-form-test-fixtures")) {
-            return Err(unavailable());
-        }
         self.close().await;
         let generation = next_generation()?;
         if host.is_empty() || cwd.is_empty() {
@@ -1429,7 +1431,7 @@ mod tests {
             IFS= read -r keep_open
         "#
         ));
-        let candidate = ResumeCandidate::prepare(command, false)
+        let candidate = ResumeCandidate::prepare(command, false, false)
             .await
             .unwrap()
             .unwrap();
@@ -1472,7 +1474,7 @@ IFS= read -r end
 "#);
         let mut owner = SessionOwner::default();
         let (binding, history) = owner
-            .restore(command, "host-a", "/owned", "owned".into())
+            .restore(command, "host-a", "/owned", "owned".into(), false)
             .await
             .unwrap();
         assert_eq!(history, vec![json!({"role":"user","text":"earlier"})]);
@@ -1501,7 +1503,7 @@ IFS= read -r load
 "#);
             let mut command = Command::new("/bin/sh");
             command.arg("-c").arg(script);
-            let candidate = ResumeCandidate::prepare(command, true).await.unwrap().unwrap();
+            let candidate = ResumeCandidate::prepare(command, true, false).await.unwrap().unwrap();
             let mut owner = SessionOwner::default();
             let previous = Binding { host: "host-a".into(), generation: 1, session_id: "owned".into() };
             assert!(candidate.attach(&mut owner, &previous, "/owned").await.is_err());
