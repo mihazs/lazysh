@@ -828,7 +828,7 @@ mod tests {
         until("the next tab", state, || active(1, 2)).await;
         act(ZellijAction::PreviousTab).await;
         until("the previous tab", state, || active(0, 2)).await;
-        // With a bundled companion (0.46.1) the structured snapshot settles this; otherwise the panes' commands do.
+        // With a bundled companion (0.46.1 and 0.46.2) the structured snapshot settles this; otherwise the panes' commands do.
         let target = tabs_now[1].id.expect("the second tab has a stable id");
         let opened = zellij(&[
             "--session",
