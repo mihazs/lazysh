@@ -34,7 +34,8 @@ fn reported_pane(environment: &[(&str, &str)]) -> Value {
     snapshot
         .args(["snapshot", "--limit", "10"])
         .env("LAZYSH_STATE_DIR", directory.path())
-        .env("CLAUDE_CONFIG_DIR", directory.path());
+        .env("CLAUDE_CONFIG_DIR", directory.path())
+        .env("CODEX_HOME", directory.path());
     let output = process::run(&mut snapshot, b"");
     assert!(output.status.success(), "{output:?}");
     let state: Value = serde_json::from_slice(&output.stdout).unwrap();

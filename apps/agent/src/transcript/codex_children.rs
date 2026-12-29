@@ -18,7 +18,7 @@ const MAX_META: u64 = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 50_000;
 const MAX_LABEL: usize = 60;
 
-fn first_record(path: &Path) -> Option<Value> {
+pub(crate) fn session_meta(path: &Path) -> Option<Value> {
     let mut reader = BufReader::new(open_transcript(path).ok()?);
     let line = read_record_line_bounded(&mut reader, MAX_META).ok()?;
     let record: Value = serde_json::from_slice(&line).ok()?;
@@ -138,7 +138,7 @@ pub(super) fn attach(page: &mut TranscriptPage, parent: &Path) {
     };
     // A parent resumed or forked from another thread still lists the sub-agents its source spawned.
     let mut parents = HashSet::from([thread]);
-    if let Some(meta) = first_record(parent) {
+    if let Some(meta) = session_meta(parent) {
         parents.extend(
             ["session_id", "forked_from_id"]
                 .iter()
@@ -180,7 +180,7 @@ pub(super) fn attach(page: &mut TranscriptPage, parent: &Path) {
     // The rollout and the nickname and role of each sub-agent whose own file names it and the parent.
     let owned = |id: &str| -> Option<(PathBuf, Option<String>)> {
         let path = found.get(id)?;
-        let meta = first_record(path)?;
+        let meta = session_meta(path)?;
         let spawn = &meta["source"]["subagent"]["thread_spawn"];
         let by_parent = meta["id"] == id
             && spawn["parent_thread_id"]

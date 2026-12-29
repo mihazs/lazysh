@@ -26,7 +26,8 @@ impl Host {
             .args(args)
             .env("LAZYSH_STATE_DIR", self.state.path())
             .env("CLAUDE_CONFIG_DIR", self.config.path())
-            .env("GEMINI_CLI_HOME", self.config.path());
+            .env("GEMINI_CLI_HOME", self.config.path())
+            .env("CODEX_HOME", self.config.path());
         command
     }
     pub fn ingest(&self, payload: &Value) {

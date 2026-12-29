@@ -13,6 +13,7 @@ pub fn run(directory: &Path, args: &[&str], input: &Value) -> Output {
             .args(args)
             .env("LAZYSH_STATE_DIR", directory)
             .env("CLAUDE_CONFIG_DIR", directory)
+            .env("CODEX_HOME", directory)
             .env("TMUX_PANE", "%7"),
         &serde_json::to_vec(input).unwrap(),
     )

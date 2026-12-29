@@ -11,6 +11,7 @@
 //!
 //! The stored hook state is never rewritten: when the evidence is gone the row is what the hooks said.
 use crate::{
+    agent_models::config_dir,
     live_agents::LiveAgents,
     rejected_dialog::{claude_config_dir, conversation_in, read_tail},
     Event, SessionState, SessionSummary, Snapshot, Title, Waiting,
@@ -18,7 +19,11 @@ use crate::{
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, io::Read, path::Path};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const AGENT: &str = "Claude Code";
 /// What the conversation tail must hold to find the last `turn_duration`.
@@ -246,24 +251,28 @@ pub fn annotate(snapshot: &mut Snapshot, now: DateTime<Utc>) {
     }
 }
 
-/// Adds a row for each running Claude Code session that no hook reported (#2541). The only proof used is the registry
-/// file Claude Code keeps for the very process the inventory recognized (same PID and `/proc` start time), so nothing
-/// is inferred from a name or a directory, and no pane or input target is attached. `limit` still bounds the rows.
+/// Adds a row for each running session that no hook reported (#2541). The only proof used is what the very process
+/// the inventory recognized holds: Claude Code's registry file for it (same PID and `/proc` start time), or the Codex
+/// rollout it keeps open for writing. Nothing is inferred from a name or a directory, and no pane or input target is
+/// attached. `limit` still bounds the rows.
 pub fn add_discovered(snapshot: &mut Snapshot, live: &LiveAgents, limit: u8) {
-    // shortcut: Linux only, where `procStart` is known to be comparable, and only the companion's own Claude
-    // configuration directory; read other platforms' formats when they are captured.
-    let Some(root) = claude_config_dir().filter(|_| cfg!(target_os = "linux")) else {
+    // shortcut: Linux only, where `/proc` shows the proof; read other platforms' records when they are captured.
+    if !cfg!(target_os = "linux") {
         return;
-    };
-    for process in live.processes.iter().filter(|p| p.agent == AGENT) {
-        let file = root.join("sessions").join(format!("{}.json", process.pid));
-        let Some(row) = read_entry(&file).and_then(discovered_row) else {
-            continue;
+    }
+    for process in &live.processes {
+        let rows = match process.agent.as_str() {
+            AGENT => claude_row(process.pid).into_iter().collect(),
+            "Codex" => codex_rows(process.pid),
+            _ => continue,
         };
-        if !snapshot.sessions.iter().any(|known| {
-            known.event.agent == AGENT && known.event.session_id == row.event.session_id
-        }) {
-            snapshot.sessions.push(row);
+        for row in rows {
+            if !snapshot.sessions.iter().any(|known| {
+                known.event.agent == row.event.agent
+                    && known.event.session_id == row.event.session_id
+            }) {
+                snapshot.sessions.push(row);
+            }
         }
     }
     // Stable, so stored rows keep their order.
@@ -271,6 +280,25 @@ pub fn add_discovered(snapshot: &mut Snapshot, live: &LiveAgents, limit: u8) {
         .sessions
         .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     snapshot.sessions.truncate(limit.into());
+}
+
+/// The directory the process itself was started with through `variable`. Only that variable is taken from its
+/// environment, and it never leaves the companion.
+fn own_directory(pid: u32, variable: &str) -> Option<PathBuf> {
+    let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    environment
+        .split(|byte| *byte == 0)
+        .find_map(|entry| entry.strip_prefix(variable.as_bytes())?.strip_prefix(b"="))
+        .and_then(|value| std::str::from_utf8(value).ok())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+fn claude_row(pid: u32) -> Option<SessionSummary> {
+    let root = own_directory(pid, "CLAUDE_CONFIG_DIR").or_else(claude_config_dir)?;
+    discovered_row(read_entry(
+        &root.join("sessions").join(format!("{pid}.json")),
+    )?)
 }
 
 /// An interactive session with a known state and project; anything else is left out rather than guessed.
@@ -284,16 +312,112 @@ fn discovered_row(entry: Entry) -> Option<SessionSummary> {
         "waiting" => (SessionState::NeedsAttention, Some(Waiting::Unknown)),
         _ => return None,
     };
-    let project = entry.cwd?;
+    unreported(
+        AGENT,
+        entry.session_id,
+        entry.cwd?,
+        state,
+        waiting,
+        entry.status_at?,
+        entry.name.as_deref().and_then(Title::vendor),
+    )
+}
+
+/// The threads a Codex terminal process has open: it appends each to its rollout through a descriptor it keeps.
+fn codex_rows(pid: u32) -> Vec<SessionSummary> {
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    // shortcut: the app server keeps threads loaded after their terminal closed, so it proves no running session;
+    // list its threads when it says which of them have a client.
+    let command = fs::read(process.join("cmdline")).unwrap_or_default();
+    if command.split(|byte| *byte == 0).any(|a| a == b"app-server") {
+        return Vec::new();
+    }
+    let Some(sessions) = own_directory(pid, "CODEX_HOME")
+        .or_else(|| config_dir("CODEX_HOME", ".codex"))
+        .and_then(|home| fs::canonicalize(home.join("sessions")).ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(descriptors) = fs::read_dir(process.join("fd")) else {
+        return Vec::new();
+    };
+    descriptors
+        .take(MAX_ENTRIES)
+        .flatten()
+        .filter_map(|descriptor| {
+            let path = fs::read_link(descriptor.path()).ok()?;
+            let name = path.file_name()?.to_str()?;
+            if !path.starts_with(&sessions)
+                || !name.starts_with("rollout-")
+                || !name.ends_with(".jsonl")
+            {
+                return None;
+            }
+            let info = process.join("fdinfo").join(descriptor.file_name());
+            writable(&fs::read_to_string(info).ok()?).then(|| codex_row(&path))?
+        })
+        .collect()
+}
+
+/// Whether a `/proc/<pid>/fdinfo` entry is of a descriptor opened for writing; its `flags` are octal.
+fn writable(info: &str) -> bool {
+    info.lines()
+        .find_map(|line| line.strip_prefix("flags:"))
+        .and_then(|flags| u32::from_str_radix(flags.trim(), 8).ok())
+        .is_some_and(|flags| flags & 3 != 0)
+}
+
+/// A thread a person started in the terminal; sub-agents, `codex exec` and editor threads are left out.
+fn codex_row(path: &Path) -> Option<SessionSummary> {
+    let meta = crate::transcript::codex_session_meta(path)?;
+    if meta["source"] != "cli" {
+        return None;
+    }
+    let bytes = read_tail(path, TAIL)?;
+    // A rollout records no approval prompt, so a session waiting on one reads as working.
+    let state = String::from_utf8_lossy(&bytes)
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["type"] == "event_msg")
+        .find_map(|record| match record["payload"]["type"].as_str()? {
+            "task_started" | "turn_started" => Some(SessionState::Working),
+            "task_complete" | "turn_complete" | "turn_aborted" => Some(SessionState::Done),
+            _ => None,
+        })
+        // Only a running turn writes more than the tail holds after its start.
+        .unwrap_or(if bytes.len() as u64 == TAIL {
+            SessionState::Working
+        } else {
+            SessionState::Done
+        });
+    unreported(
+        "Codex",
+        meta["id"].as_str()?.to_owned(),
+        meta["cwd"].as_str()?.to_owned(),
+        state,
+        None,
+        fs::metadata(path).ok()?.modified().ok()?.into(),
+        None,
+    )
+}
+
+fn unreported(
+    agent: &str,
+    session_id: String,
+    project: String,
+    state: SessionState,
+    waiting: Option<Waiting>,
+    updated_at: DateTime<Utc>,
+    title: Option<Title>,
+) -> Option<SessionSummary> {
     crate::text(&project, 1024).ok()?;
-    crate::reported_history::validate_session_id(&entry.session_id).ok()?;
-    let updated_at = entry
-        .status_at?
-        .to_rfc3339_opts(SecondsFormat::Micros, true);
+    crate::reported_history::validate_session_id(&session_id).ok()?;
+    let updated_at = updated_at.to_rfc3339_opts(SecondsFormat::Micros, true);
     Some(SessionSummary {
         event: Event {
-            session_id: entry.session_id,
-            agent: AGENT.into(),
+            session_id,
+            agent: agent.into(),
             project,
             state,
             summary: "Running; not reported by hooks".into(),
@@ -303,7 +427,7 @@ fn discovered_row(entry: Entry) -> Option<SessionSummary> {
             pane_server_instance: None,
             pane_tty: None,
             waiting,
-            title: entry.name.as_deref().and_then(Title::vendor),
+            title,
             model: None,
             process: None,
         },
