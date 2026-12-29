@@ -121,6 +121,8 @@ export const fixtures: readonly Fixture[] = [
   choice('codex-0.174.0-trust', 'Codex', '0.174.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-0.174.0-update-narrow', 'Codex', '0.174.0', 'update', 'caution', 3, 0),
   choice('codex-0.174.0-update', 'Codex', '0.174.0', 'update', 'caution', 3, 0),
+  choice('codex-0.180.0-update-standalone-narrow', 'Codex', '0.180.0', 'update', 'caution', 3, 0),
+  choice('codex-0.180.0-update-standalone', 'Codex', '0.180.0', 'update', 'caution', 3, 0),
   status('codex-0.175.0-status-overview', '0.175.0', 0),
   status('codex-0.175.0-status-overview-narrow', '0.175.0', 0),
   status('codex-0.175.0-status-overview-copied', '0.175.0', 0),
