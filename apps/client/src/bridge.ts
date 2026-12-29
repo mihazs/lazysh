@@ -238,7 +238,7 @@ export const api = {
   /** `reattach` (reconnect and restore) never creates the session: Zellij fails when it is gone instead of starting an empty one. */
   attachMultiplexer: (sessionId: string, kind: MultiplexerKind, name: string, onEvent: (event: SshEvent) => void, reattach=false, tmuxServer?: string, localTarget?: string) => {
     // A local session attaches on its own target's shell, so the entry rides on a new `local_connect`.
-    if(sessionId.startsWith('local:'))return api.connectLocal(onEvent,undefined,localTarget,{kind,name,...(tmuxServer===undefined?{}:{tmuxServer}),...(reattach?{createIfMissing:false}:{})});
+    if(sessionId.startsWith('local:'))return api.connectLocal(onEvent,undefined,localTarget,{kind,name,...(tmuxServer===undefined?{}:{tmuxServer}),...(reattach?{createIfMissing:false}:kind==='herdr'||kind==='zellij'?{createIfMissing:true}:{})});
     return createRemoteSession('attach_multiplexer', { sessionId, kind, name, ...(tmuxServer === undefined ? {} : {tmuxServer}), cols: 100, rows: 30, ...(reattach ? {createIfMissing:false} : {}) },onEvent);
   },
   /** A new terminal on the same connection that runs a launched agent in its folder; native builds the command from the validated request. */
