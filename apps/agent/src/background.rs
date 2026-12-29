@@ -298,6 +298,7 @@ fn discovered_row(entry: Entry) -> Option<SessionSummary> {
             state,
             summary: "Running; not reported by hooks".into(),
             pane_id: None,
+            request_id: None,
             pane_server: None,
             pane_server_instance: None,
             pane_tty: None,

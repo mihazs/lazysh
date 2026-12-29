@@ -165,6 +165,7 @@ mod tests {
 
     fn event(state: SessionState) -> Event {
         Event {
+            request_id: None,
             session_id: "spool".into(),
             agent: "Test".into(),
             project: "/fixture".into(),
