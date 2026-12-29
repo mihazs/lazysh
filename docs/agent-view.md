@@ -399,6 +399,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | GitHub Copilot CLI | `data.model` of the newest main-agent `assistant.message`, or `data.newModel` of the newest `session.model_change` (Copilot CLI 1.0.129) | not reported | A `/model` switch writes `session.model_change` at once |
   | Droid, Cursor CLI, Amp | not reported | not reported | Not observable here: Droid 1.41.0 and Amp stop at their sign-in, Cursor CLI needs an account ([picker specification](ux/agent-model-effort-picker.md#per-agent-capability-table)) |
   | Pi | not reported | not reported | Pi 1.12.0 appends `model_change` and `thinking_level_change` to its session file at once (stand-in model, after one reply); the Agent view has no Pi conversation to show them in |
+| Kimi CLI, OMP, Hermes, Qwen Code and every other agent | not reported | not reported | n/a |
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
@@ -418,6 +419,25 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   with the background service and a stand-in model: the row also follows a switch made through the service, except one
   to the model the session row already held, which leaves a TUI pick in place. Of two providers' models with one name,
   only the one the session already reports is taken.
+
+  Recorded runs behind the table, each the real CLI, with the redacted recording in
+  `apps/agent/tests/fixtures/`. The model was a loopback stand-in except for Claude Code and Codex.
+
+  - Claude Code 2.1.326 and Codex 0.174.0: `model-change/claude-2.1.326.jsonl`, `model-change/codex-0.174.0.jsonl`.
+  - Gemini CLI 0.74.1: `model-change/gemini-0.74.1.jsonl`. A `/model` pick wrote nothing to the chat file or
+    `settings.json` ("Remember model for future sessions" off); the next reply named the new model. No record
+    carries an effort.
+  - OpenCode 2.6.7: `model-change/opencode-2.6.7.json`. A run without a variant records `"variant":"default"`,
+    which is reported as no effort; `#high` records `high`.
+  - Antigravity (`agy`) 1.4.7: `model-change/antigravity-1.4.7-hooks.jsonl`. Every hook payload carries
+    `modelName`, none carries an effort, and none names its event or a `cwd`. A `/model` pick ran no hook: the
+    next prompt's `PreInvocation` had the new name.
+  - Cline 3.0.77: `model-change/cline-3.0.77-providers.json`. A model picked under `/settings` is written to
+    `providers.json` at once, and so is the model of a `-m` run; `--thinking high` was not written.
+  - Kimi Code 2.6.3: `kimi-code-undo.jsonl` holds its `profile.bind`.
+  - GitHub Copilot CLI 1.0.129: `model-change/copilot-1.0.129.jsonl`.
+  - Grok Build 1.0.116: `grok-model/summary-switched.json`.
+  - The other agents: the companion reads no model or effort for them.
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.
