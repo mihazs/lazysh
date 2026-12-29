@@ -3636,6 +3636,8 @@ export const english = {
   hostSetupStepHooks: "Setting up agent hooks on {{host}}…",
   hostSetupHooksTitle: "Set up agent hooks on {{host}}",
   hostSetupItemHooks: "Lifecycle hooks for {{agent}}, in its profile folder",
+  hostSetupItemHooksSkills: "Lifecycle hooks and lazysh skills for {{agent}}, in its profile folder",
+  hostSetupItemFoundHooks: "Lifecycle hooks for every agent found on this host, and lazysh skills for Claude Code and Codex. Untick to choose them one by one.",
   hostSetupHooksConflict: "{{agent}} already has hooks of its own there. They stay as they are.",
   hostSetupHooksApply: "Set up hooks",
   hostSetupHooksDone: "Hooks are set up on {{host}}: {{agents}}.",
