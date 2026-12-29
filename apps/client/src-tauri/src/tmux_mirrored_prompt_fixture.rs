@@ -900,6 +900,8 @@ async fn stream_probe(profile: &str, repeat: usize, case: &str) {
 async fn real_tmux_discard_current_rejected_codex_input_reads_before_each_key() {
     for (case, expected) in [
         ("normal", b"\x05\x15".as_slice()),
+        // Codex pads the editor with blank rows, not rules, when the terminal reports its colours.
+        ("padded", b"\x05\x15".as_slice()),
         ("literal", b"".as_slice()),
         ("changed-before", b"".as_slice()),
         ("changed-after-end", b"\x05".as_slice()),
@@ -916,7 +918,11 @@ async fn discard_probe(case: &str, expected: &[u8]) {
     let servers = NamedServers::chat_a(&f);
     let editor = start_editor(&f, &servers, &format!("reject:{case}"), "codex", true).await;
     let receipt = editor.bind().await;
-    let rule = "─".repeat(80);
+    let rule = if case == "padded" {
+        String::new()
+    } else {
+        "─".repeat(80)
+    };
     let mut seen = vec![
         "■ Message exceeds the maximum length of 1048576 characters (1106477 provided).".into(),
         rule.clone(),
@@ -937,7 +943,7 @@ async fn discard_probe(case: &str, expected: &[u8]) {
     }
     let input = json!({"kind":"discard_rejected_codex_input","seen":seen,"provided":1106477,"x":2,"y":2,"width":80});
     let reply = editor.call(&receipt, 1, input.clone()).await;
-    if case == "normal" {
+    if case == "normal" || case == "padded" {
         assert_eq!(reply.unwrap()["nextOperation"], 2);
         assert!(editor.call(&receipt, 1, input).await.is_err());
     } else {

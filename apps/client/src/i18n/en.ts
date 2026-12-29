@@ -3044,7 +3044,7 @@ export const english = {
   agentDiscardCurrentInputConfirm: "Discard current input",
   agentDiscardCurrentInputCancel: "Keep agent input",
   agentDiscardCurrentInputUnverified: "The discard is not verified. Your draft is kept; Send remains blocked.",
-  agentRuntimePromptLimit: "Codex reports a maximum of {{limit}} characters in its current editor. Send remains blocked until the transfer is resolved.",
+  agentRuntimePromptLimit: "Codex reports a maximum of {{limit}} characters in its current editor. Send remains blocked until the transfer is resolved. Longer text can go to the agent as an attached file.",
   agentPromptCancelStream: "Cancel prompt transfer",
   agentMirrorSubmitUnverified: "Your draft is kept here. The agent’s input cannot be verified for a safe send yet.",
   agentComposerInsert: "Insert",

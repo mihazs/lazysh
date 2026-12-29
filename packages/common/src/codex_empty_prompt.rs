@@ -133,7 +133,8 @@ pub fn codex_idle_footer(rows: &[String], footer: usize) -> Option<usize> {
     recognized.then_some(last + 1)
 }
 
-/// A styled, currently rejected borderless editor. The visible token does not identify its hidden text.
+/// A styled, currently rejected editor, ruled or padded with blank rows: Codex rules it only when the
+/// terminal does not report its colours. The visible token does not identify its hidden text.
 pub struct RejectedCodexEditor {
     before: HostScreen,
     ansi: String,
@@ -158,8 +159,6 @@ impl RejectedCodexEditor {
             || !(2..=logical_end).contains(&caret.x)
             || logical_end >= caret.width
             || before.rows[y].trim_end() != token
-            || !before.rows[y - 1].trim().is_empty()
-            || !before.rows[y + 1].trim().is_empty()
             || before.ink[y].len() != logical_end
             || !only_style(before.ink[y].get(2..)?, b't')
             || before.colors[y].len() != logical_end
@@ -171,7 +170,15 @@ impl RejectedCodexEditor {
         if before.rows[y + 2..end].iter().any(|row| row.contains('⚠')) {
             return None;
         }
-        let history = &before.rows[..y];
+        let rule = |row: &str| row.chars().count() == caret.width && row.chars().all(|c| c == '─');
+        let (above, below) = (&before.rows[y - 1], &before.rows[y + 1]);
+        let history = if rule(above) && rule(below) {
+            &before.rows[..y - 1]
+        } else if above.trim().is_empty() && below.trim().is_empty() {
+            &before.rows[..y]
+        } else {
+            return None;
+        };
         let last_text = history.iter().rposition(|row| !row.trim().is_empty())?;
         let mut warnings = history.iter().enumerate().filter_map(|(start, row)| {
             row.trim_start().starts_with("■ ").then_some(())?;
