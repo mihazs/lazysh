@@ -35,6 +35,24 @@ test('keeps the same native field, focus, caret and draft when the process repor
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
 
+test('keeps the same field, focus and caret while the report read fails, with Send held',async({page})=>{
+  const view=await openAgentView(page,{agent:'codex',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  await field.fill('owned unsent draft');
+  await field.evaluate((element:HTMLTextAreaElement)=>{element.dataset.same='1';element.focus();element.setSelectionRange(5,5);});
+  await expect(send).toBeEnabled();
+  await page.evaluate(()=>window.agentViewDesign.failReports(true));
+  await expect(view.getByText('Rechecking the conversation. You can keep editing your draft.')).toBeVisible({timeout:15000});
+  await expect(send).toBeDisabled();
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((element:HTMLTextAreaElement)=>[element.dataset.same,element.selectionStart,element.selectionEnd])).toEqual(['1',5,5]);
+  await page.evaluate(()=>window.agentViewDesign.failReports(false));
+  await expect(send).toBeEnabled({timeout:15000});
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((element:HTMLTextAreaElement)=>element.dataset.same)).toBe('1');
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
 test('gives a replaced process of the same pane an empty editor, not the draft of the first one',async({page})=>{
   const view=await openAgentView(page,{agent:'codex',fresh,messages:[],box:''});
   const field=view.getByRole('textbox',{name:'Draft for this terminal'});
