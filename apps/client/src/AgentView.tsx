@@ -645,16 +645,19 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // The text waits for the agent's first report; until then say so, so a started pane is not taken for a lost prompt.
   const heldForReport = draftsReady && !!draftOwner && !!freshHerdr && !!readDraft(paneDraftKey(draftOwner,freshHerdr.agent,herdrRuntimeId(freshHerdr.pane,freshHerdr.terminal)))?.text;
   const anchor = freshComposer.current;
-  // The first report of exactly that runtime (a tmux pane's process, a managed Herdr pane and terminal) takes the draft, and a committed first prompt's receipt, into its conversation.
   const reportedFresh = freshConversation || !anchor ? undefined
     : anchor.terminalId ? reported?.herdr?.paneId===anchor.paneId && reported.herdr.terminalId===anchor.terminalId && reported.agent===anchor.agent ? reported : undefined
     : !selected && kept?.report && anchor.paneId===kept.report.paneId && anchor.panePid===freshPid && anchor.agent===kept.agent ? kept : undefined;
   const promoted = reportedFresh ? anchor : undefined;
-  if(promoted&&reportedFresh){
-    const to=draftKey(hostKey ?? sessionId,reportedFresh.agent,reportedFresh.report?.sessionId??reportedFresh.path);
-    adoptDraft(promoted.stored,to) || adoptFreshReceipt(promoted.stored,to,{path:reportedFresh.path,reference:reportedFresh.reference===true});
+  if(!promoted && !freshConversation)freshComposer.current=undefined;
+  // The report of exactly that runtime (a tmux pane's process, a managed Herdr pane and terminal) takes the draft, and a committed first prompt's receipt, into its conversation.
+  // The runtime names its own draft, so this also holds in a window opened only after the report.
+  const bound = reported ?? (!selected && binding.kind==='bound' ? binding.conversation : undefined);
+  const runtime = bound?.herdr ?? (paneId && freshPid && bound?.report?.paneId===paneId ? {paneId,panePid:freshPid} : undefined);
+  if(draftsReady && bound && runtime) {
+    const from=draftKey(hostKey ?? sessionId,bound.agent,freshDraftName(runtime)),to=draftKey(hostKey ?? sessionId,bound.agent,bound.report?.sessionId??bound.path);
+    adoptDraft(from,to) || adoptFreshReceipt(from,to,{path:bound.path,reference:bound.reference===true});
   }
-  else if(!freshConversation)freshComposer.current=undefined;
   const listing=listed && !staleFreshHerdr;
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
     invoke={invoke} access={access} returnFocus={()=>trigger.current}

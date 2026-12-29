@@ -53,6 +53,31 @@ test('keeps the same field, focus and caret while the report read fails, with Se
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
 
+for(const agent of ['claude','codex'] as const)test(`reaches a ${agent} draft typed before a report that came while the window was closed (#5591)`,async({page,context})=>{
+  const first=await openAgentView(page,{agent,fresh,messages:[],box:''});
+  await first.getByRole('textbox',{name:'Draft for this terminal'}).fill('typed before the report');
+  await page.close();
+  const reopen=async(pid:number)=>{
+    const next=await context.newPage();
+    const view=await openAgentView(next,{agent,fresh:{pid,reported:true},messages:[],box:''});
+    await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
+    return {next,field:view.getByRole('textbox',{name:'Draft for this terminal'})};
+  };
+  // Another process in the same pane does not take it.
+  let {next,field}=await reopen(4243);
+  await expect(field).toHaveValue('');
+  await next.close();
+  ({next,field}=await reopen(fresh.pid));
+  await expect(field).toHaveValue('typed before the report',{timeout:15000});
+  expect(await next.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  // Discarded by the person, it stays gone.
+  await field.fill('');
+  await next.close();
+  ({next,field}=await reopen(fresh.pid));
+  await expect(field).toHaveValue('');
+  expect(await next.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
 test('gives a replaced process of the same pane an empty editor, not the draft of the first one',async({page})=>{
   const view=await openAgentView(page,{agent:'codex',fresh,messages:[],box:''});
   const field=view.getByRole('textbox',{name:'Draft for this terminal'});
