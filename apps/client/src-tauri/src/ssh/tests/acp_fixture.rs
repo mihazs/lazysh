@@ -10,9 +10,10 @@ pub(super) fn environment(directory: &Path) -> String {
 IFS= read -r init
 if [ -f '@DIR@/started' ]; then
   printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
-  IFS= read -r resume
-  case "$resume" in *'"method":"session/resume"'*'"sessionId":"ssh-owned"'*) ;; *) exit 4 ;; esac
-  case "$resume" in *'"cwd":"@DIR@"'*) ;; *) exit 5 ;; esac
+  resume=1
+  IFS= read -r resume_request
+  case "$resume_request" in *'"method":"session/resume"'*'"sessionId":"ssh-owned"'*) ;; *) exit 4 ;; esac
+  case "$resume_request" in *'"cwd":"@DIR@"'*) ;; *) exit 5 ;; esac
   printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{}}'
 else
   : > '@DIR@/started'
@@ -21,6 +22,8 @@ else
   printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ssh-owned"}}'
 fi
 IFS= read -r prompt
+# The resumed turn is longer than one client frame and must arrive as one message.
+if [ -n "${resume-}" ]; then [ "${#prompt}" -gt 40000 ] || exit 7; fi
 printf '%s\n' '{"jsonrpc":"2.0","id":"permission-1","method":"session/request_permission","params":{"sessionId":"ssh-owned","toolCall":{"toolCallId":"tool-1","title":"Read","rawInput":{"path":"/owned"}},"options":[{"kind":"reject_once","name":"Reject once","optionId":"deny"}]}}'
 IFS= read -r decision
 case "$decision" in *'"id":"permission-1"'*'"optionId":"deny"'*'"outcome":"selected"'*) ;; *) exit 6 ;; esac
@@ -90,9 +93,15 @@ pub(super) async fn verify(
         acp_prompt(
             access.clone(),
             app.state(),
+            app.state(),
+            app.state(),
             host.into(),
             id.clone(),
-            "hello".into(),
+            if turn == 0 {
+                "hello".into()
+            } else {
+                "long ".repeat(10_000)
+            },
         )
         .await
         .unwrap()
