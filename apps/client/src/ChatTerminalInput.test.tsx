@@ -324,6 +324,20 @@ it.each(['prepare','confirm'] as const)('waits for the %s another input of the s
   await act(async()=>{reply(stage==='prepare'?herdrPrepared:herdrBound);});
   await waitFor(()=>expect(control?.ready).toBe(true));
 });
+it.each(['prompt_stream_capability','prepare','confirm','capabilities'])('retries a busy %s of the automatic binding without a notice',async busy=>{
+  let refused=false,control:TerminalControl|undefined;
+  const problems:unknown[]=[];
+  herdrFixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},proves:()=>true,onControl:value=>{control=value;if(value?.problem)problems.push(value.problem);}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const {kind}=(args as {action:{kind:string}}).action;
+    if(kind===busy&&!refused){refused=true;return Promise.reject({kind:'herdr_chat_busy'});}
+    if(kind==='prompt_stream_capability')return Promise.resolve({kind,supported:true});
+    return herdrChatReply(command,args);
+  });
+  await waitFor(()=>expect(control?.ready).toBe(true),{timeout:3000});
+  expect(actions().filter(action=>action.kind===busy)).toHaveLength(2);
+  expect(problems).toEqual([]);
+});
 it.each(['old','malformed','current'] as const)('uses only the exact running Herdr feature proof (%s)',async mode=>{
   let control:TerminalControl|undefined;
   const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};

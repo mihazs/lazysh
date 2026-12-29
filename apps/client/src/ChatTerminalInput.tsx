@@ -312,6 +312,16 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     // Only this actual native await may interpret native error kinds.
     return invoke(command,{sessionId,action}).catch(error=>{throw nativeFailure(error,labels.backend);});
   }
+  /** The host refuses as busy before anything is typed, so an automatic binding waits and asks again instead of reporting it. */
+  const busyRefusal=(error:unknown)=>!!proves && error instanceof InputFailure && error.key==='chatTerminalBusy';
+  const busyPause=()=>new Promise(resolve=>setTimeout(resolve,500));
+  async function bindingCall(action:Record<string,unknown>,active:()=>boolean):Promise<unknown> {
+    for(;;)try {return await call(action);} catch(error) {
+      if(!busyRefusal(error))throw error;
+      await busyPause();
+      if(!active())throw error;
+    }
+  }
   function release(receipt:string) {
     if(!uuid(receipt))return Promise.resolve();
     const released=invoke(command,{sessionId,action:{kind:'release',receipt}}).catch(()=>{});
@@ -357,7 +367,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         return;
       }
       if(labels.backend==='herdr') {
-        if(!available(await call({kind:'status'}))) {
+        if(!available(await bindingCall({kind:'status'},task.active))) {
           // No guard on this host: the exact pane of the followed agent takes the input, and the host re-checks it on every send.
           if(!stock)throw new InputFailure('chatHerdrUnavailable');
           if(!task.active())return;
@@ -368,10 +378,10 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         // Negotiate before Prepare: the host captures the foreground process at the original receipt, not at the first chunk.
         let promptFeatures:PromptFeatures={promptStream:false,discardRejectedCodex:false};
         if((source.view==='conversation'||fresh)&&['claude','codex'].includes(source.agent))try{
-          promptFeatures=parseHerdrPromptCapabilities(await call({kind:'prompt_stream_capability'}));
+          promptFeatures=parseHerdrPromptCapabilities(await bindingCall({kind:'prompt_stream_capability'},task.active));
         }catch{/* Older guards prepare an ordinary binding. */}
         if(!task.active())return;
-        const reply=await call({kind:'prepare',source});
+        const reply=await bindingCall({kind:'prepare',source},task.active);
         const candidate=reply && typeof reply==='object' && 'candidate' in reply && uuid(reply.candidate)?reply.candidate:undefined;
         try {
           const value=Object.freeze({...parseHerdrPrepared(reply),...promptFeatures});
@@ -380,7 +390,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
           setSnapshot(value);
         } catch(error) {if(candidate)void release(candidate);throw error;}
       } else {
-        const value=parseTerminalSnapshot(await call({kind:'snapshot'}));
+        const value=parseTerminalSnapshot(await bindingCall({kind:'snapshot'},task.active));
         if(task.active())setSnapshot(value);
       }
     } catch(error) {if(task.active())failed(error,context);}
@@ -399,32 +409,32 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       let managedFeatures:ManagedFeatures|undefined;
       if(snapshot.kind==='prepared') {
         // The exact running guard, not the installed binary, advertises supported input.
-        try {managedFeatures=parseHerdrCapabilities(await call({kind:'capabilities'}));}
+        try {managedFeatures=parseHerdrCapabilities(await bindingCall({kind:'capabilities'},task.active));}
         catch {managedFeatures=noManagedFeatures;}
         if(!task.active()){await release(value.receipt);return;}
         if(source.agent==='claude'&&source.view==='conversation') {
-          try {managedFeatures=Object.freeze({...managedFeatures,claudeSettingsTabs:parseHerdrBlockingQuestionCapability(await call({kind:'claude_settings_tabs_capability'}),'claude_settings_tabs_capability')});}
+          try {managedFeatures=Object.freeze({...managedFeatures,claudeSettingsTabs:parseHerdrBlockingQuestionCapability(await bindingCall({kind:'claude_settings_tabs_capability'},task.active),'claude_settings_tabs_capability')});}
           catch {/* Older guards keep the Settings card read-only. */}
           if(!task.active()){await release(value.receipt);return;}
         }
         if(source.agent==='claude'&&source.view==='dialog') {
-          try {managedFeatures=Object.freeze({...managedFeatures,freshTheme:parseHerdrBlockingQuestionCapability(await call({kind:'fresh_theme_capability'}),'fresh_theme_capability')});}
+          try {managedFeatures=Object.freeze({...managedFeatures,freshTheme:parseHerdrBlockingQuestionCapability(await bindingCall({kind:'fresh_theme_capability'},task.active),'fresh_theme_capability')});}
           catch {/* Older guards continue to support fresh folder trust. */}
           if(!task.active()){await release(value.receipt);return;}
         }
         if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
           // The new optional proof leaves the original three strict fields wire-compatible.
           let blockingNotes=false,blockingPages=false,asyncOther=false;
-          try {blockingNotes=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_capability'}));}catch {/* An older guard retains its ordinary capabilities. */}
+          try {blockingNotes=parseHerdrBlockingQuestionCapability(await bindingCall({kind:'blocking_question_capability'},task.active));}catch {/* An older guard retains its ordinary capabilities. */}
           if(!task.active()){await release(value.receipt);return;}
-          if(blockingNotes)try{blockingPages=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_pages_capability'}),'blocking_question_pages_capability');}catch{/* Single-question guards remain usable. */}
+          if(blockingNotes)try{blockingPages=parseHerdrBlockingQuestionCapability(await bindingCall({kind:'blocking_question_pages_capability'},task.active),'blocking_question_pages_capability');}catch{/* Single-question guards remain usable. */}
           if(!task.active()){await release(value.receipt);return;}
-          if(managedFeatures.advancedAsyncQuestions&&source.view==='conversation')try{asyncOther=parseHerdrBlockingQuestionCapability(await call({kind:'async_other_capability'}),'async_other_capability');}catch{/* Older guards retain ordinary async actions. */}
+          if(managedFeatures.advancedAsyncQuestions&&source.view==='conversation')try{asyncOther=parseHerdrBlockingQuestionCapability(await bindingCall({kind:'async_other_capability'},task.active),'async_other_capability');}catch{/* Older guards retain ordinary async actions. */}
           managedFeatures=Object.freeze({...managedFeatures,blockingNotes,blockingPages,asyncOther});
         }
         if(source.agent==='codex'&&source.view==='dialog'){
           const kind='fresh_codex_update_skip_capability';
-          try{managedFeatures=Object.freeze({...managedFeatures,freshCodexUpdateSkip:parseHerdrBlockingQuestionCapability(await call({kind}),kind)});}
+          try{managedFeatures=Object.freeze({...managedFeatures,freshCodexUpdateSkip:parseHerdrBlockingQuestionCapability(await bindingCall({kind},task.active),kind)});}
           catch{/* Older guards still support folder trust. */}
         }
         const promptStream=snapshot.promptStream===true&&!!value.destination&&'pane' in value.destination&&!!value.destination.promptRuntime;
@@ -433,7 +443,12 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       if(!task.active()){await release(value.receipt);return;}
       const bound=managedFeatures?Object.freeze({...value,managedFeatures}):value;
       owned.current=bound;setBinding(bound);candidate=undefined;
-    } catch(error) {if(candidate)await release(candidate);if(task.active())failed(error,context);}
+    } catch(error) {
+      if(candidate)await release(candidate);
+      // A refused confirmation may have cost the host its candidate, so the next try prepares again.
+      if(busyRefusal(error)){await busyPause();if(task.active())setSnapshot(undefined);}
+      else if(task.active())failed(error,context);
+    }
     finally {done();task.finish();}
   }
   const auto=!!proves,proven=!!proves && !!snapshot && proves(snapshot.destination);
