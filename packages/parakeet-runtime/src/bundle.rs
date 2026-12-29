@@ -8,15 +8,15 @@ use std::{
 use tempfile::{NamedTempFile, TempDir};
 
 pub const MODEL_ID: &str = "parakeet-tdt-0.6b-v3-int8";
-pub const ARCHIVE_BYTES: u64 = 488_251_891;
-pub const ARCHIVE_SHA256: &str = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1";
+pub const ARCHIVE_BYTES: u64 = 488_140_948;
+pub const ARCHIVE_SHA256: &str = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d";
 pub const ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
 const PREFIX: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
-const FILES: [(&str, u64, &str); 4] = [
+const FILES: [(&str, u64, &str); 5] = [
     (
         "encoder.int8.onnx",
-        653_312_901,
-        "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8",
+        42_455_691,
+        "d3b34b1c10a55f1346d8d7d9ab20e162ecda65dc128c3eb46cc80580d5e126ec",
     ),
     (
         "decoder.int8.onnx",
@@ -33,11 +33,18 @@ const FILES: [(&str, u64, &str); 4] = [
         93_939,
         "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
     ),
+    // The encoder's external data: ONNX Runtime opens it by this name beside the graph. Kept last so that
+    // `files` can return the four paths the recognizer takes.
+    (
+        "encoder.int8.weights",
+        610_897_920,
+        "20ae5418d9d0a91e0ebe711d1c308dc01b63995aa7e46da42ab2b4e53106e98f",
+    ),
 ];
 struct Catalog<'a> {
     bytes: u64,
     sha256: &'a str,
-    files: &'a [(&'a str, u64, &'a str); 4],
+    files: &'a [(&'a str, u64, &'a str); 5],
 }
 
 /// Private extracted files remain owned for the recognizer lifetime. No arbitrary-directory constructor exists.
@@ -59,7 +66,7 @@ impl VerifiedBundle {
         )
     }
     pub(crate) fn files(&self) -> [PathBuf; 4] {
-        FILES.map(|(name, _, _)| self.directory.path().join(name))
+        std::array::from_fn(|i| self.directory.path().join(FILES[i].0))
     }
 }
 fn prepare(
@@ -110,7 +117,7 @@ fn prepare(
         .map_err(|_| Error::Storage)?;
     let decoder = BzDecoder::new(snapshot.as_file_mut());
     let mut archive = tar::Archive::new(decoder);
-    let mut seen = [false; 4];
+    let mut seen = [false; 5];
     let mut unpacked = 0_u64;
     let mut entries = 0;
     let maximum = catalog.files.iter().map(|(_, bytes, _)| bytes).sum::<u64>() + 16 * 1024 * 1024;

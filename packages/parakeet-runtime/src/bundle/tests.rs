@@ -41,7 +41,7 @@ fn prepare_fixture(
         .collect();
     let bytes = archive(&source);
     let hash = format!("{:x}", Sha256::digest(&bytes));
-    let data_hashes: Vec<_> = (0..4)
+    let data_hashes: Vec<_> = (0..FILES.len())
         .map(|i| format!("{:x}", Sha256::digest(vec![i as u8; 8])))
         .collect();
     let files = std::array::from_fn(|i| (FILES[i].0, 8, data_hashes[i].as_str()));
@@ -98,6 +98,8 @@ fn authenticated_fixed_files_remain_owned_then_are_removed_on_drop() {
     #[cfg(windows)]
     lazysh_common::windows_acl::admit_path(&path, lazysh_common::windows_acl::Need::Private)
         .unwrap();
+    // The encoder graph names its external weights file, which must be extracted beside it.
+    assert!(bundle.files()[0].with_extension("weights").is_file());
     for file in bundle.files() {
         assert_eq!(std::fs::read(file).unwrap().len(), 8);
     }
