@@ -185,15 +185,15 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Agent hooks install | yes | templates only until #490 | yes | #1132 |
 | Inbox and OS notifications | yes | yes | yes | #1132 |
 | Apple status | n/a: macOS hosts only (works on a macOS local target) | n/a | n/a | #1132 |
-| Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules; a macOS local target matches tmux reports the same way) | yes (guarded Herdr; others Stage in terminal) | yes, except that tmux reports are not matched yet ([#1746](https://github.com/mihazs/lazysh/issues/1746)) | #1133 |
-| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim starts with no arguments) | not yet (refused with a message), #1746 | #1133 |
+| Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules; a macOS local target matches tmux reports the same way) | yes (guarded Herdr; others Stage in terminal) | yes (tmux reports are matched to the server inside the distribution) | #1133 |
+| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim starts with no arguments) | not yet (refused with a message), #5650 | #1133 |
 | Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | yes (`/tmp` in the distro) | #1134 |
 | Copy to host clipboard | n/a: the host is this device; uses the device clipboard | n/a, same | n/a, same | #1134 |
 | Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (relayed by `bash` inside the distribution) | #1134 |
 | Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | yes for Android | #1134 |
 | Workspace restore, crash reattach, `--dir` with `--mux` | yes | yes | yes | #1134 |
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
-| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | not yet, #1746 | #1129 |
+| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | not yet, #5650 | #1129 |
 | Background usage collector status | yes | yes | yes | #1129 |
 | Managed Herdr install offer | yes on Linux (Sessions; [managed Herdr](herdr-managed-install.md#this-device-linux)); macOS not yet, #5556 | not yet, #5556; install Herdr with its own installer | not yet, #5556 | #1129 |
 | Uploading a file from the Files view | n/a: the file is already on this device | n/a, same | n/a, same (Windows drives are under `/mnt`) | — |
