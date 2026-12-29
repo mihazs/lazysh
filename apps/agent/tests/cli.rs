@@ -1041,19 +1041,27 @@ fn opening_another_store_preserves_an_existing_sqlite_writer_lock() {
 fn simultaneous_initialization_and_ingest_preserve_every_event() {
     let _burst = contention::exclusive_burst();
     for round in 0..4 {
-        // A slow-flush episode can start between rounds, so each round checks its premise.
-        contention::await_quiet_volume();
-        let dir = tempfile::tempdir().unwrap();
-        let barrier = std::sync::Barrier::new(16);
-        let normalized = lazysh_agent::normalize(&event("same", "working"), Agent::Generic, None)
-            .unwrap()
-            .unwrap();
-        // Reference the round's spawn epoch without adding a barrier participant.
-        let epoch = std::time::Instant::now();
-        let workers = std::thread::scope(|scope| {
-            let workers = ContendedWorker::spawn(scope, &barrier, dir.path(), &normalized, epoch);
-            thread_join::join_workers(workers)
-        });
+        let (workers, stored) = contention::rerun_while_slowed(
+            || {
+                // A slow-flush episode can start between rounds, so each round checks its premise.
+                contention::await_quiet_volume();
+                let dir = tempfile::tempdir().unwrap();
+                let barrier = std::sync::Barrier::new(16);
+                let normalized =
+                    lazysh_agent::normalize(&event("same", "working"), Agent::Generic, None)
+                        .unwrap()
+                        .unwrap();
+                // Reference the round's spawn epoch without adding a barrier participant.
+                let epoch = std::time::Instant::now();
+                let workers = std::thread::scope(|scope| {
+                    let workers =
+                        ContendedWorker::spawn(scope, &barrier, dir.path(), &normalized, epoch);
+                    thread_join::join_workers(workers)
+                });
+                (workers, stored_events(dir.path()))
+            },
+            |(workers, stored)| refused_by_a_slow_volume(workers, *stored),
+        );
         if workers.iter().any(|worker| worker.result.is_err()) {
             storage_trace::initialization_workers(round, &workers);
         }
@@ -1064,17 +1072,10 @@ fn simultaneous_initialization_and_ingest_preserve_every_event() {
                 "concurrent ingest"
             });
         }
-        let mut store = Store::open(dir.path()).unwrap();
-        let count = store
-            .snapshot(50, chrono::Utc::now())
-            .unwrap()
-            .sessions
-            .first()
-            .map_or(0, |session| session.event_count);
-        if count != 16 {
+        if stored != 16 {
             storage_trace::initialization_workers(round, &workers);
         }
-        assert_eq!(count, 16);
+        assert_eq!(stored, 16);
     }
 }
 
@@ -1167,6 +1168,38 @@ impl ContendedWorker {
     }
 }
 
+fn stored_events(directory: &Path) -> u64 {
+    Store::open(directory)
+        .unwrap()
+        .snapshot(50, chrono::Utc::now())
+        .unwrap()
+        .sessions
+        .first()
+        .map_or(0, |session| session.event_count)
+}
+
+/// Every refusal is SQLITE_BUSY and the writers that did commit were too slow for the burst's premise.
+fn refused_by_a_slow_volume(workers: &[ContendedWorker], stored: u64) -> bool {
+    // A rerun must not hide a lost commit.
+    let committed = workers.iter().filter(|worker| worker.result.is_ok());
+    assert_eq!(stored, committed.count() as u64, "{workers:#?}");
+    let mut refusals = workers
+        .iter()
+        .filter_map(|worker| worker.result.as_ref().err())
+        .peekable();
+    refusals.peek().is_some()
+        && refusals.all(|error| {
+            matches!(error, lazysh_agent::Error::Storage(rusqlite::Error::SqliteFailure(code, _)) if code.extended_code == 5)
+        })
+        && contention::commits_slowed(
+            workers
+                .iter()
+                .filter(|worker| worker.result.is_ok())
+                .map(|worker| worker.started_after + worker.total_elapsed)
+                .collect(),
+        )
+}
+
 fn exclusive_store() -> (tempfile::TempDir, rusqlite::Connection) {
     let dir = tempfile::tempdir().unwrap();
     drop(Store::open(dir.path()).unwrap());
@@ -1193,20 +1226,16 @@ fn contended_ingests(
         let actual_hold = hold_started.elapsed();
         (thread_join::join_workers(workers), actual_hold)
     });
-    let stored = Store::open(dir.path())
-        .unwrap()
-        .snapshot(50, chrono::Utc::now())
-        .unwrap()
-        .sessions
-        .first()
-        .map_or(0, |session| session.event_count);
-    (workers, actual_hold, stored)
+    (workers, actual_hold, stored_events(dir.path()))
 }
 
 #[test]
 fn concurrent_ingest_recovers_after_a_transient_database_lock() {
     // Leave ample budget for all writers, scheduling and durable filesystem I/O.
-    let (workers, actual_hold, stored) = contended_ingests(std::time::Duration::from_millis(250));
+    let (workers, actual_hold, stored) = contention::rerun_while_slowed(
+        || contended_ingests(std::time::Duration::from_millis(250)),
+        |(workers, _, stored)| refused_by_a_slow_volume(workers, *stored),
+    );
     if workers.iter().any(|worker| worker.result.is_err()) || stored != 16 {
         storage_trace::transient_workers(actual_hold, &workers);
     }
