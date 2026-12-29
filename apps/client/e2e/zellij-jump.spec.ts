@@ -54,7 +54,7 @@ test('a first-connect setup offer leaves room for the Zellij terminal above the 
   test.skip(testInfo.project.name!=='phone','The keyboard reduces a phone viewport.');
   await open(page,{support:'full',missing:[],setupOffer:true},true);
   const card=page.getByRole('region',{name:'Set up lazysh on Fixture / work'});
-  await expect(card.getByRole('listitem')).toHaveCount(2);
+  await expect(card.getByRole('listitem')).toHaveCount(3);
   await expect(page.getByRole('group',{name:'zellij tabs'})).toBeVisible();
   const terminalRows=()=>page.evaluate(()=>window.zellijJump.calls.filter(call=>call.command==='resize'&&call.args.sessionId==='display').at(-1)?.args.rows as number|undefined);
   await expect.poll(terminalRows).toBeGreaterThan(4);
