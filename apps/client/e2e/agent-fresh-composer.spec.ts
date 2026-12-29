@@ -63,6 +63,68 @@ test('gives a replaced process of the same pane an empty editor, not the draft o
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
 
+/** Reads the shared draft store, or with `write` saves a draft as another display would: this page's copy does not learn of that write. */
+const reportedKey=JSON.stringify(['fixture','claude','design-thread']);
+const drafts=(page:import('@playwright/test').Page,write?:{key:string;text:string})=>page.evaluate(write=>new Promise<string[]>((resolve,reject)=>{
+  const open=indexedDB.open('lazysh-agent-drafts-v1',1);
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+    const transaction=open.result.transaction('drafts','readwrite'),store=transaction.objectStore('drafts'),read=store.get('state');
+    let texts:string[]=[];
+    read.onsuccess=()=>{
+      const state={...read.result as Record<string,{text:string}>,...write&&{[write.key]:{text:write.text,attachments:[],at:Date.now()}}};
+      if(write)store.put(state,'state');
+      texts=Object.values(state).map(row=>row.text).sort();
+    };
+    transaction.oncomplete=()=>{open.result.close();resolve(texts);};
+  };
+}),write);
+
+for(const known of [false,true])test(`opens or discards a draft held for the conversation after the window is closed, when the other draft ${known?'was already read':'is not yet read'} at the first report`,async({page,context})=>{
+  const first=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+  const typed=first.getByRole('textbox',{name:'Draft for this terminal'});
+  await typed.fill('mine');
+  await expect.poll(()=>drafts(page)).toEqual(['mine']);
+  await drafts(page,{key:reportedKey,text:'theirs'});
+  // A further write of this page reads the other display's draft too.
+  if(known)await typed.fill('mine, continued');
+  const mine=known?'mine, continued':'mine';
+  await expect.poll(()=>drafts(page)).toEqual([mine,'theirs']);
+  await page.evaluate(()=>window.agentViewDesign.reportFresh());
+  await expect(first.getByRole('group',{name:'Another unsent draft for this conversation'})).toBeVisible({timeout:15000});
+  await page.close();
+
+  const reopen=async()=>{
+    const next=await context.newPage();
+    const view=await openAgentView(next,{agent:'claude',messages:[],box:''});
+    return {next,field:view.getByRole('textbox',{name:'Draft for this terminal'}),held:view.getByRole('group',{name:'Another unsent draft for this conversation'})};
+  };
+  let {next,field,held}=await reopen();
+  await expect(field).toHaveValue('theirs',{timeout:15000});
+  await expect(held).toContainText(mine);
+  await held.getByRole('button',{name:'Open'}).click();
+  await expect(field).toHaveValue(mine);
+  await expect(held).toContainText('theirs');
+  await held.getByRole('button',{name:'Open'}).click();
+  await expect(field).toHaveValue('theirs');
+  // Opened, emptied and typed into again, it is still held after the next close.
+  await held.getByRole('button',{name:'Open'}).click();
+  await field.fill('');
+  await field.fill('rewritten');
+  await expect.poll(()=>drafts(next)).toEqual(['rewritten','theirs']);
+  await next.close();
+
+  ({next,field,held}=await reopen());
+  await expect(field).toHaveValue('theirs',{timeout:15000});
+  await held.getByRole('button',{name:'Discard'}).click();
+  expect(await drafts(next)).toEqual(['rewritten','theirs']);
+  await held.getByRole('button',{name:'Discard permanently'}).click();
+  await expect(held).toHaveCount(0);
+  await expect(field).toHaveValue('theirs');
+  await expect.poll(()=>drafts(next)).toEqual(['theirs']);
+  expect(await next.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
 // The text a launch kept for its new pane: larger than any launch argument, with Unicode and line breaks.
 const kept='initial prompt 😀 ünï\nsecond line\n'.repeat(3000);
 const owner=JSON.stringify(['fixture','tmux:default']);
