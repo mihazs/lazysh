@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './agentDialogModel';
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
-import {dialogScreen, memoryFocusScreen, memoryToggleScreen, claudeSignInMethodNarrow} from './test/agentDialogScreens';
+import {dialogScreen, memoryFocusScreen, memoryToggleScreen, claudeSignInMethodNarrow, wrappedScreen} from './test/agentDialogScreens';
 
 const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
@@ -65,6 +65,12 @@ describe('danger levels', () => {
   it('marks every future MCP server dangerous and one server a caution', () => {
     expect(dialog('claude-2.1.326-firstrun-mcp-single').options.map(option => [option.label, option.danger])).toEqual([
       ['Use this MCP server', 'caution'], ['Use this and all future MCP servers in this project', 'dangerous'], ['Continue without using this MCP server', 'none']]);
+  });
+  it.each([44, 40, 32])('keeps the danger level of a first-run page whose warning a pane %i columns wide wraps', cols => {
+    const wrapped = (page: string) => readDialog('Claude Code', wrappedScreen(`claude-2.1.326-firstrun-${page}`, cols));
+    expect(wrapped('bypass')).toMatchObject({id: 'bypass-permissions', options: [{label: 'No, exit', danger: 'none'}, {label: 'Yes, I accept', danger: 'dangerous'}]});
+    expect(wrapped('apikey')).toMatchObject({id: 'api-key', options: [{label: 'Yes', danger: 'caution'}, {label: 'No (recommended)', danger: 'none'}]});
+    expect(wrapped('mcp')).toMatchObject({id: 'mcp-approval', submit: {danger: 'caution'}});
   });
   it('marks Codex Full Access dangerous, and a rule that is kept for later a caution', () => {
     expect(dialog('codex-permissions').options.map(option => option.danger)).toEqual(['none', 'caution', 'dangerous', 'none']);

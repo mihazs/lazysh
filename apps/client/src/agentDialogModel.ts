@@ -95,7 +95,9 @@ const rank: Readonly<Record<Danger, number>> = {none: 0, caution: 1, dangerous: 
 const worst = (levels: readonly Danger[]): Danger => levels.reduce((top, level) => rank[level] > rank[top] ? level : top, 'none');
 function classify(agent: DialogAgent, title: string, body: readonly string[], labels: readonly string[], profileId?: string) {
   const lines = [title, ...body, ...labels].map(line => line.trim());
-  const rule = rules.find(candidate => candidate.agent === agent && (profileId ? candidate.id === profileId : lines.some(line => candidate.when.test(line))));
+  // A narrow pane wraps a warning over two rows, so the naming rules also read the heading and body as one text.
+  const texts = [...lines, [title, ...body].join(' ')];
+  const rule = rules.find(candidate => candidate.agent === agent && (profileId ? candidate.id === profileId : texts.some(text => candidate.when.test(text))));
   const raised = !!rule?.raises && rule.raises.test(lines.join(' '));
   const level = (found: Danger): Danger => raised && found === 'caution' ? 'dangerous' : found;
   return {id: rule?.id, danger: (label: string, remember?: boolean): Danger => level(worst([remember ? 'caution' : 'none', ...(rule?.danger ?? []).filter(([pattern]) => pattern.test(label)).map(([, level]) => level)]))};
