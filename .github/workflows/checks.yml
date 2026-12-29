@@ -1316,7 +1316,7 @@ jobs:
           LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
           LAZYSH_PUBLISHED_NATIVE_GUI: '1'
         run: bun run --cwd apps/client test:published-native-gui
-      - name: Exercise remote Gotify notifications in the owned desktop GUI
+      - name: Exercise remote Gotify and encrypted ntfy notifications in the owned desktop GUI
         timeout-minutes: 20
         env:
           LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
@@ -1325,10 +1325,15 @@ jobs:
         run: |
           sh .github/scripts/pinned-download.sh d452faad071981d191d5c95f70d0f9520dc2ef2336b2b03055e12cfabfbae2d2 "$LAZYSH_GOTIFY_SERVER_ZIP" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 90 --max-filesize 33554432 https://github.com/gotify/server/releases/download/v3.1.1/gotify-linux-amd64.zip
           cargo build --locked -p lazysh-notifications --example owned_gotify_android --features test-support
+          ntfy_root=$(mktemp -d "$RUNNER_TEMP/lazysh-ntfy-2.38.0-XXXXXX")
+          sh .github/scripts/pinned-download.sh b1ff7cae482a6b802c28cddd83b63c7e146bf96a5ff97894278ab478b3a0436c "$ntfy_root/ntfy.tar.gz" --github-release-fallback https://github.com/binwiederhier/ntfy/releases/download/v2.38.0/ntfy_2.38.0_linux_amd64.tar.gz https://api.github.com/repos/binwiederhier/ntfy/releases/assets/746768176 --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 180 --max-filesize 32840524
+          tar -xzf "$ntfy_root/ntfy.tar.gz" --strip-components=1 -C "$ntfy_root" ntfy_2.38.0_linux_amd64/ntfy
+          chmod 0500 "$ntfy_root/ntfy"
+          export LAZYSH_NTFY_SERVER="$ntfy_root/ntfy"
           cargo test --locked --no-default-features -p lazysh --features gotify-tls-acceptance --lib remote_notifications::tests::owned_root_is_limited_to_localhost_and_still_checks_the_certificate -- --exact
           cargo build --locked --release --no-default-features -p lazysh --features tauri/custom-protocol,gotify-tls-acceptance
           cd apps/client
-          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/gotify.spec.ts
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/gotify.spec.ts native-e2e/webpush.spec.ts
       - name: Exercise encrypted sync in the owned desktop GUI
         timeout-minutes: 20
         env:
