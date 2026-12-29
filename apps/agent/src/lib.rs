@@ -1329,7 +1329,10 @@ impl Store {
         connection
             .busy_handler(Some(wait_for_storage))
             .map_err(|e| storage_failure(StoragePhase::SqliteConfiguration, e.into()))?;
-        drop(bootstrap);
+        // Closing alone keeps the lock while a child another thread is spawning still shares the descriptor.
+        bootstrap
+            .unlock()
+            .map_err(|e| storage_failure(StoragePhase::BootstrapLock, e.into()))?;
         Ok(Self { connection })
     }
     /// Update only a known OpenCode session's name without changing its lifecycle state.
@@ -1688,6 +1691,40 @@ mod tests {
         assert_eq!(unprotected_observations, 0);
         // Admission and successful open must release the native lock again.
         fs::File::open(lock_path).unwrap().try_lock().unwrap();
+        drop(store);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn open_releases_the_bootstrap_lock_while_a_forked_child_shares_its_descriptor() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut child = 0;
+        let store = Store::open_with_storage_checks(
+            directory.path(),
+            storage_filesystem::require_local,
+            |sidecar| {
+                if child == 0 {
+                    // SAFETY: until it is killed the child only calls async-signal-safe functions.
+                    child = unsafe { libc::fork() };
+                    if child == 0 {
+                        unsafe {
+                            libc::pause();
+                            libc::_exit(0);
+                        }
+                    }
+                }
+                validate_sidecar(sidecar)
+            },
+        )
+        .unwrap();
+        assert!(child > 0);
+        let lock = directory.path().join("events.sqlite3-init-lock");
+        let released = fs::File::open(lock).unwrap().try_lock();
+        // SAFETY: `child` is the process forked above, not yet reaped.
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+            libc::waitpid(child, std::ptr::null_mut(), 0);
+        }
+        released.unwrap();
         drop(store);
     }
     fn fixture_event(session_id: &str) -> Event {

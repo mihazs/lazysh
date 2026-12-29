@@ -513,29 +513,31 @@ mod tests {
     #[test]
     fn only_an_executable_herdr_on_the_path_or_the_managed_file_counts_as_present() {
         use std::os::unix::fs::PermissionsExt;
-        let home = tempfile::tempdir().unwrap();
-        let herdr = home.path().join("bin/herdr");
+        let temp = tempfile::tempdir().unwrap();
+        // macOS TMPDIR is below the /var -> /private/var symlink, which the admission walk rejects by design.
+        let home = std::fs::canonicalize(temp.path()).unwrap();
+        let herdr = home.join("bin/herdr");
         std::fs::create_dir_all(herdr.parent().unwrap()).unwrap();
-        assert_eq!(probed(home.path()), "absent");
+        assert_eq!(probed(&home), "absent");
         // dash's `command -v` names a file without checking that it can run; the probe must not.
         std::fs::write(&herdr, "#!/bin/sh\n").unwrap();
-        assert_eq!(probed(home.path()), "absent");
+        assert_eq!(probed(&home), "absent");
         std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(probed(home.path()), "present");
+        assert_eq!(probed(&home), "present");
         std::fs::remove_file(&herdr).unwrap();
         // A non-executable one ahead on the PATH must not hide the owner-controlled default (dash 0.5.11 stops at it).
         std::fs::write(&herdr, "#!/bin/sh\n").unwrap();
-        let owned = home.path().join(".local/bin/herdr");
+        let owned = home.join(".local/bin/herdr");
         std::fs::create_dir_all(owned.parent().unwrap()).unwrap();
         std::fs::write(&owned, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&owned, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(probed(home.path()), "present");
-        std::fs::remove_dir_all(home.path().join(".local")).unwrap();
+        assert_eq!(probed(&home), "present");
+        std::fs::remove_dir_all(home.join(".local")).unwrap();
         std::fs::remove_file(&herdr).unwrap();
-        let managed = home.path().join("data/lazysh/herdr/herdr");
+        let managed = home.join("data/lazysh/herdr/herdr");
         std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
         std::fs::write(managed, "").unwrap();
-        assert_eq!(probed(home.path()), "present");
+        assert_eq!(probed(&home), "present");
     }
     #[test]
     fn only_a_zero_exit_with_this_actions_clean_reply_is_a_success() {
