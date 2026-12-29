@@ -1727,6 +1727,14 @@ it('clears from the end of the line when the box caret is in the middle of its t
   await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello wXYorld'}]));
 });
 
+it('asks tmux to prove bracketed paste before clearing the box for a draft with a line break (#2536)',async()=>{
+  const pane=paneScreen(claudeBox('hello wor'));emptiesOnClear(pane);
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/multiline.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('one\ntwo');
+  await waitFor(()=>expect(inputs()[0]?.input).toEqual({kind:'clear_input',lines:1,end:true,paste:true}));
+});
+
 it('writes into an empty box without clearing it, and clears a box for an emptied composer',async()=>{
   const pane=paneScreen(claudeBox('Try "write tests"'));emptiesOnClear(pane);
   mount({screen:pane.source,conversation:mirrorOf('/mirror/f.jsonl')});
