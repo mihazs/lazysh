@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {dialogScreen} from '../src/test/agentDialogScreens';
 import {openAgentView,restoreAgentView} from './fixtures/agentViewHost';
 
 test.describe.configure({timeout:60000});
@@ -202,4 +203,71 @@ for(const agent of ['claude','codex'] as const)test(`keeps a ${agent} draft that
   await expect(send).toBeEnabled({timeout:15000});
   await send.click();
   await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual(['first prompt in one line']);
+});
+
+for(const agent of ['claude','codex'] as const)test(`keeps one ${agent} editor, one binding per source and one live stream from no report to a written conversation`,async({page})=>{
+  const messages:unknown[]=[];
+  const view=await openAgentView(page,{agent,fresh,messages,box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'});
+  await field.fill('owned unsent draft');
+  await field.evaluate((element:HTMLTextAreaElement)=>{element.focus();element.setSelectionRange(5,5);});
+  // Every editor the view takes away or builds from here on is a remount.
+  await view.evaluate(element=>{
+    const counts=((window as unknown as {remounts:{added:number;removed:number}}).remounts={added:0,removed:0});
+    const editors=(nodes:NodeList)=>Array.from(nodes).reduce((sum,node)=>sum+(node instanceof Element?Number(node.matches('textarea'))+node.querySelectorAll('textarea').length:0),0);
+    new MutationObserver(records=>{for(const record of records){counts.added+=editors(record.addedNodes);counts.removed+=editors(record.removedNodes);}}).observe(element,{childList:true,subtree:true});
+  });
+  const state=()=>page.evaluate(()=>({
+    remounts:(window as unknown as {remounts:{added:number;removed:number}}).remounts,
+    binds:window.agentViewDesign.inputs.filter(action=>action.kind==='bind').length,
+    watches:window.agentViewDesign.watchStarts,
+    reads:window.agentViewDesign.inputs.filter(action=>action.kind==='snapshot').length,
+  }));
+  const polls=async(count:number)=>{const from=(await state()).reads;await expect.poll(async()=>(await state()).reads,{timeout:30000}).toBeGreaterThanOrEqual(from+count);};
+  const untouched=async()=>{
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('owned unsent draft');
+    expect(await field.evaluate((element:HTMLTextAreaElement)=>[element.selectionStart,element.selectionEnd])).toEqual([5,5]);
+    expect((await state()).remounts).toEqual({added:0,removed:0});
+  };
+  const unreported=(await state()).binds;
+  expect(unreported).toBe(1);
+  await polls(2);
+  await untouched();
+  // A report with no transcript yet changes nothing about the editor or what it is bound to.
+  await page.evaluate(()=>window.agentViewDesign.reportPartial());
+  await polls(2);
+  await untouched();
+  expect(await state()).toMatchObject({binds:unreported,watches:0});
+  await page.evaluate(()=>window.agentViewDesign.reportFresh());
+  await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
+  await expect.poll(async()=>(await state()).binds,{timeout:15000}).toBe(unreported+1);
+  await expect.poll(async()=>(await state()).watches).toBe(1);
+  await untouched();
+  await page.evaluate(()=>window.agentViewDesign.emit({type:'delta',gen:1,seq:2,upserts:[{id:'first',rev:1,message:{id:'first',role:'assistant',blocks:[{type:'text',text:'streamed reply'}]}}],drops:[]}));
+  await expect(view.getByText('streamed reply',{exact:true})).toBeVisible();
+  await polls(2);
+  await untouched();
+  expect(await state()).toMatchObject({binds:unreported+1,watches:1});
+});
+
+test('returns from a startup trust dialog to the same editor and draft',async({page})=>{
+  const view=await openAgentView(page,{agent:'codex',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  await field.fill('owned unsent draft');
+  await field.evaluate((element:HTMLTextAreaElement)=>{element.dataset.same='1';});
+  await expect(send).toBeEnabled();
+  await page.evaluate(rows=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`),dialogScreen('codex-0.175.0-trust-repository-narrow'));
+  const card=view.getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(card.getByRole('button',{name:'Trust and continue',exact:true})).toBeEnabled({timeout:15000});
+  // The box is put away while the card is up, not unmounted.
+  await expect(view.locator('textarea[data-same="1"]')).toBeHidden();
+  await card.getByRole('button',{name:'Trust and continue',exact:true}).click();
+  await page.evaluate(()=>window.agentViewDesign.typeInTerminal(''));
+  await expect(card).toHaveCount(0,{timeout:15000});
+  await expect(send).toBeEnabled({timeout:15000});
+  await expect(field).toHaveValue('owned unsent draft');
+  expect(await field.evaluate((element:HTMLTextAreaElement)=>element.dataset.same)).toBe('1');
+  await expect(view.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
