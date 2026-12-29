@@ -1,6 +1,9 @@
 //! First-party configuration and deadline policy around the pinned quota collectors.
 use ai_usagebar_core::{self as core, Config};
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 pub fn load_config(path: Option<&Path>) -> Result<Config, String> {
     let codex_home = std::env::var_os("CODEX_HOME");
     load_config_with(path, codex_home.as_deref(), core::has_local_credentials)
@@ -89,6 +92,54 @@ fn explicit_config(path: &Path) -> Result<Config, String> {
     core::register_secret_env_vars(&config.custom_secret_env_vars());
     core::register_secret_env_vars(&config.provider_secret_env_vars());
     Ok(config)
+}
+/// The id of the report entry that reads its login from `directory`, an agent's own
+/// `CLAUDE_CONFIG_DIR` (`provider` "anthropic") or `CODEX_HOME` ("openai"), as this process would
+/// build the report. `None` when no entry reads that directory.
+pub fn entry_for_directory(provider: &str, directory: &Path) -> Option<String> {
+    let config = match crate::collect::config_path() {
+        Some(path) => explicit_config(&path),
+        None => automatic_config(std::env::var_os("CODEX_HOME").as_deref()),
+    }
+    .ok()?;
+    let directory = directory.canonicalize().ok()?;
+    let here = |other: Option<PathBuf>| {
+        other.and_then(|other| other.canonicalize().ok()).as_ref() == Some(&directory)
+    };
+    let (default, label) = match provider {
+        "anthropic" => (
+            here(config.anthropic.default_creds_target().config_dir()),
+            config
+                .anthropic
+                .all_accounts()
+                .into_iter()
+                .map(|account| account.label)
+                .find(|label| {
+                    config
+                        .anthropic
+                        .account_target(label)
+                        .is_ok_and(|(target, _)| here(target.config_dir()))
+                }),
+        ),
+        "openai" => {
+            let parent = |auth: core::Result<PathBuf>| auth.ok()?.parent().map(Path::to_path_buf);
+            (
+                here(parent(config.openai.resolve_auth_path(None))),
+                config
+                    .openai
+                    .accounts
+                    .iter()
+                    .map(|account| account.label.clone())
+                    .find(|label| here(parent(config.openai.fetch_auth_path(Some(label))))),
+            )
+        }
+        _ => return None,
+    };
+    if default {
+        Some(provider.to_owned())
+    } else {
+        label.map(|label| format!("{provider}@{label}"))
+    }
 }
 pub(crate) fn external_compatible(path: &Path) -> bool {
     explicit_config(path).is_ok_and(|config| {

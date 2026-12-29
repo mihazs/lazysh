@@ -138,7 +138,7 @@ test('approval card counts down and keeps the decision pair side by side and tou
   await expect(expiry).toHaveText(/^Expires in (9|10):\d\d$/);
   const first=await expiry.textContent();
   await expect(expiry).not.toHaveText(first!,{timeout:3000});
-  await expect(card.locator('dt')).toHaveText(['Project','Agent session','Pane']);
+  await expect(card.locator('dt')).toHaveText(['Project','Agent session','Pane','Account usage']);
   const deny=card.getByRole('button',{name:'Deny request',exact:true});const allow=card.getByRole('button',{name:'Allow this request',exact:true});
   await expectReachable(page,deny);await expectReachable(page,allow);
   const [denyBox,allowBox]=[(await deny.boundingBox())!,(await allow.boundingBox())!];

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanupNativeMocks } from "./test/nativeCoreMock";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import ApprovalPanel, { parseApprovals } from "./ApprovalPanel";
 vi.mock("@tauri-apps/api/core", async original => (await import("./test/nativeCoreMock")).mockNativeCore(original));
@@ -153,7 +153,7 @@ it('counts down to expiry and then refuses a decision for the expired request',a
     expect(card.textContent).toContain('Expires in 1:05');
     expect(card.querySelector('time[datetime="2026-10-29T12:06:05Z"]')).toBeTruthy();
     const facts=Object.fromEntries(Array.from(card.querySelectorAll('dt'),term=>[term.textContent,term.nextElementSibling?.textContent]));
-    expect(facts).toEqual({Project:'/work','Agent session':'agent-session',Pane:'%7'});
+    expect(facts).toEqual({Project:'/work','Agent session':'agent-session','Account usage':'Unavailable: this request names no account',Pane:'%7'});
     await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
     expect(card.textContent).toContain('Expires in 1:00');
     expect(screen.getByRole('button',{name:'Allow this request'})).toHaveProperty('disabled',false);
@@ -299,4 +299,55 @@ it('opens nothing for a request the host replaced or answered since the last pol
 it('shows no terminal action without an opener',async()=>{
   listing([bound]);render(<ApprovalPanel sessionId="ssh1"/>);
   await screen.findByRole('button',{name:'Allow this request'});expect(screen.queryByRole('button',{name:'Open terminal'})).toBeNull();
+});
+it("shows the usage of the request's own account and never another one", async () => {
+  const entry = (id: string, name: string, percent: number, fetchedAt = new Date().toISOString()) => ({
+    id, name, shortName: name, plan: null, status: "ready", stale: false, fetchedAt, resetCredits: null,
+    rows: [{ type: "metric", label: "5h", percent, value: `${percent}%`, detail: "", headline: "percent", reading: "used", resetAt: null, windowSeconds: null, regen: null, modelPool: false }],
+  });
+  const rows = [
+    { ...request, usageAccount: "anthropic@work" },
+    { ...request, id: "c714333f-82b1-4ee0-a383-6fd6dc1eca01", usageAccount: "anthropic@gone" },
+    // No association, and one naming another provider than the request's: both are unavailable.
+    { ...request, id: "d714333f-82b1-4ee0-a383-6fd6dc1eca01" },
+    { ...request, id: "e714333f-82b1-4ee0-a383-6fd6dc1eca01", usageAccount: "openai" },
+    { ...request, id: "f714333f-82b1-4ee0-a383-6fd6dc1eca01", agent: "codex", usageAccount: "openai" },
+  ];
+  vi.mocked(invoke).mockImplementation(async (command) =>
+    command === "agent_approvals"
+      ? { schemaVersion: 1, requests: rows }
+      : {
+          schemaVersion: 1, state: "ready", source: "builtin",
+          report: { primary: "anthropic", entries: [entry("anthropic", "Claude", 91), entry("anthropic@work", "Claude work", 42), entry("openai", "Codex", 7, "2026-01-01T00:00:00Z")] },
+        },
+  );
+  render(<ApprovalPanel sessionId="ssh1" />);
+  await screen.findByText("Claude work · 42% used");
+  expect(screen.getAllByRole("article").map((card) => within(card).getByText("Account usage").nextSibling?.textContent)).toEqual([
+    "Claude work · 42% used",
+    "Unavailable: the host reported no usage for this account",
+    "Unavailable: this request names no account",
+    "Unavailable: this request names no account",
+    "Codex · 7% used · stale",
+  ]);
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "account_usage")).toHaveLength(1);
+});
+it("asks again shortly when the host is busy with another usage read", async () => {
+  vi.useFakeTimers();
+  try {
+    let reads = 0;
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === "agent_approvals"
+        ? { schemaVersion: 1, requests: [{ ...request, usageAccount: "anthropic" }] }
+        : { schemaVersion: 1, state: reads++ ? "disabled" : "busy", source: null, report: null },
+    );
+    render(<ApprovalPanel sessionId="ssh1" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(reads).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(reads).toBe(2);
+    expect(screen.getByText("Account usage").nextSibling?.textContent).toContain("This host does not allow account usage reads");
+  } finally {
+    vi.useRealTimers();
+  }
 });
