@@ -1,13 +1,9 @@
-//! Test-support-only relay for the owned official Gotify Android acceptance and the desktop's real-window cases.
+//! Test-support-only relay for the owned official Gotify Android acceptance.
 //! No user endpoint, production CLI trust change, or server-only acceptance claim.
 #[cfg(all(unix, feature = "test-support"))]
 mod owned {
     use lazysh_common::service_secrets;
-    use lazysh_notifications::{
-        client,
-        push::{EventFormat, PushConfig},
-        Config, DestinationFormat, Service,
-    };
+    use lazysh_notifications::{client, Config, DestinationFormat, Service};
     use serde::Deserialize;
     use std::{fs, io::Read, path::PathBuf, time::Duration};
     use zeroize::Zeroize;
@@ -18,12 +14,8 @@ mod owned {
         schema_version: u8,
         nonce: String,
         origin: String,
-        #[serde(default)]
         application_token: String,
         admin: String,
-        /// `origin` is then the owned ntfy server, and the relay sends it encrypted Web Push.
-        #[serde(default)]
-        web_push: bool,
     }
     impl Drop for Input {
         fn drop(&mut self) {
@@ -121,33 +113,20 @@ mod owned {
         {
             return Err("Owned Gotify configuration rejected".into());
         }
-        let root = reqwest::Certificate::from_pem(ca.as_bytes())?;
-        let state = directory.join("relay-state");
-        let service = if input.web_push {
-            let push = PushConfig::generate_with_event_format(
-                input.origin.clone(),
-                vec!["127.0.0.1".parse()?],
-                "mailto:test@example.invalid".into(),
-                EventFormat::BoundV2,
-            )?
-            .with_test_root(root);
-            Service::open(Config::web_push(state, &input.admin, push)?)?
-        } else {
-            let client = reqwest::Client::builder()
-                .add_root_certificate(root)
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(3))
-                .build()?;
-            let config = Config::with_format(
-                state,
-                &input.admin,
-                &format!("{}message", origin),
-                &input.application_token,
-                DestinationFormat::Gotify,
-            )?;
-            Service::open_with_test_client(config, client)?
-        };
+        let client = reqwest::Client::builder()
+            .add_root_certificate(reqwest::Certificate::from_pem(ca.as_bytes())?)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .build()?;
+        let config = Config::with_format(
+            directory.join("relay-state"),
+            &input.admin,
+            &format!("{}message", origin),
+            &input.application_token,
+            DestinationFormat::Gotify,
+        )?;
+        let service = Service::open_with_test_client(config, client)?;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         phase(&nonce, "relay-ready", Some(listener.local_addr()?.port()));
         // The owning parent retains stdin. EOF requests graceful worker shutdown.
