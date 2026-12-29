@@ -9,7 +9,7 @@ import {draftKey} from './agentDrafts';
 import {tmuxChatSnapshot} from './test/tmuxChat';
 import {herdrTarget} from './test/herdrChat';
 
-vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
+vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn(),Channel:class{onmessage:((event:unknown)=>void)|undefined;}}));
 installFakeTimerAccess();
 
 const at=(paneId:string,generation=tmuxChatSnapshot.destination.generation)=>({...tmuxChatSnapshot,destination:{...tmuxChatSnapshot.destination,paneId,generation}});
@@ -84,6 +84,21 @@ it('re-reads the Herdr pane at once after a Herdr action lazysh ran, also a fail
     await settle();expect(text()).toContain(pane);
     fail=true;
   }
+});
+
+it('re-reads the Herdr pane at once when the event stream reports a change made inside Herdr, and closes the stream with the terminal',async()=>{
+  let reply=observed('w1:p1'),channel:{onmessage:(event:unknown)=>void}|undefined;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_watch_start'){channel=(args as {events:NonNullable<typeof channel>}).events;return 'watch';}
+    return command==='herdr_chat'?reply:undefined;
+  });
+  const emit=(frame:unknown)=>act(async()=>{channel!.onmessage({type:'frame',frame});});
+  render(<Probe kind="herdr" name="main"/>);await settle();expect(text()).toContain('w1:p1');
+  reply=observed('w1:p2');
+  await emit({type:'heartbeat'});await settle();expect(text()).toContain('w1:p1');
+  await emit({type:'changed'});await settle();expect(text()).toContain('w1:p2');
+  cleanup();await settle();
+  expect(vi.mocked(invoke).mock.calls.map(call=>call[0])).toContain('agent_watch_stop');
 });
 
 const report=(agent:string,paneId:string|null,sessionId=`${agent}-${paneId}`,paneServer?:string)=>({sessionId,agent,project:'/work',state:'done',updatedAt:'2026-11-11T10:00:00.000000Z',summary:'Turn finished',paneId,eventCount:2,...paneServer&&{paneServer}});

@@ -6,6 +6,7 @@ import {conversationAgents} from './agentConversationSource';
 import {draftKey} from './agentDrafts';
 import {reportedSessionCounts} from './HerdrSessionDetails';
 import {parseHerdrAgents} from './useHerdrNavigation';
+import {subscribeHerdrEvents} from './herdrEvents';
 import {parseHerdrObserved,parseTerminalSnapshot,type HerdrDestination} from './ChatTerminalInput';
 import type {AgentSession} from './AgentPanel';
 import type {ZellijJumpTabs} from './zellijJump';
@@ -88,16 +89,19 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
     };
     void read();
     const timer=setInterval(()=>void read(),INTERVAL);
-    const invalidate=(event:Event)=>{
-      if((event as CustomEvent<unknown>).detail!==sessionId || !lease.current())return;
+    const stale=()=>{
+      if(!lease.current())return;
       revision++;
       setFound(null);
       if(flight)pending=true;else void read();
     };
+    const invalidate=(event:Event)=>{if((event as CustomEvent<unknown>).detail===sessionId)stale();};
+    // A switch made inside Herdr is announced only by the server's event stream (shared with the tree views).
+    const unfollow=kind==='herdr'&&server?subscribeHerdrEvents({sessionId,server,lease,invoke},event=>{if(event.type==='changed')stale();},()=>{}):undefined;
     window.addEventListener('lazysh-host-tools-restored',invalidate);
     window.addEventListener('lazysh-pane-focus-changed',invalidate);
     return()=>{
-      live=false;clearInterval(timer);
+      live=false;clearInterval(timer);unfollow?.();
       window.removeEventListener('lazysh-host-tools-restored',invalidate);
       window.removeEventListener('lazysh-pane-focus-changed',invalidate);
     };
@@ -107,7 +111,7 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
 export const useTmuxPane=(sessionId:string|null,server:string|undefined,withAgent:boolean,hostId='')=>usePane('tmux',sessionId,server,withAgent,hostId);
 
 /** The verified pane a terminal controls, independent of the Agent view: null when the terminal is not in tmux or Herdr or the pane cannot be read, undefined until the first read and again while a pane change is being re-read.
- * Herdr has no focus event: a `herdr_action` run by lazysh announces its change, one made inside Herdr shows on the next periodic read. Zellij has no provider generation, so it names no identity here. */
+ * A Herdr change shows at once through a `herdr_action` lazysh ran or the host's event stream; without that stream (older companion) a change made inside Herdr shows on the next periodic read. Zellij has no provider generation, so it names no identity here. */
 export function useTerminalPaneIdentity(sessionId:string|null,attached:{kind:string;name?:string;tmuxServer?:string}|undefined,enabled:boolean):TerminalPaneIdentity|null|undefined {
   const kind=attached?.kind==='tmux'||attached?.kind==='herdr'?attached.kind:undefined;
   const found=usePane(kind??'tmux',enabled&&kind?sessionId:null,kind==='herdr'?attached?.name:attachedPaneServer(attached),false);
