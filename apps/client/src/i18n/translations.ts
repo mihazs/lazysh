@@ -2998,6 +2998,7 @@ const translations = {
   agentPickerNotMoved: ["O diálogo não foi para essa opção, então o Enter não foi pressionado.", "El diálogo no pasó a esa opción, así que no se pulsó Enter."],
   agentPickerStill: ["O diálogo continua aberto. Aguarde uma atualização ao vivo.", "El diálogo sigue abierto. Espera una actualización en directo."],
   agentPickerFailed: ["A resposta não foi confirmada. Não há nova tentativa automática.", "No se confirmó la respuesta. No se reintenta automáticamente."],
+  agentAsyncQuestionNotTyped: ["Nada foi enviado. Uma resposta longa precisa caber em uma linha do painel do agente: encurte-a e tente novamente.", "No se envió nada. Una respuesta larga debe caber en una línea del panel del agente: acórtela e inténtelo de nuevo."],
   agentFormSecret: ["Isto pede um segredo, como uma chave de API ou um código de login. A entrada nativa segura ainda não é compatível.", "Esto pide un secreto, como una clave de API o un código de inicio de sesión. La entrada nativa segura aún no es compatible."],
   agentFormSecretNative: ["Isto pede um segredo. O que você digitar é enviado uma única vez ao agente no seu terminal e nunca fica em um rascunho, na conversa nem no armazenamento deste app.", "Esto pide un secreto. Lo que escribas se envía una sola vez al agente en tu terminal y nunca queda en un borrador, en la conversación ni en el almacenamiento de esta app."],
   agentFormSend: ["Enviar", "Enviar"],

@@ -6,8 +6,8 @@ import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 import type {ScreenSource} from './AgentPickerDock';
 import DialogDock from './AgentDialogDock';
 
-export type Phase = 'idle' | 'sending' | 'stale' | 'notMoved' | 'still' | 'failed' | 'notTicked';
-export const phaseNote = (phase: Exclude<Phase, 'idle' | 'sending'>) => ({stale: t('agentPickerStale'), notMoved: t('agentPickerNotMoved'), still: t('agentPickerStill'), failed: t('agentPickerFailed'), notTicked: t('agentFormNotTicked')})[phase];
+export type Phase = 'idle' | 'sending' | 'stale' | 'notMoved' | 'still' | 'failed' | 'notTyped' | 'notTicked';
+export const phaseNote = (phase: Exclude<Phase, 'idle' | 'sending'>) => ({stale: t('agentPickerStale'), notMoved: t('agentPickerNotMoved'), still: t('agentPickerStill'), failed: t('agentPickerFailed'), notTyped: t('agentAsyncQuestionNotTyped'), notTicked: t('agentFormNotTicked')})[phase];
 /** The same dialog with the same rows ticked (the highlight may have moved). */
 const same = (a: AgentDialog, b?: AgentDialog) => !!b && a.kind === b.kind && a.signature === b.signature && a.options.every((option, index) => option.checked === b.options[index]?.checked);
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));

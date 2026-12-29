@@ -282,7 +282,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (!alreadyTyped) {
       const sent = await bound.answer(form.kind === 'queue' ? {kind: 'open_async_question', seen: form.rows} :
         {kind: 'type_async_question', text: text!, seen: form.rows});
-      if (!sent) {if (current()) setPhase('failed'); return;}
+      if (!sent) {if (current()) setPhase(form.kind === 'text' ? 'notTyped' : 'failed'); return;}
       // Allow Codex's paste-burst handling to settle before trying to submit a typed answer.
       if (form.kind === 'text') await pause(1000);
     }
@@ -599,7 +599,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         const selected=confirmed;
         const blank=await bound.inspectAsyncOther!(selected.rows);
         if(!scope()||blank?.value!==''||!blank.atEnd)return 'stale';
-        if (!await bound.answer({kind:'type_async_question',text:customText,seen:selected.rows})) return 'failed';
+        if (!await bound.answer({kind:'type_async_question',text:customText,seen:selected.rows})) return 'notTyped';
         await pause(1000);
         for (let attempt=0;attempt<20;attempt++) {
           await pause(150);await screen.readAgain?.();
