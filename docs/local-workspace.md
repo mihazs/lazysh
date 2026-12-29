@@ -189,7 +189,7 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim starts with no arguments) | not yet (refused with a message), #1746 | #1133 |
 | Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | yes (`/tmp` in the distro) | #1134 |
 | Copy to host clipboard | n/a: the host is this device; uses the device clipboard | n/a, same | n/a, same | #1134 |
-| Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (WSL forwards localhost) | #1134 |
+| Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (relayed by `bash` inside the distribution) | #1134 |
 | Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | yes for Android | #1134 |
 | Workspace restore, crash reattach, `--dir` with `--mux` | yes | yes | yes | #1134 |
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
