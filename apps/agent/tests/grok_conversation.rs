@@ -266,6 +266,28 @@ fn rewind_removes_abandoned_tool_updates_and_compaction_never_fetches_paths() {
     assert_eq!(empty["messages"], json!([]));
 }
 #[test]
+fn a_grok_compaction_is_one_event_line_and_thinking_stays_a_thinking_block() {
+    let thought = event(
+        "agent_thought_chunk",
+        json!({"content":{"type":"text","text":"weighing it"}}),
+    );
+    let checkpoint = event(
+        "compaction_checkpoint",
+        json!({"checkpoint_file":"compaction_checkpoints/owned.json","schema_version":1,"prompt_index_at_compaction":1}),
+    );
+    let before = [prompt(0, "first"), thought, checkpoint, prompt(1, "second")];
+    let messages = run(&before)["messages"].clone();
+    assert_eq!(messages[1]["blocks"][0]["type"], "thinking");
+    assert_eq!(messages[2]["role"], "event");
+    assert_eq!(messages[2]["event"], json!({"kind":"compacted","text":""}));
+    assert_eq!(messages.as_array().unwrap().len(), 4);
+    // A rewind to before the compaction takes its line with it.
+    let mut rewound = before.to_vec();
+    rewound.push(event("rewind_marker", json!({"target_prompt_index":0})));
+    assert_eq!(run(&rewound)["messages"], json!([]));
+}
+
+#[test]
 fn explicit_empty_output_clears_unknown_status_is_not_a_stale_known_status() {
     let result = run(&[
         event(
