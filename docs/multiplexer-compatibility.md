@@ -149,14 +149,19 @@ The Agent view, the status bar's current-pane agent, the Agent view's reported-s
 rows ignore a report whose `paneServer` is another server than the attached one. A Herdr pane on
 a server the terminal is not attached to is left alone rather than attached on a tap.
 
-Real-pane evidence for tmux, rmux and Zellij is the owned-OpenSSH case
-`openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_and_zellij_panes`
+One report is collected per host, over any one of its connections. A tap therefore opens the tab of that host
+whose terminal is attached to the session or server the report names, when the reporting tab is not; a tmux or
+rmux report with no `paneServer` never moves to another tab.
+
+Real-pane evidence for tmux, rmux, Zellij and Herdr is the owned-OpenSSH case
+`openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_zellij_and_herdr_panes`
 (`apps/client/src-tauri/src/ssh/tests/agent_pane_tap_fixture.rs`, a `native-linux-runtimes` step): the
-companion's hook runs in two panes each of a named-server tmux, an rmux and an attached Zellij client, the
-client's board lists each with its `paneServer` and pane, and the commands a tap invokes (`tmux_action`
-`selectPane` on that server, `zellij_action` `focusPane`) move the multiplexer's own focus to that pane
-(`display-message -p '#{pane_id}'`, `list-clients`). A real Herdr pane, the Linux GUI inbox tap and the
-Android tap are not covered by it.
+companion's hook runs in two panes each of a named-server tmux, an rmux, an attached Zellij client and a Herdr
+server, the client's board lists each with its pane (and `paneServer` for tmux and rmux), and the commands a tap
+invokes (`tmux_action` `selectPane` on that server, `zellij_action` and `herdr_action` `focusPane`) move the
+multiplexer's own focus to that pane (`display-message -p '#{pane_id}'`, `list-clients`, `api snapshot`). The
+taps on a real inbox row run against tmux: in the Linux GUI (`apps/client/native-e2e/inboxTap.spec.ts`) and on
+the Android emulator (the `ownedTmuxApprovalOpenTerminalThroughRealUi` case).
 
 ## Capability table: remote hosts
 

@@ -128,13 +128,13 @@ impl Drop for Zellij {
     }
 }
 
-struct Herdr {
-    home: PathBuf,
-    session: String,
+pub(super) struct Herdr {
+    pub(super) home: PathBuf,
+    pub(super) session: String,
     server: std::process::Child,
 }
 impl Herdr {
-    fn start(home: &Path) -> Self {
+    pub(super) fn start(home: &Path) -> Self {
         // Pin the built-in detection rules; never fetch a newer catalog.
         fs::write(
             home.join("herdr.toml"),
