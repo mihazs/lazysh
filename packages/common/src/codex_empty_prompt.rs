@@ -90,31 +90,45 @@ fn codex_prompt_block(
     Some((first, end))
 }
 
-/// Positive proof of the normal idle footer below a Codex editor.
+/// Positive proof of the normal idle footer below a Codex editor: the status line, which Codex 0.180.0 wraps onto
+/// indented rows in a narrow pane, and the hint row. A wrapped status line counts only with the hint row that ends it.
 pub fn codex_idle_footer(rows: &[String], footer: usize) -> Option<usize> {
     let last = rows.iter().rposition(|row| !row.trim().is_empty())?;
     if last < footer
-        || last > footer + 1
+        || last > footer + 4
         || rows[footer..=last].iter().any(|row| {
             row.contains("esc to interrupt") || row.contains("question") || row.contains("queued")
         })
     {
         return None;
     }
-    let shortcuts = |row: &str| {
-        row.trim() == "? for shortcuts" || row.trim() == "← for agents · ? for shortcuts"
+    let shortcuts = |row: &str| row == "? for shortcuts" || row == "← for agents · ? for shortcuts";
+    // A warning count shares the hint row and, in a narrow pane, takes the place of the shortcuts.
+    let hint = |row: &str| match row.trim().split_once('⚠') {
+        None => shortcuts(row.trim()),
+        Some((left, warning)) => {
+            let left = left.trim_end();
+            (shortcuts(left) || left == "← for agents" || left.is_empty())
+                && warning.ends_with("· f2 to view")
+        }
     };
-    let model = |row: &str| {
-        row.starts_with("  ")
-            && row
-                .trim()
+    let status = |rows: &[String]| {
+        let indented = |row: &String| {
+            row.strip_prefix("  ")
+                .is_some_and(|rest| rest.starts_with(|c: char| !c.is_whitespace()))
+        };
+        let joined = rows.iter().map(|row| row.trim()).collect::<Vec<_>>();
+        rows.first().is_some_and(|row| row.starts_with("  "))
+            && rows[1..].iter().all(indented)
+            && joined
+                .join(" ")
                 .split_once(" · ")
                 .is_some_and(|(left, right)| !left.is_empty() && !right.is_empty())
     };
     let recognized = if last == footer {
-        shortcuts(&rows[footer]) || model(&rows[footer])
+        shortcuts(rows[footer].trim()) || status(&rows[footer..=last])
     } else {
-        model(&rows[footer]) && shortcuts(&rows[last])
+        status(&rows[footer..last]) && hint(&rows[last])
     };
     recognized.then_some(last + 1)
 }
