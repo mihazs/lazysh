@@ -842,7 +842,8 @@ impl HeadlessServer {
                 !shows_once(&screen, seen)
                     || ((target.dialog_process.is_some() || input.requires_tail())
                         && !dialog_at_end(&screen, seen))
-            }) {
+            }) || input.overflows_answer_row(runtime.current_size().1)
+            {
                 return Err("guard_stale");
             }
             let keys = input.dialog_keys();
