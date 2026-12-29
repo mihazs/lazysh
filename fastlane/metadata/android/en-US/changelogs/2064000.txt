@@ -1,0 +1,8 @@
+- stop a running Claude Code workflow from its detail view
+- install Gemini CLI hooks on Windows hosts
+- switch Grok Build's model and reasoning effort from the Agent view
+- set up a new host's agent hooks and lazysh skills with one Always
+- submit Codex prompts sent from Agent view on tmux and Zellij
+- notify each OpenCode or Kimi Code request asked back to back
+- show an OpenCode or Copilot CLI model switch before the next reply
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.64.0

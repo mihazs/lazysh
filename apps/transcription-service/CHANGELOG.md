@@ -1,5 +1,9 @@
 # @lazysh/transcription-service
 
+## 2.64.0
+
+No changes in this release.
+
 ## 2.63.0
 
 No changes in this release.
