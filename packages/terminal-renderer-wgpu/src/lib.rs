@@ -29,6 +29,8 @@
 
 mod adapter;
 mod atlas;
+#[cfg(target_vendor = "apple")]
+mod coretext;
 mod fonts;
 mod system;
 mod text;

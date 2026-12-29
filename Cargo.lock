@@ -4342,6 +4342,7 @@ version = "0.0.0"
 dependencies = [
  "bytemuck",
  "lazysh-terminal-runtime",
+ "memmap2",
  "pollster",
  "swash",
  "term-font",
