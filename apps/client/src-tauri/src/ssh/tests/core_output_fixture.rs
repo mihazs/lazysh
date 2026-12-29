@@ -123,7 +123,7 @@ async fn through_core(
 ) -> usize {
     let (core, prepared) = ChecksumCore::prepared();
     let (events, data_messages) = data_counting_events();
-    terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+    terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
     let (id, session) = start(state, handle, suffix, events).await;
     core.assert_stream(expected).await;
     all_credit_returned(&session).await;
@@ -240,7 +240,7 @@ async fn through_mosh(app: &App, parent: &str) -> (usize, usize) {
     const DONE: &str = "FIN_OK";
     let (core, prepared) = ChecksumCore::prepared();
     let (events, _rx) = json_events();
-    terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+    terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
     let (id, session) = start_mosh(app, parent, events).await;
     let workload = format!("seq 1 {MOSH_LINES}; echo FIN_$(echo OK)");
     write(app, &id, command_line(workload)).await;
@@ -363,7 +363,7 @@ async fn check_et(app: &App, parent: &str, directory: &std::path::Path) {
     let server = crate::et::tests::Server::start(directory).await;
     let (core, prepared) = ChecksumCore::prepared();
     let (events, data_messages) = data_counting_events();
-    terminal_core::offer(&events, Box::new(move || Ok(prepared)));
+    terminal_core::offer(&events, Box::new(move |_| Ok(prepared)));
     let (id, session) = start_et(app, parent, &server, events).await;
     let marker = |name: &str| format!("printf '{name}_%d\\n' $((40 + 2))");
     let workload = format!(
