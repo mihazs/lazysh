@@ -270,6 +270,9 @@ impl Drop for OwnedChild {
 }
 fn prepare(command: &mut Command) {
     command.stdin(Stdio::null()).stderr(Stdio::null());
+    // A booted emulator, or an adb server a tool starts, outlives this request.
+    #[cfg(windows)]
+    crate::windows_handles::keep_standard_handles();
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
