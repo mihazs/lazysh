@@ -18,7 +18,7 @@ const alerts = () => screen.queryAllByRole('alert');
 it('downloads only on explicit click with bounded request-scoped progress, then removes the model', async () => {
   const fixture = parakeetFixture(); render(<ParakeetModelSettings disabled={false} />);
   const button = await download();
-  expect(screen.getByText(/488,251,891 bytes/)).toBeTruthy();
+  expect(screen.getByText(/488,140,948 bytes .*Allow 1,647,929,997 bytes/)).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith('voice_parakeet_install', expect.anything(), expect.anything());
   fireEvent.click(button);
   const request = install();
