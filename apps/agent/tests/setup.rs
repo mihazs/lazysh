@@ -377,3 +377,58 @@ fn a_hook_for_an_agent_that_is_not_installed_is_a_missing_profile() {
     assert!(!ok);
     assert_eq!(report["items"]["hooks"][0]["state"], "missingProfile");
 }
+
+#[test]
+fn product_skills_follow_the_hooks_and_leave_with_them() {
+    let host = Host::new();
+    let settings = "{\"model\":\"keep\"}\n";
+    host.write(".claude/settings.json", settings);
+    host.write(".codex/config.toml", "");
+    // A skill of the user's own under lazysh's name is theirs.
+    let theirs = host.write(".codex/skills/lazysh-host-setup/SKILL.md", "mine\n");
+    let claude = |name: &str| host.home.join(".claude/skills").join(name).join("SKILL.md");
+    let apply = ["setup", "--apply", "--json", "--hooks", "claude", "codex"];
+
+    // An app whose card does not list the skills asks for none.
+    let (ok, report) = host.json(&apply);
+    assert!(ok, "{report}");
+    assert!(!host.home.join(".claude/skills").exists());
+
+    let record = read(&host.state());
+    let (ok, report) = host.json(&[&apply[..], &["--skills"]].concat());
+    assert!(ok, "{report}");
+    assert_eq!(
+        read(&host.state()),
+        record,
+        "a rolled-back companion reads it"
+    );
+    let setup_skill = claude("lazysh-host-setup");
+    assert!(read(&setup_skill).contains("name: lazysh-host-setup"));
+    assert!(claude("lazysh-agent-reporting").exists());
+    assert_eq!(read(&theirs), "mine\n");
+    assert!(host
+        .home
+        .join(".codex/skills/lazysh-agent-reporting/SKILL.md")
+        .exists());
+
+    fs::remove_file(&setup_skill).unwrap();
+    fs::remove_dir(setup_skill.parent().unwrap()).unwrap();
+    let (ok, report) = host.json(&["setup", "--repair", "--json"]);
+    assert!(ok && setup_skill.exists(), "{report}");
+
+    let (ok, report) = host.json(&["uninstall", "--json"]);
+    assert!(ok, "{report}");
+    // Claude had no skills folder before setup, Codex had one with the user's skill in it.
+    assert!(!host.home.join(".claude/skills").exists());
+    assert!(!host
+        .home
+        .join(".claude/.lazysh-product-skills.lock")
+        .exists());
+    assert_eq!(read(&theirs), "mine\n");
+    assert!(!host
+        .home
+        .join(".codex/skills/lazysh-agent-reporting")
+        .exists());
+    assert_eq!(read(&host.home.join(".claude/settings.json")), settings);
+    assert!(!host.state().exists() && !host.home.join("state/setup-skills.json").exists());
+}
