@@ -429,14 +429,29 @@ fn color_attachment(
     })]
 }
 
+/// Configures the swapchain. A window the platform took back refuses, which wgpu reports as a validation error:
+/// caught here it is a lost surface, not this crate's bug that the uncaptured-error handler panics on.
+fn configure(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) -> Result<(), RenderError> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    surface.configure(device, config);
+    match pollster::block_on(scope.pop()) {
+        None => Ok(()),
+        Some(_) => Err(RenderError::DeviceLost),
+    }
+}
+
 impl Swapchain {
     fn new(
         device: &wgpu::Device,
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
         target: &wgpu::TextureView,
-    ) -> Self {
-        surface.configure(device, &config);
+    ) -> Result<Self, RenderError> {
+        configure(&surface, device, &config)?;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("present shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("present.wgsl").into()),
@@ -476,13 +491,13 @@ impl Swapchain {
             cache: None,
         });
         let source = Self::source(device, &layout, target);
-        Self {
+        Ok(Self {
             surface,
             config,
             pipeline,
             layout,
             source,
-        }
+        })
     }
 
     fn source(
@@ -501,10 +516,16 @@ impl Swapchain {
     }
 
     /// The target changed size: so does the swapchain.
-    fn resize(&mut self, device: &wgpu::Device, target: &wgpu::TextureView, size: (u32, u32)) {
+    fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+    ) -> Result<(), RenderError> {
         (self.config.width, self.config.height) = size;
-        self.surface.configure(device, &self.config);
+        configure(&self.surface, device, &self.config)?;
         self.source = Self::source(device, &self.layout, target);
+        Ok(())
     }
 
     /// Copy the target to the window's next image and show it. `Ok(false)` when the platform had no
@@ -515,7 +536,7 @@ impl Swapchain {
             Success(image) | Suboptimal(image) => image,
             Outdated => {
                 // The window changed under the swapchain: configure again and take its image.
-                self.surface.configure(device, &self.config);
+                configure(&self.surface, device, &self.config)?;
                 match self.surface.get_current_texture() {
                     Success(image) | Suboptimal(image) => image,
                     Lost | Validation => return Err(RenderError::DeviceLost),
@@ -691,8 +712,9 @@ impl Gpu {
             ],
         });
         let (target, target_view) = Self::target(&device, size);
-        let screen =
-            screen.map(|(surface, config)| Swapchain::new(&device, surface, config, &target_view));
+        let screen = screen
+            .map(|(surface, config)| Swapchain::new(&device, surface, config, &target_view))
+            .transpose()?;
         let gpu = Self {
             info,
             instances: instance_buffer(&device, 1024),
@@ -746,7 +768,7 @@ impl Gpu {
         self.size = size;
         self.write_globals();
         if let Some(screen) = &mut self.screen {
-            screen.resize(&self.device, &self.target_view, size);
+            screen.resize(&self.device, &self.target_view, size)?;
         }
         Ok(())
     }
@@ -1243,7 +1265,13 @@ impl TerminalRenderer for WgpuRenderer {
         if self.gpu()?.size == (width, height) {
             return Ok(());
         }
-        self.gpu_mut()?.resize(width, height)?;
+        if let Err(error) = self.gpu_mut()?.resize(width, height) {
+            // A swapchain left unconfigured must not be presented on: `resume` builds it again.
+            if error == RenderError::DeviceLost {
+                self.core.lose_device();
+            }
+            return Err(error);
+        }
         (self.target.width, self.target.height) = (width, height);
         self.core.repaint();
         Ok(())

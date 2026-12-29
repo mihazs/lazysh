@@ -141,6 +141,7 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
 }
 
 const coreCases=[[nativeClass,'theCoreInsideTheAppParsesTheOutputOfARealShellAndReadsItBack'],[nativeClass,'theProbeRefusesASoftwareRasterizerUnlessTheDebugSwitchAllowsOne'],
+  [nativeClass,'aWindowTakenBackUnderTheRendererLeavesItToDrawTheNextSurface'],
   [compositionClass,'thePageShowsTheSurfaceThroughItsNativePaneWithItsOverlayAboveAndTheWebViewIsOpaqueAgainWhenItEnds'],
   [compositionClass,'aPlacedSurfaceChangesNothingOnAPageThatIsNotANativePane'],
   [compositionClass,'aRecreatedActivityStartsOpaqueAndShowsTheSurfaceAgainOnceItsPagePlacesIt']] as const;
