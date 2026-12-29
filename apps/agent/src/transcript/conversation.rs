@@ -648,7 +648,21 @@ pub(super) fn active_chain(records: &[(u64, Value)]) -> Result<(Vec<usize>, Opti
             parent(&records[index].1, &unlinked).and_then(|parent| by_id.get(parent).copied());
     }
     chain.reverse();
-    Ok((recover_parallel(records, &chain, &mut seen)?, Some(leaf)))
+    let mut chain = recover_parallel(records, &chain, &mut seen)?;
+    // A slash command run after the last reply hangs below the leaf and starts no turn.
+    let mut current = records
+        .iter()
+        .rposition(|(_, record)| record["subtype"] == "local_command");
+    let mut tail = Vec::new();
+    while let Some(index) = current.filter(|index| seen.insert(*index)) {
+        tail.push(index);
+        current =
+            parent(&records[index].1, &unlinked).and_then(|parent| by_id.get(parent).copied());
+    }
+    if current == Some(leaf) {
+        chain.extend(tail.into_iter().rev());
+    }
+    Ok((chain, Some(leaf)))
 }
 
 /// The record before this one in the session. A compaction restarts the chain with `parentUuid`

@@ -109,3 +109,60 @@ fn a_record_lazysh_does_not_map_is_a_labelled_card_with_the_agents_own_text() {
         ]
     );
 }
+
+/// Claude Code 2.1.3xx writes `/model`, `/resume` and other slash commands, with what they printed, as `system` records:
+/// each reads as the `user` record the client already draws, including the one typed after the last reply.
+#[test]
+fn a_slash_command_and_its_output_stay_in_the_conversation() {
+    let turn = |id: &str, parent: Value, role: &str, text: &str| json!({"type":role,"uuid":id,"parentUuid":parent,"message":{"role":role,"content":text}});
+    let command = |id: &str, parent: &str, content: &str, sidechain: bool| {
+        json!({"type":"system","subtype":"local_command","uuid":id,"parentUuid":parent,
+        "isMeta":false,"isSidechain":sidechain,"level":"info","timestamp":"2026-12-08T10:00:00Z","content":content})
+    };
+    let name = "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>";
+    let output = "<local-command-stdout>Set model to `Sonnet 5.5`</local-command-stdout>";
+    let records = [
+        turn("u1", Value::Null, "user", "Hi"),
+        turn("a1", json!("u1"), "assistant", "Hello"),
+        command("c1", "a1", name, false),
+        command("c2", "c1", output, false),
+        turn("u2", json!("c2"), "user", "Go on"),
+        turn("a2", json!("u2"), "assistant", "Done"),
+        json!({"type":"system","subtype":"turn_duration","uuid":"d1","parentUuid":"a2"}),
+        command("c3", "d1", name, false),
+        command("c4", "c3", output, false),
+        command(
+            "s1",
+            "c4",
+            "<local-command-stdout>sub-agent</local-command-stdout>",
+            true,
+        ),
+    ];
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("c.jsonl");
+    fs::write(&path, records.map(|record| format!("{record}\n")).concat()).unwrap();
+    let page = conversation(&path, TranscriptAgent::Claude, 100).unwrap();
+    let shown: Vec<_> = page
+        .messages
+        .iter()
+        .map(|message| {
+            (
+                message["role"].as_str().unwrap(),
+                message["blocks"][0]["text"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("user", "Hi"),
+            ("assistant", "Hello"),
+            ("user", name),
+            ("user", output),
+            ("user", "Go on"),
+            ("assistant", "Done"),
+            ("user", name),
+            ("user", output),
+        ]
+    );
+}

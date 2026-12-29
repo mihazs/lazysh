@@ -190,8 +190,10 @@ an interruption, a context compaction or an answered question. Slash commands an
 `!` shell input read as the words typed. Context written for the model
 (`<system-reminder>`, `<local-command-caveat>`, environment and instruction
 wrappers) and redacted, empty thinking are not shown. The client does this
-itself, so it also works against a companion that predates it. A conversation that
-cannot stage or send input has no composer.
+itself, so it also works against a companion that predates it, except for the slash
+commands and output Claude Code records as `system` `local_command`, which the
+companion has to pass on. A conversation that cannot stage or send input has no
+composer.
 
 The companion's metadata lookup is
 `lazysh-agent reported-history --session-id=OPAQUE_ID`; use the exact reported

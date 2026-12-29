@@ -107,8 +107,25 @@ fn event(record: &Value) -> Option<Value> {
     }
 }
 
-/// An `event` message for a conversation view, or `None` for every other record.
+/// Claude Code records a slash command and what it printed as `system` records that carry the tags of a `user` record,
+/// so they become one: the client draws the command as typed and its output as one line.
+fn local_command(record: &Value) -> Option<Value> {
+    if record["type"] != "system" || record["isSidechain"] == true || record["isMeta"] == true {
+        return None;
+    }
+    let text = record["content"].as_str()?.to_owned();
+    let mut message = json!({"id":record["uuid"].as_str()?,"role":"user","blocks":[super::block("text", text, None, None)]});
+    if let Some(timestamp) = record["timestamp"].as_str() {
+        message["timestamp"] = json!(timestamp);
+    }
+    Some(message)
+}
+
+/// The message a conversation view shows for a record that is no turn of the chat, or `None` for every other record.
 pub(super) fn claude(record: &Value) -> Option<Value> {
+    if record["subtype"] == "local_command" {
+        return local_command(record);
+    }
     let mut event = event(record).or_else(|| unmapped(record))?;
     if event["detail"].is_null() {
         event.as_object_mut()?.remove("detail");
@@ -209,7 +226,11 @@ pub(super) fn trim(record: &mut Value) {
                 .is_some_and(|prompt| prompt.starts_with("<task-notification>"));
         attachment.retain(|key, _| KEPT.contains(&key.as_str()) || (notice && key == "prompt"));
     }
-    if record["subtype"] != "away_summary" && !fallback_candidate(record) {
+    let shown = matches!(
+        record["subtype"].as_str(),
+        Some("away_summary" | "local_command")
+    );
+    if !shown && !fallback_candidate(record) {
         if let Some(object) = record.as_object_mut() {
             object.remove("content");
         }
@@ -263,6 +284,31 @@ mod tests {
         assert!(!serde_json::to_string(&page.messages)
             .unwrap()
             .contains("secret"));
+    }
+
+    #[test]
+    fn session_reads_keep_what_a_slash_command_printed() {
+        let log = [
+            serde_json::json!({"type":"user","uuid":"u1","sessionId":"s1","message":{"role":"user","content":"Hi"}}),
+            serde_json::json!({"type":"system","subtype":"local_command","uuid":"c1","parentUuid":"u1","sessionId":"s1",
+                "content":"<local-command-stdout>Total cost: $1</local-command-stdout>"}),
+        ]
+        .map(|record| format!("{record}\n"))
+        .concat();
+        let page = project_claude_bounded(
+            log.into_bytes(),
+            100,
+            false,
+            MAX_LINE,
+            10_000,
+            Some("s1"),
+            &Window::Tail,
+        )
+        .unwrap();
+        assert_eq!(
+            page.messages[1]["blocks"][0]["text"],
+            "<local-command-stdout>Total cost: $1</local-command-stdout>"
+        );
     }
 
     /// A notice that arrives mid-turn is an attachment; the session-id read keeps its text, which ends a task.
