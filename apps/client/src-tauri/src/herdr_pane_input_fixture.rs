@@ -421,3 +421,161 @@ async fn a_host_whose_companion_lacks_the_command_reports_one_unsupported_state(
     drop(servers);
     bridge.finish(&mut fixture).await;
 }
+
+/// Runs one quick command in a new tab of `server`'s first workspace and returns its output receipt.
+async fn quick_launch(
+    bridge: &Bridge,
+    session_id: &str,
+    directory: &std::path::Path,
+    server: &str,
+    workspace: &str,
+) -> String {
+    let multiplexer = serde_json::from_value(json!({"kind":"herdr","name":server})).unwrap();
+    // The typed line never holds the expected text, so finding it proves the command ran.
+    let request = serde_json::from_value(json!({
+        "name":"quick","directory":directory,"command":"echo quick-$((6*7))","workspace":workspace
+    }))
+    .unwrap();
+    let outcome = crate::quick_terminal::terminal_tab_run(
+        bridge.app.state(),
+        bridge.app.state(),
+        session_id.into(),
+        multiplexer,
+        request,
+        bridge.lease.clone(),
+    )
+    .await
+    .unwrap()
+    .into_inner()
+    .unwrap();
+    let outcome = serde_json::to_value(outcome).unwrap();
+    assert!(outcome.get("failure").is_none(), "{outcome}");
+    outcome["outputReceipt"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no output receipt: {outcome}"))
+        .into()
+}
+async fn quick_output(bridge: &Bridge, session_id: &str, receipt: &str) -> Option<String> {
+    let output = crate::quick_terminal_output::terminal_tab_output(
+        bridge.app.state(),
+        bridge.app.state(),
+        session_id.into(),
+        receipt.into(),
+        bridge.lease.clone(),
+    )
+    .await
+    .ok()?
+    .into_inner()
+    .ok()?;
+    Some(
+        serde_json::to_value(output).unwrap()["text"]
+            .as_str()?
+            .into(),
+    )
+}
+/// Launches in `name`, reads the launched pane back, and proves a restarted server's same ids are refused.
+async fn reads_its_own_launch(
+    bridge: &Bridge,
+    session_id: &str,
+    servers: &mut HerdrServers<'_>,
+    name: &'static str,
+) {
+    servers.start(name).await;
+    let user = Receiver::new(servers, name, "user").await;
+    assert!(servers
+        .output(name, &["workspace", "focus", user.workspace()])
+        .await
+        .status
+        .success());
+    let focus = focused_workspaces(servers, name).await;
+    let directory = servers.fixture.dir.path().to_owned();
+    let receipt = quick_launch(bridge, session_id, &directory, name, user.workspace()).await;
+    timeout(Duration::from_secs(15), async {
+        while !quick_output(bridge, session_id, &receipt)
+            .await
+            .is_some_and(|text| text.contains("quick-42"))
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the launched command's output was read back");
+    assert_eq!(focused_workspaces(servers, name).await, focus);
+    assert!(user.received().is_empty(), "reading typed into a pane");
+    kill(servers, name);
+    servers.start(name).await;
+    assert_eq!(quick_output(bridge, session_id, &receipt).await, None);
+}
+
+/// The SSH case on one backend; `managed` is the managed Herdr to install and choose for the connection.
+async fn reads_over_ssh(managed: Option<PathBuf>) {
+    // The stock Herdr is always on the host's PATH; in the managed case it runs no server, so only the
+    // managed one can answer.
+    let (mut fixture, stock, _bin) = rig(None).await;
+    let binary = match &managed {
+        Some(managed) => {
+            let installed = fixture
+                .dir
+                .path()
+                .join(crate::herdr_path::MANAGED_EXECUTABLE);
+            let directory = installed.parent().unwrap();
+            fs::create_dir_all(directory).unwrap();
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::copy(managed, &installed).unwrap();
+            fs::set_permissions(&installed, fs::Permissions::from_mode(0o700)).unwrap();
+            installed
+        }
+        None => stock,
+    };
+    let mut servers = servers(&fixture, &binary);
+    let bridge = Bridge::new(&fixture).await;
+    if managed.is_some() {
+        crate::herdr_backend::herdr_backend_select(
+            bridge.app.state(),
+            bridge.session.clone(),
+            crate::herdr_backend::HerdrBackend::Managed,
+            bridge.lease.clone(),
+        )
+        .await
+        .unwrap();
+    }
+    reads_its_own_launch(&bridge, &bridge.session, &mut servers, "main").await;
+    drop(servers);
+    bridge.finish(&mut fixture).await;
+    no_actors(&fixture).await;
+}
+
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, LAZYSH_TEST_AGENT_BIN and an unchanged stock Herdr in LAZYSH_TEST_HERDR_STOCK"]
+async fn real_stock_herdr_quick_command_output_is_read_over_ssh() {
+    reads_over_ssh(None).await;
+}
+
+#[tokio::test]
+#[ignore = "also requires the managed Herdr in LAZYSH_TEST_HERDR_MANAGED"]
+async fn real_managed_herdr_quick_command_output_is_read_over_ssh() {
+    let managed =
+        std::env::var_os("LAZYSH_TEST_HERDR_MANAGED").expect("absolute managed Herdr binary");
+    reads_over_ssh(Some(managed.into())).await;
+}
+
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, an unchanged stock Herdr in LAZYSH_TEST_HERDR_STOCK and lazysh-agent in LAZYSH_TEST_BUNDLE_DIR"]
+async fn real_stock_herdr_quick_command_output_is_read_on_this_device() {
+    std::env::var_os("LAZYSH_TEST_BUNDLE_DIR").expect("a directory holding this checkout's agent");
+    let (mut fixture, stock, _bin) = rig(None).await;
+    let mut servers = servers(&fixture, &stock);
+    let bridge = Bridge::new(&fixture).await;
+    let local = bridge.app.state::<crate::local::LocalState>();
+    local.set_test_env(
+        fixture
+            .environment
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect(),
+    );
+    let session = crate::local::adopted_test_session(&local, bridge.lease.clone()).await;
+    reads_its_own_launch(&bridge, &session, &mut servers, "main").await;
+    drop(servers);
+    bridge.finish(&mut fixture).await;
+}

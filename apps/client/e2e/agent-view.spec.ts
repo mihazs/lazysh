@@ -1864,9 +1864,20 @@ function herdrSuggestion() {
     :base(command,args);
 }
 
+/** The quick command of the followed pane's workspace answers with a receipt, as a host whose companion pins Herdr does. */
+function herdrQuickCommand() {
+  const base=window.nativeFixtureInvoke!,calls:{command:string;args:Record<string,unknown>}[]=[];
+  (window as unknown as {quickCalls:typeof calls}).quickCalls=calls;
+  window.nativeFixtureInvoke=async(command,args)=>{
+    if(!command.startsWith('terminal_tab_'))return base(command,args);
+    calls.push({command,args});
+    return command==='terminal_tab_run'?{tab:'w2:t9',outputReceipt:'owned-herdr-run'}:{text:'npm test passed',truncated:false};
+  };
+}
+
 /** Stock Herdr host: six live agents (one per workspace `w0`..`w5`), fifty ended hook reports without pane identity, and a companion that may predate conversation reading.
  * `focus` is the focused pane (`w2:p1`); the page can move it later through `herdrFixture.focus`. `agents` limits how many agents run. */
-async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean;freshTheme?:{initial:string[];highlighted:string[]}}={}) {
+async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean;quickCommand?:boolean;freshTheme?:{initial:string[];highlighted:string[]}}={}) {
   await installBaseHost(page);
   await page.addInitScript(({companion,rich,richConversation,start})=>{
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'herdr',name:'owned'}}]));
@@ -1956,6 +1967,7 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
   if(start.waits)await page.addInitScript(herdrClaudeWaits);
   if(start.dialog)await page.addInitScript(herdrModelDialog);
   if(start.suggestion)await page.addInitScript(herdrSuggestion);
+  if(start.quickCommand)await page.addInitScript(herdrQuickCommand);
   await page.goto('/');
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
@@ -2043,6 +2055,27 @@ test('stock Herdr: the composer sends through Herdr\'s own agent input, and a re
   await expect(agent.getByRole('alert')).toHaveCount(0);await expect(field).toHaveValue('Next step');
   expect((await herdrFixture(page)).inputs).toHaveLength(1);
   await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
+test('stock Herdr: a quick command\'s output is read and refreshed in the Agent view without focusing its tab or touching the draft',async({page})=>{
+  await openHerdr(page,true,false,{focus:'w2:p1',launch:true,quickCommand:true});
+  const agent=agentView(page);
+  await expect(agent.getByText('The build uses Vite.',{exact:true})).toBeVisible();
+  const draft=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
+  await draft.fill('Keep this draft');
+  await agent.getByRole('button',{name:'Run a command in a new terminal tab'}).click();
+  await agent.getByRole('textbox',{name:'Command'}).fill('npm test');
+  await agent.getByRole('button',{name:'Run in new tab'}).click();
+  await agent.getByRole('button',{name:'View output'}).click();
+  const output=agent.getByRole('region',{name:'Command output'});
+  await expect(output.locator('pre')).toHaveText('npm test passed');
+  await agent.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(output.locator('pre')).toHaveText('npm test passed');
+  await expect(agent.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  await expect(draft).toHaveValue('Keep this draft');
+  const calls=await page.evaluate(()=>(window as unknown as {quickCalls:{command:string}[]}).quickCalls);
+  expect(calls.map(call=>call.command)).toEqual(['terminal_tab_run','terminal_tab_output','terminal_tab_output']);
+  expect((await herdrFixture(page)).inputs).toEqual([]);
 });
 
 test('stock Herdr: a permission request of the followed Claude Code agent is answered through the hook, with no key',async({page})=>{

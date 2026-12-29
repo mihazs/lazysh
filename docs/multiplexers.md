@@ -291,8 +291,9 @@ never resent). `retired` and `uncertain` end the actor, so the caller must confi
 destination again and keeps its draft.
 
 Two more requests serve the quick-command output receipt of the Agent view
-(#4981; the quick command of an SSH session on the host's own Herdr uses them, and
-keeps the actor of the latest launch for **View output**). `create` makes a tab
+(#4981; the quick command of an SSH session, on the host's own or the managed Herdr,
+and of a local Linux terminal uses them, and keeps the actor of the latest launch for
+**View output**). `create` makes a tab
 in a workspace without focusing it (`tab.create` with `focus:false`, absolute
 working directory, label up to 200 bytes) on the pinned server and answers `launch`
 with the workspace, tab, root pane and terminal ids taken from that exact reply, or
@@ -306,7 +307,7 @@ both before and after the read. A pane that is gone or holds another terminal is
 anything.
 
 **The app bridge.** `herdr_pane_input` keeps one such actor per displayed session
-on a retained exec channel, under the access lease, for one destination at a time.
+on a retained exec channel that runs with the connection's Herdr backend, under the access lease, for one destination at a time.
 `prepare` starts it and reads the pane's occupant, `confirm` reads it again (a
 different terminal there is stale) and mints the receipt, `input` takes the
 receipt, the transcript source, the next operation number and a `send` or
