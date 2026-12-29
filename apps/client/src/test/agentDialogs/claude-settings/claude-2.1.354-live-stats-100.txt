@@ -1,0 +1,107 @@
+  Settings  Status   Config   Usage   Stats
+
+   Overview   Models
+
+
+      Jan Feb Mar  Apr May  Jun Jul Aug  Sep Oct Nov  Dec
+      ····················································
+  Mon ···················································█
+      ···················································
+  Wed ···················································
+      ···················································
+  Fri ···················································
+      ···················································
+
+      Less ░ ▒ ▓ █ More
+
+  All time · Last 7 days · Last 30 days
+
+  Favorite model: claude-owned    Total tokens: 3
+
+  Sessions: 2                     Longest session: 0s
+  Active days: 1/1                Longest streak: 1 day
+  Most active day: Dec 28         Current streak: 1 day
+  Input 1 · Output 2 · Cache read 0 · Cache write 0
+
+  ↓ to navigate · ←/→ to switch · esc to close
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

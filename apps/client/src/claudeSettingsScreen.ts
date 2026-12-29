@@ -21,10 +21,14 @@ export type ClaudeSettingsScreen = Readonly<{
 /** A row Enter flips: Claude Code draws every such setting as exactly `on` or `off`. */
 export const isConfigSwitch = (row?: ConfigRow) => row?.value === 'on' || row?.value === 'off';
 
+/** 2.1.354 in a narrow pane: every setting takes two rows there, so these footers come with no rows to offer. */
+const narrowFooters = {tabs: '←/→ to switch · esc to close', search: '↑ to switch tabs · esc to go back'};
+/** What 2.1.354 writes under Config and under Stats with its overview, and under Config with the keyboard in the search box. */
+const tabsFooter = '↓ to navigate · ←/→ to switch · esc to close', searchFooter = '↓ to navigate · ↑ to switch tabs · esc to go back';
 /** Each pair is what 2.1.326 and 2.1.354 write. */
 const configFooters = {
-  tabs: ['←/→/tab to switch · ↓ to return · Esc to close', '↓ to navigate · ←/→ to switch · esc to close'],
-  search: ['Type to filter · Enter/↓ to select · ↑ to tabs · Esc to clear', '↓ to navigate · ↑ to switch tabs · esc to go back'],
+  tabs: ['←/→/tab to switch · ↓ to return · Esc to close', tabsFooter, narrowFooters.tabs],
+  search: ['Type to filter · Enter/↓ to select · ↑ to tabs · Esc to clear', searchFooter, narrowFooters.search],
 };
 const listFooter = /^(?:(?:Enter\/Space to change · )?\/ to search · Esc to close|↑\/↓ to navigate · (?:space to toggle · |enter to open · )?\/ to search · esc to close)$/;
 const exitFooters = ['Esc to cancel', '←/→ to switch · esc to close'];
@@ -40,6 +44,7 @@ function readConfig(lines: readonly string[], search: number, footer: string): C
   const current = rows.findIndex(row => row.current);
   // A short pane draws part of the list and counts the rest above and below it.
   const hidden = lines.slice(search + 1, -1).reduce((sum, line) => sum + Number(/^ {3,5}[↑↓] (\d+) more\b/.exec(line)?.[1] ?? 0), 0);
+  if (focus && !rows.length && Object.values(narrowFooters).includes(footer)) return {focus, rows, current: -1, changeable: false, hidden: 0};
   return focus && current >= 0 && rows.filter(row => row.current).length === 1
     ? {focus, rows, current, changeable: footer.startsWith('Enter/Space') || footer.includes('space to toggle'), hidden} : undefined;
 }
@@ -69,18 +74,20 @@ export function readClaudeSettings(
   const escapeFooter = !!end && exitFooters.includes(end);
   const shown = content.slice(0, escapeFooter ? -1 : undefined);
   const starts = (label: string) => content.some(row => row.startsWith(label));
+  // Text alone names a 2.1.354 Config tab from its search box's footer too; the keyboard is then not on the tabs.
+  const searching = [searchFooter, narrowFooters.search].some(footer => joined.endsWith(footer));
   const overview = [
     escapeFooter && /^Version: +\d+\.\d+\.\d+\b/.test(joined) && starts('Session ID:') && starts('Model:'),
-    configFooters.tabs.some(footer => joined.endsWith(footer)) && joined.includes('⌕ Search settings…'),
-    escapeFooter && ['Session', 'Current session'].includes(content[0]) && starts('Estimated cost:') && starts('Total duration (wall):') && starts('Usage:'),
-    shown.join(' ') === 'No stats yet Stats appear after your first conversation' || (shown.at(-1) === '↓ stats' && joined.includes('Total tokens:') && joined.includes('Less ░')),
+    (searching || configFooters.tabs.some(footer => joined.endsWith(footer))) && joined.includes('⌕ Search settings…'),
+    escapeFooter && ['Session', 'Current session'].includes(content[0]) && starts('Estimated cost:') && starts('Total duration (wall):') && (starts('Usage:') || starts('Usage by model:')),
+    shown.join(' ') === 'No stats yet Stats appear after your first conversation' || ((shown.at(-1) === '↓ stats' || end === narrowFooters.tabs || end === tabsFooter) && joined.includes('Total tokens:') && joined.includes('Less ░')),
   ];
   const verified = claudeSettingsTabs.filter((_, index) => overview[index]);
   // Text-only host captures identify a tab only from a complete, distinctive body.
   if (verified.length > 1 || (highlighted && verified.length && highlighted !== verified[0])) return undefined;
   const tab = highlighted ?? verified[0];
   if (!tab) return undefined;
-  const navigationReady = verified.length === 1;
+  const navigationReady = verified.length === 1 && !searching;
   const body = shown.map(clip);
   const search = lines.findIndex((row, index) => index > top && row.includes('⌕ Search settings…'));
   const config = tab === 'Config' && end && search > top ? readConfig(lines.slice(0, last + 1), search, end) : undefined;
