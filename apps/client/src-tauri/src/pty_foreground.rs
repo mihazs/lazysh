@@ -15,9 +15,9 @@
 //! have no such writer yet and refuse.
 //!
 //! The session's terminal is read from the PTY master for a local session. For SSH it is the one terminal the processes of
-//! the session's own connection hold, for Mosh the one below the `mosh-server` its bootstrap reported, and more than one
-//! (or none) is an ambiguity that refuses. An ET session, and a Mosh session opened straight into a multiplexer, report no
-//! server process, so they name no terminal and refuse.
+//! the session's own connection hold, for Mosh the one below the `mosh-server` its bootstrap reported, for ET the one below
+//! the `etterminal` its bootstrap marked, and more than one (or none) is an ambiguity that refuses. A Mosh session opened
+//! straight into a multiplexer reports no server process, so it names no terminal and refuses.
 use crate::{
     app_lock::AccessLease,
     host::{Cmd, Host},
@@ -58,7 +58,7 @@ impl AgentTty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// The session names no terminal of its own (ET, several PTYs under one session, a non-Linux host).
+    /// The session names no terminal of its own (several PTYs under one session, no known server process, a non-Linux host).
     NoSessionTty,
     /// The agent is on another terminal than the session's shell.
     OtherTerminal,
@@ -157,15 +157,24 @@ fn prove(
 }
 
 /// Prints each terminal held below the session's root process, once. With no argument the root is the `sshd` process of the
-/// connection this command runs on, found by climbing from this shell; with one it is that pid, which must be a `mosh-server`.
+/// connection this command runs on, found by climbing from this shell; with a pid it is that process, which must be a
+/// `mosh-server`; with `NAME=value` it is the one `etterminal` started with that variable in its environment.
 // shortcut: a pid reused by another `mosh-server` of the host would pass; record its start time at bootstrap before a
 // remote writer relies on this.
-const SESSION_TTYS: &str = r#"ps -e -o pid= -o ppid= -o tty= -o comm= | awk -v me="$$" -v server="$1" '
+const SESSION_TTYS: &str = r#"case $1 in
+  "") server= program= ;;
+  *=*) program=etterminal
+    server=$(echo $(for pid in $(ps -e -o pid= -o comm= | awk '$2 ~ /^etterminal/ { print $1 }'); do
+      tr '\0' '\n' 2>/dev/null </proc/$pid/environ | grep -qxF -e "$1" && echo "$pid"
+    done)) ;;
+  *) server=$1 program=mosh-server ;;
+esac
+ps -e -o pid= -o ppid= -o tty= -o comm= | awk -v me="$$" -v server="$server" -v program="$program" '
 { parent[$1] = $2; tty[$1] = $3; name[$1] = $4 }
 END {
-  if (server != "") {
+  if (program != "") {
     root = server
-    if (name[root] !~ /^mosh-server/) exit
+    if (name[root] !~ ("^" program)) exit
   } else {
     root = me
     for (n = 0; n < 64 && root > 1 && name[root] !~ /^sshd/; n++) root = parent[root]
@@ -204,14 +213,14 @@ pub(crate) async fn session_terminal(
     match host {
         Host::Remote(session) => {
             let server = if session.shell_on_this_connection() {
-                String::new()
+                ""
             } else {
-                match session.mosh_server.get() {
-                    Some(pid) => pid.to_string(),
+                match session.shell_server.get() {
+                    Some(server) => server,
                     None => return Ok(None),
                 }
             };
-            let command = Cmd::new(&[], &["sh", "-c", SESSION_TTYS, "sh", &server]);
+            let command = Cmd::new(&[], &["sh", "-c", SESSION_TTYS, "sh", server]);
             Ok(single_terminal(&host.run(access, &command).await?))
         }
         #[cfg(desktop)]
@@ -459,6 +468,44 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
         single_terminal(&String::from_utf8(output.stdout).unwrap())
     }
+    #[test]
+    fn the_session_script_names_the_terminal_of_the_one_etterminal_marked_for_the_session() {
+        // A shell run under the name `etterminal` on a real pty, found through the real `ps` and `/proc`.
+        let dir = tempdir();
+        let etterminal = dir.join("etterminal");
+        std::os::unix::fs::symlink("/bin/sh", &etterminal).unwrap();
+        let marker = format!("LAZYSH_ET_SESSION={}", uuid::Uuid::new_v4().simple());
+        let marked = || {
+            let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+            let mut command = CommandBuilder::new(&etterminal);
+            command.args(["-c", "sleep 30; true"]);
+            let (name, value) = marker.split_once('=').unwrap();
+            command.env(name, value);
+            let child = pair.slave.spawn_command(command).unwrap();
+            (pair.master, child)
+        };
+        let named = |server: &str| {
+            let output = Command::new("sh")
+                .args(["-c", SESSION_TTYS, "sh", server])
+                .output()
+                .unwrap();
+            single_terminal(&String::from_utf8(output.stdout).unwrap())
+        };
+        let (master, mut child) = marked();
+        let terminal = master.tty_name().unwrap();
+        let terminal = terminal.to_str().unwrap().trim_start_matches("/dev/");
+        assert_eq!(named(&marker).as_deref(), Some(terminal));
+        // Another session's marker names nothing, and two `etterminal`s with this one are ambiguous.
+        assert_eq!(named("LAZYSH_ET_SESSION=other"), None);
+        let (_second, mut other) = marked();
+        assert_eq!(named(&marker), None);
+        for child in [&mut child, &mut other] {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn tempdir() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("lazysh-pty-proof-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
