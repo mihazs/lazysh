@@ -1710,7 +1710,8 @@ Tests assert behaviour, not source text.
   the original server and pane processes alive throughout. The pane identity, scrollback length and
   cursor are not sampled at the moment of the switch on Android, as the native Linux case does.
   `ownedTmuxAgentSessionThroughRealUi` answers, approves and stops from the view, then switches to
-  Terminal and back: the pane shows the stopped turn and receives one Escape.
+  Terminal and back: the pane shows the stopped turn and receives one Escape. It then sends
+  `change notes` and reads the turn's diff counts, the command's exit code and the plan chip.
   `ownedTmuxOpenCodeAgentViewThroughRealUi` uses the same packaged flow (without the picture) with the OpenCode
   stand-in and its SQLite database. The host requires a single bracketed paste and Enter from
   the composer and plain keys for both typed prompts. Both stand-ins passed the host readback

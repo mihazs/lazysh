@@ -112,6 +112,18 @@ workflow_stopped() {
   record user '{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_stop","content":[{"type":"text","text":"{\"message\":\"Successfully stopped task: wfix1\",\"task_id\":\"wfix1\",\"task_type\":\"local_workflow\"}"}],"is_error":false}]}'
   printf '%s' '{"workflowName":"review-flow","status":"killed","phases":[{"title":"Plan"}],"workflowProgress":[{"type":"workflow_agent","agentId":"wa1","label":"Planner","state":"progress","phaseTitle":"Plan","tokens":1200,"toolCalls":3}]}' > "$session/workflows/wf_fix1.json"
 }
+# One turn that edits a file next to the conversation and runs a command on it, recorded as Claude Code records them: a todo
+# list, then an `Edit` and a `Bash` call with their results. The recorded exit code and output are the command's own.
+change_notes() {
+  local file=${transcript%/*}/notes.txt output code
+  record assistant '{"id":"msg_todo","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_todo","name":"TodoWrite","input":{"todos":[{"content":"Edit the notes","status":"completed","activeForm":"Editing the notes"},{"content":"Check the notes","status":"in_progress","activeForm":"Checking the notes"},{"content":"Report back","status":"pending","activeForm":"Reporting back"}]}}]}'
+  printf 'alpha\ngamma\ndelta\n' > "$file"
+  record assistant "{\"id\":\"msg_edit\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"fixture-model\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_edit\",\"name\":\"Edit\",\"input\":{\"file_path\":\"$(escape "$file")\",\"old_string\":\"beta\",\"new_string\":\"gamma\\ndelta\"}}]}"
+  record user '{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_edit","content":"The file has been updated."}]}'
+  output=$(grep -c beta "$file"); code=$?
+  record assistant '{"id":"msg_run","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_run","name":"Bash","input":{"command":"grep -c beta notes.txt"}}]}'
+  record user "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_run\",\"content\":\"$(escape "Exit code $code"$'\n'"$output")\",\"is_error\":true}]}"
+}
 # The PermissionRequest hook Claude Code runs before a tool: it blocks until someone decides, and prints the decision.
 permission() {
   local request='{"hook_event_name":"PermissionRequest","session_id":"5f0c1d2e-0000-4000-8000-0000000000aa","cwd":"/work/fixture","tool_name":"Bash","tool_input":{"command":"git push --force-with-lease"}}'
@@ -210,6 +222,7 @@ submit() {
     workflow*) note WORKFLOW; workflow "$buf"; [[ $buf == *hold* ]] || flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
     'Stop background task wfix1 '*) note WORKFLOW_STOPPED; workflow_stopped; text 'stopped'; hook Stop '' ;;
     background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)); [[ $buf == *"until next"* ]] && { due=$((1 << 62)); next_due=1; } ;;
+    'change notes') note CHANGED_NOTES; change_notes; text 'Changed the notes.'; hook Stop '' ;;
     box) boxed=1; text 'Answered: box'; hook Stop '' ;;
     *) tool; text "Answered: ${buf:0:40}"; hook Stop '' ;;
   esac

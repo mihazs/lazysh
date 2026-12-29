@@ -100,14 +100,14 @@ export function reportingAgentDeliveredOnce(log:string,keys:string,pane:string,p
 
 // The Android whole-session scenario starts from one host-seeded conversation, then uses only the Agent view. After the mode switch (which redraws the
 // stand-in's screen), these prompts are independently echoed by the pane. A choice is one digit; approval contributes no key.
-export const agentSessionPrompts=['ask layout','permission request','background until next','subagent until next','hold the build'] as const;
+export const agentSessionPrompts=['ask layout','permission request','background until next','subagent until next','hold the build','change notes'] as const;
 export function reportingAgentSessionDeliveredOnce(log:string,keys:string,pane:string,initial:readonly string[]) {
-  const rows=lines(log), [ask,permission,background,subagent,hold]=agentSessionPrompts;
+  const rows=lines(log), [ask,permission,background,subagent,hold,change]=agentSessionPrompts;
   const expected=[...initial,...agentSessionPrompts];
   const submitted=rows.filter(row=>row.startsWith('SUBMIT ')).map(row=>row.slice(7));
   const once=(row:string)=>rows.filter(value=>value===row).length===1;
-  if(JSON.stringify(submitted)!==JSON.stringify(expected) || !['READY','MODE accept edits on','ASKING','ANSWER 2','PERMISSION_ASKED','PERMISSION allow','BACKGROUND','BACKGROUND_ENDED','SUBAGENT','SUBAGENT_ENDED','INTERRUPT'].every(once)
+  if(JSON.stringify(submitted)!==JSON.stringify(expected) || !['READY','MODE accept edits on','ASKING','ANSWER 2','PERMISSION_ASKED','PERMISSION allow','BACKGROUND','BACKGROUND_ENDED','SUBAGENT','SUBAGENT_ENDED','INTERRUPT','CHANGED_NOTES'].every(once)
     || !once('HOLD') || rows.some(row=>row==='PERMISSION deny'))throw new Error('Owned tmux Agent view session event receipt mismatch');
-  if(!reportingAgentKeysAre(lines(keys),[...initial,['27'],ask,['50'],permission,background,subagent,hold,['27']]))throw new Error('Owned tmux Agent view session received unexpected pane keys');
+  if(!reportingAgentKeysAre(lines(keys),[...initial,['27'],ask,['50'],permission,background,subagent,hold,['27'],change]))throw new Error('Owned tmux Agent view session received unexpected pane keys');
   if(agentSessionPrompts.some(prompt=>pane.split(`> ${prompt}`).length!==2))throw new Error('Owned tmux Agent view session pane does not show each prompt once');
 }

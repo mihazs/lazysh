@@ -4320,7 +4320,24 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "the pane shows the stopped agent", terminalScreenContains("Interrupted by the user."))
             switchTo("Agent")
             awaitDocument(scenario, "the Agent view still shows the stopped turn", visibleText("Interrupted by the user."))
-            println("lazysh tmux Agent view: pane delivery, mode, question, permission, background, sub-agent and stop")
+            // A turn that edits a file and runs a command: the view shows its diff counts, the command's exit code and the plan.
+            sendFromView("change notes")
+            awaitDocument(scenario, "the file change and command reach the conversation", visibleText("Changed the notes."))
+            // A closed turn renders no cards, so mark the newest turn to find its own fold.
+            evaluate(scenario, "(()=>{Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).at(-1).dataset.ownedChange='';return true;})()")
+            val changed = "section.agent-turn[data-owned-change]"
+            tapView("$changed .agent-turn-activity > summary", "open the turn's work")
+            awaitDocument(scenario, "the edit shows its diff counts and the command its exit code", """
+                (()=>{const view=document.querySelector(${JSONObject.quote(view)});
+                  const edit=view?.querySelector('.agent-tool[data-kind="diff"] .agent-diff-counts');
+                  const run=view?.querySelector('$changed .agent-tool[data-kind="execute"] > summary');
+                  return edit?.getAttribute('aria-label')==='2 lines added, 1 removed' && edit.getClientRects().length>0 &&
+                    run?.textContent.includes('exit code 1')===true && run.getClientRects().length>0;})()""", observe = ::observeAgentView)
+            tapView(".agent-plan-chip > button", "open the plan")
+            awaitDocument(scenario, "the plan chip lists the recorded plan", """
+                (()=>{const chip=document.querySelector(${JSONObject.quote("$view .agent-plan-chip")});
+                  return ['1 of 3','Edit the notes','Check the notes','Report back'].every(x=>chip?.textContent.includes(x));})()""")
+            println("lazysh tmux Agent view: pane delivery, mode, question, permission, background, sub-agent, stop, diff, exit code and plan")
         }
         sessionView(scenario, "Sessions")
         val attach = "Attach $server"
