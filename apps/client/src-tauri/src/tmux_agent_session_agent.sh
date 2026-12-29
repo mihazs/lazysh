@@ -73,6 +73,9 @@ text() {
 ask() {
   record assistant '{"id":"msg_ask","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_ask","name":"AskUserQuestion","input":{"questions":[{"question":"Which layout?","header":"Layout","multiSelect":false,"options":[{"label":"Flat","description":"One file."},{"label":"Nested","description":"One directory."}]}]}}]}'
 }
+# The dialog Claude Code draws for that call: the Agent view sends a digit only while the pane shows the question. The footer
+# is split so a phone's pane does not wrap it in the middle of a word.
+question_dialog() { printf '\r\n  Ask · Layout\r\n\r\n  Which layout?\r\n  ❯ 1. Flat\r\n    2. Nested\r\n\r\n  ↑/↓ to navigate · enter to select ·\r\n  esc to cancel\r\n'; }
 answered() { record user "{\"role\":\"user\",\"content\":[{\"tool_use_id\":\"toolu_ask\",\"type\":\"tool_result\",\"content\":\"User has answered your questions: \\\"Which layout?\\\"=\\\"$1\\\".\"}]}"; }
 background() {
   record assistant '{"id":"msg_bg","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_bg","name":"Bash","input":{"command":"sleep 60","description":"Wait","run_in_background":true}}]}'
@@ -199,7 +202,7 @@ submit() {
   hook UserPromptSubmit ",\"prompt\":\"$(escape "$buf")\""
   case $buf in
     hold*) note HOLD; held=1; queueing=0; [[ $buf == *queue* ]] && queueing=1; hint 'esc to interrupt' ;;
-    ask*) asking=1; note ASKING; ask; hook Notification ",\"notification_type\":\"elicitation_dialog\"" ;;
+    ask*) asking=1; note ASKING; ask; question_dialog; hook Notification ",\"notification_type\":\"elicitation_dialog\"" ;;
     permission*) note PERMISSION_ASKED
       case $(permission) in
         *'"behavior":"allow"'*) note 'PERMISSION allow'; text 'Ran the command.' ;;
@@ -284,7 +287,7 @@ while true; do
     continue
   fi
   if ((asking)) && [[ $key == [12] ]]; then
-    note "ANSWER $key"; asking=0
+    note "ANSWER $key"; asking=0; draw
     labels=(Flat Nested); answered "${labels[key - 1]}"; text "Chose ${labels[key - 1]}."; hook Stop ''
     continue
   fi

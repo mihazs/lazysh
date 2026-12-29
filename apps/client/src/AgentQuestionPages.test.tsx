@@ -263,11 +263,43 @@ it('sends no single-page cancel when the live question changed after the card wa
   expect(answerer).not.toHaveBeenCalled();
 });
 
+const codexQuestions = [
+  {question: 'Which color?', multiple: false, options: [{label: 'Red'}, {label: 'Green'}]},
+  {question: 'Which size?', multiple: false, options: [{label: 'Small'}, {label: 'Large'}]},
+];
+it.each([
+  ['claude', 'another dialog', () => dialogScreen('permission')],
+  ['claude', 'a screen it cannot read', () => ['Waiting for the next screen']],
+  ['codex', 'another question with the same number', () => dialogScreen('codex-question-multi').map(row => row.replace('Which color?', 'Delete the branch?'))],
+] as const)('sends no %s digit to %s, and says so', async (keys, _, replacement) => {
+  const terminal = fakeTerminal(keys === 'claude' ? pages.first : dialogScreen('codex-question-multi'));
+  const answerer = vi.fn(async () => true);
+  render(<QuestionAnswers questions={keys === 'claude' ? questions : codexQuestions} keys={keys} answerer={answerer} screen={terminal.terminal}/>);
+  await ready('Red');
+  terminal.set([...replacement()], false);
+  fireEvent.click(screen.getByRole('button', {name: 'Red'}));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Nothing was sent'));
+  expect(answerer).not.toHaveBeenCalled();
+});
+
+it('stops a multi-select answer when the dialog is replaced between two of its keys', async () => {
+  const sent: DialogAnswer[] = [];
+  const terminal = fakeTerminal(dialogScreen('claude-2.1.326-question-multi-page1'));
+  const answerer = vi.fn(async (answer: DialogAnswer) => {sent.push(answer); terminal.set(dialogScreen('permission')); return true;});
+  render(<QuestionAnswers questions={[{question: 'Pick toppings.', multiple: true, options: [{label: 'Cheese'}, {label: 'Ham'}]}, questions[1]]} answerer={answerer} screen={terminal.terminal}/>);
+  const boxes = await screen.findAllByRole<HTMLInputElement>('checkbox');
+  await waitFor(() => expect(boxes[0].disabled).toBe(false));
+  boxes.forEach(box => fireEvent.click(box));
+  fireEvent.click(screen.getByRole('button', {name: 'Send answer'}));
+  await waitFor(() => expect(screen.getByText(/did not move/i)).toBeTruthy());
+  expect(sent).toEqual([{kind: 'select', option: 1, of: 2}]);
+});
+
 it('keeps the last valid Codex question when the live page number is outside the request', async () => {
   const first = dialogScreen('codex-question-multi');
   const terminal = fakeTerminal(first);
   const answerer = vi.fn(async () => true);
-  render(<QuestionAnswers questions={questions} keys="codex" answerer={answerer} screen={terminal.terminal}/>);
+  render(<QuestionAnswers questions={codexQuestions} keys="codex" answerer={answerer} screen={terminal.terminal}/>);
   for (const number of [0, 3]) {
     await act(async () => {
       terminal.set(first.map(row => row.replace('Question 1/2', `Question ${number}/2`)));

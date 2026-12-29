@@ -12,7 +12,7 @@ export function useAgentViewHarness() {
   afterEach(()=>{cleanup();vi.useRealTimers();});
 }
 export const ask=(questions:object[])=>[{id:'p',role:'user',blocks:[{type:'text',text:'Ask me'}]},{id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'AskUserQuestion',text:'{}',card:{kind:'question',questions}}]}];
-export const color={question:'Pick a color',multiple:false,options:[{label:'Red'},{label:'Blue'}]};
+export const color={question:'Which color do you pick?',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]};
 /** Types `text` in the free-text field of an open question card and sends it. */
 export async function typeOwnAnswer(card:HTMLElement,text:string,click:(name:string)=>Promise<void>) {
   fireEvent.change(within(card).getByLabelText('Or type your own answer'),{target:{value:text}});
