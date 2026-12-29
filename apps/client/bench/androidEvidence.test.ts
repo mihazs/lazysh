@@ -3,7 +3,7 @@ import { streamSubmissions } from './androidNativeBench';
 import { fromBaseline, fromMemoryCheckpoints, memorySessionCounts, parseRecord, perRun, perRunSummaries, spread, type BaselineResult, type Measurement } from './androidEvidence';
 
 const base = { adapter: 'xterm-dom', workload: 'W2', variant: null, metric: 'throughputMiBs', correct: true } as const;
-const window = (windowMs: number, cpuMs: number, wakeups: number, frames: number, interval: { p50: number; p95: number } | null = null, jankyFramePercent: number | null = null) => ({ windowMs, cpuMs, wakeups, frames, frameIntervalMs: interval, jankyFramePercent, layers: [], processSetChanged: false });
+const window = (windowMs: number, cpuMs: number, wakeups: number, frames: number, interval: { p50: number; p95: number } | null = null, jankyFramePercent: number | null = null) => ({ windowMs, cpuMs, wakeups, frames, frameIntervalMs: interval, jankyFramePercent, layers: [], processSetChanged: false, processes: [] });
 const latency = (p50: number, p95: number, n = 200) => ({ p50, p95, p99: p95 + 1, n });
 const find = (list: Measurement[], workload: string, variant: string | null, metric: string) => list.find(m => m.workload === workload && m.variant === variant && m.metric === metric);
 
