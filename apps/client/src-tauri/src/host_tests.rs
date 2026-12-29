@@ -2508,6 +2508,61 @@ esac
             assert_eq!(source(wsl.tools().await), serde_json::Value::Null);
         }
 
+        /// The fixture release installs inside the distribution beside nothing of the user's, answers as
+        /// `herdr` there until the user has one of their own, and only it is removed (#5556).
+        #[tokio::test]
+        async fn a_wsl_session_installs_and_removes_only_the_managed_herdr_of_the_distribution() {
+            let (temp, app, id) = session("/").await;
+            let home = fs::canonicalize(temp.path()).unwrap();
+            fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+            let data = home.join("data");
+            app.state::<LocalState>()
+                .set_test_env(companion_env(&home, &data, "/usr/bin:/bin"));
+            let host = host(&app, &id).await;
+            // The stand-in release: the script checks the bytes, the CPU and that `--version` exits 0.
+            let release = fs::read("/bin/echo").unwrap();
+            let fixture = crate::companion::Owned::new(Path::new("/bin/echo"), "1.2.3");
+            let managed = data.join("lazysh/herdr/herdr");
+            let herdr = || Cmd::new(&[], &["herdr", "answers"]).herdr();
+
+            let installed = fixture
+                .on_device(&host, &lease())
+                .await
+                .unwrap_or_else(|failure| panic!("{}", failure.kind()));
+            let installed = serde_json::to_value(installed).unwrap();
+            assert_eq!(
+                (installed["status"].as_str(), installed["path"].as_str()),
+                (Some("installed"), Some(path(&managed).as_str()))
+            );
+            assert_eq!(fs::read(&managed).unwrap(), release);
+            let printed = Box::pin(host.run(&lease(), &herdr())).await.unwrap();
+            assert_eq!(printed, "answers\n");
+
+            // A Herdr of the user's takes over, and removal leaves it alone.
+            let own = home.join(".local/bin/herdr");
+            fs::create_dir_all(own.parent().unwrap()).unwrap();
+            fs::set_permissions(own.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(home.join(".local"), fs::Permissions::from_mode(0o700)).unwrap();
+            script(&own, "#!/bin/sh\necho own\n");
+            let printed = Box::pin(host.run(&lease(), &herdr())).await.unwrap();
+            assert_eq!(printed, "own\n");
+            let removed = crate::companion::install::remove_on_device(&host, &lease())
+                .await
+                .unwrap();
+            assert_eq!(serde_json::to_value(removed).unwrap()["status"], "removed");
+            assert!(!managed.exists());
+            assert_eq!(fs::read_to_string(&own).unwrap(), "#!/bin/sh\necho own\n");
+            assert!(log(temp.path()).contains("lazysh-managed-herdr\ninstall\n"));
+            assert!(
+                fs::read_dir(&home).unwrap().all(|entry| !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".lazysh-install-")),
+                "the staged download stays behind"
+            );
+        }
+
         #[tokio::test]
         async fn a_wsl_attachment_is_a_private_new_file_in_the_distribution_and_never_replaces_one()
         {

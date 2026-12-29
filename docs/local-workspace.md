@@ -90,7 +90,7 @@ The single shell use is a fixed, constant probe of the login shell's `PATH` on U
 app launched from a desktop entry often lacks `~/.local/bin`, `~/.cargo/bin` or
 version-manager paths that the user's terminal has; children receive that captured
 `PATH`. (The one script run as argv, `sh -c` with this repository's constant
-[`managed_herdr.sh`](herdr-managed-install.md#this-device-linux), takes only positional arguments.)
+[`managed_herdr.sh`](herdr-managed-install.md#this-device-linux-and-wsl), takes only positional arguments.)
  Windows uses the process `PATH` as is. Children also drop `TMUX`, `ZELLIJ`,
 `ZELLIJ_SESSION_NAME`, `HERDR_SESSION`, `HERDR_SOCKET_PATH`, `ENV` and `BASH_ENV`, so
 a lazysh started inside a multiplexer does not hit nested-session refusals.
@@ -195,7 +195,7 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
 | Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | not yet, #1746 | #1129 |
 | Background usage collector status | yes | yes | yes | #1129 |
-| Managed Herdr install offer | yes on Linux (Sessions; [managed Herdr](herdr-managed-install.md#this-device-linux)); macOS not yet, #5556 | not yet, #5556; install Herdr with its own installer | not yet, #5556 | #1129 |
+| Managed Herdr install offer | yes on Linux (Sessions; [managed Herdr](herdr-managed-install.md#this-device-linux-and-wsl)); n/a on macOS: no macOS managed Herdr is published | n/a: no Windows managed Herdr is published; install Herdr with its own installer | yes (Sessions; installs inside the distribution) | #1129 |
 | Uploading a file from the Files view | n/a: the file is already on this device | n/a, same | n/a, same (Windows drives are under `/mnt`) | — |
 | Host browser | n/a: the host is this device, so open the page in its own browser | n/a, same | n/a, same (Windows reaches the distribution's `localhost`) | — |
 | Sign-in links and localhost callback tunnel | n/a: the browser and the callback listener are both on this device | n/a, same | n/a: WSL forwards `localhost` | — |

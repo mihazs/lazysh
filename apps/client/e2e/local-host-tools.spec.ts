@@ -10,16 +10,17 @@ declare global { interface Window { localToolCalls:{command:string;sessionId:unk
 const sessionId='local:12345678-1234-4234-8234-123456789abc';
 const none={files:false,repository:false,attachments:false,previews:false,devices:false};
 
-async function openLocal(page:Page,tools:Partial<typeof none>,platform?:string) {
+async function openLocal(page:Page,tools:Partial<typeof none>,platform?:string,wsl=false) {
   await installNativeBridge(page);
   const replies={...Object.fromEntries(['list_directory','read_file','repository_status','repository_history','repository_diff'].map(command=>[command,fileReviewReply(command)])),list_devices:deviceInventory};
-  await page.addInitScript(({sessionId,tools,replies,receipt,platform})=>{
+  await page.addInitScript(({sessionId,tools,replies,receipt,platform,wsl})=>{
+    if(wsl)localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{local:true,target:'wsl:Ubuntu'}]));
     window.localToolCalls=[];
     let herdr=false;
     const record=(command:string,args:Record<string,unknown>)=>window.localToolCalls.push({command,sessionId:args.sessionId,args:{...args,events:undefined}});
     window.nativeFixtureInvoke=async(command,args)=>{
       if(command==='list_hosts')return [];
-      if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',platform,targets:[{id:'default',label:'bash',kind:'posix',tools:{...tools,herdr}}]};
+      if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',platform,targets:[wsl?{id:'wsl:Ubuntu',label:'Ubuntu (WSL)',kind:'wsl',tools:{...tools,herdr}}:{id:'default',label:'bash',kind:'posix',tools:{...tools,herdr}}]};
       if(command==='multiplexer_tree')return {tmuxAvailable:false,herdrAvailable:herdr,zellijAvailable:false,sessions:[]};
       if(command==='install_managed_herdr'){record(command,args);herdr=true;return {schemaVersion:1,status:'installed',version:'1.70.0',path:'/home/owned/.local/share/lazysh/herdr/herdr',cleanup:'complete'};}
       if(command==='remove_managed_herdr'){record(command,args);herdr=false;return {schemaVersion:1,status:'removed',path:'/home/owned/.local/share/lazysh/herdr/herdr'};}
@@ -39,10 +40,13 @@ async function openLocal(page:Page,tools:Partial<typeof none>,platform?:string) 
       if(command in replies){window.localToolCalls.push({command,sessionId:args.sessionId});return replies[command];}
       throw new Error(`Unexpected local fixture command: ${command}`);
     };
-  },{sessionId,tools:{...none,...tools},replies,receipt:attachmentReceipt,platform});
+  },{sessionId,tools:{...none,...tools},replies,receipt:attachmentReceipt,platform,wsl});
   await page.goto('/');
-  if(test.info().project.name==='phone')await page.getByRole('button',{name:'Open hosts',exact:true}).click();
-  await page.getByRole('button',{name:'Open local terminal',exact:true}).click();
+  if(wsl)await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  else {
+    if(test.info().project.name==='phone')await page.getByRole('button',{name:'Open hosts',exact:true}).click();
+    await page.getByRole('button',{name:'Open local terminal',exact:true}).click();
+  }
   await expect(page.getByText('Local PTY')).toBeVisible();
 }
 
@@ -131,8 +135,8 @@ test('a local session hides Devices when its target does not report them',async(
   expect(await page.evaluate(()=>window.localToolCalls)).toEqual([]);
 });
 
-test('a local Linux session without a multiplexer installs and removes the managed Herdr from Sessions',async({page})=>{
-  await openLocal(page,{},'linux');
+for(const [where,platform,wsl] of [['Linux','linux',false],['WSL','windows',true]] as const)test(`a local ${where} session without a multiplexer installs and removes the managed Herdr from Sessions`,async({page})=>{
+  await openLocal(page,{},platform,wsl);
   const noMultiplexer=page.getByText('None was found',{exact:false});
   await expect(noMultiplexer).toHaveCount(1);
   await (await workspaceControl(page,'Sessions')).click();

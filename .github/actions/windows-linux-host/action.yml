@@ -37,7 +37,7 @@ runs:
       shell: bash
       run: |
         # A renamed case must not turn this step into a zero-test pass.
-        cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib local::tests::real_wsl_target_ -- --list --ignored | grep -c ': test$' | grep -Fx 2
+        cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib local::tests::real_wsl_target_ -- --list --ignored | grep -c ': test$' | grep -Fx 3
         cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib local::tests::real_wsl_target_ -- --ignored --nocapture --test-threads=1
     # The server runs as an unprivileged account, as the Linux fixtures' owned sshd does.
     - name: Start the Linux host

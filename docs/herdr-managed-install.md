@@ -10,7 +10,7 @@ If the manifest has no target for the host, the install dialog reports that the 
 
 The **Multiplexer workspaces** panel of an SSH connection has a **Managed Herdr on this host** section (collapsed by default) with two buttons, **Install managed
 Herdr** and **Remove managed Herdr**. Nothing runs until you press one. It is offered for SSH connections and for
-**This device** on Linux ([below](#this-device-linux)).
+**This device** on Linux and in a WSL distribution ([below](#this-device-linux-and-wsl)).
 
 The setup card of a first connection can run the same install for you and select it ([Managed Herdr in the card](companion.md#managed-herdr-in-the-card)); it is an unchecked box there.
 
@@ -19,16 +19,23 @@ choose **Managed Herdr** under **Herdr backend**, and enter the session name. Th
 applies to the next SSH or Mosh connection and to restoring that workspace.
 
 
-## This device (Linux)
+## This device (Linux and WSL)
 
-A local terminal of the default shell on Linux has the same section, titled **Managed Herdr on this device**, in its
-**Sessions** tool, which is there even when the device has no multiplexer yet. It installs the same verified release with
-the same script and checks: this device downloads the file, stages it in a private `.lazysh-install-*` directory in your
-home, and runs the script on itself. **Remove** deletes only the managed binary.
+A local terminal of the default shell on Linux, or of a WSL distribution on Windows, has the same section, titled
+**Managed Herdr on this device**, in its **Sessions** tool, which is there even before there is a multiplexer. It installs
+the same verified release with the same script and checks: this device downloads the file, stages it in a private
+`.lazysh-install-*` directory in your home, and runs the script on itself. For WSL the home, the managed directory and the
+script are the distribution's (`wsl.exe -d <distro> -e sh -c …`), and the staged file is written through
+`\\wsl.localhost\<distro>\`. **Remove** deletes only the managed binary.
 
-There is no backend to choose locally. The managed binary answers as `herdr` only while the device has no Herdr of its own
-(neither on the `PATH` nor in the official installer's `~/.local/bin`); install your own and it takes over. macOS, native
-Windows and WSL targets are not offered yet ([#5556](https://github.com/mihazs/lazysh/issues/5556)).
+There is no backend to choose locally. The managed binary answers as `herdr` only while there is no Herdr of your own
+(neither on the `PATH` nor in the official installer's `~/.local/bin`, in the distribution for a WSL target); install your
+own and it takes over. Guarded input inside a WSL target is not available yet
+([#1746](https://github.com/mihazs/lazysh/issues/1746)).
+
+Two local targets are `n/a`, because the release publishes no managed Herdr for them (only
+[`linux-herdr-x64`](release-artifacts.md#managed-herdr-assets)): **macOS** and **native Windows** shells. Install Herdr
+with its own installer there.
 
 ## What install does
 

@@ -130,6 +130,18 @@ pub(crate) fn select(command: &str, positive_unix: bool) -> String {
     }
 }
 
+/// The `sh -c` script that runs its arguments in a WSL distribution, which gets no login PATH from
+/// `wsl.exe`: as over SSH, and after every Herdr of the user's, the managed one installed there.
+pub(crate) fn distribution_script() -> String {
+    [
+        SYSTEM.concat().as_str(),
+        "if ! herdr_on_path; then\n  case ${XDG_DATA_HOME-} in /*) data=$XDG_DATA_HOME;; *) data=$HOME/.local/share;; esac\n  candidate=\"$data/lazysh/herdr/herdr\"\n",
+        OWNED,
+        "  if [ \"$candidate_ok\" = 1 ]; then PATH=\"${PATH:+$PATH:}${candidate%/*}\"; export PATH; fi\nfi\nexec \"$@\"",
+    ]
+    .concat()
+}
+
 pub(crate) fn with_path(command: &str) -> String {
     format!(
         "sh -c {}",

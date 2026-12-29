@@ -588,6 +588,14 @@ impl Owned {
     ) -> Result<install::Checked> {
         install::check(session, lease, &self.0).await
     }
+    /// **Install managed Herdr** for a local session, from this fixture's release.
+    pub(crate) async fn on_device(
+        &self,
+        host: &Host,
+        lease: &AccessLease,
+    ) -> std::result::Result<Installed, InstallFailure> {
+        install::install_on_device(host, lease, &self.0).await
+    }
     pub(crate) async fn setup_managed_herdr(
         &self,
         state: &AppState,
