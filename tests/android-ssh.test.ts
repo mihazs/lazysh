@@ -141,6 +141,28 @@ test.skipIf(process.platform!=='linux').each([
   } finally {warning.mockRestore();probe.mockRestore();await receipt;await owned.stop();}
 });
 
+// The supervisor exits with its child's status: 137 when retirement kills a server that is still shutting down.
+test.skipIf(process.platform!=='linux').each([
+  {shutdown:1500,accepted:true}, {shutdown:60_000,accepted:false},
+])('owned supervised server may take a while to shut down cleanly: %j',async({shutdown,accepted})=>{
+  const server=`process.on('SIGTERM',()=>setTimeout(()=>process.exit(0),${shutdown}));process.stdout.write('ready');setInterval(()=>{},1000);`;
+  const owned=new OwnedProcess('sh',['-c','"$0" -e "$1"; exit $?',process.execPath,server]);
+  const warning=spyOn(console,'error').mockImplementation(()=>{});
+  try {
+    const deadline=performance.now()+3000;
+    while(owned.stdout!=='ready') {
+      if(performance.now()>deadline)throw new Error('supervised server not ready');
+      await Bun.sleep(10);
+    }
+    const stopped=stopOwnedTree(owned,'Herdr',true);
+    if(accepted)await expect(stopped).resolves.toBeUndefined();
+    else {
+      await expect(stopped).rejects.toThrow('Owned Herdr root identity lost');
+      expect(warning.mock.calls[0]?.[0]).toContain('"exitCode":137');
+    }
+  } finally {warning.mockRestore();await owned.stop();}
+},15_000);
+
 test.skipIf(process.platform!=='linux')('a live supervisor cannot be accepted as a clean exit receipt',async()=>{
   const owned=new OwnedProcess('sleep',['60']);
   const live=owned.liveIdentity.bind(owned);let reads=0;
