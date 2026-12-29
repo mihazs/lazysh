@@ -31,6 +31,13 @@ const page = () => screen.getByLabelText('page');
 const finger = (id: number, x: number, y: number) => ({ pointerId: id, pointerType: 'touch', clientX: x, clientY: y, button: 0 });
 const tap = (x: number, y: number) => { fireEvent.pointerDown(page(), finger(1, x, y)); fireEvent.pointerUp(page(), finger(1, x, y)); };
 const type = (text: string) => { fireEvent.input(keyboardField(), { target: { value: text } }); };
+/** Turns Control and Select on and leaves a drag unfinished. */
+function startSelectDrag() {
+  fireEvent.click(control());
+  fireEvent.click(button('hostBrowserSelect'));
+  fireEvent.pointerDown(page(), finger(1, 100, 300));
+  fireEvent.pointerMove(page(), finger(1, 100, 200));
+}
 /** Everything a person can do to the view, and what it would send if Control were on. */
 function useEverything() {
   tap(100, 200);
@@ -144,10 +151,17 @@ it('turns a drag into a mouse drag with Select on, and scrolling with it off', (
 
 it('sends nothing of a Select drag whose Control is turned off, even when the finger lifts later', () => {
   const { send } = show();
+  startSelectDrag();
   fireEvent.click(control());
-  fireEvent.click(button('hostBrowserSelect'));
-  fireEvent.pointerDown(page(), finger(1, 100, 300));
-  fireEvent.pointerMove(page(), finger(1, 100, 200));
+  fireEvent.pointerUp(page(), finger(1, 100, 200));
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('drops a Select drag when the view stops being live, even if it is live and controlled again before the finger lifts', () => {
+  const { send, again } = show();
+  startSelectDrag();
+  again(false);
+  again(true);
   fireEvent.click(control());
   fireEvent.pointerUp(page(), finger(1, 100, 200));
   expect(send).not.toHaveBeenCalled();
