@@ -43,6 +43,7 @@ function statusText(request: SignInRequest) {
       return request.automatic ? t('authActiveAutomatic', {host, port}) : t('authActive', {port});
     case 'ended': return request.reason === 'opened' ? openedText(request) : t(endedKeys[request.reason ?? 'cancelled'], {host, port});
     case 'failed': return failureText(request);
+    case 'unopenable': return t('authOpenTwoPorts', {page: page!.host, port: request.ports!.join(', ')});
     case 'blocked': return page ? t('authBlockedOpen', {host, page: page.host}) : t('authBlocked', {host, port});
   }
 }
@@ -82,17 +83,19 @@ function Request({request, hostBrowser}: {request: SignInRequest; hostBrowser: b
   const {key, phase, hint} = request;
   const answered = (action: () => void) => () => { markAuthIntroSeen(); action(); };
   const status = statusText(request);
+  const [copy, setCopy] = useState<'authCopyAddress' | 'agentCopied' | 'agentCopyUnavailable'>('authCopyAddress');
+  const copyAddress = () => void (navigator.clipboard?.writeText(request.page!.url).then(() => setCopy('agentCopied'), () => setCopy('agentCopyUnavailable')) ?? setCopy('agentCopyUnavailable'));
   const asking = phase === 'asking';
   const open = asking && !request.collapsed;
   const button = (label: ButtonKey, action: () => void) => <button key={label} type="button" className="subtle-button" onClick={action}>{t(label)}</button>;
   return <section className="connection-banner auth-signin" aria-labelledby={heading} data-phase={phase}>
     <h2 id={heading} className="sr-only">{t('authRegionLabel', {host: request.hostName})}</h2>
-    <p className="sr-only" role="status">{status}</p>
+    <p className="sr-only" role="status">{copy === 'authCopyAddress' ? status : `${status} ${t(copy)}`}</p>
     <div className="connection-banner-text">
       <KeyRound size={16} aria-hidden="true"/>
       <div className="auth-signin-copy">
         <p><strong>{status}</strong></p>
-        {open && <Details request={request} intro={intro}/>}
+        {(open || phase === 'unopenable') && <Details request={request} intro={intro}/>}
       </div>
     </div>
     <div className="connection-banner-actions">
@@ -104,7 +107,8 @@ function Request({request, hostBrowser}: {request: SignInRequest; hostBrowser: b
       {asking && button('authDeny', answered(() => signIn.deny(key)))}
       {phase === 'active' && !request.callback && request.tunnelId && button('authStop', () => signIn.stop(key))}
       {phase === 'failed' && button('authRetry', () => signIn.retry(key))}
-      {(phase === 'ended' || phase === 'failed' || phase === 'blocked') && button('authDismiss', () => signIn.dismiss(key))}
+      {phase === 'unopenable' && <button type="button" className="subtle-button" onClick={copyAddress}>{t(copy)}</button>}
+      {(phase === 'ended' || phase === 'failed' || phase === 'blocked' || phase === 'unopenable') && button('authDismiss', () => signIn.dismiss(key))}
     </div>
   </section>;
 }
