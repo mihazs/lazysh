@@ -1,6 +1,6 @@
 import {corpus} from './test/agentDialogFixtures';
 import {describe, expect, it} from 'vitest';
-import {codexPromptLengthRefusal,emptyAgentPromptSeen,liftInputBox,readInputBox,rejectedCodexInput} from './agentInputLift';
+import {codexPromptLengthRefusal,emptyAgentPromptSeen,liftInputBox,readClaudeModeRow,readInputBox,rejectedCodexInput} from './agentInputLift';
 import {dialogScreen,fakeTerminal,onTmux} from './test/agentDialogScreens';
 
 /** Screens captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real 100-column tmux pane (`-s`: a session, `-h`: the start screen). */
@@ -294,5 +294,22 @@ describe('Cline CLI input box', () => {
   it('reads its own screens only, and Claude Code does not take its box', () => {
     for (const name of others('cline-')) expect(liftInputBox('Cline CLI', dialogScreen(name)), name).toEqual({kind: 'unknown'});
     for (const agent of ['Claude Code', 'Codex', 'OpenCode', 'Gemini CLI', 'Grok Build']) for (const name of ['typed', 'multiline', 'placeholder', 'start', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
+  });
+});
+
+describe('readClaudeModeRow', () => {
+  const recorded = dialogScreen('claude-input-typed');
+  const read = (rows: string[], cursor?: number) => readClaudeModeRow({...fakeTerminal(rows).terminal, ...cursor !== undefined && {cursor: () => ({x: 2, y: cursor})}});
+  const prompt = recorded.findIndex(row => row.startsWith('❯'));
+  it('reads the mode of the status line under the box, and only there', () => {
+    expect(read(recorded, prompt)).toBe('auto');
+    expect(read(recorded.map(row => row.replace('⏵⏵ auto mode on', '⏵⏵ bypass permissions on')))).toBe('bypassPermissions');
+    // Words with no mode glyph, a status line above the box, and a screen with no box name no mode.
+    expect(read(recorded.map(row => row.replace('⏵⏵ auto mode on', 'auto mode on')))).toBeUndefined();
+    expect(read(['  ⏸ plan mode on', ...recorded.map(row => row.replace('⏵⏵ auto mode on', '? for shortcuts'))])).toBeUndefined();
+    expect(read(['  ⏸ plan mode on'])).toBeUndefined();
+  });
+  it('does not read a box the terminal cursor is not in, which can be another split pane', () => {
+    expect(read(recorded, 0)).toBeUndefined();
   });
 });

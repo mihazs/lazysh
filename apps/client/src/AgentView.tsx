@@ -32,7 +32,7 @@ import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './ag
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useScreenValue} from './usePromptSuggestion';
-import {readOpenCodeModelRow} from './agentInputLift';
+import {readClaudeModeRow, readOpenCodeModelRow} from './agentInputLift';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents, startupConversationSource} from './agentConversationSource';
@@ -418,8 +418,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const held=manual ?? linkedKept;
   const kept=held?.conversation ?? retained.current?.conversation;
   const digestOwner=JSON.stringify([sessionId,kept?.agent,kept?.path,kept?.reference,kept?.transcriptSessionId,kept?.report?.sessionId,kept?.report?.paneId,kept?.herdr]);
-  // Claude Code records a mode change only with the next prompt: until then the header shows what the mode button read
-  // back from the terminal, and nothing when it could not read it.
+  // Claude Code records a mode change only with the next prompt: until then the header shows its status line where the
+  // view reads the pane's screen (below), else what the mode button read back, and nothing when it could not read it.
   const [readMode,setReadMode]=useState<PermissionMode>();
   useEffect(()=>setReadMode(undefined),[info?.mode,digestOwner]);
   useEffect(()=>{if(turnWorking)setReadMode(undefined);},[turnWorking]);
@@ -519,7 +519,6 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const modelRow = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readOpenCodeModelRow, true);
   const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});
-  const pillInfo = modelPicker.onScreen ? {...headerInfo, ...modelPicker.onScreen} : headerInfo;
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = !startup && !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
@@ -555,6 +554,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // The screen of the pane the composer and the question card read: the followed agent's own pane, or the session's terminal.
   const paneScreen = rmux ? undefined : herdrAgent ? herdrReadable ? herdrView : undefined : zellijAgent ? zellijReadable ? zellijView : undefined : !selected ? terminal : undefined;
   // A working Codex can show a blocking or async question. Only the question card reads these rows; never mirror the composer through this extra path.
+  // A mode changed in the TUI shows from the agent's own screen: Claude Code's status line, or the agent name in OpenCode's model row.
+  const modeScreen = shown && !childOpen && kept?.agent === 'claude' && proof ? paneScreen : undefined;
+  const screenMode = useScreenValue(modeScreen, modeScreen && digestOwner, readClaudeModeRow, true) ?? /^(Build|Plan) · /.exec(modelRow ?? '')?.[1].toLowerCase();
+  const pillInfo = modelPicker.onScreen || screenMode ? {...headerInfo, ...modelPicker.onScreen, ...screenMode && {mode: screenMode}} : headerInfo;
   // A recorded Claude question can follow Zellij's live page before zellijAsks allows any input.
   const zellijQuestionScreen = shown && fresh && zellijAgent?.agent === 'claude' ? zellijView : undefined;
   const answerScreen=childOpen?undefined:herdrAsyncReadable?herdrView:zellijQuestionScreen ?? paneScreen;

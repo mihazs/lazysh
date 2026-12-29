@@ -1775,7 +1775,7 @@ describe('OpenCode pane',()=>{
   });
   it('shows the model a /models pick put under the OpenCode box before the session records it, over the badge the next message will replace',async()=>{
     // Its own session: the recorded box holds typed text, which the composer keeps as that conversation's draft.
-    discoveryHost([opencodeRow(opencodeToolSession)],{...opencodeDiscovery,sessions:[{...opencodeDiscovery.sessions[0],sessionId:opencodeToolSession}]},[{...opencodeToolPage,session:{model:'beta',effort:'high'}}]);
+    discoveryHost([opencodeRow(opencodeToolSession)],{...opencodeDiscovery,sessions:[{...opencodeDiscovery.sessions[0],sessionId:opencodeToolSession}]},[{...opencodeToolPage,session:{model:'beta',effort:'high',mode:'plan'}}]);
     const base=vi.mocked(invoke).getMockImplementation()!;
     const model=(id:string,name:string)=>({id:`stand/${id}`,name,group:'stand',reportedAs:id,efforts:[{id:'low'},{id:'high'}]});
     vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_models_list'
@@ -1787,6 +1787,8 @@ describe('OpenCode pane',()=>{
     const header=screen.getByRole('region',{name:'Agent view'}).querySelector('header')!;
     expect(screen.getByRole('button',{name:'Model Alpha Model. Change'})).toBeTruthy();
     expect(header.querySelector('.agent-pill-model')!.textContent).toBe('alpha');
+    // The row names the agent too: a switch back to build shows before the next reply records it.
+    expect(within(header).getByTitle('Mode').textContent).toBe('build');
     for(const [name,label] of [['variant','Model Beta Model, effort low. Change'],['narrow','Model Beta Model, effort low. Change']]){
       pane.set(dialogScreen(`opencode-2.6.7-model-row-${name}`));await advance(200);
       expect(screen.getByRole('button',{name:label})).toBeTruthy();
@@ -2275,6 +2277,27 @@ async function mountOnTerminal(screenOf:ReturnType<typeof fakeTerminal>) {
   await advance(0);await advance(0);await advance(400);
   return screenOf;
 }
+it('shows the mode on Claude Code\'s status line as soon as Shift+Tab changes it, before the transcript records it',async()=>{
+  host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+  const base=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    const reply=await base(command,args);
+    return command==='agent_reported_conversation'?{...(reply as object),session:{mode:'auto'}}:reply;
+  });
+  // The recorded 2.1.326 box, its status line as each mode draws it.
+  const recorded=dialogScreen('claude-input-typed'),shows=(status:string)=>recorded.map(line=>line.replace('⏵⏵ auto mode on',status));
+  const pane=await mountOnTerminal(fakeTerminal(recorded));
+  const chip=()=>screen.queryByTitle('Mode')?.textContent;
+  expect(chip()).toBe('Auto');
+  for(const [status,name] of [['⏵⏵ accept edits on','Accept edits'],['⏸ plan mode on','Plan mode']]){
+    pane.set(shows(status));await advance(200);
+    expect(chip()).toBe(name);
+  }
+  // A dialog over the box hides the status line: the last mode read stays, not the older recorded one.
+  pane.set(['  Permission required']);await advance(200);
+  expect(chip()).toBe('Plan mode');
+});
+
 describe('a freshly started agent with a dialog open',()=>{
   /** A pane no agent has reported from yet: the host knows no session, and the pane runs `program.command` (a test may change it, as `exec` of another program would). */
   async function fresh(rows:string[],command:string|undefined,onInput?:(input:{kind:string;enter?:boolean})=>void) {
