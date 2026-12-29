@@ -1,6 +1,6 @@
 # Build caching: sccache, Zig and the GitHub Actions caches
 
-- Status: measured 2026-11-26, every layer re-measured 2026-12-24, workstream 2 of [#2736](https://github.com/mihazs/lazysh/issues/2736), tracked in [#2742](https://github.com/mihazs/lazysh/issues/2742).
+- Status: measured 2026-11-26, every layer re-measured 2026-12-24, the removals checked on hosted runs 2026-12-29, workstream 2 of [#2736](https://github.com/mihazs/lazysh/issues/2736), tracked in [#2742](https://github.com/mihazs/lazysh/issues/2742).
 - Related: [ADR 0006](adr-0006-dagger-for-ci.md) (Dagger, rejected; it also found the 10 GB budget too small) · [release artifacts](../release-artifacts.md) · #2529, #384, #2098 (slow Zig package downloads)
 
 ## Cache layers in use, and what a hit saves
@@ -37,7 +37,7 @@ about 10 % of runner noise, and `client` job totals are dominated by Playwright,
 | --- | --- |
 | Bun package store (`~/.bun/install/cache`, 130 to 190 MB an OS) | Windows: restore plus install 62.5 s on a hit against 39.5 s on a miss (18, 6). macOS arm64: 13 s against 10 s (11, 13). Linux: install 2 s with (x64, 24) and without (arm64, 24) a restored store; on a developer machine 0.7 and 3.5 s warm against 2.3 and 2.8 s cold. |
 | Bun executable (`oven-sh/setup-bun`, about 48 MB an OS) | Step time on a hit against a download: macOS arm64 1.8 and 1.7 s, macOS x64 4.1 and 2.9 s, Linux arm64 1.0 and 1.4 s, Windows 3.6 and 2.7 s. |
-| Cargo registry downloads (126 MB an OS and architecture) | On cold companion builds, restoring (2 to 12 samples) took as long as a miss that also ran `cargo fetch` and uploaded the entry (7 to 12): Linux 10 s against 9 s, Linux arm64 7 s against 9 s, Windows 60 s against 56 s, macOS x64 35 s against 38 s, macOS arm64 15 s against 20 s. |
+| Cargo registry downloads (126 MB an OS and architecture); [one job got slower](#hosted-runs-after-the-removals) | On cold companion builds, restoring (2 to 12 samples) took as long as a miss that also ran `cargo fetch` and uploaded the entry (7 to 12): Linux 10 s against 9 s, Linux arm64 7 s against 9 s, Windows 60 s against 56 s, macOS x64 35 s against 38 s, macOS arm64 15 s against 20 s. |
 | `rust-cache` in `native-windows-linux-host` | No hit in 17 runs, while each run uploaded 1.2 GB (94 s) into an over-budget store. |
 | `rust-cache` in `native-android-mosh` | A hit left 1 crate to compile and a miss 23, and the job was no faster: 327 s with a hit (7), 288 s without (9). |
 | `rust-cache` in the two Herdr navigation jobs, the Gotify job, and the terminal core and session jobs | Never a hit: `CARGO_BUILD_JOBS`, or a second Rust toolchain, is part of the key, and no job that saves has it. |
@@ -48,7 +48,40 @@ about 10 % of runner noise, and `client` job totals are dominated by Playwright,
 
 Not done, and worth a measurement of its own: letting the five never-hit Android jobs share the emulator entry
 (their key would have to match) could be worth the 3 minutes a hit saves the sibling jobs, but the Gotify job is
-already tight on disk. The before and after of the removals on hosted runners shows on the first runs after merge.
+already tight on disk.
+
+## Hosted runs after the removals
+
+Read on 2026-12-29 from the step timings and logs of the first runs without the removed layers (#5449): the release runs
+of v2.63.0 and v2.64.0 against the five releases of 2026-12-23 to 2026-12-28, and the two `main` `checks.yml` runs of
+`e3c03c3e` and `25206f0e` against five `main` pushes and nightlies of 2026-12-23 to 2026-12-28. "Affected" is the sum of
+the steps a removal can change: Bun setup, `bun install`, the Cargo registry step and the crate downloads (first
+`Downloading crates` to last `Downloaded` in the log), with their post steps. Values are medians in seconds.
+
+| Release job | Affected, before | Affected, after |
+| --- | --- | --- |
+| desktop, `linux-x64` | 8 | 8 |
+| desktop, `windows-x64` | 52 | 79 |
+| companion, Linux x64 and arm64 | 13 and 9 | 7 and 9 |
+| companion, macOS arm64 and x64 | 14 and 31 | 14 and 31 |
+| companion, Windows | 64 | 62 |
+| `android` and `herdr` | 10 and 11 | 7 and 7 |
+
+- One job got slower: the Windows desktop release, by about 20 s of crate downloads (21 and 32 s without the Cargo
+  registry cache, against a 4 to 7 s restore in four runs that hit; the fifth missed and downloaded for 29 s). **The
+  removal stays.** The entry was seeded by the Windows companion candidate on `main`, whose registry step took 54 to
+  75 s in the five runs before, so bringing it back costs more runner time than it saves, and about 126 MB of an
+  over-budget store, for 20 s of a release job of half an hour.
+- Elsewhere, Linux downloads its crates in 0 to 3 s and macOS in 4 to 9 s, and no affected total grew.
+- The `checks.yml` jobs on `main` spend the same or less in the affected steps (`native-linux-runtimes`, one run, 3 s
+  more). `native-windows-linux-host` fell from 131 to 58 s and the Windows companion candidate from 122 to 29 s. The
+  `native-desktop` jobs failed in both runs after and are not compared.
+- `native-android-mosh` without `rust-cache` compiles 23 crates in 20 s of `cargo` time; with it, four of five runs still
+  compiled 23, in 16 to 31 s.
+- Some whole jobs took longer in their compile steps (Linux arm64 companion 251 to 372 s, Windows desktop 1623 to
+  1990 s, medians). The arm64 job downloaded its crates in 0 and 3 s, so the removals are not the cause there; the rest
+  of the Windows desktop difference was not investigated. Two release runs are a small sample.
+- The budget is still over: 10.1 GB in 41 entries at 19:50 UTC.
 
 ## Decisions
 
