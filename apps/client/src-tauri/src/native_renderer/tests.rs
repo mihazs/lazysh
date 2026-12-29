@@ -210,6 +210,50 @@ fn a_fed_session_is_drawn_with_the_pixels_of_the_reference_renderer() {
     shown.shows(&reference(&both, &look(), None), "the later output");
 }
 
+/// The Apple surface starts its renderer from the UI thread, which must not wait for the device (#3435). The
+/// session's lock stands in for a slow device: the first surface needs it.
+#[test]
+fn a_host_starts_without_waiting_for_its_first_surface() {
+    let (session, inbox) = session();
+    let (held, holding) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let locked = session.clone();
+    let holder = std::thread::spawn(move || {
+        locked.with(move |_| {
+            held.send(()).unwrap();
+            let _ = released.recv();
+        })
+    });
+    holding.recv().unwrap();
+
+    let look = Look {
+        cursor: Some(CursorDefault {
+            style: CursorVisualStyle::Bar,
+            blink: false,
+        }),
+        ..look()
+    };
+    let target = target(&look);
+    let (answer, drawn) = mpsc::channel();
+    let (returned, host) = mpsc::channel();
+    std::thread::spawn(move || {
+        let host = Host::start(session, inbox, target, 1, look, move |first| {
+            let _ = answer.send(first);
+        });
+        let _ = returned.send(host);
+    });
+    let host = host
+        .recv_timeout(Duration::from_secs(5))
+        .expect("start returned while the first surface waited")
+        .unwrap();
+    assert!(drawn.try_recv().is_err(), "the surface is not created yet");
+
+    drop(release);
+    holder.join().unwrap().unwrap();
+    assert_eq!(drawn.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
+    drop(host);
+}
+
 #[test]
 fn an_idle_session_submits_nothing_to_the_gpu() {
     let text = format!("{STEADY}idle");
