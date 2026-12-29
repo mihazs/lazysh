@@ -1607,6 +1607,14 @@ and run a background command.
 The real hook input and session log of one such run are the fixtures in
 [`apps/agent/tests/fixtures/grok-real`](../apps/agent/tests/fixtures/grok-real/README.md), replayed by `apps/agent/tests/grok_hooks.rs`.
 
+2026-12-29 (UTC), same Grok Build, companion built from 2.64.0: a second run in a `bwrap` sandbox with no network, a scratch
+`HOME`, a throwaway key and a model endpoint on a closed port, so no turn ever finished.
+
+- Managed setup: `lazysh-agent hooks status --agent grok`, then `hooks install` with its plan, wrote `~/.grok/hooks/lazysh.json`.
+  Grok Build loaded it in a tmux pane, and the first prompt reported the pane (`%0`) as working.
+- Zellij 0.46.1, with `TMUX` and `TMUX_PANE` unset: the same hooks reported pane `zellij:zj:0` as working, and `reported-history`
+  returned that session's `updates.jsonl`.
+
 ## Schedule the dialog drift check on a development host
 
 Use a systemd user timer on a Linux development host with a dedicated checkout
