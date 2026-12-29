@@ -1,5 +1,50 @@
 # @lazysh/agent
 
+## 2.65.0
+
+### Minor Changes
+
+- feat(agents): show a failed or sign-in MCP server as a line in Claude Code conversations ([#5571](https://github.com/mihazs/lazysh/pull/5571))
+
+  <details><summary>Details</summary>
+
+  The Agent view names the MCP servers Claude Code recorded as failed to connect or waiting for sign-in. A healthy startup adds nothing, and only server names leave the host. Update the app together with the host companion: an app without this change refuses a conversation page that carries the new lines. Codex, OpenCode, Copilot CLI, Gemini CLI and Qwen Code save no server state in the checked versions.
+
+  </details>
+- feat(agents): show what Kimi Code thought as a thinking block in its records view ([#5572](https://github.com/mihazs/lazysh/pull/5572))
+
+  <details><summary>Details</summary>
+
+  Its thinking used to be a `think` line with no content. Tool calls and results already show as tool cards, and
+  turns removed with `/undo` stay removed, their thinking included. Needs an updated companion.
+
+  </details>
+
+### Patch Changes
+
+- fix(devices): answer an Android Boot on a Windows host while the emulator keeps running ([#5548](https://github.com/mihazs/lazysh/pull/5548))
+
+  <details><summary>Details</summary>
+
+  On a Windows host, Boot in the Devices panel no longer stays busy until the emulator exits.
+
+  </details>
+- fix(agents): stop showing Codex housekeeping records in the Agent view ([#5566](https://github.com/mihazs/lazysh/pull/5566))
+
+  <details><summary>Details</summary>
+
+  Codex 0.180.0 writes its world state, applied thread settings and token usage after model replies. The Agent view no longer
+  shows a line for each of these records. Records of a type it does not know are still shown as a labelled line.
+
+  </details>
+- fix(agents): show an interrupted Gemini CLI turn as stopped in the Agent view ([#5611](https://github.com/mihazs/lazysh/pull/5611))
+
+  <details><summary>Details</summary>
+
+  After you pressed Esc on a running turn, the Agent view could keep showing the session as working.
+
+  </details>
+
 ## 2.64.0
 
 ### Minor Changes

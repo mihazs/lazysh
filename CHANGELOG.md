@@ -10,6 +10,46 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.65.0] - 2026-12-29
+
+### New
+
+- **agents:** show a failed or sign-in MCP server as a line in Claude Code conversations ([#5571](https://github.com/mihazs/lazysh/pull/5571))
+- **herdr:** install and remove the managed Herdr on This device from Sessions (Linux) ([#5559](https://github.com/mihazs/lazysh/pull/5559))
+- **agents:** answer OpenCode's question prompt without its service ([#5377](https://github.com/mihazs/lazysh/pull/5377))
+- **agents:** open or discard a held agent draft after the app window is closed ([#5592](https://github.com/mihazs/lazysh/pull/5592))
+- **agents:** view quick command output from local and managed Herdr in the Agent view ([#5540](https://github.com/mihazs/lazysh/pull/5540))
+- **accessibility:** TalkBack announces the end of long output and reads native rows by touch ([#5568](https://github.com/mihazs/lazysh/pull/5568))
+- **ui:** show the Workspace tools above the spaces list in the phone side page ([#5558](https://github.com/mihazs/lazysh/pull/5558))
+- **agents:** show what Kimi Code thought as a thinking block in its records view ([#5572](https://github.com/mihazs/lazysh/pull/5572))
+
+### Improved
+
+- **agents:** stop working status rings from keeping the processor busy while a full board is open ([#5552](https://github.com/mihazs/lazysh/pull/5552))
+
+### Fixed
+
+- **agents:** keep Send working after a new managed Herdr agent reports its first prompt ([#5545](https://github.com/mihazs/lazysh/pull/5545))
+- **android:** keep the native terminal running when Android takes its window back ([#5610](https://github.com/mihazs/lazysh/pull/5610))
+- **herdr:** drop a prepared input when a local Herdr view is switched or closed ([#5560](https://github.com/mihazs/lazysh/pull/5560))
+- **android:** center the lock screen text and keep it clear of the screen edges ([#5555](https://github.com/mihazs/lazysh/pull/5555))
+- **auth:** say why a host page that needs two localhost ports cannot open, and copy its address ([#5564](https://github.com/mihazs/lazysh/pull/5564))
+- **zellij:** Jump To works when a multiline command has a line that looks like a client ([#5538](https://github.com/mihazs/lazysh/pull/5538))
+- **terminal:** draw emoji on macOS and iOS, and CJK text on iOS, in the native terminal ([#5565](https://github.com/mihazs/lazysh/pull/5565))
+- **android:** delete the photos taken for attachments from app storage ([#5554](https://github.com/mihazs/lazysh/pull/5554))
+- **tmux:** let a program's clipboard copy inside tmux reach the terminal again ([#5590](https://github.com/mihazs/lazysh/pull/5590))
+- **agents:** send your first prompt even when the host is busy while the composer connects ([#5596](https://github.com/mihazs/lazysh/pull/5596))
+- **terminal:** VoiceOver no longer marks the native engine as failed ([#5561](https://github.com/mihazs/lazysh/pull/5561))
+- **ssh:** keep a host without SFTP connected ([#5597](https://github.com/mihazs/lazysh/pull/5597))
+- **agents:** keep Claude Code's Settings tabs on the card with 2.1.354 ([#5537](https://github.com/mihazs/lazysh/pull/5537))
+- **terminal:** show that a native session has ended, and keep its grid sized to the pane ([#5524](https://github.com/mihazs/lazysh/pull/5524))
+- **agents:** stop reporting an OpenCode model switch as applied while its screen keeps another model ([#5584](https://github.com/mihazs/lazysh/pull/5584))
+- **agents:** keep typing responsive in a very large Agent view draft ([#5531](https://github.com/mihazs/lazysh/pull/5531))
+- **agents:** clear the receipt once a slash command's dialog is shown ([#5589](https://github.com/mihazs/lazysh/pull/5589))
+- **devices:** answer an Android Boot on a Windows host while the emulator keeps running ([#5548](https://github.com/mihazs/lazysh/pull/5548))
+- **agents:** stop showing Codex housekeeping records in the Agent view ([#5566](https://github.com/mihazs/lazysh/pull/5566))
+- **agents:** show an interrupted Gemini CLI turn as stopped in the Agent view ([#5611](https://github.com/mihazs/lazysh/pull/5611))
+
 ## [2.64.0] - 2026-12-29
 
 ### New

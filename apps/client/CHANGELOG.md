@@ -1,5 +1,196 @@
 # @lazysh/client
 
+## 2.65.0
+
+### Minor Changes
+
+- feat(agents): show a failed or sign-in MCP server as a line in Claude Code conversations ([#5571](https://github.com/mihazs/lazysh/pull/5571))
+
+  <details><summary>Details</summary>
+
+  The Agent view names the MCP servers Claude Code recorded as failed to connect or waiting for sign-in. A healthy startup adds nothing, and only server names leave the host. Update the app together with the host companion: an app without this change refuses a conversation page that carries the new lines. Codex, OpenCode, Copilot CLI, Gemini CLI and Qwen Code save no server state in the checked versions.
+
+  </details>
+- feat(herdr): install and remove the managed Herdr on This device from Sessions (Linux) ([#5559](https://github.com/mihazs/lazysh/pull/5559))
+
+  <details><summary>Details</summary>
+
+  A local Linux terminal now has the Sessions tool even without a multiplexer, with the same verified, optional install and removal that SSH hosts get. The managed Herdr is used only while the device has no Herdr of its own.
+
+  </details>
+- feat(agents): answer OpenCode's question prompt without its service ([#5377](https://github.com/mihazs/lazysh/pull/5377))
+
+  <details><summary>Details</summary>
+
+  On tmux, a question OpenCode asks can be chosen from the Agent view when no background service holds it, one question or several in a row. Multiple-choice questions and typed answers stay in the terminal.
+
+  </details>
+- feat(agents): open or discard a held agent draft after the app window is closed ([#5592](https://github.com/mihazs/lazysh/pull/5592))
+
+  <details><summary>Details</summary>
+
+  An unsent draft that could not move onto a conversation, because another window had already saved one there, is now shown under that conversation's message box with Open and Discard.
+
+  </details>
+- feat(agents): view quick command output from local and managed Herdr in the Agent view ([#5540](https://github.com/mihazs/lazysh/pull/5540))
+
+  <details><summary>Details</summary>
+
+  **View output** now appears after a quick command on Herdr (before, only tmux showed it), and it also works for a local terminal on Linux and for an SSH session on the managed Herdr. It needs kernel 6.5 or newer where Herdr runs and a current companion. Herdr pane input on a connection that uses the managed Herdr now goes to that Herdr instead of the host's own.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): keep Send working after a new managed Herdr agent reports its first prompt ([#5545](https://github.com/mihazs/lazysh/pull/5545))
+
+  <details><summary>Details</summary>
+
+  A background pane check could make the app refuse the connection to the conversation the agent had just reported, leaving the sent prompt awaiting confirmation and Send disabled until a manual reconnect. The connection now waits for that check to finish. Input still is refused as busy while another write is in progress.
+
+  </details>
+- fix(android): keep the native terminal running when Android takes its window back ([#5610](https://github.com/mihazs/lazysh/pull/5610))
+
+  <details><summary>Details</summary>
+
+  With the native terminal engine, a window taken back before the app was told could crash the renderer while it recovered or resized. It is now refused, and the session draws on its next surface.
+
+  </details>
+- fix(herdr): drop a prepared input when a local Herdr view is switched or closed ([#5560](https://github.com/mihazs/lazysh/pull/5560))
+
+  <details><summary>Details</summary>
+
+  On the desktop, focusing or closing a workspace, tab, pane or agent in a guarded local Herdr
+  session now retires the input turn bound to the old view, as an SSH session already did.
+
+  </details>
+- fix(android): center the lock screen text and keep it clear of the screen edges ([#5555](https://github.com/mihazs/lazysh/pull/5555))
+
+  <details><summary>Details</summary>
+
+  With the app lock on, the title and detail are centered and the Unlock button no longer runs to the edges of the screen.
+
+  </details>
+- fix(auth): say why a host page that needs two localhost ports cannot open, and copy its address ([#5564](https://github.com/mihazs/lazysh/pull/5564))
+
+  <details><summary>Details</summary>
+
+  A sign-in page that sits on a loopback port of the host and returns to another one failed after you allowed it. The banner now
+  names both ports and offers Copy address, and nothing is tunnelled.
+
+  </details>
+- fix(zellij): Jump To works when a multiline command has a line that looks like a client ([#5538](https://github.com/mihazs/lazysh/pull/5538))
+
+  <details><summary>Details</summary>
+
+  On Zellij 0.45.1 and 0.46.0 a pane command with a line shaped like a client row no longer counts as a second display. Jump To still refuses when more than one display is attached, or when the client list cannot be fully explained.
+
+  </details>
+- fix(terminal): draw emoji on macOS and iOS, and CJK text on iOS, in the native terminal ([#5565](https://github.com/mihazs/lazysh/pull/5565))
+
+  <details><summary>Details</summary>
+
+  With the Native engine, emoji showed as missing-glyph boxes on macOS, and on iOS so did Japanese, Chinese
+  and Korean text. They are now drawn with the fonts of the machine.
+
+  </details>
+- feat(accessibility): TalkBack announces the end of long output and reads native rows by touch ([#5568](https://github.com/mihazs/lazysh/pull/5568))
+
+  <details><summary>Details</summary>
+
+  On Android, output longer than 20 lines no longer goes silent until the next key press: the number of changed lines and
+  the last ones are spoken. In a native session that TalkBack was turned on for, touching a row now reads it.
+
+  </details>
+- perf(agents): stop working status rings from keeping the processor busy while a full board is open ([#5552](https://github.com/mihazs/lazysh/pull/5552))
+
+  <details><summary>Details</summary>
+
+  The ring of a working agent now turns three times and then stands still as a partial arc, instead of spinning for as long as the row is shown. It still does not move under reduced motion. With 32 working agents on the All hosts board, measured on Linux with software rendering, WebKit CPU fell from 205 % of one core to 4 %.
+
+  </details>
+- fix(android): delete the photos taken for attachments from app storage ([#5554](https://github.com/mihazs/lazysh/pull/5554))
+
+  <details><summary>Details</summary>
+
+  A picture taken with Photo or camera stayed in the app's storage until you uninstalled lazysh. The app now removes these captures the next time it opens, including pictures taken before this update. Nothing else is deleted.
+
+  </details>
+- fix(tmux): let a program's clipboard copy inside tmux reach the terminal again ([#5590](https://github.com/mihazs/lazysh/pull/5590))
+
+  <details><summary>Details</summary>
+
+  A program that copies with `tmux load-buffer -w`, as Codex does, could be handed to lazysh's own background tmux connection and lost, so no clipboard request appeared. The copy now reaches the terminal, which asks before writing to the clipboard as before.
+
+  </details>
+- fix(agents): send your first prompt even when the host is busy while the composer connects ([#5596](https://github.com/mihazs/lazysh/pull/5596))
+
+  <details><summary>Details</summary>
+
+  The composer now retries by itself instead of leaving Send disabled with a "Message not sent" notice for a message you never sent.
+
+  </details>
+- fix(terminal): VoiceOver no longer marks the native engine as failed ([#5561](https://github.com/mihazs/lazysh/pull/5561))
+
+  <details><summary>Details</summary>
+
+  An open native session still moves to xterm.js when VoiceOver is on, and Settings no longer reports the native engine as broken afterwards.
+
+  </details>
+- fix(ssh): keep a host without SFTP connected ([#5597](https://github.com/mihazs/lazysh/pull/5597))
+
+  <details><summary>Details</summary>
+
+  A host that refuses the SFTP subsystem no longer loses its connection after repeated file requests. LazySH closes the refused channel, asks only once per connection and says that SFTP is disabled on the host.
+
+  </details>
+- fix(agents): keep Claude Code's Settings tabs on the card with 2.1.354 ([#5537](https://github.com/mihazs/lazysh/pull/5537))
+
+  <details><summary>Details</summary>
+
+  Usage and Stats after the first turn, Config in a narrow pane, and `/config` on managed Herdr lost their tabs and Close. They now stay usable while the pane shows the whole tab.
+
+  </details>
+- feat(ui): show the Workspace tools above the spaces list in the phone side page ([#5558](https://github.com/mihazs/lazysh/pull/5558))
+
+  <details><summary>Details</summary>
+
+  Files, Diff and Preview are on screen as soon as the Workspaces tab opens, however many spaces the server has. The spaces list follows the tools on the same tab.
+
+  </details>
+- fix(terminal): show that a native session has ended, and keep its grid sized to the pane ([#5524](https://github.com/mihazs/lazysh/pull/5524))
+
+  <details><summary>Details</summary>
+
+  With the Native engine, the app did not receive the transport's notices: a session whose shell exited or whose connection dropped kept
+  looking connected, did not offer to reconnect, and answered a resize with "Session is disconnected" while the grid kept its old size.
+  The notice now arrives, and the ended session's last screen follows the pane, as with the xterm.js engine.
+
+  </details>
+- fix(agents): stop reporting an OpenCode model switch as applied while its screen keeps another model ([#5584](https://github.com/mihazs/lazysh/pull/5584))
+
+  <details><summary>Details</summary>
+
+  After a `/models` pick in OpenCode's own screen, a switch from the Agent view could read as applied although the next message used the pick. On tmux, Zellij and Herdr it now says the agent did not confirm. Update the host companion to get the fix.
+
+  </details>
+- fix(agents): keep typing responsive in a very large Agent view draft ([#5531](https://github.com/mihazs/lazysh/pull/5531))
+
+  <details><summary>Details</summary>
+
+  The draft was checked from start to end several times on every keystroke. It is now checked once per change. With a draft of
+  several million characters, each keystroke is up to about three times faster. Reopening such a draft in WebKit can still take a
+  few seconds while the browser lays the text out.
+
+  </details>
+- fix(agents): clear the receipt once a slash command's dialog is shown ([#5589](https://github.com/mihazs/lazysh/pull/5589))
+
+  <details><summary>Details</summary>
+
+  A command that opens a dialog, such as `/status`, no longer leaves "Not in the conversation yet" under the message field after you close the dialog. Ordinary prompts keep their receipt until they appear in the conversation.
+
+  </details>
+
 ## 2.64.0
 
 ### Minor Changes
