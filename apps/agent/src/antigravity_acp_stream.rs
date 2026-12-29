@@ -172,7 +172,19 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
                     };
                     if let Some(current) = driver.take() { current.close().await?; }
                     else { owner.close().await; }
-                    let (next_binding, entries) = candidate.attach(&mut owner, &binding, &cwd).await?;
+                    let (next_binding, entries) = match candidate.attach(&mut owner, &binding, &cwd).await {
+                        Ok(attached) => attached,
+                        // A rejected replay must not cost the conversation: load it again without one.
+                        Err(error) if history => {
+                            let Ok(Some(candidate)) = ResumeCandidate::prepare(Command::new(program), true).await else {
+                                return Err(error);
+                            };
+                            binding = candidate.discarding_history().attach(&mut owner, &binding, &cwd).await?.0;
+                            emit(&mut output, json!({"type":"resumeUnavailable","sessionId":session})).await?;
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
                     binding = next_binding;
                     let frame = if history {
                         json!({"type":"replayed","sessionId":session,"entries":entries})

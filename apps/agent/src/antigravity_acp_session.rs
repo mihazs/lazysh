@@ -65,6 +65,7 @@ pub(crate) struct ResumeCandidate {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     load_history: bool,
+    discard_history: bool,
 }
 
 impl ResumeCandidate {
@@ -84,6 +85,7 @@ impl ResumeCandidate {
                 input,
                 output,
                 load_history,
+                discard_history: false,
             })),
             Ok((_, _, false)) => {
                 let _ = child.kill().await;
@@ -98,6 +100,12 @@ impl ResumeCandidate {
         }
     }
 
+    /// Load the session but drop what it replays, for history too large to show.
+    pub(crate) fn discarding_history(mut self) -> Self {
+        self.discard_history = true;
+        self
+    }
+
     /// Attach only the ID and cwd retained by the owning companion stream.
     pub(crate) async fn attach(
         mut self,
@@ -108,7 +116,7 @@ impl ResumeCandidate {
         let result = timeout(BUDGET, async {
             let method = if self.load_history { "session/load" } else { "session/resume" };
             write_request(&mut self.input, json!({"jsonrpc":"2.0","id":2,"method":method,"params":{"sessionId":previous.session_id,"cwd":cwd,"mcpServers":[]}})).await?;
-            reconnect_response(&mut self.output, &previous.session_id, self.load_history).await
+            reconnect_response(&mut self.output, &previous.session_id, self.load_history, self.discard_history).await
         }).await.map_err(|_| unavailable()).and_then(|result| result);
         let history = match result {
             Ok(history) => history,
@@ -137,11 +145,14 @@ async fn reconnect_response(
     output: &mut BufReader<ChildStdout>,
     session: &str,
     load_history: bool,
+    discard_history: bool,
 ) -> Result<Vec<Value>> {
     let mut history = Vec::new();
     let mut bytes = 0;
     // Leave room for the opaque session ID and the companion frame envelope.
-    for _ in 0..=256 {
+    // A discarded replay holds nothing, so only the caller's time budget bounds it.
+    let frames = if discard_history { usize::MAX } else { 256 };
+    for _ in 0..=frames {
         let message = read_frame(output).await?;
         if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
             || message.get("error").is_some()
@@ -167,6 +178,9 @@ async fn reconnect_response(
             || message.pointer("/params/sessionId").and_then(Value::as_str) != Some(session)
         {
             return Err(unavailable());
+        }
+        if discard_history {
+            continue;
         }
         let update = message.pointer("/params/update").ok_or_else(unavailable)?;
         let role = match update.get("sessionUpdate").and_then(Value::as_str) {
