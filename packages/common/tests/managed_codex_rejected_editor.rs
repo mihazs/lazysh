@@ -99,3 +99,34 @@ fn managed_rejected_editor_only_reassembles_a_full_width_in_word_wrap() {
     let clipped = full.replace(" provi", " prov").replace("ded).", "ided).");
     assert!(RejectedCodexEditor::observe(&clipped, CARET, true, PROVIDED).is_none());
 }
+
+// Codex 0.180.0 in an owned, network-isolated 100×30 tmux (`capture-pane -ep`). Without a colour
+// reply it rules the editor; with one it pads it with shaded blank rows. Path replaced.
+#[test]
+fn current_codex_editor_is_recognized_with_rules_or_shaded_padding() {
+    let caret = VirtualCaret {
+        x: 2,
+        y: 26,
+        width: 100,
+        height: 30,
+    };
+    for (rejected, cleared) in [
+        (
+            include_str!("fixtures/codex-0.180-ruled-rejected.ansi"),
+            include_str!("fixtures/codex-0.180-ruled-cleared.ansi"),
+        ),
+        (
+            include_str!("fixtures/codex-0.180-shaded-rejected.ansi"),
+            include_str!("fixtures/codex-0.180-shaded-cleared.ansi"),
+        ),
+    ] {
+        let editor = RejectedCodexEditor::observe(rejected, caret, true, PROVIDED).unwrap();
+        assert!(editor.at_end(rejected, VirtualCaret { x: 32, ..caret }, true));
+        assert!(editor.cleared(cleared, caret, true));
+        assert!(!editor.cleared(rejected, caret, true));
+    }
+    // One rule without its pair is neither layout.
+    let ruled = include_str!("fixtures/codex-0.180-ruled-rejected.ansi");
+    let half = ruled.replacen('─', " ", 1);
+    assert!(RejectedCodexEditor::observe(&half, caret, true, PROVIDED).is_none());
+}

@@ -1,7 +1,5 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
-#[path = "tmux_rejected_codex_input.rs"]
-mod rejected_codex_input;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
 use lazysh_common::claude_mirrored_prompt::{
@@ -19,8 +17,8 @@ use lazysh_common::codex_blocking_question::{
     blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
     BlockingQuestion,
 };
+use lazysh_common::codex_empty_prompt::RejectedCodexEditor;
 use lazysh_common::opencode_stream_prompt::{opencode_stream_editor, PasteMarker};
-use rejected_codex_input::{rejected_end, same_visible_rows};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 #[path = "claude_rewind.rs"]
@@ -2616,8 +2614,10 @@ impl Control {
         else {
             return Ok(false);
         };
-        let Some(end) = rejected_end(&current, caret, provided)
-            .filter(|_| caret == proposed && same_visible_rows(&current, seen))
+        let same_rows = current.rows.len() == seen.len()
+            && std::iter::zip(&current.rows, seen).all(|(a, b)| a.trim_end() == b.trim_end());
+        let Some(editor) = RejectedCodexEditor::observe(&styled.join("\n"), caret, true, provided)
+            .filter(|_| caret == proposed && same_rows)
         else {
             return Ok(false);
         };
@@ -2626,16 +2626,13 @@ impl Control {
         self.mirrored_prompt_key(&bound.destination, &Agent::Codex, caret, "C-e", budget)
             .await?;
         self.ready_with_stage(bound, budget).await?;
-        let Some((moved, next, restyled)) = self
+        let Some((moved, _, restyled)) = self
             .observe_prompt_screen(&pane, &Agent::Codex, budget)
             .await?
         else {
             return Err(stale());
         };
-        if moved != (VirtualCaret { x: end, ..caret })
-            || styled != restyled
-            || rejected_end(&next, moved, provided) != Some(end)
-        {
+        if !editor.at_end(&restyled.join("\n"), moved, true) {
             return Err(stale());
         }
         bound.owner.check()?;
@@ -2643,24 +2640,13 @@ impl Control {
         self.mirrored_prompt_key(&bound.destination, &Agent::Codex, moved, "C-u", budget)
             .await?;
         self.ready_with_stage(bound, budget).await?;
-        let Some((after, empty, _)) = self
+        let Some((after, _, empty)) = self
             .observe_prompt_screen(&pane, &Agent::Codex, budget)
             .await?
         else {
             return Err(stale());
         };
-        if after != (VirtualCaret { x: 2, ..caret })
-            || !empty.inverse_cells.as_ref().is_some_and(|inverse| {
-                lazysh_common::codex_empty_prompt::codex_empty_prompt_block(
-                    &empty.rows,
-                    &empty.ink,
-                    inverse,
-                    after,
-                )
-                .is_some()
-            })
-            || current.rows[..caret.y] != empty.rows[..caret.y]
-        {
+        if !editor.cleared(&empty.join("\n"), after, true) {
             return Err(stale());
         }
         Ok(true)
