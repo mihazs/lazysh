@@ -49,13 +49,15 @@ internal class ResumeCover(private var activity: Activity) {
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setBackgroundColor(NAVY); isFocusable = true; isFocusableInTouchMode = true
+            val side = (24 * resources.displayMetrics.density).toInt()
+            setPadding(side, 0, side, 0) // the text and the button fill the width the panel leaves them
             isClickable = true // a visible WebView beneath must not receive touches
             logo = ImageView(activity).apply {
                 setImageDrawable(activity.applicationInfo.loadIcon(activity.packageManager))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }.also { addView(it, LinearLayout.LayoutParams((128 * resources.displayMetrics.density).toInt(), (128 * resources.displayMetrics.density).toInt())) }
-            title = TextView(activity).apply { textSize = 24f; setTextColor(Color.WHITE) }.also { addView(it) }
-            status = TextView(activity).apply { setTextColor(Color.WHITE); setPadding(24, 24, 24, 24) }.also { addView(it) }
+            title = TextView(activity).apply { textSize = 24f; setTextColor(Color.WHITE); gravity = Gravity.CENTER }.also { addView(it) }
+            status = TextView(activity).apply { setTextColor(Color.WHITE); setPadding(24, 24, 24, 24); gravity = Gravity.CENTER }.also { addView(it) }
             unlock = Button(activity).apply {
                 isEnabled = events != null
                 setOnClickListener { if (gate.covered) send("unlock") }

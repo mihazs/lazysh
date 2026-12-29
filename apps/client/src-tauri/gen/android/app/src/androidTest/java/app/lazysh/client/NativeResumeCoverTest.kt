@@ -86,6 +86,42 @@ class NativeResumeCoverTest {
             }
         }
     }
+    @Test fun lockedCoverCentersItsTextInsideTheSideEdges() {
+        val type = Class.forName("app.lazysh.vault.ResumeCover")
+        NativeActivityFixture.scenario.onActivity { activity ->
+            val width = activity.window.decorView.width
+            val height = activity.window.decorView.height
+            val blank = WebView(activity)
+            activity.findViewById<ViewGroup>(android.R.id.content).addView(blank)
+            val cover = type.getConstructor(Activity::class.java).newInstance(activity)
+            fun field(name: String) = type.getDeclaredField(name).apply { isAccessible = true }.get(cover) as View
+            type.getMethod("load", WebView::class.java, Activity::class.java).invoke(cover, blank, activity)
+            val overlay = field("overlay")
+            try {
+                val applied = type.getMethod("apply", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType,
+                    Long::class.javaPrimitiveType, Long::class.javaPrimitiveType).invoke(cover, true, true, 1L, 0L)
+                assertEquals(true, applied)
+                overlay.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                overlay.layout(0, 0, width, height)
+                val side = (16 * activity.resources.displayMetrics.density).toInt()
+                for (name in listOf("title", "status")) {
+                    val view = field(name) as TextView
+                    for (line in 0 until view.layout.lineCount) {
+                        val left = view.left + view.totalPaddingLeft + view.layout.getLineLeft(line)
+                        val right = view.left + view.totalPaddingLeft + view.layout.getLineRight(line)
+                        assertTrue("$name line $line spans $left..$right of $width", left >= side && right <= width - side)
+                        assertEquals("$name line $line is centered", width / 2f, (left + right) / 2, side / 4f)
+                    }
+                }
+                val unlock = field("unlock")
+                assertTrue("The button spans ${unlock.left}..${unlock.right} of $width", unlock.left >= side && unlock.right <= width - side)
+            } finally {
+                (overlay.parent as? ViewGroup)?.removeView(overlay)
+                (blank.parent as? ViewGroup)?.removeView(blank)
+            }
+        }
+    }
     @Test fun coverRebindsToRecreatedActivityWithoutReusingOldUnlock() {
         val type = Class.forName("app.lazysh.vault.ResumeCover")
         val load = type.getMethod("load", WebView::class.java, Activity::class.java)
