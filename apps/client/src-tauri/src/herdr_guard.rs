@@ -2209,22 +2209,14 @@ impl Binding {
         } else {
             EXCLUSIVE
         };
-        // A refused release would leave the binding held, and every later preparation busy.
+        // Passive reads are background polls, so everything else waits its turn behind one; writers
+        // still refuse as busy. A refused release would leave the binding held, so it waits for any turn.
         let release = matches!(&action, Action::Release { .. });
-        let permit = if release
-            || matches!(&action, Action::Input { input, .. } if input.prompt_stage()
-            || matches!(input, Input::DiscardRejectedCodex { .. }))
-            || matches!(&action, Action::ObserveRejectedCodex { .. })
-        {
-            // The two passive reads can share a polling interval. Let the requested
-            // editor observation run after the first read, without waiting for a write.
-            tokio::select! { biased;
-                _ = lease.cancelled() => return Err(Fault::Stale.error()),
-                _ = cancel.changed() => return Err(Fault::Unavailable.error()),
-                result = self.reserve_waiting(kind, DEADLINE, |owner| release || owner == OBSERVING_FRESH) => result?,
-            }
-        } else {
-            self.reserve(kind).map_err(|_| Fault::Busy.error())?
+        // The reservation is polled first so a free or writer-held turn answers at once.
+        let permit = tokio::select! { biased;
+            result = self.reserve_waiting(kind, DEADLINE, |owner| release || owner == OBSERVING_FRESH) => result?,
+            _ = lease.cancelled() => return Err(Fault::Stale.error()),
+            _ = cancel.changed() => return Err(Fault::Unavailable.error()),
         };
         self.call_reserved(lease, cancel, action, permit).await
     }
