@@ -9,8 +9,8 @@ If the manifest has no target for the host, the install dialog reports that the 
 ## Where it is
 
 The **Multiplexer workspaces** panel of an SSH connection has a **Managed Herdr on this host** section (collapsed by default) with two buttons, **Install managed
-Herdr** and **Remove managed Herdr**. Nothing runs until you press one. It is offered for SSH connections only: it needs
-a host to install onto.
+Herdr** and **Remove managed Herdr**. Nothing runs until you press one. It is offered for SSH connections and for
+**This device** on Linux ([below](#this-device-linux)).
 
 The setup card of a first connection can run the same install for you and select it ([Managed Herdr in the card](companion.md#managed-herdr-in-the-card)); it is an unchecked box there.
 
@@ -18,6 +18,17 @@ To use the installed executable, edit the host, set its default multiplexer to *
 choose **Managed Herdr** under **Herdr backend**, and enter the session name. The choice
 applies to the next SSH or Mosh connection and to restoring that workspace.
 
+
+## This device (Linux)
+
+A local terminal of the default shell on Linux has the same section, titled **Managed Herdr on this device**, in its
+**Sessions** tool, which is there even when the device has no multiplexer yet. It installs the same verified release with
+the same script and checks: this device downloads the file, stages it in a private `.lazysh-install-*` directory in your
+home, and runs the script on itself. **Remove** deletes only the managed binary.
+
+There is no backend to choose locally. The managed binary answers as `herdr` only while the device has no Herdr of its own
+(neither on the `PATH` nor in the official installer's `~/.local/bin`); install your own and it takes over. macOS, native
+Windows and WSL targets are not offered yet ([#5556](https://github.com/mihazs/lazysh/issues/5556)).
 
 ## What install does
 

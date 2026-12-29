@@ -173,11 +173,7 @@ impl Operation {
             &staged,
         ];
         // The host re-checks the staged bytes, size and CPU and plans: nothing is changed yet.
-        let planned = self.script("inspect", &arguments).await?;
-        let plan = planned
-            .plan
-            .filter(|plan| planned.outcome == "planned" && lazysh_common::valid_sha256(plan))
-            .ok_or_else(invalid_reply)?;
+        let plan = planned_plan(self.script("inspect", &arguments).await?)?;
         publisher.recheck(&selection).await?;
         self.work_stage(&mut work.phase, Stage::Installing);
         // Dispatch may reach the host even if its answer is lost.
@@ -192,24 +188,34 @@ impl Operation {
                 return Err(error);
             }
         };
-        let reused = match reply.outcome.as_str() {
-            "installed" => false,
-            "reused" => true,
-            _ => return Err(invalid_reply()),
-        };
-        if reply.plan.as_deref() != Some(&plan)
-            || !matches!(&reply.existing, Some(Existing::Present { sha256, bytes })
-                if *sha256 == selection.digest && *bytes == selection.bytes)
-        {
-            return Err(invalid_reply());
-        }
-        Ok(result(
-            if reused { "reused" } else { "installed" },
-            &selection.version,
-            &destination,
-            None,
-        ))
+        published(&reply, &plan, &selection, &destination)
     }
+}
+fn planned_plan(reply: Reply) -> Result<String> {
+    reply
+        .plan
+        .filter(|plan| reply.outcome == "planned" && lazysh_common::valid_sha256(plan))
+        .ok_or_else(invalid_reply)
+}
+/// The install answer must name the plan that was made and the pinned file at the destination.
+fn published(
+    reply: &Reply,
+    plan: &str,
+    selection: &release::Selection,
+    destination: &str,
+) -> Result<Installed> {
+    let status = match reply.outcome.as_str() {
+        "installed" => "installed",
+        "reused" => "reused",
+        _ => return Err(invalid_reply()),
+    };
+    if reply.plan.as_deref() != Some(plan)
+        || !matches!(&reply.existing, Some(Existing::Present { sha256, bytes })
+            if *sha256 == selection.digest && *bytes == selection.bytes)
+    {
+        return Err(invalid_reply());
+    }
+    Ok(result(status, &selection.version, destination, None))
 }
 /// Prints `present` when the host has a Herdr of its own or a managed one, else `absent`. A PATH entry counts only when
 /// it is executable; `herdr_path::with_path` defines `herdr_on_path` for that (`command -v` names non-executable files).
@@ -261,6 +267,9 @@ pub(crate) async fn remove(session: Arc<Session>, lease: &AccessLease) -> Result
         .and_then(resolve::Host::unix)
         .ok_or_else(unsupported)?;
     let reply = call(&session, lease, flight, "remove", &[&unix.herdr_dir()]).await?;
+    removed(&reply, &unix)
+}
+fn removed(reply: &Reply, unix: &resolve::Unix) -> Result<Removed> {
     let status = match reply.outcome.as_str() {
         "removed" => "removed",
         "absent" => "absent",
@@ -271,6 +280,206 @@ pub(crate) async fn remove(session: Arc<Session>, lease: &AccessLease) -> Result
         status,
         path: unix.herdr(),
     })
+}
+fn unsupported_device() -> SshError {
+    error(
+        "companion_install_unsupported",
+        "The managed Herdr installs on this device only on Linux",
+    )
+}
+/// The managed Herdr for a local session: on this Linux device only, never in a WSL distribution.
+pub(in crate::companion) async fn install_on_device(
+    host: &Host,
+    lease: &AccessLease,
+    publisher: &release::Publisher,
+) -> std::result::Result<Installed, InstallFailure> {
+    #[cfg(all(desktop, target_os = "linux"))]
+    if let (Host::Local(local), false) = (host, host.in_wsl()) {
+        return device::install(local, lease, publisher).await;
+    }
+    let _ = (host, lease, publisher);
+    Err(unsupported_device().into())
+}
+pub(crate) async fn remove_on_device(host: &Host, lease: &AccessLease) -> Result<Removed> {
+    #[cfg(all(desktop, target_os = "linux"))]
+    if let (Host::Local(local), false) = (host, host.in_wsl()) {
+        return device::remove(local, lease).await;
+    }
+    let _ = (host, lease);
+    Err(unsupported_device())
+}
+/// The same release, reviewed script and checks as over SSH. The script is this repository's file and runs
+/// here as argv; the staged copy of the verified download is written with `std::fs`.
+#[cfg(all(desktop, target_os = "linux"))]
+mod device {
+    use super::*;
+    use crate::host::{Cmd, LocalHost};
+    use std::path::{Path, PathBuf};
+    use tokio::io::AsyncWriteExt;
+
+    async fn script(
+        host: &LocalHost,
+        lease: &AccessLease,
+        action: &str,
+        arguments: &[&str],
+    ) -> Result<Reply> {
+        let command = arguments.iter().fold(
+            Cmd::new(&[], &["sh", "-c", SCRIPT, "lazysh-managed-herdr", action]),
+            |command, argument| command.arg(argument),
+        );
+        let output = host
+            .exec_status(
+                lease,
+                &command,
+                Duration::from_secs(EXEC_SECONDS),
+                OUTPUT_LIMIT,
+            )
+            .await?;
+        let code = output.status.ok_or_else(invalid_reply)?;
+        parse(&output.stdout, action, code)
+    }
+    /// The private directory the script requires around the staged file; dropping it removes both.
+    struct Staged(PathBuf);
+    impl Drop for Staged {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    async fn stage(home: &str, bytes: &[u8]) -> Result<(Staged, String)> {
+        let directory = Path::new(home).join(format!(".lazysh-install-{}", uuid::Uuid::new_v4()));
+        tokio::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .await?;
+        let staged = Staged(directory);
+        let file = staged.0.join("lazysh-herdr");
+        let mut writer = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)
+            .await?;
+        writer.write_all(bytes).await?;
+        writer.flush().await?;
+        let path = file.to_str().ok_or_else(unsupported_device)?.to_owned();
+        Ok((staged, path))
+    }
+    pub(super) async fn install(
+        host: &LocalHost,
+        lease: &AccessLease,
+        publisher: &release::Publisher,
+    ) -> std::result::Result<Installed, InstallFailure> {
+        let unix = host.linux_identity(lease).await?;
+        let (mut detail, mut lookup) = (None, None);
+        let selection = match publisher.select(&unix.herdr_target()).await {
+            Ok(selection) => selection,
+            Err(error) => {
+                let error = release::selection_error(error, &mut detail, &mut lookup);
+                return Err(InstallFailure {
+                    error,
+                    phase: Some(Stage::CheckingRelease),
+                    detail,
+                    lookup,
+                });
+            }
+        };
+        let bytes = publisher.download(&selection).await?;
+        let (_staging, staged) = stage(&unix.home, &bytes).await?;
+        let (directory, target, destination, size) = (
+            unix.herdr_dir(),
+            unix.herdr_target(),
+            unix.herdr(),
+            selection.bytes.to_string(),
+        );
+        let mut arguments = vec![
+            directory.as_str(),
+            &target,
+            &selection.digest,
+            &size,
+            &staged,
+        ];
+        let plan = planned_plan(script(host, lease, "inspect", &arguments).await?)?;
+        publisher.recheck(&selection).await?;
+        arguments.push(&plan);
+        let outcome = match script(host, lease, "install", &arguments).await {
+            Ok(reply) => published(&reply, &plan, &selection, &destination),
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Err(error) if committed_unknown(&error) => Ok(result(
+                "uncertain",
+                &selection.version,
+                &destination,
+                Some("commitResponseLost"),
+            )),
+            outcome => Ok(outcome?),
+        }
+    }
+    pub(super) async fn remove(host: &LocalHost, lease: &AccessLease) -> Result<Removed> {
+        let unix = host.linux_identity(lease).await?;
+        let reply = script(host, lease, "remove", &[&unix.herdr_dir()]).await?;
+        removed(&reply, &unix)
+    }
+}
+#[cfg(all(test, desktop, target_os = "linux"))]
+mod device_tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    /// A local session installs the fixture release beside the user's own Herdr, reuses it, and
+    /// removes only its own file (#5315). `/bin/true` stands in for the release executable: the
+    /// script checks the bytes, the CPU and that `--version` exits 0.
+    #[tokio::test]
+    async fn a_local_session_installs_and_removes_only_the_managed_herdr() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(temp.path()).unwrap();
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+        let data = home.join("data");
+        let own = home.join(".local/bin/herdr");
+        fs::create_dir_all(own.parent().unwrap()).unwrap();
+        fs::write(&own, "the user's own").unwrap();
+        let local = LocalState::default();
+        local.set_test_env(vec![
+            ("HOME".into(), home.display().to_string()),
+            ("XDG_DATA_HOME".into(), data.display().to_string()),
+        ]);
+        let access = crate::ssh::test_support::unlocked_access();
+        let lease = crate::ssh::test_support::ready_lease(&access);
+        let (_open, cancel) = tokio::sync::watch::channel(false);
+        let host = Host::device(&local, cancel, None);
+        let release = fs::read("/bin/true").unwrap();
+        let publisher = release::Publisher::owned(release.clone(), "1.2.3".into());
+        let managed = data.join("lazysh/herdr/herdr");
+
+        for status in ["installed", "reused"] {
+            let installed = install_on_device(&host, &lease, &publisher)
+                .await
+                .unwrap_or_else(|failure| panic!("{}", failure.error.message()));
+            assert_eq!(
+                (installed.status, installed.path.as_str()),
+                (status, managed.to_str().unwrap())
+            );
+            assert_eq!(fs::read(&managed).unwrap(), release);
+            assert_eq!(
+                fs::metadata(&managed).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        for status in ["removed", "absent"] {
+            let removed = remove_on_device(&host, &lease).await.unwrap();
+            assert_eq!(removed.status, status);
+            assert!(!managed.exists());
+        }
+        assert_eq!(fs::read_to_string(&own).unwrap(), "the user's own");
+        assert!(
+            fs::read_dir(&home).unwrap().all(|entry| !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".lazysh-install-")),
+            "the staged download stays behind"
+        );
+    }
 }
 #[cfg(test)]
 mod tests {

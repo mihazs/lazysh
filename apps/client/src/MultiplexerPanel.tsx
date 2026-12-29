@@ -42,7 +42,7 @@ const resizeStep = 5;
 const resizeLabels = { left: 'muxResizeLeft', right: 'muxResizeRight', up: 'muxResizeUp', down: 'muxResizeDown' } as const;
 const resizeGlyphs = { left: '←', right: '→', up: '↑', down: '↓' } as const;
 
-export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, onCancel }: { sessionId: string; onAttach: (name: string, kind?: MultiplexerKind, tmuxServer?: string, existing?: boolean) => Promise<void>; attached?: SessionAttachment; requested?:DesktopMuxRequest; onTools?: (tools: MultiplexerTool[]) => void; onCancel?:()=>void }) {
+export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, onCancel, onLocalHerdrChanged }: { sessionId: string; onAttach: (name: string, kind?: MultiplexerKind, tmuxServer?: string, existing?: boolean) => Promise<void>; attached?: SessionAttachment; requested?:DesktopMuxRequest; onTools?: (tools: MultiplexerTool[]) => void; onCancel?:()=>void; onLocalHerdrChanged?:()=>void }) {
   useUi();
   const [lease]=useState(()=>requested?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
@@ -177,7 +177,7 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, on
     {busy && <p className="loading" role="status">{t('muxReading')}</p>}
     {requested && tree && !(requestedHerdr ? tree.herdrAvailable : familyAvailable) && <p role="status">{t(onCancel?'desktopLaunchLocalMuxUnavailable':'desktopLaunchMuxUnavailable',{kind:requested.mux.kind})}</p>}
     {!requested && tree && <p className="muted">tmux {toolStatus('tmux', tree.tmuxAvailable)} · rmux {toolStatus('rmux', !!tree.rmuxAvailable)} · Herdr {toolStatus('herdr', tree.herdrAvailable)} · Zellij {toolStatus('zellij', tree.zellijAvailable)}</p>}
-    {!requested && !sessionId.startsWith('local:') && <ManagedHerdrPanel sessionId={sessionId} />}
+    {!requested && (!sessionId.startsWith('local:') || onLocalHerdrChanged) && <ManagedHerdrPanel sessionId={sessionId} onChanged={onLocalHerdrChanged && (()=>{onLocalHerdrChanged();void run();})} />}
     {tree?.tools?.filter(tool => tool.support !== 'full' && (!requested || tool.kind===requested.mux.kind)).map(tool => <p key={tool.kind} className="security-note" role="note">{tool.kind==='herdr' && tool.schemaVersion!==undefined && tool.schemaVersion!==1 ? t('muxLimitedHerdrSchema',{schema:tool.schemaVersion}) : t(tool.support === 'unsupported' ? unsupportedNotice[tool.reason ?? 'capabilities'] : tool.kind==='rmux' && !tool.missing.includes('confirmedInput') ? 'muxLimitedRmuxBound' : limitedNotice[tool.kind])}</p>)}
     {(requestedHerdr ? tree?.herdrAvailable : !requested && (tree?.herdrAvailable || tree?.zellijAvailable)) && <div>{!requested && <label>{t('muxPersistentName')}<input value={persistentName} onChange={e => setPersistentName(e.target.value)} maxLength={200} disabled={busy} /></label>}
       {(['herdr', 'zellij'] as const).filter(kind => (!requested || kind==='herdr') && (kind === 'herdr' ? tree!.herdrAvailable : tree!.zellijAvailable)).map(kind => <div key={kind}>

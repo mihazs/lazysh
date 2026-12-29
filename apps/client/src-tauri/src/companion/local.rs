@@ -53,21 +53,22 @@ fn managed_dir(data: Option<PathBuf>) -> Option<PathBuf> {
     if cfg!(windows) {
         return None;
     }
-    let data = match data {
-        Some(data) => data,
-        None => {
-            let home = crate::local::home_dir()?;
-            if cfg!(target_os = "macos") {
-                home.join("Library/Application Support")
-            } else {
-                std::env::var_os("XDG_DATA_HOME")
-                    .map(PathBuf::from)
-                    .filter(|dir| dir.is_absolute())
-                    .unwrap_or_else(|| home.join(".local/share"))
-            }
-        }
-    };
-    Some(data.join("lazysh/companion"))
+    Some(data_dir(data)?.join("lazysh/companion"))
+}
+/// The platform data directory the managed installs live under, unless `data` replaces it.
+pub(crate) fn data_dir(data: Option<PathBuf>) -> Option<PathBuf> {
+    if data.is_some() {
+        return data;
+    }
+    let home = crate::local::home_dir()?;
+    Some(if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"))
+    })
 }
 /// Where the resolved companion came from, as the companion panel names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

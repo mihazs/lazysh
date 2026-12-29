@@ -3,7 +3,8 @@ use tokio::sync::{watch, OwnedSemaphorePermit};
 mod herdr;
 mod host;
 pub(crate) mod wsl;
-pub(crate) use herdr::remove as remove_herdr;
+pub(super) use herdr::install_on_device;
+pub(crate) use herdr::{remove as remove_herdr, remove_on_device};
 pub(crate) use host::Checked;
 /// Whether the setup card may offer the managed Herdr on this host: reads only (see `herdr::offer`).
 pub(super) async fn herdr_offer(

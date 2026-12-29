@@ -173,12 +173,21 @@ if [ "$candidate_ok" = 1 ] && PATH="${{candidate%/*}}${{PATH:+:$PATH}}" && expor
 /// `/` is owner-controlled: the same admission as `ADMIT`, checked with `std::fs` on this device.
 #[cfg(all(desktop, unix))]
 pub(crate) fn local_install_dir(home: &std::path::Path) -> Option<std::path::PathBuf> {
+    admitted_dir(home, ".local/bin")
+}
+/// The directory of the managed Herdr below this device's data directory, admitted like the user install.
+#[cfg(all(desktop, unix))]
+pub(crate) fn local_managed_dir(data: &std::path::Path) -> Option<std::path::PathBuf> {
+    admitted_dir(data, "lazysh/herdr")
+}
+#[cfg(all(desktop, unix))]
+fn admitted_dir(base: &std::path::Path, below: &str) -> Option<std::path::PathBuf> {
     use std::{
         ffi::CString,
         os::unix::{ffi::OsStrExt, fs::MetadataExt},
         path::Path,
     };
-    let text = home.to_str()?;
+    let text = base.to_str()?;
     if !cfg!(any(target_os = "linux", target_os = "macos"))
         || !text.starts_with('/')
         || text == "/"
@@ -189,7 +198,7 @@ pub(crate) fn local_install_dir(home: &std::path::Path) -> Option<std::path::Pat
         return None;
     }
     let uid = unsafe { libc::geteuid() };
-    let directory = home.join(".local/bin");
+    let directory = base.join(below);
     let candidate = directory.join("herdr");
     let mut path = candidate.as_path();
     loop {
@@ -222,6 +231,10 @@ pub(crate) fn local_install_dir(home: &std::path::Path) -> Option<std::path::Pat
 }
 #[cfg(all(desktop, not(unix)))]
 pub(crate) fn local_install_dir(_home: &std::path::Path) -> Option<std::path::PathBuf> {
+    None
+}
+#[cfg(all(desktop, not(unix)))]
+pub(crate) fn local_managed_dir(_data: &std::path::Path) -> Option<std::path::PathBuf> {
     None
 }
 

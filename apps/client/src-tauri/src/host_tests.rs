@@ -2504,6 +2504,17 @@ mod herdr_install {
     use crate::host::with_herdr_install;
     use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
+    fn private_home() -> (tempfile::TempDir, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        // The admission walk refuses symbolic links, and some temporary roots are one.
+        let home = fs::canonicalize(temp.path()).unwrap();
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+        (temp, home)
+    }
+    fn join(directories: &[&std::path::Path]) -> OsString {
+        std::env::join_paths(directories).unwrap()
+    }
+
     fn install(home: &std::path::Path) -> PathBuf {
         let directory = home.join(".local/bin");
         fs::create_dir_all(&directory).unwrap();
@@ -2514,36 +2525,46 @@ mod herdr_install {
 
     #[test]
     fn the_user_install_directory_comes_after_the_path_and_a_path_hit_wins() {
-        let temp = tempfile::tempdir().unwrap();
-        // The admission walk refuses symbolic links, and some temporary roots are one.
-        let home = fs::canonicalize(temp.path()).unwrap();
-        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+        let (_temp, home) = private_home();
         let (empty, found) = (home.join("empty"), home.join("found"));
         fs::create_dir_all(&found).unwrap();
         fs::create_dir_all(&empty).unwrap();
         fs::write(found.join("herdr"), "").unwrap();
-        let join = |directories: &[&std::path::Path]| std::env::join_paths(directories).unwrap();
+        let resolved =
+            |path| with_herdr_install(Some(path), Some(home.clone()), Some(home.join("data")));
         // No install yet: the PATH is returned as it was.
-        assert_eq!(
-            with_herdr_install(Some(join(&[&empty])), Some(home.clone())),
-            Some(join(&[&empty]))
-        );
+        assert_eq!(resolved(join(&[&empty])), Some(join(&[&empty])));
         let directory = install(&home);
+        assert_eq!(resolved(join(&[&empty])), Some(join(&[&empty, &directory])));
         assert_eq!(
-            with_herdr_install(Some(join(&[&empty])), Some(home.clone())),
-            Some(join(&[&empty, &directory]))
-        );
-        let on_path: Option<OsString> = Some(join(&[&found, &empty]));
-        assert_eq!(
-            with_herdr_install(on_path.clone(), Some(home.clone())),
-            on_path
+            resolved(join(&[&found, &empty])).unwrap(),
+            join(&[&found, &empty])
         );
         // A group-writable install directory is not trusted.
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o775)).unwrap();
-        assert_eq!(
-            with_herdr_install(Some(join(&[&empty])), Some(home)),
-            Some(join(&[&empty]))
-        );
+        assert_eq!(resolved(join(&[&empty])), Some(join(&[&empty])));
+    }
+    /// The Herdr this app installed on this Linux device answers only when the device has no other (#5315).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_managed_herdr_of_this_device_comes_after_every_herdr_of_the_users() {
+        let (_temp, home) = private_home();
+        let (empty, data) = (home.join("empty"), home.join("data"));
+        fs::create_dir_all(&empty).unwrap();
+        let managed = data.join("lazysh/herdr");
+        fs::create_dir_all(&managed).unwrap();
+        fs::write(managed.join("herdr"), "#!/bin/sh\n").unwrap();
+        fs::set_permissions(managed.join("herdr"), fs::Permissions::from_mode(0o700)).unwrap();
+        let path = || {
+            with_herdr_install(
+                Some(join(&[&empty])),
+                Some(home.clone()),
+                Some(data.clone()),
+            )
+        };
+        assert_eq!(path(), Some(join(&[&empty, &managed])));
+        let user = install(&home);
+        assert_eq!(path(), Some(join(&[&empty, &user])));
     }
 }
 
