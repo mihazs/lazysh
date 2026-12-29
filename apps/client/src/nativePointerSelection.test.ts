@@ -127,6 +127,15 @@ describe('mouse reports to a program that tracks the mouse', () => {
     expect(core.mice).toEqual(tracked ? [expect.objectContaining({action: 'press', button: 'wheelUp', x: 3, y: 1, mods: {ctrl: true, alt: false, shift: false, meta: false}})] : []);
   });
 
+  it('takes a desktop wheel on the alternate screen as arrow keys and keeps the page still', async () => {
+    const {element, core} = await mounted('\x1b[?1049h');
+    const event = new WheelEvent('wheel', {deltaY: -2, deltaMode: 1, clientX: 35, clientY: 15, cancelable: true});
+    element.dispatchEvent(event);
+    await settle();
+    expect(event.defaultPrevented).toBe(true);
+    expect(core.inputs.map(input => input.data).join('')).toBe('\x1b[A\x1b[A');
+  });
+
   describe('scrolling history without mouse tracking', () => {
     const history = Array.from({length: 30}, (_, i) => `row ${i}\r\n`).join('');
     const wheel = (element: HTMLElement, deltaY: number, deltaMode: number) => {

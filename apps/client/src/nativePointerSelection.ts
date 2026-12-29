@@ -131,8 +131,9 @@ export function attachPointerSelection(adapter: NativeTerminalAdapter, anchor: H
 
   const wheel = (event: WheelEvent) => {
     const tracking = adapter.modes().mouseTracking, {rows, length} = adapter.viewport();
-    // Without mouse tracking the wheel scrolls history; a pane with none leaves the event to the page.
-    if (event.defaultPrevented || !event.deltaY || tracking === 'x10' || (tracking === 'none' && length <= rows)) return;
+    // Without mouse tracking the wheel scrolls history, or is arrow keys where there can be none; an empty history leaves it to the page.
+    const leave = adapter.wheelSendsArrows() ? event.shiftKey : tracking === 'x10' || (tracking === 'none' && length <= rows);
+    if (event.defaultPrevented || !event.deltaY || leave) return;
     event.preventDefault();
     // deltaMode 0 is pixels, 1 lines and 2 pages (a page keeps one line of context, as the scroll keys do).
     const page = event.deltaMode === 2;
