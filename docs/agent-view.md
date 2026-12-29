@@ -109,6 +109,9 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
   without a cursor, and when the cursor is not on a row of the box, it lands at the end of
   the text taken. The text is ordinary editable text, and a draft with attachment tokens
   is not replaced.
+- A mirrored draft entered in the terminal is cleared from the composer once the box is empty and the
+  conversation shows that exact text as its newest prompt. A draft changed after the composer last
+  held it is kept.
 - An IME composition pauses the mirror, and a dialog or a send in flight reads nothing.
 - A send from the composer remembers the sent text, so the box that still shows it for
   a moment is not taken back.
