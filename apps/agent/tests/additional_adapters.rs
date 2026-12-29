@@ -466,13 +466,26 @@ fn kimi_code_goal_follows_the_journal_through_set_update_pause_achieve_and_clear
             vec![record("goal.update", 4_000, json!({"status":"complete"}))],
             Some(("complete", "1970-01-01T00:00:04.000Z", Some((300, 61)))),
         ),
-        (vec![record("goal.clear", 5_000, json!({}))], None),
+        // Kimi Code clears a goal as soon as it completes: the outcome stays.
+        (
+            vec![record("goal.clear", 4_001, json!({}))],
+            Some(("complete", "1970-01-01T00:00:04.000Z", Some((300, 61)))),
+        ),
+        (
+            vec![record(
+                "goal.create",
+                5_000,
+                json!({"goalId":"g2","objective":"Ship it","budgetLimits":{"tokenBudget":900}}),
+            )],
+            Some(("active", "1970-01-01T00:00:05.000Z", None)),
+        ),
+        (vec![record("goal.clear", 5_500, json!({}))], None),
         (
             vec![
                 record(
                     "goal.create",
                     6_000,
-                    json!({"goalId":"g2","objective":"Again"}),
+                    json!({"goalId":"g3","objective":"Again"}),
                 ),
                 record("forked", 7_000, json!({})),
             ],

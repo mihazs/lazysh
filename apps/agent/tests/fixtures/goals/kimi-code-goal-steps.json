@@ -1,0 +1,37 @@
+[
+ {
+  "step": "set",
+  "typed": "/goal Ship the fix",
+  "records": 3
+ },
+ {
+  "step": "pause",
+  "typed": "/goal pause",
+  "records": 12
+ },
+ {
+  "step": "resume",
+  "typed": "/goal resume",
+  "records": 17
+ },
+ {
+  "step": "update",
+  "typed": "/goal replace Ship the release",
+  "records": 25
+ },
+ {
+  "step": "achieve",
+  "typed": null,
+  "records": 33
+ },
+ {
+  "step": "set-again",
+  "typed": "/goal Keep it green",
+  "records": 36
+ },
+ {
+  "step": "clear",
+  "typed": "/goal cancel",
+  "records": 43
+ }
+]

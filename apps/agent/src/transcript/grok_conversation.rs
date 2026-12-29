@@ -436,7 +436,11 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
                 if previous.as_ref() == Some(&(role.clone(), key.clone())) {
                     join(messages.last_mut().ok_or(Error::InvalidEvent)?, &message)?;
                 } else {
-                    if explicit_key && !closed_keys.insert(key.clone()) {
+                    // Grok Build gives the index of a prompt it took back (cancelled, or a resumed goal's) to the next one.
+                    if explicit_key
+                        && !closed_keys.insert(key.clone())
+                        && !key.starts_with("prompt:")
+                    {
                         return Err(Error::InvalidEvent);
                     }
                     messages.push(message);

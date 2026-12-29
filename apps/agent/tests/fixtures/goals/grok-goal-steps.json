@@ -1,0 +1,32 @@
+[
+ {
+  "step": "set",
+  "typed": "/goal Ship the fix",
+  "records": 2
+ },
+ {
+  "step": "pause",
+  "typed": "Ctrl+C",
+  "records": 3
+ },
+ {
+  "step": "resume",
+  "typed": "/goal resume",
+  "records": 6
+ },
+ {
+  "step": "clear",
+  "typed": "/goal clear",
+  "records": 12
+ },
+ {
+  "step": "update",
+  "typed": "/goal Ship the release",
+  "records": 14
+ },
+ {
+  "step": "achieve",
+  "typed": null,
+  "records": 22
+ }
+]

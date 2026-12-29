@@ -80,6 +80,13 @@ class Model(BaseHTTPRequestHandler):
             (f"event: {name}\n" if name else "") + f"data: {data if isinstance(data, str) else json.dumps(data)}\n\n"
             for name, data in events).encode())
 
+    def chat(self, model, delta, reason, **last):
+        """One streamed Chat Completions reply."""
+        base = {"id": "mock", "object": "chat.completion.chunk", "created": int(time.time()), "model": model}
+        self.events(("", {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}),
+                    ("", {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": reason}], **last}),
+                    ("", "[DONE]"))
+
     def do_GET(self):
         self.send("application/json", b'{"data":[],"models":[]}')
 
@@ -128,10 +135,7 @@ class Model(BaseHTTPRequestHandler):
             call = step(body.get("tools"), done)
             delta = {"role": "assistant", "content": DONE} if not call else {"role": "assistant", "tool_calls": [
                 {"index": 0, "id": f"call_{done}", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}]}
-            base = {"id": "mock", "object": "chat.completion.chunk", "created": int(time.time()), "model": body.get("model")}
-            self.events(("", {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}),
-                        ("", {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}]}),
-                        ("", "[DONE]"))
+            self.chat(body.get("model"), delta, "tool_calls" if call else "stop")
         else:  # Gemini: streamGenerateContent, and generateContent for its side questions
             done = sum("functionResponse" in p for c in body.get("contents", []) for p in c.get("parts", []))
             stream = "streamGenerate" in path
