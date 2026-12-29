@@ -2,7 +2,10 @@
 //! (#1795), so the row stays `needs_attention` until the next prompt. The conversation file records the rejection as
 //! the interruption marker, so a snapshot settles a row that waits at a dialog the file shows was rejected. Esc on a
 //! running turn sends no hook either (#1956) and leaves the row `working`; the same marker settles it.
-use crate::{notification_policy::Admission, write_event, Event, Result, SessionState, Store};
+//! Gemini CLI sends no hook for a rejected dialog either (#5365); its session file records the cancelled tool call.
+use crate::{
+    notification_policy::Admission, write_event, Agent, Event, Result, SessionState, Store,
+};
 use chrono::{DateTime, Utc};
 use rusqlite::TransactionBehavior;
 use serde_json::Value;
@@ -12,7 +15,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const AGENT: &str = "Claude Code";
 /// The end of the conversation file that is read; a last record longer than this is not recognised.
 const TAIL: u64 = 64 * 1024;
 const MAX_PROJECTS: usize = 10_000;
@@ -104,26 +106,38 @@ fn stable_tail(
 }
 
 impl Store {
-    /// Marks done every Claude Code row that waits at a dialog (an approval, a question or a plan) its conversation
+    /// Marks done every row of `agent` that waits at a dialog (an approval, a question or a plan) its conversation
     /// shows the person rejected, or that is `working` on a turn it shows the person interrupted (#1956), as Codex's
     /// `Interrupt` does. A `working` row counts from its last report. A row it cannot confirm is left as it is: with no
     /// conversation file (another `CLAUDE_CONFIG_DIR` than the companion's) the row stays until the next report.
+    /// A Gemini CLI row settles only from a dialog. Other agents have no such record.
     pub fn settle_rejected_dialogs(
         &mut self,
+        agent: Agent,
         now: DateTime<Utc>,
         admission: Admission,
     ) -> Result<()> {
+        type Rejected = fn(&str, f64) -> bool;
+        let (name, turns, rejected): (_, _, Rejected) = match agent {
+            Agent::Claude => ("Claude Code", true, interrupted_since),
+            Agent::Gemini => (
+                "Gemini CLI",
+                false,
+                crate::transcript::gemini_cancelled_since,
+            ),
+            _ => return Ok(()),
+        };
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let waits = transaction
-            .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) WHERE agent=?1 AND (state='working' OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
-            .query_map([AGENT], |row| {
+            .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) WHERE agent=?1 AND ((?2 AND state='working') OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
+            .query_map(rusqlite::params![name, turns], |row| {
                 Ok((
                     Event {
                         request_id: None,
                         session_id: row.get(0)?,
-                        agent: AGENT.into(),
+                        agent: name.into(),
                         project: row.get(1)?,
                         state: SessionState::Done,
                         summary: "Turn interrupted".into(),
@@ -143,7 +157,7 @@ impl Store {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let now = now.timestamp_micros() as f64 / 1_000_000.0;
         for (event, since) in waits {
-            if interrupted_since(&event.session_id, since) {
+            if rejected(&event.session_id, since) {
                 write_event(&transaction, &event, now, admission)?;
             }
         }
