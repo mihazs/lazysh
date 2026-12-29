@@ -10,6 +10,7 @@ On a tmux pane whose hook report names exactly one OpenCode session, the Agent v
 
 - **A permission request** shows the tool and the exact resources (the command, the paths) with **Reject**, **Allow once**, **Always allow** and **Reject with a message**. **Always allow** keeps the rules OpenCode lists for the request, so it first shows each rule and sends nothing until you confirm; a request that lists no rule has no **Always allow**.
 - **A question form** shows one control per field: a choice or free text, several choices, yes/no, or a number. **Send answer** is enabled once the required fields are filled. A form with a field the app cannot show (a conditional or hidden field, an external link, a request too large to read in full) is marked **Answer it in the terminal** and offers no button.
+- **Without a usable service** there is no form card; on tmux a question is still answered from the [dialog card](agent-view.md#opencode-question-prompt).
 - **Stop** appears while the service says the session is running. It asks twice, like the message box's Stop, and stops the turn once.
 
 Nothing is typed into the terminal, so switching to **Terminal** shows the prompt already closed. Taps are ignored for 400 ms after a card appears or its text changes.
