@@ -10,7 +10,7 @@ import {herdrNavigationTree} from './test/herdrNavigation';
 import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrChat';
 import {dialogScreen,fakeTerminal,modelScreen,onTmux} from './test/agentDialogScreens';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
-import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
+import {copilotRecords,droidRecords,kimiRecords,qwenRecords} from './test/recordsOnlyRecorded';
 import clinePage from './test/cline-3.0.77-conversation.json';
 import copilotGoals from '../../agent/tests/fixtures/copilot-goal-projection.json';
 import kimiCodeTools from '../../agent/tests/fixtures/kimi-code-tools.projected.json';
@@ -758,7 +758,7 @@ it.each([['GitHub Copilot CLI','copilot','GitHub Copilot'],['Kimi CLI','kimi','K
 });
 
 const kimiCodeRecords={...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}};
-describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent pane (records-only)',records=>{
+describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords,qwenRecords])('$agent pane (records-only)',records=>{
   const reported=(id=records.session)=>({...row(records.agent,'%3','needs_attention'),sessionId:id});
   const mount=async(rows:unknown[],discovered:unknown=records.discovery,pages:unknown[]=[records.page])=>{discoveryHost(rows,discovered,pages);await mountTmux();};
   const texts=(page:{messages:{blocks:{type:string;text?:string}[]}[]})=>page.messages.flatMap(message=>message.blocks).filter(block=>block.type==='text').map(block=>block.text!);
