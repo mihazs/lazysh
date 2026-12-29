@@ -36,8 +36,8 @@ What each reader does today with what the agent records. A **label** is a muted 
 
 | Adapter | A record it does not know | Plug-in and extension messages | Hooks and skills | MCP and background jobs | Notices and recaps |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | Label with the record's text | Unknown record types labelled | Failed hooks shown; other `attachment` records hidden ([#5391](https://github.com/mihazs/lazysh/issues/5391)) | MCP calls as tool cards; background-work panel; server state [#5392](https://github.com/mihazs/lazysh/issues/5392) | Recaps shown |
-| Codex | Label; an unknown completed item too | Unknown items and events labelled | Unknown hook events labelled; skill listings hidden | MCP calls as tool cards; MCP startup hidden ([#5392](https://github.com/mihazs/lazysh/issues/5392)); background terminals [#1285](https://github.com/mihazs/lazysh/issues/1285) | Unknown notice events labelled |
+| Claude Code | Label with the record's text | Unknown record types labelled | Failed hooks shown; other `attachment` records hidden ([#5391](https://github.com/mihazs/lazysh/issues/5391)) | MCP calls as tool cards; background-work panel; a failed or sign-in MCP server shown ([fixtures](../../apps/agent/tests/claude_events.rs)) | Recaps shown |
+| Codex | Label; an unknown completed item too | Unknown items and events labelled | Unknown hook events labelled; skill listings hidden | MCP calls as tool cards; no MCP server state recorded; background terminals [#1285](https://github.com/mihazs/lazysh/issues/1285) | Unknown notice events labelled |
 | OpenCode | Label for an unknown part or role | Unknown parts labelled; synthetic parts hidden | Unknown parts labelled | Tool cards; running tasks in the work list | Compaction shown |
 | Gemini CLI | Label with the text marked for display | Unknown message types labelled | Not mapped | Background shell work listed | `info`, `warning`, `error` shown |
 | Grok Build | Label in the conversation; an unknown `_x.ai` update refuses the read; the records view omits it | Unknown updates labelled | Not mapped | Background tasks listed | Not mapped |
@@ -49,6 +49,20 @@ What each reader does today with what the agent records. A **label** is a muted 
 | Antigravity | Every record is listed with its source, type and status | Listed as recorded | Listed as recorded | Listed as recorded | Listed as recorded |
 | Devin ATIF export | The schema version is checked; an unknown step source refuses the export | Not in the schema | Not in the schema | Recorded tool calls | System steps hidden |
 | Cline | No transcript reader | Not mapped | Not mapped | Not mapped | Not mapped |
+
+### MCP server state
+
+Which agents save a failed or sign-in MCP server in the history lazysh reads ([#5392](https://github.com/mihazs/lazysh/issues/5392)). "Checked" means a real CLI ran against a local stand-in model with one healthy server, one that exits at start and one that answers 401, and its saved session was searched. It does not cover other versions or signed-in vendor accounts.
+
+| Agent | Server state in the saved session | Basis |
+| --- | --- | --- |
+| Claude Code | Recorded (`deferred_tools_delta`: `failedMcpServers`, `needsAuthMcpServers`, `pendingMcpServers`) and shown | Checked: 2.1.354, `-p`, tool search on. With tool search off the lists are not recorded |
+| Codex | None; the screen shows it and the rollout does not (`world_state` lists only connected servers) | Checked: 0.180.0, `exec` and the TUI |
+| GitHub Copilot CLI | None; the screen and the log show it, `events.jsonl` does not | Checked: 1.0.129, `-p` and the TUI |
+| Gemini CLI | None; the screen shows it, the chat file does not | Checked: 0.74.1, `-p` and the TUI |
+| Qwen Code | None; the screen shows it, the chat file does not | Checked: 0.33.1, `-p` and the TUI |
+| OpenCode | None; the session tables do not name the failing servers | Checked: 2.6.7, `run` |
+| Grok Build, Droid, Cursor IDE, Kimi CLI, Kimi Code, Qoder IDE, Hermes, jcode, Pi, OMP, OmO, Senpi, Amp, Antigravity, Devin, Crush, OpenClaw | Unknown; no reader maps one | Not checked |
 
 A new content part inside a known message is still dropped by most readers ([#5393](https://github.com/mihazs/lazysh/issues/5393)). Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
 
