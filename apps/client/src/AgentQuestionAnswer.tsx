@@ -51,6 +51,8 @@ function unanswered(text: string) {
   if (text.startsWith('No response after ')) return t('agentQuestionTimedOut');
   if (!text.startsWith("The user doesn't want to proceed with this tool use.")) return;
   const said = /To tell you how to proceed, the user said:\n([\s\S]*?)(?:\n\nNote:|$)/.exec(text)?.[1].trim();
+  // "Chat about this" (Claude Code 2.1.326) rejects the call with a note of its own as the reply.
+  if (said?.startsWith('The user wants to clarify these questions.')) return t('agentQuestionChatAbout');
   return said ? `${t('agentQuestionDeclined')} ${said.slice(0, 500)}` : t('agentQuestionDeclined');
 }
 
