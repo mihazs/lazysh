@@ -11,6 +11,30 @@ const DIALOG: &str = include_str!("tmux_pick_dialog.sh");
 /// The approval prompt Codex 0.167.0 drew in a real tmux pane: the Agent view's recorded corpus.
 const APPROVAL: &str = include_str!("../../src/test/agentDialogs/codex-approval.txt");
 const ASYNC_TEXT: &str = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt");
+/// The permission prompt OpenCode 2.6.7 drew without its service: it marks the highlighted button by colour alone.
+const OPENCODE: &str =
+    include_str!("../../src/test/agentDialogs/opencode-2.6.7-permission.ansi.txt");
+
+/// The permission panel at the foot of the recorded screen, colours kept: short enough to be drawn twice in one window.
+fn opencode_panel() -> &'static str {
+    let head = OPENCODE.find("Permission required").unwrap();
+    &OPENCODE[OPENCODE[..head].rfind('\n').unwrap() + 1..]
+}
+
+/// The panel's rows as the card reads them (title down to the key hints), without the colour sequences.
+fn opencode_rows() -> Vec<String> {
+    let mut rows = Vec::new();
+    for row in opencode_panel().lines() {
+        let mut parts = row.split('\x1b');
+        let mut text = parts.next().unwrap().to_owned();
+        text.extend(parts.filter_map(|part| part.split_once('m').map(|(_, rest)| rest)));
+        rows.push(text.trim_end().to_owned());
+        if text.contains("enter confirm") {
+            return rows;
+        }
+    }
+    panic!("the recorded panel has no key hints");
+}
 
 /// The rows of the dialog as the card reads them (its explaining text down to the footer), with the highlight on option `at`.
 fn dialog_rows(screen: &str, at: usize) -> Vec<String> {
@@ -57,13 +81,32 @@ fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
     for case in [
-        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow",
+        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow", "opencode",
     ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
             .await
             .expect("bounded pick fixture");
     }
+}
+
+/// Waits until the dialog log holds `added` after what it held before.
+async fn logs(log: &Path, expected: &mut Vec<String>, added: &[&str]) {
+    expected.extend(added.iter().map(|line| (*line).to_owned()));
+    assert_eq!(log_until(log, expected.len()).await, *expected);
+}
+
+/// Replaces the pane's program with `command` and waits until it has drawn a screen that holds `shows`.
+async fn respawn(
+    servers: &NamedServers<'_>,
+    log: &Path,
+    expected: &mut Vec<String>,
+    command: String,
+    shows: &str,
+) {
+    servers.direct("chat-a", &["respawn-pane", "-k", "-t", "%0", &command]);
+    logs(log, expected, &["READY"]).await;
+    ready(servers, shows).await;
 }
 
 async fn probe(case: &str) {
@@ -75,10 +118,10 @@ async fn probe(case: &str) {
         f.dir.path().join("dialog.log"),
     );
     fs::write(&script, DIALOG).unwrap();
-    let recorded = if case == "overflow" {
-        ASYNC_TEXT
-    } else {
-        APPROVAL
+    let recorded = match case {
+        "overflow" => ASYNC_TEXT,
+        "opencode" => opencode_panel(),
+        _ => APPROVAL,
     };
     fs::write(&screen, recorded).unwrap();
     let start = |copies: usize, screen: &Path| {
@@ -143,7 +186,11 @@ async fn probe(case: &str) {
         ),
         "100x39"
     );
-    let source = json!({"agent":"codex","path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false});
+    let source = if case == "opencode" {
+        json!({"agent":"opencode","path":"/owned/opencode.db","transcriptSessionId":"ses_owned","view":"conversation","inlineImages":false})
+    } else {
+        json!({"agent":"codex","path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false})
+    };
     let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
     let receipt = bound["receipt"].clone();
 
@@ -348,6 +395,60 @@ async fn probe(case: &str) {
             settled(vec!["READY".into()]).await;
             let typed = call(answer("a".repeat(95))).await.unwrap();
             assert_eq!(typed["nextOperation"], 2);
+        }
+        // The recorded OpenCode prompt: its three buttons sit side by side, so the card moves with Right. One case covers two
+        // matching prompts, a replaced command, an answer at the terminal first, and then the answer itself.
+        "opencode" => {
+            let seen = opencode_rows();
+            let across = |operation: u32, rows: i32, enter: bool| {
+                call(
+                    json!({"kind":"input","receipt":&receipt,"source":&source,"operation":operation,
+                    "input":{"kind":"pick","rows":rows,"enter":enter,"across":true,"seen":&seen}}),
+                )
+            };
+            let mut expected = vec!["READY".to_owned()];
+
+            // Two matching prompts, then another command in the same prompt: neither is the request the card showed.
+            let other = f.dir.path().join("other-screen.txt");
+            fs::write(&other, recorded.replace("touch hello.txt", "rm -rf build")).unwrap();
+            for (command, shows) in [
+                (start(2, &screen), "Permission required"),
+                (start(1, &other), "rm -rf build"),
+            ] {
+                respawn(&servers, &log, &mut expected, command, shows).await;
+                refused(across(1, 2, false).await, "tmux_chat_screen");
+                settled(expected.clone()).await;
+            }
+
+            respawn(
+                &servers,
+                &log,
+                &mut expected,
+                start(1, &screen),
+                "Permission required",
+            )
+            .await;
+            servers.direct("chat-a", &["send-keys", "-t", "%0", "Enter"]);
+            logs(&log, &mut expected, &["CHOSE 1"]).await;
+            ready(&servers, "You chose option 1").await;
+            refused(across(1, 2, false).await, "tmux_chat_screen");
+            settled(expected.clone()).await;
+
+            respawn(
+                &servers,
+                &log,
+                &mut expected,
+                start(1, &screen),
+                "touch hello.txt",
+            )
+            .await;
+            assert_eq!(across(1, 2, false).await.unwrap()["nextOperation"], 2);
+            logs(&log, &mut expected, &["RIGHT", "RIGHT"]).await;
+            across(2, 0, true).await.unwrap();
+            logs(&log, &mut expected, &["CHOSE 1"]).await;
+            ready(&servers, "You chose option 1").await;
+            refused(across(3, 0, true).await, "tmux_chat_screen");
+            settled(expected).await;
         }
         _ => unreachable!(),
     }
