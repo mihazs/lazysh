@@ -13,7 +13,7 @@ use super::window::{select, Window};
 use super::{
     block, conversation::capture, interaction, Error, Result, TranscriptAgent, TranscriptPage,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, Utc};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -421,11 +421,52 @@ fn activity(messages: &[Value]) -> Option<&'static str> {
     }
 }
 
+/// When the newest turn was cancelled: a "Request cancelled." notice or a cancelled tool call with no newer prompt or
+/// answer. The records are read unreplayed, because the `$rewindTo` after the notice drops it and the message. A cancelled
+/// running tool also records its result after the notice, later than the `AfterTool` report it still runs.
+fn cancelled_at(records: &[Value]) -> Option<DateTime<FixedOffset>> {
+    let time = |value: &Value| DateTime::parse_from_rfc3339(value["timestamp"].as_str()?).ok();
+    let mut latest = None;
+    for record in records.iter().rev() {
+        match record["type"].as_str() {
+            Some("info") if record["content"] == "Request cancelled." => {
+                return latest.max(time(record))
+            }
+            Some("user") => {
+                let parts = record["content"].as_array()?;
+                if !parts
+                    .iter()
+                    .all(|part| part.get("functionResponse").is_some())
+                {
+                    return None;
+                }
+                latest = latest.max(time(record));
+            }
+            Some("gemini") => {
+                if activity(std::slice::from_ref(record)) != Some("stopped") {
+                    return None;
+                }
+                return record["toolCalls"]
+                    .as_array()?
+                    .iter()
+                    .filter(|call| call["status"] == "cancelled")
+                    .filter_map(time)
+                    .map(Some)
+                    .fold(latest, Ord::max);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<TranscriptPage> {
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
-    let messages = replay(records(&capture(path)?)?);
+    let records = records(&capture(path)?)?;
+    let cancelled = cancelled_at(&records).is_some();
+    let messages = replay(records);
     let selected = select(messages.iter().flat_map(display).collect(), window, limit)?;
     let mut session = Session::default();
     session.gemini(&messages);
@@ -440,7 +481,11 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
         truncated: selected.has_older,
         has_newer: selected.has_newer,
         checkpoint: None,
-        activity: activity(&messages),
+        activity: if cancelled {
+            Some("stopped")
+        } else {
+            activity(&messages)
+        },
         queued: Vec::new(),
         work: work(&messages),
         session: session.into_value(),
