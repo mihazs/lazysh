@@ -315,6 +315,19 @@ it('opens an ordinary link as before, a sign-in link only once its tunnel runs, 
   expect(deps.openWeb).toHaveBeenCalledTimes(1);
 });
 
+it('says why a tapped link that needs two ports cannot open, and opens and tunnels nothing, even over a running tunnel', async () => {
+  const {deps, signIn} = harness();
+  signIn.hint(context, hint(5556));
+  await settle();
+  signIn.allow(only(signIn).key);
+  await settle();
+  deps.inspect.mockResolvedValue({host: '127.0.0.1', warnings: [], callbackPorts: [5556, 8000], callbackPaths: ['/auth', '/cb']});
+  await expect(signIn.openLink('session-1', 'http://127.0.0.1:5556/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fcb')).rejects.toThrow(/localhost ports on this device: 5556, 8000\. A sign-in tunnel carries only one callback/);
+  expect(deps.openWeb).not.toHaveBeenCalled();
+  expect(deps.openAuth).not.toHaveBeenCalled();
+  expect(deps.start).toHaveBeenCalledTimes(1);
+});
+
 it('lets a link the checker cannot read, and any link in a local terminal, go to the ordinary opener', async () => {
   const {deps, signIn} = harness();
   deps.inspect.mockRejectedValue(new Error('Invalid browser URL'));
