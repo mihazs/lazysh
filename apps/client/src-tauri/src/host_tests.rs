@@ -747,6 +747,22 @@ pub(crate) mod local {
             host.closed(),
         )
     }
+    fn prompt_fixture<'a>(
+        app: &'a App<MockRuntime>,
+        access: &AccessLease,
+        host: &str,
+        text: &str,
+    ) -> impl Future<Output = Answer<()>> + 'a {
+        crate::acp_sessions::acp_prompt(
+            access.clone(),
+            app.state(),
+            app.state(),
+            app.state(),
+            host.into(),
+            "fixture".into(),
+            text.into(),
+        )
+    }
     async fn expect_acp(
         app: &App<MockRuntime>,
         access: &AccessLease,
@@ -868,14 +884,7 @@ IFS= read -r end
         app.state::<crate::acp_sessions::AcpSessions>()
             .insert_test(&access, &id, transport)
             .await;
-        ok(crate::acp_sessions::acp_prompt(
-            access.clone(),
-            app.state(),
-            id.clone(),
-            "fixture".into(),
-            "hello".into(),
-        ))
-        .await;
+        ok(prompt_fixture(&app, &access, &id, "hello")).await;
         let accepted = ok(crate::acp_sessions::acp_next(
             access.clone(),
             app.state(),
@@ -963,13 +972,7 @@ IFS= read -r end
         app.state::<crate::acp_sessions::AcpSessions>()
             .insert_test_mode(&access, &id, transport, true)
             .await;
-        ok(crate::acp_sessions::acp_prompt(
-            access.clone(),
-            app.state(),
-            id.clone(),
-            "fixture".into(),
-            "hello".into(),
-        ))
+        ok(prompt_fixture(&app, &access, &id, "hello"))
         .await;
         expect_acp(&app, &access, &id, &["accepted"]).await;
         let form = ok(crate::acp_sessions::acp_next(
@@ -1049,14 +1052,7 @@ IFS= read -r end
         host_id: &str,
         expected: &str,
     ) {
-        ok(crate::acp_sessions::acp_prompt(
-            access.clone(),
-            app.state(),
-            host_id.into(),
-            "fixture".into(),
-            "hello".into(),
-        ))
-        .await;
+        ok(prompt_fixture(app, access, host_id, "hello")).await;
         expect_acp(app, access, host_id, &["accepted", expected]).await;
     }
     async fn close_receipt(
@@ -1214,22 +1210,9 @@ IFS= read -r end
             .await,
             "invalid_input"
         );
-        let wrong = crate::acp_sessions::acp_prompt(
-            access.clone(),
-            app.state(),
-            "other-host".into(),
-            "fixture".into(),
-            "hello".into(),
-        );
+        let wrong = prompt_fixture(&app, &access, "other-host", "hello");
         assert_eq!(kind(wrong).await, "invalid_input");
-        ok(crate::acp_sessions::acp_prompt(
-            access.clone(),
-            app.state(),
-            id.clone(),
-            "fixture".into(),
-            "hello".into(),
-        ))
-        .await;
+        ok(prompt_fixture(&app, &access, &id, "hello")).await;
         // The echo fixture sends a request instead of an allowed receipt: retire it.
         assert_eq!(
             kind(crate::acp_sessions::acp_next(
@@ -2013,6 +1996,47 @@ printf '%s' '{"schemaVersion":1,"observedAt":"2026-11-14T12:05:00Z","policyRevis
                 "disconnected"
             );
             assert_eq!(log(temp.path()), before, "the launcher was invoked");
+        }
+
+        #[tokio::test]
+        async fn a_long_acp_prompt_is_sent_in_parts_only_to_a_companion_that_takes_them() {
+            for (status, frames) in [(2, 0), (0, 5)] {
+                let (temp, app, id) = session("/").await;
+                managed_agent(&app, temp.path(), &format!("#!/bin/sh\nexit {status}\n"));
+                app.manage(crate::acp_sessions::AcpSessions::default());
+                let access = lease();
+                let received = temp.path().join("received");
+                let cat = format!("exec /bin/cat >{}", crate::ssh::quote(&path(&received)));
+                let transport = super::acp_command(
+                    &host(&app, &id).await,
+                    access.clone(),
+                    &Cmd::new(&[], &["/bin/sh", "-c", &cat]),
+                )
+                .await;
+                app.state::<crate::acp_sessions::AcpSessions>()
+                    .insert_test(&access, &id, transport)
+                    .await;
+                let prompt = super::prompt_fixture(&app, &access, &id, &"x".repeat(40 * 1024));
+                if frames == 0 {
+                    assert_eq!(super::kind(prompt).await, "companion_outdated");
+                } else {
+                    super::ok(prompt).await;
+                }
+                let lines = || {
+                    fs::read_to_string(&received)
+                        .unwrap_or_default()
+                        .lines()
+                        .count()
+                };
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while lines() < frames {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .unwrap();
+                assert_eq!(lines(), frames);
+            }
         }
 
         #[tokio::test]

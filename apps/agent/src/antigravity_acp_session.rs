@@ -346,7 +346,6 @@ impl SessionOwner {
         forms: bool,
     ) -> Result<PromptDriver> {
         if text.is_empty()
-            || text.len() > MAX_FRAME as usize / 2
             || self
                 .connection
                 .as_ref()
@@ -428,11 +427,7 @@ pub struct PromptDriver {
 impl PromptDriver {
     /// Start the next turn only after consuming the preceding terminal event.
     pub fn prompt(&mut self, text: &str) -> Result<()> {
-        if self.terminated
-            || self.in_flight
-            || text.is_empty()
-            || text.len() > MAX_FRAME as usize / 2
-        {
+        if self.terminated || self.in_flight || text.is_empty() {
             return Err(unavailable());
         }
         let id = self.turn.checked_add(1).ok_or_else(unavailable)?;

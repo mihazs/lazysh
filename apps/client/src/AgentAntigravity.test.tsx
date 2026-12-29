@@ -6,21 +6,46 @@ import {captureAccess} from './access';
 
 afterEach(cleanup);
 
-it('keeps a prompt over the Antigravity byte limit whole and unsent, then sends it once it fits',async()=>{
-  const invoke=vi.fn(async(command:string,_args?:unknown)=>command==='acp_open'?{id:'owned-handle',sessionId:'provider-session'}:command==='acp_next'?new Promise(()=>{}):undefined);
+async function started(prompt:()=>Promise<unknown>=async()=>undefined) {
+  const next:((frame:unknown)=>void)[]=[];
+  const invoke=vi.fn(async(command:string,_args?:unknown)=>command==='acp_open'?{id:'owned-handle',sessionId:'provider-session'}:command==='acp_next'?new Promise(resolve=>next.push(resolve)):command==='acp_prompt'?prompt():undefined);
   render(<AgentAntigravity hostSession="ssh" cwd="/work" owner="owner" access={captureAccess()} invoke={invoke as never}/>);
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Start Antigravity conversation'}));});
-  const field=screen.getByRole('textbox',{name:'Message'}) as HTMLTextAreaElement;
-  const send=screen.getByRole('button',{name:'Send'}) as HTMLButtonElement;
-  // 16,385 two-byte characters: under 32,768 characters, one character over 32 KiB.
-  const long='é'.repeat(16_385);
-  fireEvent.change(field,{target:{value:long}});
-  expect(field.maxLength).toBe(-1);
-  expect(field.value).toBe(long);
-  expect(send.disabled).toBe(true);
-  expect(screen.getByRole('alert').textContent).toContain('32 KB');
-  fireEvent.change(field,{target:{value:long.slice(1)}});
-  expect(screen.queryByRole('alert')).toBeNull();
-  await act(async()=>{fireEvent.click(send);});
-  expect(invoke.mock.calls.filter(([command])=>command==='acp_prompt').map(([,args])=>args)).toEqual([{hostSession:'ssh',id:'owned-handle',text:long.slice(1)}]);
+  const field=()=>screen.getByRole('textbox',{name:'Message'}) as HTMLTextAreaElement;
+  const send=async(text:string)=>{
+    fireEvent.change(field(),{target:{value:text}});
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Send'}));});
+  };
+  const sent=()=>invoke.mock.calls.filter(([command])=>command==='acp_prompt').map(([,args])=>args);
+  return {field,send,sent,receive:(frame:unknown)=>act(async()=>{next.shift()!(frame);})};
+}
+
+// 16,385 two-byte characters: under 32,768 characters, one character over one 32 KiB frame.
+const long='é'.repeat(16_385);
+
+it('sends a prompt over one ACP frame whole',async()=>{
+  const {field,send,sent}=await started();
+  expect(field().maxLength).toBe(-1);
+  await send(long);
+  expect(sent()).toEqual([{hostSession:'ssh',id:'owned-handle',text:long}]);
+  expect(screen.queryByRole('button',{name:'Reload conversation history'})).toBeNull();
+});
+
+it('keeps the message and the conversation when the companion is too old for a long prompt',async()=>{
+  const {field,send,sent}=await started(async()=>{throw {kind:'companion_outdated'};});
+  await send(long);
+  expect(field().value).toBe(long);
+  expect(field().disabled).toBe(false);
+  expect(screen.getByRole('status').textContent).toContain('too old');
+  expect(screen.queryByText(long,{exact:false,selector:'p'})).toBeNull();
+  expect(sent()).toHaveLength(1);
+});
+
+it('gives the message back after a failed turn without sending it again',async()=>{
+  const {field,send,sent,receive}=await started();
+  await send(long);
+  await receive({sessionId:'other-session'});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Try again'}));});
+  expect(field().value).toBe(long);
+  expect(sent()).toHaveLength(1);
 });
