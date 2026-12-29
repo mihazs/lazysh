@@ -13,7 +13,7 @@ import {requestHostBrowserOpen} from './hostBrowser/openRequest';
  * user answers, or that the host's saved choice answers; only an answer starts a tunnel. Nothing here keeps an address:
  * a request holds a port, a callback path and the identity provider's host, never a query, `code` or `state`.
  */
-export type SignInPhase = 'asking' | 'starting' | 'active' | 'ended' | 'failed' | 'blocked';
+export type SignInPhase = 'asking' | 'starting' | 'active' | 'ended' | 'failed' | 'blocked' | 'unopenable';
 /** A page a program on the host asked to open (#1514). The address stays in memory: it carries the sign-in's `state`. */
 export type SignInPage = {
   id: string;
@@ -38,6 +38,8 @@ export type SignInRequest = {
   listener: 'checking' | ListenerVerdict['state'] | 'unknown';
   /** Set when a host program asked for a page; `hint.port` is then the port its redirect needs on this device, or 0 for none. */
   page?: SignInPage;
+  /** Set when the page needs more than one device port: a sign-in tunnel carries one callback, so it is not opened. */
+  ports?: number[];
   /** What the device did with the page: opened it, or posted a notification that opens it when tapped. */
   opened?: AuthUrlOutcome | 'hostBrowser';
   /** The listener belongs to another user of the host (NetBird's daemon): never "Always". */
@@ -269,8 +271,10 @@ export function createSignIn(deps: SignInDeps) {
       if (entries.has(key) || full()) return;
       const inspection = await Promise.resolve().then(() => deps.inspect(frame.url)).catch(() => undefined);
       if (!inspection || captured !== generation || !current() || entries.has(key) || full()) return;
-      const port = inspection.callbackPorts[0] ?? 0;
-      const choice = weakest(authChoice(context.hostId, 'browser'), port ? authChoice(context.hostId, 'tunnel') : 'always');
+      // One port reached over both loopback families is still one port.
+      const ports = [...new Set(inspection.callbackPorts)];
+      const port = ports.length === 1 ? ports[0]! : 0;
+      const choice = weakest(authChoice(context.hostId, 'browser'), ports.length ? authChoice(context.hostId, 'tunnel') : 'always');
       const hint: AuthHint = {id: frame.id, source: 'url', host: 'localhost', port, path: inspection.callbackPaths[0] ?? '/', idpHost: inspection.host, pkce: pkceIn(frame.url), sensitive: false, firstSeenAt: new Date().toISOString()};
       const asked = printed.get(context.sessionId);
       const page: SignInPage = {id: frame.id, url: frame.url, host: inspection.host, warnings: inspection.warnings, launcher: frame.launcher, ...frame.chain[0] ? {command: frame.chain[0]} : {}, ...asked && asked !== inspection.host ? {printedHost: asked} : {}};
@@ -283,6 +287,14 @@ export function createSignIn(deps: SignInDeps) {
       const recent = pageOpens.get(context.hostId) ?? [];
       if (recent.length >= 6) return void countBlockedAuth();
       pageOpens.set(context.hostId, [...recent, now]);
+      if (ports.length > 1) {
+        entries.set(key, fresh(blank(key, context, hint, {page, ports, phase: 'unopenable'}), current));
+        publish();
+        audited(key, 'asked'); finished(key, 'failed');
+        // The address carries the sign-in's `state`, so it is not kept longer than a question would be.
+        later(key, EXPIRE_MS, () => remove(key));
+        return;
+      }
       // The page carries the same tunnel a printed address would have asked about: one question, not two.
       const same = `${context.sessionId}:${port}`;
       if (port && entries.get(same)?.request.phase === 'asking') { finished(same, 'none'); remove(same); }

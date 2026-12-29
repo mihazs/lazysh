@@ -228,6 +228,28 @@ it('says what the page returns to, and what looks wrong with it, before anything
   expect(vi.mocked(api.startAuthTunnel).mock.calls[0].slice(1, 3)).toEqual([expect.objectContaining({port: 8085, path: '/cb', evidence: 'launcher'}), {kind: 'allow', confirmRisky: false}]);
 });
 
+it('says why a page that needs two ports cannot open, and copies its address on a tap', async () => {
+  const address = 'http://127.0.0.1:5556/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fcb';
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('refused')).mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', {...navigator, clipboard: {writeText}});
+  vi.spyOn(api, 'inspectAuthUrl').mockResolvedValue(inspection([5556, 8000], '127.0.0.1'));
+  const open = vi.spyOn(api, 'openAuthUrl').mockResolvedValue('opened');
+  render(<AuthSignInBanner sessionId="session-1" hostBrowser/>);
+  await asked(address);
+  await screen.findByText(/127\.0\.0\.1 was not opened on this device\. It needs these localhost ports here: 5556, 8000\./, {selector: 'strong'});
+  expect(within(banner()).getByText('Asked by gh through xdg-open.')).toBeTruthy();
+  expect(within(banner()).getAllByRole('button').map(button => button.textContent)).toEqual(['Copy address', 'Dismiss']);
+  expect(writeText).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(within(banner()).getByRole('button', {name: 'Copy address'})); });
+  await act(async () => { fireEvent.click(within(banner()).getByRole('button', {name: 'Clipboard unavailable'})); });
+  expect(writeText).toHaveBeenLastCalledWith(address);
+  expect(within(banner()).getByRole('button', {name: 'Copied'})).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+  expect(api.startAuthTunnel).not.toHaveBeenCalled();
+  fireEvent.click(within(banner()).getByRole('button', {name: 'Dismiss'}));
+  expect(screen.queryByRole('region')).toBeNull();
+});
+
 it('Deny on a page opens nothing, and a host set to Never for pages shows one explanation', async () => {
   const open = await askForPlainPage();
   fireEvent.click(within(banner()).getByRole('button', {name: 'Deny'}));

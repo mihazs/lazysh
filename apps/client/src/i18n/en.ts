@@ -3590,6 +3590,8 @@ export const english = {
   authTunnelWaiting: "The tunnel on localhost:{{port}} waits for the sign-in.",
   authBlockedOpen: "Opening pages from {{host}} on this device is turned off, so {{page}} was not opened. Turn it on in Settings under Sign-in on hosts.",
   authFailOpen: "{{page}} could not open on this device.",
+  authOpenTwoPorts: "{{page}} was not opened on this device. It needs these localhost ports here: {{port}}. A sign-in tunnel carries only one callback, so this sign-in cannot finish through it.",
+  authCopyAddress: "Copy address",
   authSettingsBrowser: "Open host browser requests on this device",
   authSettingsBrowserHint: "A program on the host that wants a browser (aws sso login, xdg-open, $BROWSER) can hand its page to this device once the host's browser shim is installed. Ask shows a banner, Always opens the page by itself (on this device or in the Host browser, as set below), Never ignores the host's requests and stops listening for them.",
   authSettingsTarget: "Where host browser requests open",
