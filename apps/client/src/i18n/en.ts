@@ -2949,6 +2949,7 @@ export const english = {
   agentAsyncQuestionBinding: "Waiting for the agent's input connection.",
   agentAsyncQuestionReconnect: "Reconnect question controls",
   agentAsyncQuestionClear: "Clear answer",
+  agentAsyncQuestionWrappedText: "Codex contains an answer draft longer than one line, which cannot be submitted or cleared here. You can skip the question or go back.",
   agentAsyncQuestionExistingText: "Codex already contains an answer draft. Submit it or clear it to write a different answer.",
   agentBlockingNotesOpen: "Add notes or custom answer",
   agentBlockingNotesChoose: "Choose an option to add a note, or choose None of the above for a custom answer.",

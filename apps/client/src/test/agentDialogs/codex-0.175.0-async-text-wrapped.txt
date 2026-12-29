@@ -1,0 +1,12 @@
+• Queued follow-up inputs
+
+
+  What name should we use?
+
+  Violet with a much longer explanation
+  that wraps onto more than one row
+  please
+
+  enter submit   ^] skip
+  shift+→ main prompt
+
