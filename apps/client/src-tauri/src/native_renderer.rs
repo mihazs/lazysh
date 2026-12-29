@@ -3,7 +3,8 @@
 //! surface arrives as a [`Target`] (raw `raw-window-handle` handles, or an offscreen texture in
 //! tests) with the generation its platform host counts, and goes away with [`Host::lost`].
 //!
-//! Each attached session has one thread that sleeps until something changes:
+//! Each attached session has one thread that sleeps until something changes (kept for the next
+//! session when this one ends):
 //!
 //! * **Event driven.** The session's `changed` hook rings a [`Wake`]; the loop takes the frame,
 //!   draws at most once per display refresh and blocks again. An idle screen costs no frame, a
@@ -33,7 +34,6 @@ use lazysh_terminal_runtime::{
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -608,10 +608,51 @@ fn compose(frame: &mut Frame, text: &str) {
     (at.x, at.wide_tail) = (x.min(cols.saturating_sub(1)) as u16, false);
 }
 
+/// A renderer thread's next session, and the end it drops when that session is over.
+type Work = (Box<dyn FnOnce() + Send>, Sender<()>);
+
+/// Renderer threads with no session, each waiting for the next one.
+static IDLE: Mutex<Vec<Sender<Work>>> = Mutex::new(Vec::new());
+
+/// Run `job` on an idle renderer thread, or on a new one. The answer disconnects when `job` has
+/// returned (or panicked, which ends its thread).
+///
+/// A thread is kept for the next session instead of ending: the Android emulator's Vulkan driver
+/// keeps 4.5 MiB and a host pipe for every thread that ever called it (#5429). So there are as
+/// many threads as sessions were ever drawn at once.
+fn on_renderer_thread(job: impl FnOnce() + Send + 'static) -> Result<Receiver<()>, String> {
+    let (done, finished) = mpsc::channel();
+    let idle = IDLE.lock().unwrap_or_else(PoisonError::into_inner).pop();
+    let worker = match idle {
+        Some(worker) => worker,
+        None => {
+            let (worker, jobs) = mpsc::channel::<Work>();
+            let again = worker.clone();
+            std::thread::Builder::new()
+                .name("lazysh-terminal-renderer".into())
+                .spawn(move || {
+                    for (job, done) in jobs {
+                        job();
+                        IDLE.lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .push(again.clone());
+                        drop(done);
+                    }
+                })
+                .map_err(|error| error.to_string())?;
+            worker
+        }
+    };
+    worker
+        .send((Box::new(job), done))
+        .map_err(|_| "The terminal renderer stopped".to_string())?;
+    Ok(finished)
+}
+
 /// The renderer of one session, from its first surface until it is dropped.
 pub(crate) struct Host {
     wake: Wake,
-    thread: Option<JoinHandle<()>>,
+    finished: Receiver<()>,
 }
 
 impl Host {
@@ -666,18 +707,12 @@ impl Host {
             #[cfg(any(test, all(debug_assertions, target_os = "android")))]
             costs: Vec::new(),
         };
-        let thread = std::thread::Builder::new()
-            .name("lazysh-terminal-renderer".into())
-            .spawn(move || state.run(from))
-            .map_err(|error| error.to_string())?;
+        let finished = on_renderer_thread(move || state.run(from))?;
         HOSTS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(wake.to.clone());
-        let host = Self {
-            wake,
-            thread: Some(thread),
-        };
+        let host = Self { wake, finished };
         host.run(move |state| started(state.first_surface(surface, generation)))?;
         Ok(host)
     }
@@ -764,9 +799,8 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         let _ = self.wake.to.send(Message::Stop);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        // The renderer is destroyed when this returns: the platform may let go of the surface.
+        let _ = self.finished.recv();
     }
 }
 
