@@ -1162,9 +1162,11 @@ timeline, and the card is where it is answered:
 - **One page at a time.** A call with several questions shows `2 of 3` (Claude Code counts its review page as the last one) and only the current question's choices.
   A page already sent stays above as one line. Claude Code's review page is confirmed after the last page, and Codex takes
   each digit as select and submit. The card reads which page the terminal shows (Claude Code: the question under its tab row,
-  or its review page; Codex: `Question n/m`), so a page moved in the terminal moves the card, and a terminal on the
-  review page shows **Submit answers**. Before each answer the screen is read again: a terminal that is no longer on the
-  card's page gets nothing, and the card moves to the page it shows. After a page's keys the card waits for the next page to
+  or its review page; Codex: `Question n/m` with that question under it), so a page moved in the terminal moves the card, and a terminal on the
+  review page shows **Submit answers**. Before each option digit and Submit key the screen is read again: a terminal that is no longer on the
+  card's page gets nothing, and the card moves to the page it shows. A screen that does not show the card's question
+  (another dialog, or one the card cannot read, such as a question scrolled out of a short pane) gets nothing either, and the
+  card says so. After a page's keys the card waits for the next page to
   appear. If the live screen stays on the same page or cannot be read, the card keeps the last confirmed page, shows a
   message, and sends no further input. It follows the live screen again when a recognizable page appears. Tapping
   **Submit answers** on the review card requires a fresh read that still shows the review page.

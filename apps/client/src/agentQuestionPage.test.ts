@@ -28,8 +28,13 @@ describe('questionPage on recorded question dialogs', () => {
     expect(questionPage('claude', dialogScreen('claude-2.1.326-question-2-page1'), [{question: 'Other?'}, {question: 'Pick a size.'}])).toBeUndefined();
     expect(questionPage('claude', dialogScreen('ask-single'), [{question: 'Which color do you want to pick?'}])).toBeUndefined();
   });
-  it.each([['codex-question-multi', 0], ['codex-question-last', 1]])('reads the `Question n/m` title of Codex (%s)', (name, page) => {
-    expect(questionPage('codex', dialogScreen(name), colorSize)).toBe(page);
+  const codexColorSize = [{question: 'Which color?'}, {question: 'Which size?'}];
+  it.each([['codex-question-multi', 0], ['codex-question-last', 1]])('reads the `Question n/m` title of Codex over its question (%s)', (name, page) => {
+    expect(questionPage('codex', dialogScreen(name), codexColorSize)).toBe(page);
+    expect(questionPage('codex', dialogScreen(name), colorSize)).toBeUndefined();
+  });
+  it('reads a Codex question that wraps in a narrow pane', () => {
+    expect(questionPage('codex', dialogScreen('codex-question-narrow'), [{question: 'Which database should the long running migration use for the staging cluster tonight?'}])).toBe(0);
   });
   it('ignores a Codex dialog whose page count is not the card\'s', () => {
     expect(questionPage('codex', dialogScreen('codex-question-multi'), [{question: 'Pick a color.'}])).toBeUndefined();

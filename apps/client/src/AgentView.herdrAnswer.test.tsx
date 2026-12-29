@@ -274,7 +274,7 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
   const click=async(name:string)=>{await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name}));await vi.advanceTimersByTimeAsync(0);});};
   const guardInputs=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:object}}).action).filter(action=>action.kind==='input');
   it('sends the digit of the chosen option once through Herdr\'s own agent input on a stock host',async()=>{
-    herdr({guard:false,messages:ask([color])});
+    herdr({guard:false,messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     await click('Blue');await click('Blue');
     expect(keys()).toEqual([{kind:'select',option:2,of:2}]);
@@ -283,7 +283,7 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
     expect(within(card()).getByRole('status').textContent).toContain('Sent to the terminal');
   });
   it('sends the digit of the chosen option once through the guard on a guarded host, and no key through Herdr\'s agent input',async()=>{
-    herdr({guard:true,messages:ask([color])});
+    herdr({guard:true,messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     await click('Blue');await click('Blue');
     expect(guardInputs().map(action=>action.input)).toEqual([{kind:'select',option:2,of:2}]);
@@ -291,7 +291,7 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
     expect(within(card()).getByRole('status').textContent).toContain('Sent to the terminal');
   });
   it('picks the free-text row and types the line as one literal write, which Herdr\'s prompt would refuse for a waiting agent',async()=>{
-    herdr({messages:ask([color])});
+    herdr({messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     await typeOwnAnswer(card(),'Green',click);
     expect(keys()).toEqual([{kind:'select',option:3,of:3},{kind:'type',text:'Green'}]);
@@ -307,7 +307,7 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
     expect(keys()).toEqual([{kind:'select',option:2,of:2},{kind:'submit',of:2},{kind:'select',option:1,of:2}]);
   });
   it.each([['the report says the agent no longer waits',(host:Host)=>{host.waiting=false;}],['Herdr shows another session in the pane',(host:Host)=>{host.session='another-session';}]])('sends nothing when %s',async(_,change)=>{
-    const host=herdr({messages:ask([color])});
+    const host=herdr({messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     change(host);await click('Red');
     expect(keys()).toEqual([]);expect(within(card()).getByRole('alert').textContent).toContain('not sent');
