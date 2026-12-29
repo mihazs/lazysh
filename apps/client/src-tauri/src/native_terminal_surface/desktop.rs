@@ -24,6 +24,10 @@ thread_local! {
 
 static DISPLAY: OnceLock<Result<(), String>> = OnceLock::new();
 
+/// Placement and removal take turns. A placement that leaves the UI thread while its renderer starts holds this,
+/// so the removal the page sends next cannot overtake it.
+pub(super) static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub(crate) fn install(app: &tauri::App) {
     let _ = DISPLAY.set((|| {
         let window = app
@@ -118,6 +122,11 @@ impl Pane {
         Ok(self.state())
     }
 
+    /// Draw with the look the page last sent for `session`.
+    pub(super) fn relook(&mut self, session: &str) -> Result<(), String> {
+        self.update_look(look(session, self.scale, self.background))
+    }
+
     fn update_look(&mut self, wanted: Look) -> Result<(), String> {
         if self.look != wanted {
             self.renderer.set_look(wanted.clone())?;
@@ -143,7 +152,7 @@ pub(super) async fn relook(app: &AppHandle, session: String) -> Result<(), Strin
     on_main(app, move || {
         PANES.with_borrow_mut(|panes| {
             if let Some(pane) = panes.get_mut(&session) {
-                pane.update_look(look(&session, pane.scale, pane.background))?;
+                pane.relook(&session)?;
             }
             Ok(())
         })
@@ -152,6 +161,7 @@ pub(super) async fn relook(app: &AppHandle, session: String) -> Result<(), Strin
 }
 
 pub(super) async fn remove(app: &AppHandle, session: String) -> Result<(), String> {
+    let _turn = TURN.lock().await;
     on_main(app, move || {
         PANES.with_borrow_mut(|panes| {
             panes.remove(&session);
