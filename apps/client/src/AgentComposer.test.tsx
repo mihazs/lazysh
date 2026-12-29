@@ -1117,6 +1117,15 @@ it('takes the Gemini CLI box into the composer and never writes the composer tex
   expect(box().value).toBe('hello world');
 });
 
+it('takes the Grok Build box into the composer and never writes the composer text back into it',async()=>{
+  const pane=paneScreen(dialogScreen('grok-1.0.116-input-typed'));
+  await bound({screen:pane.source,conversation:{...mirrorOf('/mirror/grok.jsonl'),agent:'grok-acp' as const}});
+  await waitFor(()=>expect(box().value).toBe('hello world'));
+  type('hello world again');await new Promise(resolve=>setTimeout(resolve,writeDelayMs+200));
+  expect(inputs()).toHaveLength(0);
+  expect(box().value).toBe('hello world again');
+});
+
 it.each(['Send','Retry'] as const)('holds %s while Claude shows a collapsed paste and keeps the Agent draft',async(action)=>{
   const target=mirrorOf(`/mirror/opaque-${action}.jsonl`);
   const draft='Review the parser';

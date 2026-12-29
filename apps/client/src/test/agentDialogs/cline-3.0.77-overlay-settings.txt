@@ -1,0 +1,5 @@
+              Auto-approve all                                                      ● on
+              Auto update                                                           ● on
+              Verbose                                                              ○ off
+
+            ←/→ switch tabs, ↑/↓ navigate, Tab/Enter select, Esc close

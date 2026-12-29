@@ -1,3 +1,4 @@
+import {corpus} from './test/agentDialogFixtures';
 import {describe, expect, it} from 'vitest';
 import {codexPromptLengthRefusal,emptyAgentPromptSeen,liftInputBox,readInputBox,rejectedCodexInput} from './agentInputLift';
 import {dialogScreen,fakeTerminal,onTmux} from './test/agentDialogScreens';
@@ -235,5 +236,63 @@ describe('Gemini CLI input box', () => {
   it('reads its own screens only, and no other agent reads them', () => {
     for (const name of ['claude-input-typed', 'codex-input-typed', 'opencode-input-typed-s']) expect(liftInputBox('Gemini CLI', dialogScreen(name)), name).toEqual({kind: 'unknown'});
     for (const agent of ['Claude Code', 'Codex', 'OpenCode']) for (const name of ['typed', 'multiline', 'placeholder', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
+  });
+});
+
+/** Screens of the real CLIs with a stand-in model; `corpus()` also holds their dialogs, which have no box. */
+const others = (prefix: string) => corpus().map(file => file.replace(/\.txt$/, '')).filter(name => !name.startsWith(prefix) && !name.startsWith('herdr-') && !name.startsWith('claude-rewind-restore'));
+
+describe('Grok Build input box', () => {
+  const rows = (name: string) => dialogScreen(`grok-1.0.116-input-${name}`);
+  const grok = (name: string, cursor?: {x: number; y: number}) => liftInputBox('Grok Build', rows(name), cursor);
+
+  it('reads typed, multi-line, wrapped, recalled and queued text, with the caret from the cursor', () => {
+    expect(grok('typed')).toEqual({kind: 'text', text: 'hello world'});
+    expect(grok('caret', {x: 14, y: 1})).toEqual({kind: 'text', text: 'hello world', caret: 8});
+    expect(grok('multiline')).toEqual({kind: 'text', text: 'first line\nsecond line\n\n  indented after a blank'});
+    expect(grok('wrapped')).toEqual({kind: 'text', text: 'this is a long prompt that keeps going so the box has to wrap it onto another row, and then it keeps going even further to reach a third row of the box because more words'});
+    expect(grok('narrow')).toEqual({kind: 'text', text: 'a narrow draft that has to wrap over several rows of this small box here'});
+    expect(grok('recalled')).toEqual({kind: 'text', text: 'first prompt'});
+    expect(grok('busy')).toEqual({kind: 'text', text: 'queued while busy'});
+    expect(grok('at')).toEqual({kind: 'text', text: '@'});
+    expect(grok('slash', {x: 7, y: 1})).toEqual({kind: 'text', text: '/', caret: 1});
+  });
+  it('takes a placeholder or the suggested prompt for an empty box', () => {
+    for (const name of ['placeholder', 'unfocused', 'suggestion', 'suggestion-narrow']) expect(grok(name), name).toEqual({kind: 'empty'});
+  });
+  it('does not read a box that hides text, completes a command, runs a shell or sits under a dialog', () => {
+    for (const name of ['full-row', 'split-word', 'shell', 'pasted', 'tall', 'settings']) expect(grok(name), name).toEqual({kind: 'unknown'});
+    expect(grok('ghost', {x: 13, y: 1})).toEqual({kind: 'unknown'});
+    expect(grok('ghost-partial', {x: 10, y: 1})).toEqual({kind: 'unknown'});
+  });
+  it('reads its own screens only', () => {
+    for (const name of others('grok-')) expect(liftInputBox('Grok Build', dialogScreen(name)), name).toEqual({kind: 'unknown'});
+    for (const agent of ['Claude Code', 'Codex', 'OpenCode', 'Gemini CLI', 'Cline CLI']) for (const name of ['typed', 'multiline', 'placeholder', 'slash', 'recalled']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
+  });
+});
+
+describe('Cline CLI input box', () => {
+  const rows = (name: string) => dialogScreen(`cline-3.0.77-input-${name}`);
+  const cline = (name: string, cursor?: {x: number; y: number}) => liftInputBox('Cline CLI', rows(name), cursor);
+
+  it('reads typed, multi-line and wrapped text (a recalled entry is drawn the same), on the start screen and in a session', () => {
+    expect(cline('typed')).toEqual({kind: 'text', text: 'hello world'});
+    expect(cline('typed', {x: 10, y: 1})).toEqual({kind: 'text', text: 'hello world', caret: 8});
+    expect(cline('multiline')).toEqual({kind: 'text', text: 'first line\nsecond line\n\n  indented after a blank'});
+    expect(cline('wrapped')).toEqual({kind: 'text', text: 'this is a long prompt that keeps going so the box has to wrap it onto another row, and then it keeps going even further to reach a third row of the box because more words and also more words here'});
+    expect(cline('start-wrapped')).toEqual({kind: 'text', text: 'a narrow start screen draft that has to wrap over more than one row of the centered box here'});
+    expect(cline('narrow')).toEqual({kind: 'text', text: 'a narrow pane draft that wraps over two rows of the box'});
+    expect(cline('slash', {x: 3, y: 1})).toEqual({kind: 'text', text: '/', caret: 1});
+    for (const name of ['placeholder', 'placeholder-plan', 'start']) expect(cline(name), name).toEqual({kind: 'empty'});
+  });
+  it('does not read a box that hides text or sits under an overlay or a dialog', () => {
+    for (const name of ['tall', 'pasted', 'menu', 'question', 'approval', 'popup']) expect(cline(name), name).toEqual({kind: 'unknown'});
+    for (const name of ['settings', 'model', 'theme']) expect(liftInputBox('Cline CLI', [...dialogScreen(`cline-3.0.77-overlay-${name}`), ...rows('placeholder')]), name).toEqual({kind: 'unknown'});
+    // The overlay has the cursor, not the box.
+    expect(liftInputBox('Cline CLI', rows('typed'), {x: 13, y: 0})).toEqual({kind: 'unknown'});
+  });
+  it('reads its own screens only, and Claude Code does not take its box', () => {
+    for (const name of others('cline-')) expect(liftInputBox('Cline CLI', dialogScreen(name)), name).toEqual({kind: 'unknown'});
+    for (const agent of ['Claude Code', 'Codex', 'OpenCode', 'Gemini CLI', 'Grok Build']) for (const name of ['typed', 'multiline', 'placeholder', 'start', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
   });
 });

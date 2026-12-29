@@ -1,0 +1,6 @@
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ this is a long prompt that keeps going so the box has to wrap it onto another row, and     │
+  │   then it keeps going even further to reach a third row of the box because more words        │
+  ╰───────────────────────────────────────────────────────────────── Fixture Beta · auto-review ─╯
+
+  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts

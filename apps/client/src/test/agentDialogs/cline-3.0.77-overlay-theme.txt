@@ -1,0 +1,5 @@
+             One Dark          ■■■■  Atom's balanced, easygoing dark
+             Solarized Dark    ■■■■  Low-glare teal depths, easy on eyes
+             Solarized Light   ■■■■  Warm parchment with muted accents
+
+           ↑/↓ preview, Enter to apply, Esc to cancel
