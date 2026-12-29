@@ -157,6 +157,18 @@ it('never opens a replaced queue or an unsupported backend',async()=>{
   expect(answer).not.toHaveBeenCalled();
 });
 
+it('opens a queue that is still counting down, whatever number it shows by the tap',async()=>{
+  const counting=(left:string)=>queue.map(row=>row.replace('2 questions',`2 questions · ${left}`));
+  const mounted=mountPicker(counting('17s'),{agent:'Codex'});
+  const answer=vi.fn(async(_input:DialogAnswer)=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Answer questions').disabled).toBe(false));
+  mounted.screenOf.set(counting('16s'));
+  fireEvent.click(button('Answer questions'));
+  await waitFor(()=>expect(answer).toHaveBeenCalledOnce());
+  expect(answer.mock.calls[0][0]).toEqual({kind:'open_async_question',seen:queue.slice(0,3)});
+});
+
 it('keeps ordinary choices native when the running guard lacks advanced question actions',async()=>{
   mountPicker(choice,{agent:'Codex',asyncOnly:true});
   const answer=vi.fn(async()=>true);

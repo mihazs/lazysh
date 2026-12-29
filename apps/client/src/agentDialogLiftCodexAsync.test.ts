@@ -28,3 +28,10 @@ it('recognizes only the exact observed queue/key and fails closed for changed or
   expect(readCodexAsyncScreen(text.map(row=>row.replace('Type your answer','Existing typed answer')))).toMatchObject({kind:'text',value:'Existing typed answer'});
   expect(readCodexAsyncScreen(dialogScreen('codex-question'))).toBeUndefined();
 });
+
+it('reads the queue while a new question counts down, without the number that changes every second', () => {
+  // The row Codex 0.180.0 draws from about 10 to 30 seconds after it asks.
+  const counting=(suffix:string)=>readCodexAsyncScreen(queue.map(row=>row.replace('2 questions',`2 questions${suffix}`)));
+  for(const suffix of [' · 20s',' · 1s'])expect(counting(suffix)).toEqual(readCodexAsyncScreen(queue));
+  for(const suffix of [' · 20',' · soon',' 20s'])expect(counting(suffix)?.kind).toBe('unknown');
+});
