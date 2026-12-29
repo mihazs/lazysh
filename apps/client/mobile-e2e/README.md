@@ -43,6 +43,9 @@ connection dialog, checks that the listed session has no client yet, attaches it
 `LAZYSH_TEST_AGENT_BIN`). It offers SFTP and a reporting stand-in in an owned filesystem namespace; its Git worktree lives
 under the namespace's `~/dev/.worktrees/`, backed by the disposable fixture. It joins the default hosts when both binaries are set.
 
+`herdr-fresh-codex` is opt-in and needs a pinned Codex and a `lazysh-managed` Herdr build: see
+[#5016](../../../docs/regression-tests/5016.md#run-the-opt-in-case).
+
 The phone layout (side menu, no top bar) needs a portrait window narrower than 600 dp, so a tablet-shaped guest such as the
 Waydroid one gets a 1080x2400 window at 420 dpi before each session; the baseline is restored with the rest of the device state.
 A phone-shaped emulator is left as it is. The smoke specs (`specs/smoke/`, one reason to fail each) are: launch, add host and
