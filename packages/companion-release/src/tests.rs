@@ -372,6 +372,31 @@ fn failed_lookup_keeps_the_request_step_and_transport_detail() {
     assert_eq!(server.companion_downloads(), 0);
 }
 
+#[cfg(feature = "test-support")]
+#[test]
+fn a_failed_connection_is_retried_a_bounded_number_of_times() {
+    use crate::{
+        fake::{Release, Server},
+        Lookup, Which,
+    };
+
+    let server = Server::start(vec![
+        Release::new("1.0.0").binary("linux-agent-x64", b"companion")
+    ]);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    // A new publisher has no pooled connection, so the first request has to open one.
+    let select = |dropped| {
+        server.drop_connections(dropped);
+        runtime.block_on(server.publisher().select("linux-agent-x64", Which::Stable))
+    };
+    assert_eq!(select(2).unwrap().version, "1.0.0");
+    let error = select(3).expect_err("a server that never connects stays unavailable");
+    assert_eq!(
+        (error.kind, error.lookup),
+        (Kind::Network, Some(Lookup::Release))
+    );
+}
+
 #[test]
 fn only_entity_tags_made_of_safe_characters_are_kept_and_sent() {
     for good in ["\"abc123\"", "W/\"9f2c.4-b_e:1+x=/\""] {
