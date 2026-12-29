@@ -73,3 +73,9 @@ it.each(['pi','droid','cursor','kimi'])('opens a %s records view that holds Not 
 it('refuses a records view line that no records reader writes',()=>{
   expect(()=>parseTranscript(page([goal],'droid','record_stream'))).toThrow();
 });
+
+it.each([['grok-acp','active_branch'],['kimi-code','record_stream']])('shows the MCP server lines of a %s page',(agent,view)=>{
+  const lines=[{id:'f',role:'event',blocks:[],event:{kind:'mcpFailed',text:'broken'}},{id:'s',role:'event',blocks:[],event:{kind:'mcpSignIn',text:'signin'}}];
+  expect(parseTranscript(page(lines,agent,view)).messages.map(message=>message.id)).toEqual(['f','s']);
+  expect(()=>parseTranscript(page([goal],agent,view))).toThrow();
+});

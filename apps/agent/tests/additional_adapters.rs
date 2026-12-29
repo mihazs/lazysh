@@ -300,6 +300,39 @@ fn kimi_code_discovers_and_reads_only_the_matching_main_journal() {
     assert!(read_page(&path, TranscriptAgent::KimiCode, 0, 50).is_err());
 }
 
+/// Recorded from Kimi Code 2.11.1 against a local stand-in model, with a server that exits at start and one that
+/// answers 401 (which the journal does not record); then with only a healthy server.
+#[test]
+fn kimi_code_shows_a_failed_mcp_server_and_nothing_for_a_healthy_startup() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let path = kimi_session(&root.join("wd_project/session_123"), "session_123");
+    let lines = |journal: &str| -> Vec<serde_json::Value> {
+        fs::write(&path, journal).unwrap();
+        let page = read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap();
+        assert!(!json!(page.messages).to_string().contains("brokenboom"));
+        page.messages
+            .into_iter()
+            .map(|message| match message["role"].as_str() {
+                Some("event") => message["event"].clone(),
+                _ => message["role"].clone(),
+            })
+            .collect()
+    };
+    assert_eq!(
+        lines(include_str!("fixtures/kimi-code-mcp-failed.jsonl")),
+        [
+            json!({"kind":"mcpFailed","text":"broken"}),
+            json!("user"),
+            json!("assistant")
+        ]
+    );
+    assert_eq!(
+        lines(include_str!("fixtures/kimi-code-mcp-healthy.jsonl")),
+        [json!("user"), json!("assistant")]
+    );
+}
+
 #[test]
 fn kimi_code_reports_the_permission_mode_the_journal_last_set() {
     let dir = tempfile::tempdir().unwrap();

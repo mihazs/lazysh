@@ -1,0 +1,5 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1798576370541,"min_protocol_version":"1.5"}
+{"type":"mcp.tools_discovered","agentId":"main","serverName":"healthy","hash":"708186c9a15cdbd8eb5ef4dda318cd4e8509d9704ad0fba1cd730b381c7d003d","tools":[{"name":"echo","description":"echo","inputSchema":{"type":"object","properties":{}}}],"enabledNames":["echo"],"time":1798576370597}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"hi"}],"origin":{"kind":"user"},"promptId":"msg_01MB1R2WZ9R6076BWGMHWH2SV6","turnId":0,"trigger":"normal","time":1798576370676}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"hi"}],"toolCalls":[],"id":"msg_01MB1R2WZ9R6076BWGMHWH2SV6","origin":{"kind":"user"}},"time":1798576370678}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"9a6e72af-4758-446c-b94f-a6dd95ad1b72","turnId":"0","step":1,"stepUuid":"0679f3f6-160c-4c5c-866f-d4abcc32e711","block":0,"part":{"type":"text","text":"ok"},"startedAt":1798576370761,"durationMs":0},"time":1798576370764}

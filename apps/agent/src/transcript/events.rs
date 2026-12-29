@@ -96,6 +96,21 @@ fn mcp_servers(attachment: &Value) -> Option<Value> {
     Some(event)
 }
 
+/// One MCP server Grok Build or Kimi Code recorded as not connected, by name only: the recorded error stays on the host.
+pub(super) fn mcp_server(
+    id: &str,
+    name: &Value,
+    sign_in: bool,
+    timestamp: &Value,
+) -> Option<Value> {
+    let kind = if sign_in { "mcpSignIn" } else { "mcpFailed" };
+    Some(message(
+        id,
+        json!({"kind":kind,"text":clip(name)?}),
+        timestamp,
+    ))
+}
+
 fn event(record: &Value) -> Option<Value> {
     let attachment = &record["attachment"];
     match (record["type"].as_str()?, record["subtype"].as_str()) {

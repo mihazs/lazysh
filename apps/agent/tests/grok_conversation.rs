@@ -683,3 +683,33 @@ fn a_large_agent_or_tool_record_is_shown_clipped_and_the_rest_stays_readable() {
     ]);
     assert_eq!(page["messages"][1]["blocks"][1]["text"], "tail end");
 }
+
+/// Recorded from Grok Build 1.0.122 against a local stand-in model, two starts of one session with a server that exits
+/// at start and one that answers 401; then a start with only a healthy server.
+#[test]
+fn a_failed_or_sign_in_mcp_server_is_a_line_and_a_healthy_startup_adds_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("updates.jsonl");
+    std::fs::write(&path, include_str!("fixtures/grok-mcp/updates.jsonl")).unwrap();
+    let shape = |events: &str| -> Vec<String> {
+        std::fs::write(directory.path().join("events.jsonl"), events).unwrap();
+        let page = conversation(&path, TranscriptAgent::GrokAcp, 100).unwrap();
+        assert!(!json!(page.messages).to_string().contains("handshake"));
+        page.messages
+            .iter()
+            .map(|message| match message["event"]["kind"].as_str() {
+                Some(kind) => format!("{kind} {}", message["event"]["text"].as_str().unwrap()),
+                None => message["role"].as_str().unwrap().to_owned(),
+            })
+            .collect()
+    };
+    let start = ["user", "mcpFailed broken", "mcpSignIn signin", "assistant"];
+    assert_eq!(
+        shape(include_str!("fixtures/grok-mcp/events.jsonl")),
+        [start, start].concat()
+    );
+    assert_eq!(
+        shape(include_str!("fixtures/grok-mcp/events-healthy.jsonl")),
+        ["user", "assistant", "user", "assistant"]
+    );
+}

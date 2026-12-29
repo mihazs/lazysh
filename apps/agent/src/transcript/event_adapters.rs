@@ -230,6 +230,11 @@ fn extension_message(record: &Value, message: &Value, offset: u64) -> Option<Val
 
 pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
     if record["agentId"] == "main" {
+        // 2.11.1 writes one per server that did not start; a first start that only needs sign-in writes none.
+        if record["type"] == "mcp.server_failed" {
+            let id = format!("record-{offset}");
+            return super::events::mcp_server(&id, &record["serverName"], false, &NULL);
+        }
         // Kimi Code documents every record type outside its two conversation ones as bookkeeping.
         if record["type"] == "context.append_loop_event" {
             let event = &record["event"];
