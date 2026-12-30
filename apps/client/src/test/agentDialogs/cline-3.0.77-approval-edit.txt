@@ -1,0 +1,14 @@
+ Cline needs permission
+
+ Approve tool call?
+
+ editor
+
+   /tmp/work/proj/notes.txt
+
+  [y] Approve   [n] Deny
+
+
+ stand-in-model (0) $0.00                                                        ○ Plan ● Act (Tab)
+ proj
+ Auto-approve all disabled (Shift+Tab)

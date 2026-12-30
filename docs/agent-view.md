@@ -1648,9 +1648,10 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | OpenCode 2.6.7 | Question (one choice; several questions and their review tab) | choice `question`, styled read | none | yes, tmux; multiple choice, typed answers and backends without styles stay in the terminal |
 | Gemini CLI 0.72.0 | folder trust, sign-in, `/model` | choice, read-only | none | yes |
 | Gemini CLI 0.72.0 | `/rewind` (the list of prompts and the restore choice) | choice `rewind`, `rewind-confirm` | caution on revert | yes |
+| Cline CLI 3.0.77 | folder trust, sign-in (**Welcome to Cline**), tool approval, question (`agentDialogLiftCline.ts`) | choice, read-only | caution on Yes, I trust this folder | no |
 | Grok Build 1.0.116 | `ask_user_question`, single-select (one or several questions) | choice, styled read | none | yes, tmux; terminal without styles |
 | Grok Build 1.0.116 | Question with check boxes, preview, typed answer or a scrolled list | unknown | none | terminal text |
-| Cline; other Grok Build dialogs | not recorded | none | none | terminal |
+| Other Grok Build dialogs | not recorded | none | none | terminal |
 
 ### Update notices
 
@@ -1661,7 +1662,10 @@ Claude Code's **Update available** footer (a package-manager install), its **Aut
 
 Not seen in a real session: Codex's update prompt of a brew install
 (macOS only; its command comes from the source of 0.180.0), any
-permission dialog that needs a model call (the 401 of a throwaway key stops them), and every dialog of Gemini CLI and Cline and Grok Build's dialogs other than its question panel. The epic is
+permission dialog that needs a model call (the 401 of a throwaway key stops them), every other dialog of Gemini CLI, Grok Build's dialogs other than its question panel, and Cline's update notice. Cline's
+screens were recorded from the real CLI offline against a local stand-in model with no account ([#4119](https://github.com/mihazs/lazysh/issues/4119)). They are listed on tmux, for a pane Cline's hooks
+have named, so a first run that has not reported yet shows no card (an npm install runs as `node`, which does not name the pane). Nothing is sent to Cline. Cline 3.0.77 draws a
+`run_commands` call with two commands over each other, and the card repeats what the screen shows. The epic is
 [#4111](https://github.com/mihazs/lazysh/issues/4111).
 
 ## Recorded Grok Build run
