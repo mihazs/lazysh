@@ -235,3 +235,98 @@ async fn probe(case: &str) {
     disconnect(app.state(), parent.session_id).await.unwrap();
     assert!(state.sessions.lock().await.is_empty());
 }
+
+/// Gemini CLI reads a CR within 30 ms of typed or pasted text as a new line: the oracle records each read and the gap before it.
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux 3.4+ and python3; Gemini CLI submit and clear keys"]
+async fn real_tmux_gemini_takes_its_enter_apart_from_the_text() {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let oracle = f.dir.path().join("reads.py");
+    let log = f.dir.path().join("reads");
+    std::fs::write(
+        &oracle,
+        "import os, time\nlast = 0\nwhile True:\n    data = os.read(0, 65536)\n    now = time.monotonic()\n    print(int((now - last) * 1000), data.hex(), flush=True)\n    last = now\n",
+    )
+    .unwrap();
+    let workload = format!(
+        "stty raw -echo; printf '\\033[?2004hMODE_READY'; exec python3 {} > {}",
+        quote(oracle.to_str().unwrap()),
+        quote(log.to_str().unwrap())
+    );
+    servers.direct(
+        "chat-a",
+        &["new-session", "-d", "-s", "recorded", &workload],
+    );
+    ready(&servers, "MODE_READY").await;
+    let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("gemini-config"));
+    let parent = f.neutral(&state, &lease).await;
+    let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
+    let source = json!({"agent":"gemini","path":"/owned/gemini.jsonl","view":"conversation","inlineImages":false});
+    let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
+    let long = "x".repeat(5000);
+    let pasted = |text: &str| format!("\x1b[200~{text}\x1b[201~");
+    let cases = [
+        ("send", "say hello", pasted("say hello")),
+        ("send", "two\nlines", pasted("two\nlines")),
+        ("send_long", &long, pasted(&long)),
+    ];
+    let mut operation = 0;
+    let mut seen = 0;
+    let mut call = |input: serde_json::Value| {
+        operation += 1;
+        json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":operation,"input":input})
+    };
+    // The reads the oracle logged since the last look, once their bytes are as many as expected.
+    let mut reads = async |length: usize| {
+        timeout(BOUND, async {
+            loop {
+                let rows = std::fs::read_to_string(&log).unwrap_or_default();
+                let new: Vec<(u64, Vec<u8>)> = rows
+                    .split_inclusive('\n')
+                    .skip(seen)
+                    .filter_map(|row| row.strip_suffix('\n')?.split_once(' '))
+                    .map(|(gap, hex)| {
+                        let bytes = (0..hex.len())
+                            .step_by(2)
+                            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                            .collect();
+                        (gap.parse().unwrap(), bytes)
+                    })
+                    .collect();
+                if new.iter().map(|read| read.1.len()).sum::<usize>() >= length {
+                    seen += new.len();
+                    break new;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("owned terminal reads")
+    };
+    for (kind, text, written) in cases {
+        let input = call(json!({"kind":kind,"text":text}));
+        chat_fixture_call(&app, &lease, &child, input)
+            .await
+            .unwrap();
+        let mut got = reads(written.len() + 1).await;
+        let (gap, enter) = got.pop().unwrap();
+        assert_eq!(enter, b"\r", "Enter is a read of its own");
+        assert!(gap > 30, "Enter came {gap} ms after the text");
+        let got: Vec<u8> = got.into_iter().flat_map(|read| read.1).collect();
+        assert_eq!(got, written.as_bytes());
+    }
+    let input = call(json!({"kind":"clear_input","lines":2}));
+    chat_fixture_call(&app, &lease, &child, input)
+        .await
+        .unwrap();
+    let keys = b"\x15\x7f\x15\x7f\x0b\x0b\x0b\x0b";
+    let got: Vec<u8> = reads(keys.len())
+        .await
+        .into_iter()
+        .flat_map(|read| read.1)
+        .collect();
+    assert_eq!(got, keys);
+    disconnect(app.state(), child).await.unwrap();
+    disconnect(app.state(), parent.session_id).await.unwrap();
+}
