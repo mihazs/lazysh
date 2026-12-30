@@ -52,6 +52,19 @@ pub(crate) fn claimed(
         .unwrap();
     (registry, owner, ack.ticket)
 }
+fn second_owner(
+    registry: &mut Registry,
+    now: Instant,
+    cancellation: Cancellation,
+) -> OwnershipReply {
+    registry
+        .register(8, Secret::generate().unwrap(), now)
+        .unwrap();
+    let ack = registry.take_ack(8, now).unwrap();
+    registry
+        .claim(&ack.boot, &ack.ticket, cancellation, now)
+        .unwrap()
+}
 pub(crate) fn prepare(
     registry: &mut Registry,
     owner: &OwnershipReply,
@@ -774,13 +787,7 @@ fn rejected_codex_recovery_is_exclusive_until_the_original_deadline() {
     let now = Instant::now();
     let target = prompt_target((DialogAgent::Codex, 4, 5, 6));
     let (mut registry, _, binding, source) = prepared_for(now, target.clone());
-    registry
-        .register(8, Secret::generate().unwrap(), now)
-        .unwrap();
-    let ack = registry.take_ack(8, now).unwrap();
-    let owner = registry
-        .claim(&ack.boot, &ack.ticket, Cancellation::default(), now)
-        .unwrap();
+    let owner = second_owner(&mut registry, now, Cancellation::default());
     let other = prepare(
         &mut registry,
         &owner,
@@ -1056,4 +1063,94 @@ fn a_stage_never_renews_original_ownership_or_allows_other_managed_inputs() {
     assert!(registry.staged_process(pending.client).is_none());
     // The other client did not consume its operation number while blocked.
     assert_eq!(competing_input(&mut registry, Input::RequestStop), None);
+}
+
+#[test]
+fn a_fresh_runtime_process_takes_one_first_prompt_across_every_binding() {
+    use crate::guarded_input::protocol::DialogAgent;
+    let now = Instant::now();
+    let process = (DialogAgent::Claude, 4, 5, 6);
+    let (mut registry, first, binding, source) = prepared_for(now, prompt_target(process));
+    let second = second_owner(&mut registry, now, Cancellation::default());
+    // Another display, bound before anything was committed.
+    let other = prepare(
+        &mut registry,
+        &second,
+        1,
+        &source,
+        prompt_target(process),
+        Cancellation::default(),
+        now,
+    );
+    registry.require_first_prompt(7);
+    registry.require_first_prompt(8);
+    let stage = Input::StagePrompt {
+        agent: process.0,
+        text: "one".into(),
+        start: true,
+        last: true,
+    };
+    let offer = |registry: &mut Registry, held: &Prepared| {
+        registry.admit(&held.boot, &held.receipt, &source, 1, stage.clone(), now)
+    };
+    let pending = offer(&mut registry, &binding).unwrap();
+    registry
+        .commit(
+            pending.client,
+            &binding.boot,
+            &pending.nonce,
+            &binding.target,
+            now,
+        )
+        .unwrap();
+    registry
+        .stage_prompt(pending.client, process, "one", true, true, now)
+        .unwrap();
+    registry.consume_prompt(pending.client, process).unwrap();
+    registry.record_prompt_admission(pending.client, 3, now);
+    let attempt = |registry: &mut Registry, held: &Prepared| offer(registry, held).err();
+    assert_eq!(
+        attempt(&mut registry, &other),
+        Some("guard_first_prompt_spent")
+    );
+    assert!(registry.staged_process(8).is_none());
+    // A later fresh preparation of either owner is refused the same way.
+    let again = prepare(
+        &mut registry,
+        &first,
+        2,
+        &source,
+        prompt_target(process),
+        Cancellation::default(),
+        now,
+    );
+    registry.require_first_prompt(7);
+    assert_eq!(
+        attempt(&mut registry, &again),
+        Some("guard_first_prompt_spent")
+    );
+    // The reported conversation of that process is not fresh: it takes its next prompt.
+    let conversation = prepare(
+        &mut registry,
+        &first,
+        3,
+        &source,
+        prompt_target(process),
+        Cancellation::default(),
+        now,
+    );
+    assert_eq!(attempt(&mut registry, &conversation), None);
+    registry.release(&conversation.boot, &conversation.receipt, now);
+    // A replaced process has its own first prompt.
+    let replaced = prepare(
+        &mut registry,
+        &second,
+        2,
+        &source,
+        prompt_target((DialogAgent::Claude, 9, 9, 9)),
+        Cancellation::default(),
+        now,
+    );
+    registry.require_first_prompt(8);
+    assert_eq!(attempt(&mut registry, &replaced), None);
 }

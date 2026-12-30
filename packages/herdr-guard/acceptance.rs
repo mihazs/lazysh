@@ -2184,7 +2184,29 @@ fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
         );
         assert_eq!(wrong["error"]["code"], "guard_prompt_refused");
         assert!(fixture.bytes("left").is_empty());
-        binding = prepare(&mut peer);
+        // A refused commit spends nothing. Another display binds the same fresh process before the first commit.
+        let capability = fixture.api(
+            "left",
+            "lazysh.guard.first_prompt_capability",
+            json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"]}),
+        );
+        assert_eq!(
+            capability["result"],
+            json!({"type":"guard_first_prompt_capability","supported":true})
+        );
+        let fresh = |peer: &mut Peer| {
+            peer.preparation += 1;
+            let result = fixture.api("left","lazysh.guard.prepare",
+                json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"],"preparation":peer.preparation,"source":SOURCE,"prompt_agent":agent,"first_prompt":true}));
+            assert!(
+                result.get("error").is_none(),
+                "owned fresh preparation: {result}"
+            );
+            result["result"]["guard"].clone()
+        };
+        let mut other = Peer::attach(&fixture, "left", &"22".repeat(32));
+        let waiting = fresh(&mut other);
+        binding = fresh(&mut peer);
         let mut operation = 0u64;
         for index in 0..chunks {
             operation += 1;
@@ -2235,6 +2257,30 @@ fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
             ),
         );
         assert!(replay.get("error").is_some());
+        assert_eq!(fixture.bytes("left"), expected);
+        // The process took its one first prompt: the display bound before and a later fresh
+        // preparation are both refused before anything is staged or written.
+        for (held, operation) in [(waiting, 1), (fresh(&mut peer), 1)] {
+            let again = fixture.api(
+                "left",
+                "lazysh.guard.input",
+                answer(&held, operation, stage("a second first prompt", true, true)),
+            );
+            assert_eq!(
+                again["error"]["code"], "guard_first_prompt_spent",
+                "{again}"
+            );
+        }
+        // Its reported conversation is not a fresh runtime and still takes a prompt.
+        let conversation = prepare(&mut peer);
+        let next = peer.guarded_input(
+            &fixture,
+            "left",
+            &conversation,
+            1,
+            stage("next", true, true),
+        );
+        assert_eq!(next["result"]["type"], "guard_prompt_staged");
         assert_eq!(fixture.bytes("left"), expected);
 
         // Another binding of the same unreported process (a second display, or a reattach) finds

@@ -319,6 +319,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardFreshCodexUpdateSkipCapability(_)
         );
+        let first_prompt_probe = matches!(
+            &message.request.method,
+            Method::GuardFirstPromptCapability(_)
+        );
         let fresh_theme_probe = matches!(
             &message.request.method,
             Method::GuardFreshThemeCapability(_)
@@ -364,7 +368,8 @@ impl HeadlessServer {
             | Method::GuardClaudeSettingsTabsCapability(params)
             | Method::GuardClaudeRewindCapability(params)
             | Method::GuardPromptStreamCapability(params)
-            | Method::GuardRejectedCodexRecoveryCapability(params) => self
+            | Method::GuardRejectedCodexRecoveryCapability(params)
+            | Method::GuardFirstPromptCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -380,6 +385,8 @@ impl HeadlessServer {
                         ResponseResult::GuardRejectedCodexRecoveryCapability {
                             supported: crate::guarded_input::prompt::STREAM_SUPPORTED,
                         }
+                    } else if first_prompt_probe {
+                        ResponseResult::GuardFirstPromptCapability { supported: true }
                     } else if fresh_update_skip_probe {
                         ResponseResult::GuardFreshCodexUpdateSkipCapability { supported: true }
                     } else if fresh_theme_probe {
@@ -545,10 +552,12 @@ impl HeadlessServer {
                         // lookup, so a failed explicit preparation cannot replay it.
                         let target =
                             self.guard_target(client, params.dialog_agent, params.prompt_agent);
-                        self.guarded_input
-                            .as_mut()
-                            .ok_or("guard_unavailable")?
-                            .complete_preparation(client, target, now)
+                        let registry = self.guarded_input.as_mut().ok_or("guard_unavailable")?;
+                        let prepared = registry.complete_preparation(client, target, now)?;
+                        if params.first_prompt {
+                            registry.require_first_prompt(client);
+                        }
+                        Ok(prepared)
                     })
                     .map(|prepared| ResponseResult::GuardPrepared {
                         guard: PreparedReply {
@@ -845,9 +854,6 @@ impl HeadlessServer {
                         )
                         .map_err(|_| "guard_prompt_refused")?;
                     registry.record_prompt_admission(client, characters, now);
-                    if unreported {
-                        registry.spend_first_prompt(process);
-                    }
                     return Ok(ResponseResult::GuardPromptCommitted {
                         prompt_sha256: digest,
                     });

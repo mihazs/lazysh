@@ -16,7 +16,7 @@ const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;claudeRewind?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string};
+type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;claudeRewind?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string;/** The running guard's process proof, and whether it recorded that process's first prompt as taken. */runtime?:string;spent?:boolean};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={terminal:'term-one',pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
@@ -49,11 +49,12 @@ function herdr(host:Partial<Host>={}) {
         if(!state.freshTheme)throw {kind:'herdr_chat_unavailable',message:'older guard'};
         return {kind,supported:true};
       }
-      const target={...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:state.terminal,...state.stream&&{promptRuntime:'c'.repeat(64)}};
+      const target={...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:state.terminal,...state.stream&&{promptRuntime:state.runtime??'c'.repeat(64)}};
       if(state.guard&&kind==='observe'){if(state.busy)throw {kind:'herdr_chat_busy',message:'busy'};return {kind:'observed',server:'owned',destination:target};}
       if(state.guard&&kind==='prompt_stream_capability')return {kind,supported:state.stream===true};
       const input=(args as {action:{operation?:number;input?:{kind:string;text?:string;last?:boolean}}}).action;
       if(state.guard&&input.input?.kind==='stage_prompt'){
+        if(state.spent)throw {kind:'herdr_chat_first_prompt_spent',message:'This agent process already took its first prompt'};
         state.staged=(state.staged??'')+input.input.text;
         if(!input.input.last)return {kind:'delivered',nextOperation:input.operation!+1};
         await state.gate;
@@ -574,6 +575,36 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     expect(readDraft(stored())).toBeUndefined();
     expect(readDraft(draftKey('ssh','claude',SESSION))?.text).toBe(draft);
     expect(kinds()).toEqual([]);
+  });
+
+  it.each([['in its conversation',true],['away from a replaced process',false]] as const)('holds a first prompt whose report arrived while the app was closed %s',async(_,same)=>{
+    const host=fresh();
+    await mount();await advance(3400);
+    await fill();
+    fireEvent.click(send());await advance(500);
+    cleanup();flushDrafts();
+    host.session=SESSION;host.waiting=false;if(!same)host.runtime='d'.repeat(64);
+    await mount();await advance(3400);await advance(3400);
+    const reported=draftKey('ssh','claude',SESSION);
+    expect(readDraft(same?reported:stored())?.streamReceipt).toMatchObject({phase:'accepted',sha256:digest});
+    expect(readDraft(same?stored():reported)).toBeUndefined();
+    expect(field().value).toBe(same?draft:'');
+    if(!same)return;
+    expect(send().disabled).toBe(true);
+    host.messages=[{id:'p',role:'user',promptSha256:digest,blocks:[{type:'text',text:draft}]}];
+    await advance(3400);await advance(3400);
+    expect(field().value).toBe('');expect(readDraft(reported)).toBeUndefined();
+    expect(kinds()).toEqual(['stage_prompt','commit_prompt']);
+  });
+
+  it('says the process already took its first prompt and keeps the draft, when another display sent it',async()=>{
+    fresh({spent:true});
+    await mount();await advance(3400);
+    await fill('A second first prompt');
+    fireEvent.click(send());await advance(500);
+    expect(screen.getByText(/already took a first prompt/)).toBeTruthy();
+    expect(field().value).toBe('A second first prompt');expect(send().disabled).toBe(true);
+    expect(kinds()).toEqual(['stage_prompt']);
   });
 
   it('keeps the proof while the one-owner guard answers busy to a background read during a staged send',async()=>{
