@@ -1,6 +1,6 @@
 #!/bin/bash
 # Test-only stand-in for an agent that has a list dialog open (tmux_pick_fixture.rs). It draws the recorded screen it is given
-# (the approval prompt Codex 0.167.0 drew in a real tmux pane), moves the `›` with Up and Down, logs Left and Right (the question dialog's page keys), and logs every key and the row
+# (the approval prompt of Codex 0.167.0 or the permission panel of OpenCode 2.6.7, drawn in a real tmux pane), moves the `›` with Up and Down, logs Left and Right (the question dialog's page keys), and logs every key and the row
 # Enter takes. No provider, network or account is used.
 screen=$1 log=$2 copies=${3:-1} at=1
 note() { printf '%s\n' "$1" >> "$log"; }
