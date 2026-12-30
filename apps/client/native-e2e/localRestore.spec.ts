@@ -4,6 +4,8 @@ import {chmod,copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {NativeGui} from './fixture';
 import {typeText,workspaceAction,workspaceToolNames} from './sshUi';
 import {probePane} from './tmuxPane';
+import {refreshAgents} from './agentBoardUi';
+import {modifiedRepository,reviewLocalFilesAndDiff} from './localReview';
 import {OwnedProcess} from '../../../tests/support/ownedProcess';
 
 let gui:NativeGui|undefined;
@@ -137,6 +139,7 @@ it('switches a reported running local agent without losing its tmux pane or outp
     {timeout:20_000,timeoutMsg:'The local shell did not start the owned tmux server'});
 
   owned.stage='attach the local reporting agent and start a held turn';
+  const repository=await modifiedRepository(owned);
   const terminal=await attachLocalTmux(owned,name);
   const rows=()=>readFile(ledger,'utf8').then(text=>text.split('\n'));
   await browser.waitUntil(async()=>(await rows().catch(():string[]=>[])).includes('READY')&&(await terminal.getText()).includes('manual mode on'),
@@ -146,6 +149,11 @@ it('switches a reported running local agent without losing its tmux pane or outp
   await browser.waitUntil(async()=>(await rows()).includes('HOLD'),
     {timeout:20_000,timeoutMsg:'The owned pane did not enter its held turn'});
   expect((await rows()).filter(row=>row==='SUBMIT hold the build')).toHaveLength(1);
+  owned.stage='open Files and Diff from the attached local tmux terminal';
+  await reviewLocalFilesAndDiff(owned,repository);
+  await (await browser.$('button[aria-label="Return to terminal"]')).click();
+  await terminal.waitForDisplayed({timeout:20_000});
+
   const terminalNode=terminal.elementId;
   const pane=async()=>{
     const [info,clients]=await Promise.all([
@@ -195,5 +203,10 @@ it('switches a reported running local agent without losing its tmux pane or outp
   await showTerminal();
   expect((await pane()).clients).toEqual(original.clients);
   expect(await keys()).toBe(before);
+
+  owned.stage='see the same report on the Agents board';
+  await (await browser.$('.workspace-navigation-modes button[aria-label="Agents navigation"]')).click();
+  const group=await browser.$('section.agent-panel section.agent-project-group[aria-label="fixture on This device"]');
+  await browser.waitUntil(async()=>{await refreshAgents(browser);return group.isDisplayed();},{timeout:30_000,interval:1000,timeoutMsg:'The local tmux agent was not listed under This device'});
   expect(owned.connections).toBe(0);
 },180_000);
