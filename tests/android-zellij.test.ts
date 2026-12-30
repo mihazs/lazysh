@@ -203,6 +203,13 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
     expect(()=>owned.verifyPinchZoom()).toThrow('Owned Zellij pinch zoom and unzoom were not observed');
     const action=(...args:string[])=>owned.ssh.zellij(['--session',owned.name,'action',...args]);
     await action('new-pane','--direction','down');
+    // The phone's two-finger swipes up and down, as `zellij_action` sends them: the other pane and back.
+    await owned.observe();
+    for(const swipe of ['focus-next-pane','focus-previous-pane']) {
+      expect(()=>owned.verifyPaneSwipes()).toThrow('Owned Zellij two-finger pane swipes were not observed');
+      await action(swipe);await Bun.sleep(300);await owned.observe();
+    }
+    owned.verifyPaneSwipes();
     for(let pinch=0;pinch<2;pinch++){await action('toggle-fullscreen');await Bun.sleep(300);await owned.observe();}
     owned.verifyPinchZoom();
     // Back to the tab's one pane, which the steps below type into and read.

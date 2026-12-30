@@ -850,6 +850,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       await zellij.verifyDetachedAndReattached();
       // The native-engine case does not pinch.
       if(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ!=='1')zellij.verifyPinchZoom();
+      if(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ!=='1')zellij.verifyPaneSwipes();
       console.log('Owned packaged Zellij: discovery, list, attach, numbered tabs, detach and reattach verified against the original session and command panes');
     }
     if(sharedHerdr){
@@ -858,8 +859,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
         if(!witness.typed || witness.clients!==0)throw new Error('Owned stock Herdr Chat did not deliver exactly once and detach its display');
       } else {
         await herdr!.verifyPanelActions('ANDROID_CREATED_'+fixture.nonce,'ANDROID_RENAMED_'+fixture.nonce,'ANDROID_TAB_'+fixture.nonce);
-        // The native-engine case does not pinch.
-        if(!nativeHerdr)herdr!.verifyPinchZoom();
+        // The native-engine case runs no gesture and does not pinch.
+        if(!nativeHerdr){herdr!.verifyGestures();herdr!.verifyPinchZoom();}
         await herdr!.expectNavigationBytes();
       }
     }

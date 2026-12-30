@@ -3801,11 +3801,13 @@ class NativeWorkspaceTest {
             replaceNativeText(scenario, labelInput, renamed); closeSoftKeyboard()
             clickPath("$sectionPath//form//button[normalize-space(.)='Save Herdr workspace']")
             awaitDocument(scenario, "Herdr panel shows the renamed workspace", "$idle && ${summaries()}.some(x=>x.startsWith(${JSONObject.quote(renamed)})) && !${summaries()}.some(x=>x.startsWith(${JSONObject.quote(created)}))")
-            // Split down the new workspace's only pane, then zoom it.
+            // Split the new workspace's only pane, then zoom it. The WebView case splits side by side: Herdr's next and previous pane
+            // (the two-finger up and down swipes below) focus right and left.
+            val side = if (native) "down" else "right"
             awaitDocument(scenario, "the renamed workspace has one pane", "${paneIds(renamed)}.length===1")
             val pane = evaluate(scenario, "${paneIds(renamed)}[0]").trim('"')
             require(Regex("w[0-9]+:p[0-9]+").matches(pane)) { "Herdr panel pane id invalid" }
-            clickPath("${workspacePath(renamed)}//button[normalize-space(.)='Split $pane down']")
+            clickPath("${workspacePath(renamed)}//button[normalize-space(.)='Split $pane $side']")
             awaitDocument(scenario, "Herdr split adds a second pane", "$idle && ${paneIds(renamed)}.length===2 && ${paneIds(renamed)}.includes(${JSONObject.quote(pane)})")
             clickPath("${workspacePath(renamed)}//button[normalize-space(.)='Zoom $pane']")
             awaitDocument(scenario, "Herdr zoom settled without an error", "$idle && ${paneIds(renamed)}.length===2")
@@ -3816,7 +3818,7 @@ class NativeWorkspaceTest {
             replaceNativeText(scenario, directoryInput, directory); closeSoftKeyboard()
             clickPath("$sectionPath//form//button[normalize-space(.)='Save Herdr workspace']")
             awaitDocument(scenario, "Herdr panel lists the created tab in the renamed workspace", "$idle && ${tabSummaries(renamed)}.length===2 && ${tabSummaries(renamed)}.some(x=>x.includes(${JSONObject.quote(tab)})) && ${paneIds(renamed)}.length===3")
-            // The native surface has its own touch handling, so the pinch is the WebView case's.
+            // The native surface has its own touch handling, so the gestures and the pinch are the WebView case's.
             if (native) return
             // The panel leaves the split zoomed without moving the shared focus. Jump to it, then two real pinches on the attached
             // display send Herdr its prefix and z: restore, then zoom again. The host reads each zoom flag from Herdr itself.
@@ -3826,11 +3828,25 @@ class NativeWorkspaceTest {
             clickPath("//section[contains(@class,'herdr-navigation') and not(@hidden)]//button[contains(@class,'herdr-navigation-row')][span[strong[normalize-space(.)='$pane']]]")
             awaitDocument(scenario, "shared focus moved to the zoomed split", "document.querySelector('.herdr-navigation')?.getAttribute('aria-busy')!=='true'")
             sessionView(scenario, "Terminal")
-            for (out in listOf(false, true)) {
-                Thread.sleep(2_000)
-                pinchOwnedPane(scenario, out)
-            }
+            // Each state is held long enough for the host's sampler to read the zoom flag and the focused pane from Herdr.
+            fun held(gesture: () -> Unit) { gesture(); Thread.sleep(2_000) }
+            fun swipe(dx: Double, dy: Double = 0.0) = held { twoFingerGesture(scenario, ownedCanvas, ownedFingers(40.0), ownedFingers(40.0, dx, dy)) }
             Thread.sleep(2_000)
+            held { pinchOwnedPane(scenario, false) }
+            // Level-aware defaults: up and down move between the panes, left and right between the tabs, a short header pull
+            // selects the next tab and a long one the next lazysh session (the last display wraps round to the parent).
+            swipe(0.0, -120.0)
+            swipe(0.0, 120.0)
+            swipe(-120.0)
+            swipe(120.0)
+            held { pullOwnedHeader(scenario, 100.0) }
+            pullOwnedHeader(scenario, 220.0)
+            awaitDocument(scenario, "a long header pull selects the next lazysh session", "Array.from(document.querySelectorAll('.session-tabs [role=tab]')).find(x=>x.getAttribute('aria-selected')==='true')?.textContent.trim()===${JSONObject.quote(parent)}")
+            choose(2)
+            sessionView(scenario, "Terminal")
+            Thread.sleep(2_000)
+            swipe(120.0)
+            held { pinchOwnedPane(scenario, true) }
         }
         var primaryFailure: Throwable? = null
         try {
@@ -3865,7 +3881,7 @@ class NativeWorkspaceTest {
             reopenSource()
             assertEquals("Returning to the old destination cannot invent Send", "false", evaluate(scenario, "Array.from(document.querySelectorAll('button')).some(x=>x.textContent==='Send to terminal'||x.textContent==='Confirm this destination')"))
             panelActions()
-            println("lazysh shared Herdr navigation: two live display owners, visible target markers, shared focus, unavailable private Chat input, and the panel's workspace create, rename, split, zoom and new tab${if (native) "" else ", then a pinch unzoom and zoom"}; no input action dispatched")
+            println("lazysh shared Herdr navigation: two live display owners, visible target markers, shared focus, unavailable private Chat input, and the panel's workspace create, rename, split, zoom and new tab${if (native) "" else ", then two-finger pane and tab swipes, header pulls and a pinch unzoom and zoom"}; no input action dispatched")
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
@@ -5143,6 +5159,14 @@ class NativeWorkspaceTest {
             // The native surface has its own touch handling and no DOM text, so the pinch is the WebView case's.
             if (!native) {
                 control("Split Zellij down")
+                // Level-aware defaults: two-finger swipes up and down move to the other pane and back. The pause after the split and after
+                // each swipe lets the host's sampler read the client's focused pane.
+                awaitOwnedMarker(scenario, beta.getString("marker"), true, "the split shown before the pane swipes")
+                Thread.sleep(1_000)
+                for (dy in listOf(-120.0, 120.0)) {
+                    twoFingerGesture(scenario, ownedCanvas, ownedFingers(40.0), ownedFingers(40.0, 0.0, dy))
+                    Thread.sleep(1_000)
+                }
                 pinchOwnedSplit(scenario, beta.getString("marker"))
             }
             detach("after the second attach")
@@ -10302,6 +10326,23 @@ class NativeWorkspaceTest {
         } finally {
             // Never leave a touch stream open: the next real gesture would start inside it.
             if (held > 0) runCatching { send(android.view.MotionEvent.ACTION_CANCEL, last, held) }
+        }
+    }
+
+    /** One real finger dragged `dy` CSS pixels down from the centre of the session header: a header pull. */
+    private fun pullOwnedHeader(scenario: ActivityScenario<MainActivity>, dy: Double) {
+        val (start, scale) = elementOnScreen(scenario, "document.querySelector('header .workspace-terminal-controls').closest('header')")
+        val pointer = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER }
+        fun point(progress: Double) = floatArrayOf(start[0], (start[1] + dy * progress * scale).toFloat())
+        val epoch = android.os.SystemClock.uptimeMillis()
+        sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_DOWN, point(0.0))
+        var released = false
+        try {
+            for (step in 1..8) { Thread.sleep(16); sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_MOVE, point(step / 8.0)) }
+            sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_UP, point(1.0))
+            released = true
+        } finally {
+            if (!released) runCatching { sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_CANCEL, point(1.0)) }
         }
     }
 
