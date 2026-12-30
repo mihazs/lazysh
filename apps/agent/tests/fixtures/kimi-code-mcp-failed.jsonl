@@ -1,0 +1,6 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1798575911771,"min_protocol_version":"1.5"}
+{"type":"mcp.tools_discovered","agentId":"main","serverName":"healthy","hash":"708186c9a15cdbd8eb5ef4dda318cd4e8509d9704ad0fba1cd730b381c7d003d","tools":[{"name":"echo","description":"echo","inputSchema":{"type":"object","properties":{}}}],"enabledNames":["echo"],"time":1798575911820}
+{"type":"mcp.server_failed","agentId":"main","serverName":"broken","transport":"stdio","error":"MCP error -32000: Connection closed\nstderr: brokenboom: cannot start","time":1798575911821}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"hi"}],"origin":{"kind":"user"},"promptId":"msg_01MB1QMWXD2V29JQY92T4C0H7B","turnId":0,"trigger":"normal","time":1798575911866}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"hi"}],"toolCalls":[],"id":"msg_01MB1QMWXD2V29JQY92T4C0H7B","origin":{"kind":"user"}},"time":1798575911867}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"3426b69d-1a17-473d-8c54-c1f5c308aef3","turnId":"0","step":1,"stepUuid":"4bf054d6-33aa-4962-8037-24e79bb163d4","block":0,"part":{"type":"text","text":"ok"},"startedAt":1798575911960,"durationMs":0},"time":1798575911965}
