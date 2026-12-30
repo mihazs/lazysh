@@ -865,13 +865,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       conversation={freshConversation} access={access} invoke={invoke} shown={shown && (fresh || freshRechecking)} rechecking={freshDialog || freshRechecking}
       labels={terminalInput} stage={false} promptDigests={freshDigests}
       proof={freshConversation.fresh.terminalId?{kind:'herdr',pane:freshConversation.fresh.paneId,terminal:freshConversation.fresh.terminalId}:{kind:'tmux',paneId:freshConversation.fresh.paneId}}
-      holdSend={freshDialog || freshRechecking} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
+      holdSend={freshDialog || freshRechecking} hostTyping={modelPicker.pending} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
     {/* Cline's composer gets no terminal labels, so its box is read and never written: the keys that edit it are unchecked (#5473). */}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && childOpen !== 'conversation'} covered={childOpen === 'workflow'}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
-      onSubmitted={()=>setSubmission(value=>value+1)} onModeRead={setReadMode} holdSend={!!waiting && (rmux || proof?.kind==='pty' || waiting!=='unknown')} running={turnWorking}
+      onSubmitted={()=>setSubmission(value=>value+1)} onModeRead={setReadMode} holdSend={!!waiting && (rmux || proof?.kind==='pty' || waiting!=='unknown')} hostTyping={modelPicker.pending} running={turnWorking}
       cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={rmuxFamily ? undefined : onShowTerminal}
       quickTerminal={recheckingHerdr || rmuxFamily ? undefined : quickTerminal} screen={rechecking || startup ? undefined : paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}

@@ -315,18 +315,21 @@ fn dialog(screen: &[String]) -> Option<Dialog> {
     })
 }
 
-/// What is typed in the prompt box, when the last prompt line is the one between two rules (an approval or a question
-/// also draws `›` rows, but not inside a box).
+/// What is typed in the prompt box, when the last prompt line is in one (an approval or a question also draws `›` rows,
+/// but not inside a box). Codex rules the box only while the terminal does not report its colours; otherwise, as with any
+/// client attached, it tints the box between blank rows. There an empty box shows its placeholder, so a bare mark is a draft.
 fn typed(screen: &[String]) -> Option<&str> {
-    let lines: Vec<&str> = screen
+    let at = screen
         .iter()
-        .map(|line| line.trim())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let at = lines.iter().rposition(|line| line.starts_with(PROMPT))?;
-    let boxed =
-        at > 0 && is_rule(lines[at - 1]) && lines.get(at + 1).is_some_and(|next| is_rule(next));
-    boxed.then(|| lines[at].trim_start_matches(PROMPT).trim())
+        .rposition(|line| line.trim_start().starts_with(PROMPT))?;
+    let text = screen[at].trim().trim_start_matches(PROMPT).trim();
+    let (above, below) = (&screen[..at], &screen[at + 1..]);
+    let filled = |line: &&String| !line.trim().is_empty();
+    let ruled = above.iter().rfind(filled).is_some_and(|line| is_rule(line))
+        && below.iter().find(filled).is_some_and(|line| is_rule(line));
+    let blank = |line: Option<&String>| line.is_some_and(|line| line.trim().is_empty());
+    let tinted = !text.is_empty() && blank(above.last()) && blank(below.first());
+    (ruled || tinted).then_some(text)
 }
 /// The empty prompt box with no turn running and no dialog: the only state in which `/model` can be opened without
 /// meeting a draft, an approval, a question or a dialog.
