@@ -2,7 +2,7 @@
 //! (#1795), so the row stays `needs_attention` until the next prompt. The conversation file records the rejection as
 //! the interruption marker, so a snapshot settles a row that waits at a dialog the file shows was rejected. Esc on a
 //! running turn sends no hook either (#1956) and leaves the row `working`; the same marker settles it.
-//! Gemini CLI sends no hook for a rejected dialog either (#5365); its session file records the cancelled tool call.
+//! Gemini CLI sends no hook for either (#5365, #5567); its session file records the cancellation.
 use crate::{
     notification_policy::Admission, write_event, Agent, Event, Result, SessionState, Store,
 };
@@ -156,8 +156,8 @@ impl Store {
     /// shows the person rejected, or that is `working` on a turn it shows the person interrupted (#1956), as Codex's
     /// `Interrupt` does. A `working` row counts from its last report. A row it cannot confirm is left as it is: with no
     /// conversation file (another `CLAUDE_CONFIG_DIR` than the companion's) the row stays until the next report.
-    /// A Gemini CLI row settles only from a dialog. A Codex row settles only a sub-agent's dialog (#5651). Other agents
-    /// have no such record.
+    /// Gemini CLI rows settle the same way from its session file. A Codex row settles only a sub-agent's dialog (#5651).
+    /// Other agents have no such record.
     pub fn settle_rejected_dialogs(
         &mut self,
         agent: Agent,
@@ -165,13 +165,9 @@ impl Store {
         admission: Admission,
     ) -> Result<()> {
         type Rejected = fn(&str, f64) -> bool;
-        let (name, turns, rejected): (_, _, Rejected) = match agent {
-            Agent::Claude => ("Claude Code", true, interrupted_since),
-            Agent::Gemini => (
-                "Gemini CLI",
-                false,
-                crate::transcript::gemini_cancelled_since,
-            ),
+        let (name, rejected): (_, Rejected) = match agent {
+            Agent::Claude => ("Claude Code", interrupted_since),
+            Agent::Gemini => ("Gemini CLI", crate::transcript::gemini_cancelled_since),
             // Codex records only a sub-agent's rejection, in that sub-agent's rollout.
             Agent::Codex => return self.settle_child_waits(now, admission),
             _ => return Ok(()),
@@ -180,8 +176,8 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let waits = transaction
-            .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) WHERE agent=?1 AND ((?2 AND state='working') OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
-            .query_map(rusqlite::params![name, turns], |row| {
+            .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) WHERE agent=?1 AND (state='working' OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
+            .query_map([name], |row| {
                 settling(row, name, SessionState::Done, "Turn interrupted")
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
