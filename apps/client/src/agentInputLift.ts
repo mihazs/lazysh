@@ -245,6 +245,20 @@ function bareBox(lines: readonly string[], mark: string, columns?: number): Foun
   return first >= 0 && lines[first].startsWith(mark) ? {first, rows: lines.slice(first, model - 1), width: columns, below: model} : undefined;
 }
 
+const claudeModes: Readonly<Record<string, string>> = {'manual mode on': 'default', 'accept edits on': 'acceptEdits', 'plan mode on': 'plan', 'auto mode on': 'auto', 'bypass permissions on': 'bypassPermissions'};
+const claudeModeRow = new RegExp(`^ *[⏸⏵]+ +(${Object.keys(claudeModes).join('|')})(?![a-z])`);
+
+/** The permission mode Claude Code's status line under its box names. It follows Shift+Tab at once, which the transcript records only with the next prompt. */
+export function readClaudeModeRow(screen: ScreenSource): string | undefined {
+  const {length, rows} = screen.viewport();
+  const lines = (screen.readRows?.(length - rows, rows) ?? []).map(line => line.replace(/\u00a0/g, ' ').trimEnd());
+  const found = ruledBox(lines), cursor = screen.cursor?.();
+  // In split panes the lowest box can be another pane's: the terminal cursor sits in the box of the focused one.
+  if (!found || cursor && (cursor.y < found.first || cursor.y >= found.below - 1)) return;
+  const modes = new Set(lines.slice(found.below).flatMap(line => claudeModeRow.exec(line)?.[1] ?? []));
+  return modes.size === 1 ? claudeModes[[...modes][0]] : undefined;
+}
+
 /** The agent's input box on the live screen of `screen`, read with the faint cells where the backend has them: the one way to read the box, so a suggestion is never taken for typed text. */
 export function readScreenBox(screen: ScreenSource, agent: string): BoxReading {
   const {length, rows} = screen.viewport(), first = length - rows;
