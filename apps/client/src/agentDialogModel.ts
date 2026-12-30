@@ -5,7 +5,6 @@ import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {liftGrokDialog} from './agentDialogLiftGrok';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {githubAppTitle, readGithubApp} from './agentDialogLiftGithubApp';
-import {liftGrokDialog} from './agentDialogLiftGrok';
 import type {StyledRun} from './terminalAdapter';
 import {dialogCopy} from './agentDialogScreen';
 
@@ -96,6 +95,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Cline CLI', id: 'approval', when: /^Approve tool call\?$/},
   {agent: 'Grok Build', id: 'rewind', when: /^Rewind to which turn\?$/},
   {agent: 'Grok Build', id: 'rewind-confirm', when: /^Rewind conversation to /},
+  {agent: 'OpenCode', id: 'timeline', when: /^Timeline$/},
+  {agent: 'OpenCode', id: 'message-actions', when: /^Message Actions$/, danger: [[/^Revert$/, 'caution']]},
   {agent: 'OpenCode', id: 'permission', when: /^Permission required$/},
   {agent: 'OpenCode', id: 'question', when: /^Questions$/},
   {agent: 'Gemini CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Trust /, 'caution']]},

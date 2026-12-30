@@ -9,7 +9,6 @@ import CodexBlockingNotesDock from './CodexBlockingNotesDock';
 import {codexAsyncNavigation, codexAsyncTextPlaceholder, codexEditedOtherValue, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftGrokDialog} from './agentDialogLiftGrok';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
-import {liftGrokDialog} from './agentDialogLiftGrok';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useDockedCard, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
@@ -120,6 +119,7 @@ const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' 
   if (!danger) return undefined;
   if (id === 'bypass-permissions') return 'agentPickerDangerBypass';
   if (id?.startsWith('codex-hook') && danger === 'dangerous') return 'agentPickerDangerHookTrust';
+  if (id === 'message-actions') return 'agentPickerDangerOpenCodeRevert';
   if (id === 'mcp-approval' && /all future/.test(label)) return 'agentPickerDangerMcpFuture';
   if (id === 'folder-trust') return danger === 'dangerous' ? 'agentPickerDangerTrustHooks' : 'agentPickerDangerTrustFolder';
   return danger === 'dangerous' ? 'agentPickerDangerDangerous' : 'agentPickerDangerCaution';

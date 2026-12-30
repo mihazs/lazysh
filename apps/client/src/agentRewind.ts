@@ -1,4 +1,4 @@
-import {lastWhere, liftDialog, rule as claudeRule, type LiftedDialog} from './agentDialogLift';
+import {lastWhere, liftDialog, rule as claudeRule, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {readInputBox} from './agentInputLift';
 import type {DialogAnswer} from './ChatTerminalInput';
@@ -191,4 +191,37 @@ export async function rewindGemini({read, answer, pause = ms => new Promise(reso
   if (!await answer({kind: 'pick', rows: target - highlighted, enter: false, seen: rows})) return {ok: false, reason: 'refused'};
   const moved = await settle(now => now.kind === 'list' && now.dialog.signature === signature && now.dialog.highlighted === target);
   return moved ? {ok: true, picker: true} : {ok: false, reason: 'screen'};
+}
+
+/** OpenCode's `/timeline` (2.6.7) lists the prompts newest first; Enter on one opens Message Actions. Its Revert undoes the conversation and restores the files with no further
+ * question, so the plan stops there and leaves that choice to the card. `expected` is the prompt `steps` rows down. */
+export async function rewindOpenCode({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Readonly<{
+  read: () => Promise<Readonly<{rows: readonly string[]; lift: Lift}>>; answer: (answer: DialogAnswer) => Promise<boolean>; pause?: (milliseconds: number) => Promise<void>;
+}>, steps?: number, expected?: string): Promise<Rewound> {
+  const settle = async (title: string, moved?: LiftedDialog) => {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const {lift} = await read();
+      if (lift.kind === 'dialog' && lift.dialog.title === title && (!moved || JSON.stringify(lift.dialog.rows) !== JSON.stringify(moved.rows))) return lift.dialog;
+      await pause(150);
+    }
+    return undefined;
+  };
+  const first = await read();
+  if (first.lift.kind !== 'none') return {ok: false, reason: 'busy'};
+  const box = readInputBox('OpenCode', first.rows).box;
+  if (box.kind !== 'empty') return {ok: false, reason: box.kind === 'text' ? 'draft' : 'busy'};
+  if (!await answer({kind: 'send', text: '/timeline'})) return {ok: false, reason: 'refused'};
+  let page = await settle('Timeline');
+  if (!page) return {ok: false, reason: 'screen'};
+  if (steps === undefined) return {ok: true, picker: true};
+  for (let step = 0; step < steps; step++) {
+    if (!await answer({kind: 'pick', rows: 1, enter: false, seen: page.rows})) return {ok: false, reason: 'refused'};
+    page = await settle('Timeline', page);
+    if (!page) return {ok: false, reason: 'screen'};
+  }
+  // A long prompt is cut with `…` in the list.
+  const label = normal(page.options[page.highlighted].label), prompt = normal(expected ?? '');
+  if (!prompt || label !== prompt && !(label.endsWith('…') && prompt.startsWith(label.slice(0, -1).trim()))) return {ok: false, reason: 'screen'};
+  if (!await answer({kind: 'pick', rows: 0, enter: true, seen: page.rows})) return {ok: false, reason: 'refused'};
+  return await settle('Message Actions') ? {ok: true, picker: true} : {ok: false, reason: 'screen'};
 }
