@@ -1080,11 +1080,12 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // A workflow's explorer is a view of this conversation, so its Stop keeps the input binding; a child conversation does not.
   const taskStop = !childReader && !child && !olderWatchUnavailable && agent === 'claude' ? stopper : undefined;
   // The status block sits under the message field when AgentView offers a slot for it.
+  // The status panel stays last: a row that appears under its buttons would move them from under a finger already down.
   const status = <>
+  {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
+  {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && bound && <AgentStatusPanel messages={messages} work={work ?? (history.newer ? NO_WORK : undefined)} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={taskStop}
     modelChip={sourceMatches && !isRecordsAgent(bound.agent) && (session || bound.agent === 'grok-acp') && <AgentModelChip session={session ?? {}} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
-  {timeline && bound && <AgentPlanChip messages={flow} />}
-  {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
   </>;
   return (
     <section ref={chatRoot} className="tool-panel chat-panel" hidden={!shown} data-bound={bound ? "" : undefined} data-stale={stale || undefined} data-watch={watchTarget && following ? watch.state : undefined} data-attachment-open={attachmentOpen || undefined} data-child-open={childOpen ? "" : undefined} aria-label={t("chatTitle")}>

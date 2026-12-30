@@ -449,6 +449,26 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     expect((await boxOf(agent.locator('.agent-status-tree'))).y).toBeGreaterThanOrEqual(opened.y+opened.height-1);
   });
 
+  test('a turn that starts while a finger is on Open conversation does not move it from under the finger',async({page})=>{
+    const work=[{id:'w-a1',kind:'agent',title:'Explore the layout',state:'running',startedAt:new Date().toISOString(),events:[],childPath:'/work/lazysh/child.jsonl'}];
+    const agent=await openAgentView(page,{theme:'forest',messages:designMessages,work,state:'done'});await settled(agent);
+    await agent.locator('.agent-status-toggle').tap();
+    const open=agent.getByRole('button',{name:'Open conversation'}),row=agent.locator('.agent-working-row');
+    await expect(row).toHaveCount(0);
+    const before=await boxOf(open);
+    // The hook now reports the agent at work, as it does a moment after a prompt that started a sub-agent.
+    await page.evaluate(()=>{
+      const invoke=window.nativeFixtureInvoke;
+      window.nativeFixtureInvoke=async(command,args)=>{
+        const result=await invoke(command,args);
+        if(command==='agent_snapshot')for(const session of (result as {sessions:{state:string}[]}).sessions)session.state='working';
+        return result;
+      };
+    });
+    await expect(row).toBeVisible({timeout:15000});
+    expect(await boxOf(open)).toEqual(before);
+  });
+
   test('a reply that grows below the reader moves nothing above it, nor the composer, nor the working line',async({page})=>{
     const agent=await openAgentView(page,{theme:'forest',messages:designMessages,state:'working',activity:'working'});await settled(agent);
     const list=agent.locator('.chat-messages');
