@@ -186,7 +186,8 @@ class NativeTerminalSessionTest {
         awaitRow(id, "the Herdr switch button", { it == "│ switch" })
         val preferenceKey = "lazysh.preferences.v1"
         val stored = js("localStorage.getItem('$preferenceKey')")
-        fun update(script: String) = js("(() => {$script; window.dispatchEvent(new Event('lazysh-preferences')); return true;})()")
+        // The app reads the stored preferences again only on a storage event.
+        fun update(script: String) = js("(() => {$script; window.dispatchEvent(new StorageEvent('storage', {key: '$preferenceKey'})); return true;})()")
         try {
             update("const p=JSON.parse(localStorage.getItem('$preferenceKey') ?? '{}'); p.bodyGestures={...p.bodyGestures,tap:'keyboard'}; localStorage.setItem('$preferenceKey',JSON.stringify(p))")
             val state = JSONObject(invoke("terminal_core_snapshot", id)).getJSONObject("state")
@@ -199,7 +200,7 @@ class NativeTerminalSessionTest {
             assertEquals("the Herdr switch tap leaves the keyboard closed", false, keyboardVisible())
             evidence.put("herdrSwitchKeepsKeyboardClosed", true)
         } finally {
-            update("if ($stored === null) localStorage.removeItem('$preferenceKey'); else localStorage.setItem('$preferenceKey',$stored)")
+            js(PageDriver.restoreStorageScript(preferenceKey, stored))
         }
     }
 
@@ -1848,6 +1849,84 @@ class NativeTerminalSessionTest {
     }
 
     /**
+     * No row of the grid is under the key bar (#5270): with one and two rows of keys, the keyboard closed and open, after a rotation and back from
+     * the background, the surface ends above the bar, the grid is the whole cells of that surface and the remote pty has the same size.
+     */
+    private fun NativeSessionDriver.rowsStayAboveTheKeyBar(id: String, input: TerminalInputView) {
+        val device = UiDevice.getInstance(instrumentation)
+        val preferenceKey = "lazysh.preferences.v1"
+        val stored = js("localStorage.getItem('$preferenceKey')")
+        // The app reads the stored preferences again only on a storage event.
+        fun update(script: String) = js("(() => {$script; window.dispatchEvent(new StorageEvent('storage', {key: '$preferenceKey'})); return true;})()")
+        val keyBar = "[...document.querySelectorAll('.terminal-keys')].find(bar => bar.getClientRects().length)"
+        var step = 0
+
+        fun keyboard(open: Boolean) {
+            ui { activity -> if (open) input.requestFocus(); SoftKeyboard.set(activity.window, open) }
+            PageDriver.poll("the soft keyboard to be ${if (open) "open" else "closed"}", 60) {
+                true.takeIf { ui { activity -> SoftKeyboard.visible(activity.window) } == open }
+            }
+        }
+
+        fun check(name: String, keys: Int) {
+            val cell = cellOfTheSession()
+            // The bar's top edge on screen, from the page's own box of it.
+            fun barTop(): Int {
+                val top = JSONTokener(js("$keyBar.getBoundingClientRect().top * window.devicePixelRatio")).nextValue().toString().toDouble()
+                return ui { activity -> IntArray(2).also(checkNotNull(EdgeGestureExclusion.webView(activity.window.decorView))::getLocationOnScreen)[1] } + top.roundToInt()
+            }
+            fun surfaceBottom() = surfaceView()?.let { view -> ui { IntArray(2).also(view::getLocationOnScreen)[1] + view.height } }
+            try {
+                PageDriver.poll("$name: the grid to end above a bar of $keys rows", 60) {
+                    val view = surfaceView() ?: return@poll null
+                    val bottom = surfaceBottom() ?: return@poll null
+                    val shown = js("$keyBar?.querySelectorAll('[data-toolbar-page=keys] .terminal-keys-row').length ?? 0")
+                    true.takeIf { shown == keys.toString() && bottom <= barTop() + 1 && coreGrid(id).second == view.height / cell.second }
+                }
+            } catch (error: AssertionError) {
+                throw AssertionError("${error.message}; barTop=${barTop()} surfaceBottom=${surfaceBottom()} ${paneState(id)}", error)
+            }
+            evidence.put("bar-$name", "keys=$keys barTop=${barTop()} surfaceBottom=${surfaceBottom()} ${paneState(id)}")
+            assertThePaneHoldsItsGrid(id, "bar-$name", "kb${step++}")
+        }
+
+        fun backgroundAndResume() {
+            val generation = JSONObject(PageDriver.invoke("native_terminal_surface_state", "{session:${quoted(id)}}")).getInt("generation")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            PageDriver.poll("a new generation of the surface after the background", 90) {
+                JSONObject(PageDriver.invoke("native_terminal_surface_state", "{session:${quoted(id)}}")).takeIf { it.getBoolean("ready") && it.getInt("generation") > generation }
+            }
+        }
+
+        try {
+            for (keys in 1..2) {
+                val toolbar = if (keys == 1) "['keyboard','esc','tab']" else "['keyboard','esc','tab','row-break','ctrl','c']"
+                update("const p=JSON.parse(localStorage.getItem('$preferenceKey') ?? '{}'); p.toolbar=$toolbar; localStorage.setItem('$preferenceKey',JSON.stringify(p))")
+                check("$keys-closed", keys)
+                backgroundAndResume()
+                check("$keys-closed-resumed", keys)
+                val portrait = coreGrid(id)
+                device.setOrientationLeft()
+                awaitTheGridToFollow(id, true, portrait, "bar-$keys-landscape")
+                check("$keys-landscape", keys)
+                val landscape = coreGrid(id)
+                device.setOrientationNatural()
+                awaitTheGridToFollow(id, false, landscape, "bar-$keys-portrait")
+                check("$keys-rotated-back", keys)
+                keyboard(true)
+                check("$keys-open", keys)
+                backgroundAndResume()
+                check("$keys-open-resumed", keys)
+                keyboard(false)
+                check("$keys-closed-again", keys)
+            }
+        } finally {
+            js(PageDriver.restoreStorageScript(preferenceKey, stored))
+        }
+    }
+
+    /**
      * The native pane follows the device (#2502): a rotation, the soft keyboard and a recreated Activity each leave the grid the core holds at the
      * whole cells of the surface, the remote pty the same size, the prompt drawn and the session taking input; the keyboard leaves the last row
      * of the pane above itself. A step of the one session case (a second case would start from the page the first leaves).
@@ -1911,6 +1990,8 @@ class NativeTerminalSessionTest {
             val withoutKeyboard = assertThePaneHoldsItsGrid(id, "keyboard-away", "pe")
             assertTrue("hiding the keyboard gives rows back", withoutKeyboard.second > withKeyboard.second)
             evidence.put("keyboardHidden", paneState(id))
+
+            rowsStayAboveTheKeyBar(id, input)
 
             // Renderer replacement retires its sessions. Reconnect through the new page with fresh SSH authentication.
             typeIntoTheSurface("echo before-recreate")
