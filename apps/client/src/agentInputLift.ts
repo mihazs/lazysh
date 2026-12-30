@@ -8,6 +8,7 @@ import type {ScreenSource} from './AgentPickerDock';
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
  * captured from Claude Code 2.1.326, Codex 0.174.0, OpenCode 2.3.2, Gemini CLI 0.72.0, Grok Build 1.0.116 and Cline CLI 3.0.77 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
  * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
+/** `history`: the box's keys would not edit this text (a recalled entry, or the focus is elsewhere), so it is read and never written over. */
 export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number; history?: true} | {kind: 'empty'} | {kind: 'unknown'}>;
 /** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex, OpenCode, Gemini CLI, Grok Build and Cline CLI park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
@@ -131,7 +132,10 @@ function liftGrokBox(screen: readonly string[], cursor?: Cursor): InputBox {
   const parts = rows.map(row => row.slice(6, -2).trimEnd());
   if (parts.length === 1 && parts[0] === 'Build anything') return {kind: 'empty'};
   const box = joinedBox(parts, lines[bottom].length - 8, top + 1, 6, cursor);
-  return box.kind === 'text' && box.text.startsWith('/') && box.caret !== box.text.length ? unknown : box;
+  if (box.kind !== 'text') return box;
+  if (box.text.startsWith('/') && box.caret !== box.text.length) return unknown;
+  // With the history panel or the scrollback focused the box is drawn the same, but Ctrl+E and Ctrl+U act there: only a box with `Enter:send` or `Enter:queue` under it is written to.
+  return below.some(row => /^ {2}Enter:(?:send|queue)\b/.test(row)) ? box : {...box, history: true};
 }
 
 /** The first row under Cline's box names its mode (a blank row comes before it on the start screen). */

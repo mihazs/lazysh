@@ -146,7 +146,7 @@ read and a box of several rows is not. Recorded screens:
 
 | Backend | TUI to Agent view | Agent view to TUI |
 | --- | --- | --- |
-| tmux | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex) |
+| tmux | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex, OpenCode, Grok Build) |
 | Herdr | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex), through Herdr's own commands for the pane the conversation is linked to, on a host whose Unix shell is known |
 | Zellij | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex), through Zellij's own commands for the pane the agent's report names |
 
@@ -240,25 +240,42 @@ the start screen and in a session; other versions, and a permission prompt drawn
 box, were not captured.
 
 Gemini CLI is read only (TUI to Agent view): nothing is written into its box, because its clear key
-is not checked yet, so a draft edited after it was taken from the box is sent from the terminal. It is
+failed the check, so a draft edited after it was taken from the box is sent from the terminal. In
+Gemini CLI 0.72.0, Ctrl+E and Ctrl+U empty a one-line box, wrapped or not, but leave the line break
+of a two-line box in place, however often they are pressed. It is
 read in the normal, auto-accept and YOLO modes, between its `▄` and `▀` rows with the
 `workspace (/directory)` footer directly below. The slash and `@` lists, shell mode, a
 `[Pasted Text: N lines]` token, a wrapped row filled to the last column and a hidden footer are not
 read. Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
 endpoint (#4108); other versions were not captured.
 
-Grok Build is read only too, for the same reason. Its box is the rounded frame with `❯` and the
-model on the bottom border. The placeholder and the suggested next prompt (`Tab/→:accept
-suggestion`) are read as empty; the suggestion is not offered in the composer. Shell mode, a
-`[Pasted: N lines]` token, a box that scrolls, a wrapped row filled to the last column, a dialog
-over the frame and a slash command whose caret is not at its end (its argument hint and completion
-are drawn like typed text) are not read. Captured from Grok Build 1.0.116.
+Grok Build is read, and written on tmux ([#2536](https://github.com/mihazs/lazysh/issues/2536)). Its
+box is the rounded frame with `❯` and the model on the bottom border. The placeholder and the
+suggested next prompt (`Tab/→:accept suggestion`) are read as empty; the suggestion is not offered in
+the composer. Shell mode, a `[Pasted: N lines]` token, a box that scrolls, a wrapped row filled to
+the last column, a dialog over the frame and a slash command whose caret is not at its end (its
+argument hint and completion are drawn like typed text) are not read. Writing it differs from the
+steps above:
+
+- The whole draft is cleared and pasted each time; there is no append of the added text.
+- A box without `Enter:send` or `Enter:queue` under it (a recalled history entry, or the scrollback
+  has the focus, where Ctrl+E and Ctrl+U act on the scrollback) is read and never written over.
+- A draft of four or more lines (Grok Build makes it a `[Pasted: 4 lines]` token) or with a tab (drawn
+  as spaces) is not pasted, and a paste that draws a box that is not read (a long draft that scrolls,
+  `/model ` with its argument hint) is taken back out. The draft stays in the composer for **Send**.
+- Zellij, Herdr and RMUX write nothing into it: the keys were checked on tmux only.
+
+Checked with Grok Build 1.0.116 in a private tmux 3.8a, in a sandbox with no network but loopback, a
+scratch `HOME`, a stand-in key and a local stand-in model: the app's box reader and mirror write ran
+against the live box with the keys the host sends, also during a running turn, and nothing was
+submitted. No account took part.
 
 Cline CLI has a reader for its box (between two rules, above the `Plan`/`Act` row), but the Agent
 view reads no Cline conversation, so nothing shows it yet. An overlay above the box, a pasted-text
 token and a box of five rows (Cline scrolls it with no mark) are not read. Captured from Cline CLI
-3.0.77. Both were run in a private tmux with a scratch `HOME`, a stand-in key and a local stand-in
-model on a loopback-only network (#4108); no account took part.
+3.0.77 in a private tmux with a scratch `HOME`, a stand-in key and a local stand-in model on a
+loopback-only network (#4108); no account took part. Ctrl+E and Ctrl+U emptied its box of one, two
+and three lines, but nothing is written into it: the Agent view has no terminal binding for Cline.
 
 **Checked against real agents.** The runs below were made on 2026-12-08 in a private tmux server
 (`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in

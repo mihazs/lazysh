@@ -252,8 +252,10 @@ describe('Grok Build input box', () => {
     expect(grok('multiline')).toEqual({kind: 'text', text: 'first line\nsecond line\n\n  indented after a blank'});
     expect(grok('wrapped')).toEqual({kind: 'text', text: 'this is a long prompt that keeps going so the box has to wrap it onto another row, and then it keeps going even further to reach a third row of the box because more words'});
     expect(grok('narrow')).toEqual({kind: 'text', text: 'a narrow draft that has to wrap over several rows of this small box here'});
-    expect(grok('recalled')).toEqual({kind: 'text', text: 'first prompt'});
+    expect(grok('recalled')).toEqual({kind: 'text', text: 'first prompt', history: true});
     expect(grok('busy')).toEqual({kind: 'text', text: 'queued while busy'});
+    // The scrollback has the focus: the text is read, and the box is not written to.
+    expect(grok('unfocused-text')).toEqual({kind: 'text', text: 'typed, then scrolled', history: true});
     expect(grok('at')).toEqual({kind: 'text', text: '@'});
     expect(grok('slash', {x: 7, y: 1})).toEqual({kind: 'text', text: '/', caret: 1});
   });
