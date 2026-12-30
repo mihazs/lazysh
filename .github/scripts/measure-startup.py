@@ -38,10 +38,11 @@ class Desktop:
         self.earlier = self.webkit() if self.system == 'macos' else set()
         self.seen = {}
         self.began = time.perf_counter()
-        self.app = subprocess.Popen([binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log = open('app-output.log', 'w')
+        self.app = subprocess.Popen([binary], stdout=log, stderr=log)
         cold = None
         while cold is None and time.perf_counter() - self.began < 60:
-            assert self.app.poll() is None, f'the application exited with {self.app.returncode}'
+            assert self.app.poll() is None, f'the application exited with {self.app.returncode}: {open("app-output.log").read()[-4000:]}'
             if self.window():
                 cold = (time.perf_counter() - self.began) * 1000
             else:
