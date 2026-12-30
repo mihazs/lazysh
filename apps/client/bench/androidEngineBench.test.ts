@@ -63,9 +63,9 @@ it('refuses a stream receipt from another run', () => {
 
 const fixture = '/data/local/tmp/lazysh-ui-ssh-0123456789abcdef0123456789abcdef/fixture.json';
 const packageName = 'app.lazysh.client';
-const receipt = (values: number[] = Array<number>(200).fill(18)) =>
+const receipt = (values: number[] = Array<number>(200).fill(18), echo = 'commit', display = values) =>
   'INSTRUMENTATION_STATUS: lazyshXtermSshEcho=' + JSON.stringify({
-    engine: 'xterm', transport: 'ssh', inputSha256: 'a'.repeat(64), ptyColumns: 49, renderedRows: 12, ptyRowsAfterInput: 12, androidDispatchToFrameCommitMs: values, androidDispatchToDisplayCaptureMs: values,
+    engine: 'xterm', transport: 'ssh', echo, inputSha256: 'a'.repeat(64), ptyColumns: 49, renderedRows: 12, ptyRowsAfterInput: 12, androidDispatchToFrameCommitMs: values, androidDispatchToDisplayCaptureMs: display,
   });
 const success = 'OK (1 test)\nINSTRUMENTATION_CODE: -1';
 
@@ -78,6 +78,16 @@ describe('packaged Android SSH echo evidence', () => {
       '-e', 'waitForActivitiesToComplete', 'false', '-e', 'class', 'app.lazysh.client.NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart',
       '-e', 'lazyshSshFixture', fixture, '-e', 'lazyshXtermSshEcho', 'true',
       'app.lazysh.client.test/androidx.test.runner.AndroidJUnitRunner');
+  });
+
+  test.each([['input', 200], ['repeat', 150], ['ime', 50]] as const)('runs the idle %s variant and takes one frame timing per input', (echo, count) => {
+    const values = Array<number>(count).fill(18);
+    const adb = vi.fn<(...args: string[]) => string>(() => [receipt(values, echo, []), success].join('\n'));
+    expect(packagedSshEcho(adb, fixture, packageName, echo).androidDispatchToFrameCommitMs).toHaveLength(count);
+    expect(adb.mock.calls[0].join(' ')).toContain(`-e lazyshXtermSshEcho ${echo} `);
+    // A receipt of the letter commits, or a short one, is not this variant's evidence.
+    expect(() => packagedSshEcho(() => [receipt(), success].join('\n'), fixture, packageName, echo)).toThrow();
+    expect(() => packagedSshEcho(() => [receipt(values.slice(1), echo, []), success].join('\n'), fixture, packageName, echo)).toThrow();
   });
 
   test.each([
