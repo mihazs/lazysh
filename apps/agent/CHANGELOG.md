@@ -1,5 +1,86 @@
 # @lazysh/agent
 
+## 2.66.0
+
+### Minor Changes
+
+- feat(notifications): show host restarts, lost multiplexers and failed turns as their own alerts ([#5439](https://github.com/mihazs/lazysh/pull/5439))
+
+  <details><summary>Details</summary>
+
+  The Android app now displays the relay's host-restart and multiplexer-failure pushes, which it silently dropped, and a tap opens a connection to that host. The Activity inbox lists both host events and labels a turn that ended in a provider error as failed instead of blocked. A lost tmux server is now also reported from a Mosh display, and after the tab that opened the connection is closed. Update the host companion to get the new inbox entries.
+
+  </details>
+- feat(agents): show a part of a message that lazysh cannot read as a Not shown natively line ([#5574](https://github.com/mihazs/lazysh/pull/5574))
+
+  <details><summary>Details</summary>
+
+  A new kind of content inside a known message, such as a server-side tool use, was dropped without a trace. The line names the part's type only; its content stays on the host. Signatures, encrypted or redacted reasoning and Claude Code's loaded-tool references stay hidden.
+
+  </details>
+- feat(agents): follow a Gemini CLI conversation on a Herdr pane in the Agent view ([#5613](https://github.com/mihazs/lazysh/pull/5613))
+
+  <details><summary>Details</summary>
+
+  The pane is named by the companion's own Gemini CLI hook report, so the conversation appears from its first prompt and needs
+  the companion on the host. It takes a message, a draft, Stop and the screen read, on stock and managed Herdr. Before each
+  one the host checks that Gemini CLI still runs in that pane and that its report still stands. Gemini CLI reports nothing on
+  `/resume`, so until the next prompt the view still shows the session from before it.
+
+  </details>
+- feat(approvals): show the usage of the account that raised a request on its card ([#5470](https://github.com/mihazs/lazysh/pull/5470))
+
+  <details><summary>Details</summary>
+
+  An approval card from Claude Code or Codex now shows the quota of the account that agent is signed in to, with a label when
+  it is stale. When the host cannot tell which account that is (another provider, an API key, Copilot CLI, an older
+  companion), the card says the usage is unavailable. Update the companion on the host to get it.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): show Claude Code slash commands and their output in the Agent view ([#5663](https://github.com/mihazs/lazysh/pull/5663))
+
+  <details><summary>Details</summary>
+
+  Claude Code records many slash commands (`/model`, `/resume`, `/fork`) and what they print as `system` records, which the conversation skipped. They now read like other commands: the command as typed, then its output on one line. Update the host companion to get this.
+
+  </details>
+- fix(companion): keep the update result when Windows briefly holds the state file open ([#5689](https://github.com/mihazs/lazysh/pull/5689))
+
+  <details><summary>Details</summary>
+
+  A Windows host could lose the outcome of a companion update when another program had the state file open at the moment it was rewritten. The update then stayed reported as running, and later as uncertain. The write now waits up to about a second for the file to be released.
+
+  </details>
+- fix(companion): finish a Windows companion update after the SSH command that started it ends ([#5655](https://github.com/mihazs/lazysh/pull/5655))
+
+  <details><summary>Details</summary>
+
+  Windows OpenSSH ends every process a command started once its channel closes, so an update triggered by a newer app
+  was stopped as soon as the app had its reply, and later connections were told it was interrupted. The updater now
+  leaves that job. The optional scheduled check starts the same way.
+
+  A host that already recorded such an interrupted update does not retry that version on its own; a newer app version
+  does.
+
+  </details>
+- fix(agents): settle a Gemini CLI session when you reject its permission dialog ([#5569](https://github.com/mihazs/lazysh/pull/5569))
+
+  <details><summary>Details</summary>
+
+  The session row no longer stays at "needs your approval" until the next prompt. It now shows "Turn interrupted".
+
+  </details>
+- fix(agents): show Antigravity sessions and drop OpenCode's "default" effort ([#5440](https://github.com/mihazs/lazysh/pull/5440))
+
+  <details><summary>Details</summary>
+
+  Reports from Antigravity CLI 1.4.7 hooks were ignored, so its sessions showed no state, notification or model. An OpenCode session without a model variant no longer shows the effort "default", and choosing a model without an effort is no longer reported as not confirmed. Update the host companion to get it.
+
+  </details>
+
 ## 2.65.0
 
 ### Minor Changes
