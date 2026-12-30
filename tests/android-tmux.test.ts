@@ -366,7 +366,7 @@ for(const kind of ['tmux','rmux'] as const) {
       await wait(()=>client!.stdout.includes(beta.marker));
       await client.stop();
       await owned.verifyDetachedAndReattached();
-      expect(owned.diagnostic()).toEqual({schemaVersion:1,history:[0,1,0,1,0],defaultHistory:[],modes:[0],views:['alpha','beta'],windows:2,extraWindow:'not-observed',server:{state:'running',exit:null,signal:'none'}});
+      expect(owned.diagnostic()).toEqual({schemaVersion:1,history:[0,1,0,1,0],defaultHistory:[],modes:[0],views:['alpha','beta'],windows:2,extraWindow:'not-observed',extraWindowControl:{held:0,missing:0},server:{state:'running',exit:null,signal:'none'}});
       if(kind==='tmux') {
         // A still-attached control-mode client, like the app's Jump binding, whose reader no
         // longer drains its output must not break teardown: retiring SSH ends it first.
@@ -459,6 +459,23 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     await tmux(`new-window -d -t '${session}' -n '${created}' -c '${owned.ssh.directory}'`);
     await owned.observe();
     expect(owned.diagnostic().extraWindow).toBe('present');
+    // The app's display and its control-mode client: the receipt tells a retired control stream apart while the added window is open.
+    const display=await attachDisplay(owned,owned.name);
+    try {
+      await wait(async()=>{await owned.observe();return owned.diagnostic().extraWindowControl.missing>0;});
+      expect(owned.diagnostic().extraWindowControl.held).toBe(0);
+      const control=await owned.ssh.client(true,"tmux -u -L default -C attach-session -t '=owned-tmux'");
+      await wait(()=>control.stdout.includes('%session-changed'));
+      await owned.observe();
+      const bound=owned.diagnostic().extraWindowControl;
+      expect(bound.held).toBe(1);
+      control.child.stdin!.write('\n');
+      await control.finish('owned tmux control detach',5000);
+      await owned.observe();
+      expect(owned.diagnostic().extraWindowControl).toEqual({held:1,missing:bound.missing+1});
+    } finally {
+      await display.stop();
+    }
     const added=(await tmux("list-windows -F '#{window_id}|#{window_name}'")).split('\n').find(line=>line.endsWith(`|${created}`))!.split('|')[0];
     await expect(owned.verifyWindowLifecycle()).rejects.toThrow('Owned tmux window create, rename and close were not observed');
     await tmux(`rename-window -t '${added}' '${renamed}'`);

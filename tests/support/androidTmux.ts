@@ -252,6 +252,8 @@ export class TmuxFixture {
   private history:number[]=[];
   private views:TmuxView[]=[];
   private lifecycle:TmuxWindowLifecycle|undefined;
+  /** Samples with the added window open and a display attached, by whether the app's control-mode client (#4681) was attached too. */
+  private extraWindowControl={held:0,missing:0};
   private extraPanes=0;
   private chat:OwnedChat|undefined;
   private sessionId='';
@@ -408,7 +410,8 @@ export class TmuxFixture {
         this.focus.push(focused);
       }
     }
-    const count=tmuxDisplayClients(await this.run(['list-clients','-t',`=${this.name}`,'-F','#{client_control_mode}']));
+    const flags=await this.run(['list-clients','-t',`=${this.name}`,'-F','#{client_control_mode}']),count=tmuxDisplayClients(flags);
+    if(count && this.lifecycle && !this.lifecycle.closed)this.extraWindowControl[flags.split('\n').includes('1')?'held':'missing']++;
     if(this.history.at(-1)!==count) {
       if(this.history.length>=8)throw new Error('Owned tmux attach history exceeded');
       this.history.push(count);
@@ -434,7 +437,7 @@ export class TmuxFixture {
   /** Bounded evidence only; `windows` counts the original fixtures, not a live sample. */
   diagnostic() {
     const extraWindow=!this.lifecycle?'not-observed':this.lifecycle.closed?'closed':'present';
-    return {schemaVersion:1,history:[...this.history],defaultHistory:[...this.defaultHistory],modes:[...this.modes],views:this.views.map(view=>`${view.window}${view.zoomed?'+zoom':''}`),windows:this.windows.length,extraWindow,server:tmuxServerStatus(this.server?.child)};
+    return {schemaVersion:1,history:[...this.history],defaultHistory:[...this.defaultHistory],modes:[...this.modes],views:this.views.map(view=>`${view.window}${view.zoomed?'+zoom':''}`),windows:this.windows.length,extraWindow,extraWindowControl:{...this.extraWindowControl},server:tmuxServerStatus(this.server?.child)};
   }
   /** Whether window `index`'s original pane still shows `text` on the host, so bytes the app typed reached that pane's own tty. */
   async paneHolds(index:number,text:string) {
