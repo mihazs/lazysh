@@ -10,6 +10,8 @@ pub enum MultiplexerKind {
     Rmux,
     Herdr,
     Zellij,
+    /// Experimental: one terminal block of a running Rex server, through `lazysh-agent rex` over SSH.
+    Rex,
 }
 impl MultiplexerKind {
     /// tmux and rmux share one command stack: attach, tree, actions and `-L` labels.
@@ -17,7 +19,7 @@ impl MultiplexerKind {
         match self {
             Self::Tmux => Some(crate::tmux_server::Binary::Tmux),
             Self::Rmux => Some(crate::tmux_server::Binary::Rmux),
-            Self::Herdr | Self::Zellij => None,
+            Self::Herdr | Self::Zellij | Self::Rex => None,
         }
     }
     pub fn is_tmux_family(self) -> bool {
@@ -205,14 +207,14 @@ pub fn tool(kind: MultiplexerKind, line: &str) -> Tool {
         _ => (line, None),
     };
     let name = match kind {
-        MultiplexerKind::Rmux => unreachable!("rmux is admitted by capabilities above"),
+        MultiplexerKind::Rmux | MultiplexerKind::Rex => unreachable!("not discovered this way"),
         MultiplexerKind::Tmux => "tmux",
         MultiplexerKind::Zellij => "zellij",
         MultiplexerKind::Herdr => "herdr",
     };
     let version = line.trim().strip_prefix(name).map(str::trim);
     let missing: &'static [&'static str] = match kind {
-        MultiplexerKind::Rmux => unreachable!("rmux is admitted by capabilities above"),
+        MultiplexerKind::Rmux | MultiplexerKind::Rex => unreachable!("not discovered this way"),
         MultiplexerKind::Tmux => &["jump", "confirmedInput"],
         MultiplexerKind::Zellij if matches!(version, Some("0.46.1" | "0.46.2")) => {
             &["rename", "close", "resize", "launch", "confirmedInput"]
@@ -252,7 +254,7 @@ pub fn tool(kind: MultiplexerKind, line: &str) -> Tool {
         ],
     };
     let full = version.is_some_and(|version| match kind {
-        MultiplexerKind::Rmux => unreachable!("rmux is admitted by capabilities above"),
+        MultiplexerKind::Rmux | MultiplexerKind::Rex => unreachable!("not discovered this way"),
         // `next-3.6` is a tmux development build; a letter suffix is a patch release.
         MultiplexerKind::Tmux => numbers(
             version

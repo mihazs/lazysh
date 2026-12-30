@@ -2443,7 +2443,9 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     if (kind === 'herdr' && !muxTools[source.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')) throw new LocalUiError('muxLimitedHerdr');
     // A WSL target's multiplexers run inside its distribution, so the attach names the target.
     const localTarget=source.local&&source.target&&source.target!=='default'?source.target:undefined;
-    await openChildSession(source, name, (api, onEvent) => kind === "tmux"
+    // A Rex block id is opaque and long; its tab keeps the random end of it.
+    const title = kind === 'rex' ? `Rex ${name.slice(-8)}` : name;
+    await openChildSession(source, title, (api, onEvent) => kind === "tmux"
       ? api.attachTmux(source.id, name, onEvent, tmuxServer, ...serverArgument(localTarget))
       : localTarget!==undefined
       ? api.attachMultiplexer(source.id, kind, name, onEvent, existing, tmuxServer, localTarget)

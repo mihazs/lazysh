@@ -61,9 +61,9 @@ export type Credentials = {
   privateKey?: string;
   passphrase?: string;
 };
-export type MultiplexerKind = 'tmux' | 'rmux' | 'herdr' | 'zellij';
+export type MultiplexerKind = 'tmux' | 'rmux' | 'herdr' | 'zellij' | 'rex';
 /** Discovery's per-host version gate: `missing` names capabilities this version lacks; `unsupported` carries a `reason`; `schemaVersion` is the Herdr API schema the host printed. */
-export type MultiplexerTool = { kind: MultiplexerKind; version: string | null; schemaVersion?: number; support: 'full' | 'degraded' | 'unsupported'; missing: string[]; reason?: 'capabilities' | 'daemonWire' };
+export type MultiplexerTool = { kind: Exclude<MultiplexerKind,'rex'>; version: string | null; schemaVersion?: number; support: 'full' | 'degraded' | 'unsupported'; missing: string[]; reason?: 'capabilities' | 'daemonWire' };
 export type MultiplexerEntry = {kind:MultiplexerKind;name:string;tmuxServer?:string;createIfMissing?:boolean;/** Herdr only: the backend the connection captures, so a restored entry names the one it ran on. */backend?:'system'|'managed'};
 export type HerdrNavigationTarget =
   | {kind:'workspace';workspace:string}

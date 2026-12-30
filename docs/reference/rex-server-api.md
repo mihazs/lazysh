@@ -1,6 +1,6 @@
 # Rex server API discovery
 
-Tracks [issue #452](https://github.com/mihazs/lazysh/issues/452). This page records what the pinned Rex 1.0.1 server itself reports about its API, and what the experimental `lazysh-agent rex` commands do with it. The app has no Rex session list yet, and nothing here certifies any real-device workflow.
+Tracks [issue #452](https://github.com/mihazs/lazysh/issues/452). This page records what the pinned Rex 1.0.1 server itself reports about its API, and what the experimental `lazysh-agent rex` commands and the app's Rex list do with it. Nothing here certifies any real-device workflow.
 
 ## Experimental terminal attach
 
@@ -19,6 +19,14 @@ lazysh-agent rex attach block:<uuid>       # the full id from the list; Ctrl+\ d
 - A dropped server connection ends the command; run `attach` again. It never starts or stops a server and never creates, closes or rearranges sessions, windows or blocks.
 - Only the Unix socket is used, so access is that of the host account that runs the command. Rex's `--allow-anonymous`, Tailscale and pairing listeners are not used.
 - Limits: verified with Rex 1.0.1 (API revision 31) on Linux x64 only; macOS is untested and Windows has no command. An older server is refused. Typed bytes that are not UTF-8 are replaced. No agent transcript, approval or input action is bound to a Rex block.
+
+### In the app
+
+On an SSH session, Sessions shows **Rex (experimental)**. **List Rex sessions** runs `lazysh-agent rex list` on the host and names each terminal block with its session and block labels and its full block id. **Attach** opens a new terminal tab on the same connection that runs `lazysh-agent rex attach` for that exact block. Reconnect and workspace restore attach the same block id again, after checking that the host still lists it; they never create one.
+
+- It needs a companion with the `rex` command on a Linux or macOS host, and a running server.
+- Not offered on This device, as a host default, on the connect sheet, or for starting agents. A Rex tab has no tab strip, multiplexer gestures, history reader, Jump To or agent input.
+- The app side is covered with a scripted SSH host; it has not been run against a real Rex server from an Android or desktop client.
 
 ### Test against the real server
 
@@ -106,7 +114,7 @@ The only native desktop promise found is Rex on a Mac. No source promises Rex in
 
 ## What this does not establish
 
-- The discovery run above exercised no session, block, stream or input path. The attach test does (control and data framing, tickets, exact-block input, resize ownership); data resume and control reconnect remain documented by the server, not observed. Session selection in the app and agent binding remain unimplemented.
+- The discovery run above exercised no session, block, stream or input path. The attach test does (control and data framing, tickets, exact-block input, resize ownership); data resume and control reconnect remain documented by the server, not observed. Agent binding remains unimplemented.
 - Behavior over SSH, Tailscale, pairing or `--allow-anonymous` listeners, and over Android or desktop clients, was not tested. Native desktop clients are covered from documentation only (see above).
 - Host IDs and process IDs in captured output were from a throwaway server and are omitted.
 - The server accepts the `ssh://` form only through the vendor CLI. lazysh runs its companion on the host, which connects to the Unix socket there.

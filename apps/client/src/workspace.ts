@@ -36,10 +36,11 @@ function validLocalTarget(target: unknown) {
   return typeof target === 'string' && /^(pwsh|powershell|gitbash|wsl:[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.test(target);
 }
 function validAttachment(attached: SessionIntent['attached'] & object) {
-  return ["tmux", "rmux", "herdr", "zellij"].includes(attached.kind) &&
+  return ["tmux", "rmux", "herdr", "zellij", "rex"].includes(attached.kind) &&
     typeof attached.name === "string" &&
     attached.name.length > 0 &&
     attached.name.length <= 200 &&
+    (attached.kind!=='rex' || /^block:[0-9a-fA-F-]{36}$/.test(attached.name)) &&
     (!isTmuxFamily(attached.kind) || validTmuxName(attached.name)) &&
     (attached.backend===undefined || (attached.kind==='herdr' && ['system','managed'].includes(attached.backend))) &&
     (attached.tmuxServer === undefined || (isTmuxFamily(attached.kind) && validTmuxServer(attached.tmuxServer)));
