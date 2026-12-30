@@ -298,6 +298,9 @@ export class TmuxFixture {
       }
       // The pinned server forwards a DCS-wrapped escape sequence from a pane to its attached clients, as tmux 3.3 added.
       if(kind==='tmux')await owned.run(['set-option','-g','allow-passthrough','on']);
+      // tmux takes keys it reads within 1 ms of each other for a paste and skips the copy-mode table, so a delayed read
+      // that coalesces the case's k, V and Enter loses the copy (#4469).
+      if(kind==='tmux')await owned.run(['set-option','-g','assume-paste-time','0']);
       // Copy mode takes plain keys (k, V, Enter) whatever the host's EDITOR would have chosen.
       await owned.run(['set-option','-gw','mode-keys','vi']);
       if(reporting)owned.agent=await owned.prepareAgent(reporting==='session'?'report':reporting);
