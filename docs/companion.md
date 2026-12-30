@@ -429,6 +429,20 @@ with an error, which is `unsupported`. A companion that predates the subcommand 
 error (exit status 2), which a client treats as "update the host companion" and answers by
 polling the tree as before.
 
+### Zellij event stream
+
+`lazysh-agent zellij-events --session NAME` follows one Zellij session while a Terminal composer
+reads it, so a pane switched inside Zellij is read again at once instead of at the next 5-second
+read. It runs `zellij --session=NAME events --type pane_focused client_attached client_detached
+session_renamed` and ends when its standard input closes. It reads only the line breaks of that
+output and forwards nothing from it. Its frames are those of the
+[Herdr event stream](#herdr-event-stream) without pane data: `hello` (the subscription runs),
+`changed` (at most four a second), `heartbeat` (after 5 s without another frame), `end` (Zellij
+ended the stream, for example when the session ended) and `unsupported` (Zellij ended before its
+first event: before 0.46.0, which has no `events`, or no such session). A companion that predates
+the subcommand rejects it as a usage error, and the client keeps its periodic read. Run against
+Zellij 0.46.1.
+
 ## Other agents and scripts
 
 Use the [generic lifecycle event protocol and storage reference](reference/companion-events.md) for schema, retention, WAL backups, filesystem admission and bounded syscall-observation evidence. For a reporting task, follow [configure the companion](how-to/configure-companion.md). Only configure hosts and agents you control.

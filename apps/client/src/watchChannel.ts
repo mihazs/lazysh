@@ -3,12 +3,13 @@ import {guardAccessCallback, type AccessLease} from './access';
 import {companionUpdatedEvent} from './companionUpdate';
 import type {WatchEvent} from './transcriptWatch';
 
-/** What the host companion's watch channel streams: a conversation, or one Herdr server's agent-status changes. */
+/** What the host companion's watch channel streams: a conversation, one Herdr server's agent-status changes or one Zellij session's focus changes. */
 export type WatchTarget =
   | {kind: 'path'; agent: string; path: string; inlineImages?: boolean; allowLargeHistory?: boolean}
   | {kind: 'reference'; agent: string; reference: string; inlineImages?: boolean; allowLargeHistory?: boolean}
   | {kind: 'herdr'; agent: string; agentSessionId: string; herdrSession: string; paneId: string; terminalId: string; allowLargeHistory?: boolean}
-  | {kind: 'herdrEvents'; herdrSession: string};
+  | {kind: 'herdrEvents'; herdrSession: string}
+  | {kind: 'zellijEvents'; zellijSession: string};
 /** `off` and `connecting` show nothing; `live` is the quiet normal state; `delayed` polls because no stream
  * has opened; `stale` lost a stream that was live; `unsupported` needs a newer host companion. */
 export type WatchState = 'off' | 'connecting' | 'live' | 'delayed' | 'stale' | 'unsupported';

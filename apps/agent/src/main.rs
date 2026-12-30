@@ -183,6 +183,11 @@ enum Command {
         #[arg(long)]
         session: String,
     },
+    /// Say when a Zellij session's focused pane or attached displays change, until stdin closes.
+    ZellijEvents {
+        #[arg(long)]
+        session: String,
+    },
     /// Type into one named stock Herdr pane through a retained, pinned server epoch; JSON lines on stdin and stdout.
     HerdrPaneInput {
         #[arg(long)]
@@ -712,6 +717,10 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             serde_json::to_value(lazysh_agent::zellij_clients::count(&session)?)
                 .map_err(|_| Error::InvalidEvent)?,
         ),
+        Command::ZellijEvents { session } => {
+            lazysh_agent::zellij_events::run_stdio(&session)?;
+            None
+        }
         Command::HerdrPaneInput { session } => {
             lazysh_agent::herdr_pane_input::run_stdio(&session)?;
             None
