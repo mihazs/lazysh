@@ -467,7 +467,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     return()=>{window.removeEventListener('lazysh-workspace-back',back,true);window.removeEventListener('keydown',keydown,true);};
   },[attachmentOpen,sessionId,access]);
   const draftRevision=useRef(0);
-  const [draftStatus, setDraftStatus] = useState<"" | "chatDraftTooLong" | "chatDraftStaged" | "chatAttachmentTooLong">("");
+  const [draftStatus, setDraftStatus] = useState<"" | "chatDraftStaged" | "chatAttachmentTooLong">("");
   const composing = useRef(false);
   const draftField = useRef<HTMLTextAreaElement>(null);
   const [compositionActive,setCompositionActive]=useState(false);
@@ -1005,8 +1005,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const turnStart = turns.at(-1)?.prompt?.timestamp;
   useEffect(() => onTurnStart?.(turnStart), [onTurnStart, turnStart]);
   function stageDraft() {
-    if (!allowStage || composing.current || !draft.trim()) return;
-    if (draft.length > 65536) { setDraftStatus("chatDraftTooLong"); return; }
+    if (!allowStage || composing.current || !draft.trim() || draft.length > 65536) return;
     window.dispatchEvent(new CustomEvent("lazysh-prompt-draft", { detail: { sessionId, text: draft } }));
     setDraftStatus("chatDraftStaged");
   }
@@ -1315,7 +1314,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           }}/>
         </div>}
         <form className="form-stack chat-composer" aria-label={t("chatDraft")} onSubmit={event => { event.preventDefault(); stageDraft(); }}>
-          <textarea ref={draftField} id={draftId} rows={bound ? Math.min(6, draft.split('\n').length) : 4} maxLength={65536} value={draft} onChange={event => { draftRevision.current++;setDraft(event.target.value); setDraftStatus(""); }} onCompositionStart={() => { composing.current = true;setCompositionActive(true); }} onCompositionEnd={() => { composing.current = false;setCompositionActive(false); }} onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.nativeEvent.isComposing && !composing.current) { event.preventDefault(); stageDraft(); } }} />
+          <textarea ref={draftField} id={draftId} rows={bound ? Math.min(6, draft.split('\n').length) : 4} value={draft} onChange={event => { draftRevision.current++;setDraft(event.target.value); setDraftStatus(""); }} onCompositionStart={() => { composing.current = true;setCompositionActive(true); }} onCompositionEnd={() => { composing.current = false;setCompositionActive(false); }} onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.nativeEvent.isComposing && !composing.current) { event.preventDefault(); stageDraft(); } }} />
           <div className="chat-draft-commands">{bound && draftTools}{onOpenTerminal && !bound && <button type="button" className="icon-button" aria-label={t("chatOpenTerminal")} title={t("chatOpenTerminal")} onClick={onOpenTerminal}><Terminal size={18} aria-hidden="true"/></button>}{(!bound || draft) && <button type="button" className="icon-button" aria-label={t("chatClearDraft")} title={t("chatClearDraft")} disabled={!draft} onClick={() => { draftRevision.current++;setDraft(""); setDraftStatus(""); }}><Trash2 size={18} aria-hidden="true"/></button>}{allowStage && <button type="submit" className="primary-button chat-stage" disabled={!draft.trim() || draft.length > 65536}>{t("chatStage")}</button>}</div>
           {shown && terminalInput && terminalSource && sourceMatches && !inputOpen.pending && access.current() && (()=>{
             const inputKey=`${terminalInputKey}:${inputOpen.generation}`;
@@ -1327,7 +1326,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
               ? <ChatHerdrPaneInput key={inputKey} {...common} compositionActive={compositionActive} herdrSession={terminalInput.herdrSession} hostLabel={terminalInput.hostLabel}/>
               : <ChatTerminalInput key={inputKey} {...common} labels={terminalInput} endComposition={()=>endComposition(draftField.current,composing,draft,value=>{draftRevision.current++;setDraft(value);setCompositionActive(false);})} onStockPane={terminalInput.herdrSession?()=>setStockPane(inputKey):undefined}/>;
           })()}
-          {draftStatus && <p role="status">{t(draftStatus)}</p>}
+          {allowStage && draft.length > 65536 ? <p role="alert">{t("chatDraftTooLong")}</p> : draftStatus && <p role="status">{t(draftStatus)}</p>}
         </form>
       </div>}
     </section>
