@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import {openSwipeWorkspace,touchscreen,type Touchscreen} from './fixtures/swipeHost';
 import {reportGestureInsets} from './fixtures/gestureInsets';
+import {controlContrast} from './fixtures/controlContrast';
 import {bandOf,overlays,startDistances,type Overlay} from '../src/test/gestureOverlays';
 
 /**
@@ -35,8 +36,8 @@ const swipeFrom=(edge:'left'|'right'|'bottom',distance:number)=>edge==='left'?{f
   :edge==='right'?{from:{x:width-distance,y:sideY},to:{x:width-distance-250,y:sideY}}
   :{from:{x:60,y:height-distance},to:{x:60,y:height-distance-300}};
 
-async function openWorkspace(page:Page,overlay:Overlay,zoneWidth:number) {
-  await page.addInitScript(([key,value])=>localStorage.setItem(key as string,JSON.stringify({version:1,...value as object})),[zoneKey,{edgeGestures:{zoneWidth}}]);
+async function openWorkspace(page:Page,overlay:Overlay,zoneWidth:number,theme='forest') {
+  await page.addInitScript(([key,value])=>localStorage.setItem(key as string,JSON.stringify({version:1,...value as object})),[zoneKey,{theme,appTheme:theme,edgeGestures:{zoneWidth}}]);
   // The first-run gesture tour would open over the session and make the page behind it inert (gesture-tour.spec.ts covers the tour).
   await page.addInitScript(()=>{localStorage.setItem('lazysh.gestureTour.v1','999');localStorage.setItem('lazysh.show-action-bar.v1','true');});
   await openSwipeWorkspace(page);
@@ -72,6 +73,19 @@ test.describe('phone',()=>{
     await actions.getByRole('button',{name:'Terminal',exact:true}).tap();
     await actions.getByRole('button',{name:'Open bottom menu'}).tap();
     await expect(bottomMenu(page)).toBeVisible();
+  });
+  for(const theme of ['forest','midnight','paper'])test(`visible action icons and their keyboard focus ring stand out in the ${theme} theme`,async({page})=>{
+    await openWorkspace(page,overlays[1],40,theme);
+    const actions=page.locator('.gesture-action-chrome');
+    // WCAG 1.4.11: 3:1 for the icon that is the whole control.
+    const ratios=await actions.evaluate(controlContrast,{selector:'button'});
+    expect(ratios).toHaveLength(3);
+    for(const row of ratios)expect(row.ratio).toBeGreaterThanOrEqual(3);
+    for(const button of await actions.getByRole('button').all()){
+      await page.keyboard.press('Shift');
+      await button.focus();
+      expect(await button.evaluate(node=>{const style=getComputedStyle(node);return style.outlineStyle!=='none'&&parseFloat(style.outlineWidth)>0;})).toBe(true);
+    }
   });
   // The default width on every overlay, and the preference's extremes on the two that differ most.
   const cases=overlays.flatMap(overlay=>[40,...(overlay.name==='threebutton'||overlay.name==='gestural_wide_back'?[16,96]:[])].map(zone=>[overlay,zone] as const));
