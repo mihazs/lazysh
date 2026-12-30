@@ -6,22 +6,43 @@ use serde_json::json;
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, tmux and Python 3"]
 async fn real_tmux_claude_rewind_requires_the_exact_hidden_selected_row() {
-    for misplaced in [true, false] {
-        timeout(Duration::from_secs(40), probe(misplaced))
-            .await
-            .expect("bounded rewind fixture");
+    let narrow = data::capture("narrow");
+    let empty = data::summary_capture("narrow-from");
+    // Each admitted key and the bytes the pane reads for it.
+    let cases: [(&str, &str, Option<&str>, &[u8]); 4] = [
+        (&narrow, "restore_conversation", None, b"\r"),
+        (
+            &empty,
+            "context",
+            Some("keep 1"),
+            b"\x1b[200~keep 1\x1b[201~",
+        ),
+        (&empty, "summarize", None, b"\r"),
+        (
+            &data::summary_capture("narrow-code-clipped"),
+            "page_down",
+            None,
+            b"\x1b[6~",
+        ),
+    ];
+    for (capture, key, text, bytes) in cases {
+        for misplaced in [true, false] {
+            let probe = probe(capture, key, text, bytes, misplaced);
+            timeout(Duration::from_secs(40), probe)
+                .await
+                .expect("bounded rewind fixture");
+        }
     }
 }
-async fn probe(misplaced: bool) {
+async fn probe(recorded: &str, key: &str, text: Option<&str>, bytes: &[u8], misplaced: bool) {
     let f = Fixture::new().await;
     let servers = NamedServers::chat_a(&f);
     let program = f.dir.path().join("claude");
     let script = f.dir.path().join("restore.py");
     let capture = f.dir.path().join("screen.txt");
     let log = f.dir.path().join("keys");
-    let recorded = data::capture("narrow");
     fs::write(&script, include_str!("tmux_claude_rewind.py")).unwrap();
-    fs::write(&capture, &recorded).unwrap();
+    fs::write(&capture, recorded).unwrap();
     std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
     let start = format!(
         "exec {} {} {} {} {}",
@@ -38,13 +59,22 @@ async fn probe(misplaced: bool) {
     let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
     let source = json!({"agent":"claude","path":"/owned/rewind.jsonl","view":"conversation","inlineImages":false});
     let receipt = chat_fixture_bind(&app, &lease, &child, &source).await["receipt"].clone();
-    let seen = recorded.lines().skip(1).collect::<Vec<_>>();
-    let input = json!({"kind":"input","receipt":receipt,"source":source,"operation":1,"input":{"kind":"claude_rewind","key":"restore_conversation","seen":seen}});
+    let seen = recorded
+        .lines()
+        .skip(1)
+        .skip_while(|row| row.is_empty())
+        .collect::<Vec<_>>();
+    let mut action = json!({"kind":"claude_rewind","key":key,"seen":seen});
+    if let Some(text) = text {
+        action["text"] = json!(text);
+    }
+    let input =
+        json!({"kind":"input","receipt":receipt,"source":source,"operation":1,"input":action});
     let reply = chat_fixture_call(&app, &lease, &child, input).await;
     if misplaced {
         assert!(reply.unwrap_err().contains("tmux_chat_screen"));
     } else {
-        assert_eq!(reply.unwrap()["nextOperation"], 2);
+        assert_eq!(reply.expect(key)["nextOperation"], 2);
     }
-    chat_fixture_bytes(&log, if misplaced { b"" } else { b"\r" }).await;
+    chat_fixture_bytes(&log, if misplaced { b"" } else { bytes }).await;
 }

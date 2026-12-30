@@ -658,8 +658,15 @@ impl Input {
                 seen_valid(seen) && blocking_question_toggle_seen(seen)
             }
             Self::Dismiss { seen } => seen_valid(seen),
+            // Summaries and PageDown are proved for tmux only (#4568); here their key would go as Enter.
             Self::ClaudeRewind { key, seen } => {
-                seen_valid(seen) && claude_rewind::selected(seen, *key).is_some()
+                !matches!(
+                    key,
+                    ClaudeRewindAction::PageDown
+                        | ClaudeRewindAction::Context
+                        | ClaudeRewindAction::Summarize
+                ) && seen_valid(seen)
+                    && claude_rewind::selected(seen, *key).is_some()
             }
         }
     }

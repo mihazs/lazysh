@@ -673,14 +673,20 @@ pub enum Input {
     ClaudeRewind {
         key: ClaudeRewindAction,
         seen: Vec<String>,
+        /// A summary's optional context, for `context` only: pasted into the highlighted row without Enter.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
 }
+/// The longest summary context: a longer one can push its own prompt off a short pane, where it cannot be read back.
+const SUMMARY_CONTEXT: usize = 80;
 /// The tmux name of the key a person presses for it.
 fn claude_rewind_key(action: ClaudeRewindAction) -> &'static str {
     match action {
         ClaudeRewindAction::Up => "Up",
         ClaudeRewindAction::Down => "Down",
         ClaudeRewindAction::Dismiss => "Escape",
+        ClaudeRewindAction::PageDown => "PageDown",
         _ => "Enter",
     }
 }
@@ -1113,6 +1119,8 @@ impl Input {
         match self {
             Self::Insert { text } => rmux || text.chars().any(char::is_control),
             Self::Clear { paste, .. } => *paste,
+            // A summary's context goes into a menu row, where a typed digit would choose an option.
+            Self::ClaudeRewind { text: Some(_), .. } => true,
             _ => rmux && (self.long_text().is_some() || self.paste_text().is_some()),
         }
     }
@@ -1283,8 +1291,16 @@ impl Input {
             {
                 return Err(invalid())
             }
-            Self::ClaudeRewind { key, seen }
-                if !seen_valid(seen) || claude_rewind::selected(seen, *key).is_none() =>
+            Self::ClaudeRewind { key, seen, text }
+                if !seen_valid(seen)
+                    || claude_rewind::selected(seen, *key).is_none()
+                    || text.is_some() != (*key == ClaudeRewindAction::Context)
+                    || text.as_ref().is_some_and(|text| {
+                        text.is_empty()
+                            || text.trim() != text
+                            || text.chars().count() > SUMMARY_CONTEXT
+                            || text.chars().any(char::is_control)
+                    }) =>
             {
                 return Err(invalid())
             }
@@ -1454,6 +1470,12 @@ impl Input {
             _ => false,
         }
     }
+    fn claude_context(&self) -> Option<&str> {
+        match self {
+            Self::ClaudeRewind { text, .. } => text.as_deref(),
+            _ => None,
+        }
+    }
     fn rewind_requires_program(&self) -> bool {
         matches!(
             self,
@@ -1553,7 +1575,9 @@ impl Input {
             ),
             Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
             Self::SubmitMirroredPrompt { .. } => format!("send-keys -t {pane} Enter"),
-            Self::ClaudeRewind { key, .. } => {
+            Self::ClaudeRewind {
+                key, text: None, ..
+            } => {
                 format!("send-keys -t {pane} {}", claude_rewind_key(*key))
             }
             Self::RequestStop
@@ -1576,7 +1600,8 @@ impl Input {
             | Self::DiscardRejectedCodex { .. }
             | Self::DiscardClaudeInputStep { .. }
             | Self::ReadMirroredPrompt { .. }
-            | Self::CancelPrompt {} => return Err(invalid()),
+            | Self::CancelPrompt {}
+            | Self::ClaudeRewind { .. } => return Err(invalid()),
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
             Self::Clear { lines, end, .. } => format!(
                 "send-keys -t {pane} {}{}",
@@ -2238,7 +2263,12 @@ impl Control {
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
-        let delivered = if let Input::Insert { text } = input {
+        // Typed keys would choose an option if the highlight had left the row; a paste never does.
+        let inserted = match input {
+            Input::Insert { text } => Some(text.as_str()),
+            _ => input.claude_context(),
+        };
+        let delivered = if let Some(text) = inserted {
             self.paste_long(&guard, &target.pane_id, text, false, None, budget)
                 .await
         } else if let Some(text) =
@@ -3591,7 +3621,7 @@ impl Control {
                     bound.owner.check()?;
                     lease.check()?;
                 }
-                if let Input::ClaudeRewind { key, seen } = &input {
+                if let Input::ClaudeRewind { key, seen, .. } = &input {
                     self.chat_ready(&bound.destination, budget).await?;
                     let Some(cursor) = self
                         .observe_claude_rewind(&bound.destination.pane_id, seen, *key, budget)
@@ -5845,6 +5875,7 @@ mod tests {
         let action = Input::ClaudeRewind {
             key: ClaudeRewindAction::RestoreBoth,
             seen: seen.clone(),
+            text: None,
         };
         let mut source = ordinary_source_for(Agent::Claude);
         source.view = View::Conversation;
@@ -5863,6 +5894,47 @@ mod tests {
         source.agent = Agent::Codex;
         assert!(action.validate_for(&source).is_err());
         assert!(action.validate_for(&dialog_source(Agent::Claude)).is_err());
+    }
+
+    #[test]
+    fn a_summary_context_is_one_short_line_pasted_only_into_an_empty_field() {
+        let seen = rewind_fixture_data::summary_capture("from")
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let mut source = ordinary_source_for(Agent::Claude);
+        source.view = View::Conversation;
+        let context = |key, text: Option<&str>| {
+            Input::ClaudeRewind {
+                key,
+                seen: seen.clone(),
+                text: text.map(str::to_owned),
+            }
+            .validate_for(&source)
+        };
+        use ClaudeRewindAction::{Context, Summarize};
+        assert!(context(Context, Some("1 keep the parser tests")).is_ok());
+        assert!(context(Summarize, None).is_ok());
+        for bad in [
+            None,
+            Some(""),
+            Some(" padded"),
+            Some("two\nlines"),
+            Some("x".repeat(81).as_str()),
+        ] {
+            assert!(context(Context, bad).is_err(), "{bad:?}");
+        }
+        assert!(context(Summarize, Some("never with Enter")).is_err());
+        let pasted = Input::ClaudeRewind {
+            key: Context,
+            seen: seen.clone(),
+            text: Some("keep".into()),
+        };
+        assert_eq!(pasted.claude_context(), Some("keep"));
+        assert!(pasted.keys("%1").is_err());
+        // Unlike the mirrored draft, even one printable line needs the paste proof: typed, a digit picks a row.
+        assert!(pasted.needs_bracket_proof(false));
     }
 
     #[test]

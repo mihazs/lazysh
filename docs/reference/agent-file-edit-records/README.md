@@ -34,3 +34,21 @@ account), Antigravity (a Google sign-in), Grok Build, jcode, OMP, Hermes, Qoder,
 
 For [#5666](https://github.com/mihazs/lazysh/issues/5666): `GROK_DIR=~/tmp/grok ./grok_prompts.py ../../../apps/agent/tests/fixtures/grok-prompts`
 records cancelled, failed, multi-block and `/goal` prompts from Grok Build 1.0.122 in its own sandbox.
+
+## Claude Code rewind restore screens
+
+`./record.sh claude-rewind <output directory>` drives the installed Claude Code through `/rewind` with the same scripted model
+(`rewind.py`) and tmux. It writes `claude-<version>-rewind-summary.json`, the fixture in `apps/client/src/test/agentDialogs/`
+read by the Vitest and Rust tests.
+
+What 2.1.354 does, at 100×40 and 42×24:
+
+- A highlighted **Summarize from here** or **Summarize up to here** row is a text field for optional context. The text replaces
+  `add context (optional)`, stays on its row when the highlight moves, and wraps beside the label on a narrow pane. A typed digit on any
+  other row would choose that option, so lazysh pastes the context and reads it back before Enter.
+- Esc on the restore page goes back to the list and drops the context.
+- Enter shows `Summarizing…` with `esc to cancel`. Esc there returns to the input box with nothing compacted. A failed request shows
+  `✘ Couldn't summarize:` and takes Esc.
+- After **from here** the chosen prompt is back in the input box; after **up to here** the box is empty. The session file gains a
+  `compact_boundary` record and an `isCompactSummary` record whose `summarizeMetadata.direction` is `from` or `up_to`.
+- A restore page taller than the pane is cut at the bottom. PageDown scrolls it, which can put the `Rewind` title off the top.

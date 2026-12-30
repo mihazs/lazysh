@@ -1,4 +1,5 @@
-//! Lossless row-interned redacted captures of Claude Code's restore chooser (2.1.326 and 2.1.354).
+//! Lossless row-interned captures of Claude Code's restore chooser: 2.1.326 redacted, 2.1.354 also recorded by
+//! `docs/reference/agent-file-edit-records/rewind.py`.
 pub(super) fn capture(name: &str) -> String {
     frame(
         include_str!("../../src/test/agentDialogs/claude-2.1.326-rewind-restore.json"),
@@ -9,6 +10,13 @@ pub(super) fn capture(name: &str) -> String {
 pub(super) fn capture_2_1_354(name: &str) -> String {
     frame(
         include_str!("../../src/test/agentDialogs/claude-2.1.354-rewind-restore.json"),
+        name,
+    )
+}
+#[cfg(test)]
+pub(super) fn summary_capture(name: &str) -> String {
+    frame(
+        include_str!("../../src/test/agentDialogs/claude-2.1.354-rewind-summary.json"),
         name,
     )
 }

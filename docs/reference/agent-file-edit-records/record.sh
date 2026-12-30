@@ -1,6 +1,6 @@
 #!/bin/sh
-# Record one agent's session of file changes in the recorders' sandbox.
-# Usage: record.sh <claude-code|codex|codex-shell|opencode|gemini|kimi-code> <output directory>
+# Record one agent's session of file changes, or Claude Code's rewind restore screens, in the recorders' sandbox.
+# Usage: record.sh <claude-code|claude-rewind|codex|codex-shell|opencode|gemini|kimi-code> <output directory>
 # Uses the installed claude, codex and opencode. For gemini set GEMINI_DIR to a directory holding
 # `npm install @google/gemini-cli`; for kimi-code set KIMI_DIR to the unpacked release archive.
 set -eu
@@ -11,6 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 binds=
 case $agent in
   claude-code) binds="--ro-bind /opt/claude-code /opt/claude-code" ;;
+  claude-rewind) binds="--ro-bind /opt/claude-code /opt/claude-code --ro-bind $here/rewind.py /rewind.py"; script=rewind.py ;;
   codex*)
     codex=$(readlink -f "$(command -v codex)")
     binds="--ro-bind $codex /opt/bin/codex --ro-bind $(dirname "$codex")/codex-code-mode-host /opt/bin/codex-code-mode-host" ;;
