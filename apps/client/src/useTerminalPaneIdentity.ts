@@ -93,8 +93,6 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
       if(live&&lease.current()&&requested===revision)setFound({sessionId,server,epoch:access.epoch,...seen});
       if(pending){pending=false;void read();}
     };
-    void read();
-    const timer=setInterval(()=>void read(),INTERVAL);
     const stale=()=>{
       if(!lease.current())return;
       revision++;
@@ -102,8 +100,10 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
       if(flight)pending=true;else void read();
     };
     const invalidate=(event:Event)=>{if((event as CustomEvent<unknown>).detail===sessionId)stale();};
-    // A switch made inside Herdr is announced only by the server's event stream (shared with the tree views).
-    const unfollow=kind==='herdr'&&server?subscribeHerdrEvents({sessionId,server,lease,invoke},event=>{if(event.type==='changed')stale();},()=>{}):undefined;
+    // A switch made inside Herdr or Zellij is announced only by its event stream (Herdr's is shared with the tree views).
+    const unfollow=(kind==='herdr'||kind==='zellij')&&server?subscribeHerdrEvents({sessionId,server,lease,invoke,zellij:kind==='zellij'},event=>{if(event.type==='changed')stale();},()=>{}):undefined;
+    void read();
+    const timer=setInterval(()=>void read(),INTERVAL);
     window.addEventListener('lazysh-host-tools-restored',invalidate);
     window.addEventListener('lazysh-pane-focus-changed',invalidate);
     return()=>{
@@ -117,7 +117,7 @@ function usePane(kind:keyof typeof readers,sessionId:string|null,server:string|u
 export const useTmuxPane=(sessionId:string|null,server:string|undefined,withAgent:boolean,hostId='')=>usePane('tmux',sessionId,server,withAgent,hostId);
 
 /** The verified pane a terminal controls, independent of the Agent view: null when the terminal is in no multiplexer or the pane cannot be read, undefined until the first read and again while a pane change is being re-read.
- * RMUX is read like tmux. A change made by an action lazysh runs in Herdr or Zellij shows at once, as does one the Herdr event stream announces; any other change made inside the multiplexer (without that stream on an older companion) shows on the next periodic read. */
+ * RMUX is read like tmux. A change made by an action lazysh runs in Herdr or Zellij shows at once, as does one the Herdr or Zellij event stream announces; without that stream (an older companion, or Zellij before 0.46.0) a change made inside the multiplexer shows on the next periodic read. */
 export function useTerminalPaneIdentity(sessionId:string|null,attached:{kind:string;name?:string;tmuxServer?:string}|undefined,enabled:boolean):TerminalPaneIdentity|null|undefined {
   const kind=attached?.kind==='herdr'||attached?.kind==='zellij'?attached.kind:attached?.kind==='tmux'||attached?.kind==='rmux'?'tmux':undefined;
   const found=usePane(kind??'tmux',enabled&&kind?sessionId:null,kind==='tmux'?attachedPaneServer(attached):attached?.name,false);

@@ -36,7 +36,7 @@ pub(super) fn command(
             allow_large_history,
             ..
         } => (agent.as_str(), *allow_large_history),
-        WatchTarget::HerdrEvents { .. } => ("", false),
+        WatchTarget::HerdrEvents { .. } | WatchTarget::ZellijEvents { .. } => ("", false),
     };
     if agent != "codex" || !large {
         return Err(SshError::new(

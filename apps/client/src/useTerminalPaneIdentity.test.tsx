@@ -86,17 +86,22 @@ it('re-reads the Herdr pane at once after a Herdr action lazysh ran, also a fail
   }
 });
 
-it('re-reads the Herdr pane at once when the event stream reports a change made inside Herdr, and closes the stream with the terminal',async()=>{
-  let reply=observed('w1:p1'),channel:{onmessage:(event:unknown)=>void}|undefined;
+const zellijAt=(pane:number)=>({generation:'41',pane});
+it.each([
+  {kind:'herdr',name:'main',read:'herdr_chat',before:observed('w1:p1'),after:observed('w1:p2'),panes:['w1:p1','w1:p2'],target:{kind:'herdrEvents',herdrSession:'main'}},
+  {kind:'zellij',name:'work',read:'zellij_display_pane',before:zellijAt(3),after:zellijAt(4),panes:['ssh1 3 ','ssh1 4 '],target:{kind:'zellijEvents',zellijSession:'work'}},
+])('re-reads the $kind pane at once when its event stream reports a change made inside it, and closes the stream with the terminal',async({kind,name,read,before,after,panes,target})=>{
+  let reply:unknown=before,channel:{onmessage:(event:unknown)=>void}|undefined,watched:unknown;
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
-    if(command==='agent_watch_start'){channel=(args as {events:NonNullable<typeof channel>}).events;return 'watch';}
-    return command==='herdr_chat'?reply:undefined;
+    if(command==='agent_watch_start'){({events:channel,target:watched}=args as {events:NonNullable<typeof channel>;target:unknown});return 'watch';}
+    return command===read?reply:undefined;
   });
   const emit=(frame:unknown)=>act(async()=>{channel!.onmessage({type:'frame',frame});});
-  render(<Probe kind="herdr" name="main"/>);await settle();expect(text()).toContain('w1:p1');
-  reply=observed('w1:p2');
-  await emit({type:'heartbeat'});await settle();expect(text()).toContain('w1:p1');
-  await emit({type:'changed'});await settle();expect(text()).toContain('w1:p2');
+  render(<Probe kind={kind} name={name}/>);await settle();expect(text()).toContain(panes[0]);
+  expect(watched).toEqual(target);
+  reply=after;
+  await emit({type:'heartbeat'});await settle();expect(text()).toContain(panes[0]);
+  await emit({type:'changed'});await settle();expect(text()).toContain(panes[1]);
   cleanup();await settle();
   expect(vi.mocked(invoke).mock.calls.map(call=>call[0])).toContain('agent_watch_stop');
 });
