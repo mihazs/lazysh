@@ -55,7 +55,7 @@ export type AgentModelPicker = {
 
 /** The picker's state for one live pane: the host's model list, the change in flight and the value the agent confirmed.
  * `target` is absent when no live pane can be driven (a history view, Zellij, no multiplexer): the chip then says why. */
-export function useAgentModelPicker({target, session, turnRunning, invoke, lazy = false, modelRow}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke; lazy?: boolean; modelRow?: string}): AgentModelPicker {
+export function useAgentModelPicker({target, session, turnRunning, invoke, lazy = false, modelRow, footerModel}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke; lazy?: boolean; modelRow?: string; footerModel?: string}): AgentModelPicker {
   const key = target ? JSON.stringify(target) : '';
   const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string; hostCurrent?: Shown; configured?: Shown}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
   const [confirmed, setConfirmed] = useState<{shown: Shown; baseline: Shown}>();
@@ -92,7 +92,9 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
   const held = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, state.models, state.hostCurrent),
     [confirmed, session, state.models, state.hostCurrent]);
   // The next message uses what the agent's screen names, also over a read-back its screen did not take.
-  const row = onModelRow(modelRow, state.models, held);
+  // Gemini CLI's footer names the model itself, also before its list was ever opened.
+  const row = footerModel ? {id: state.models.find(model => model.name === footerModel)?.id ?? footerModel, reportedAs: footerModel, effort: undefined}
+    : onModelRow(modelRow, state.models, held);
   const current = row ? {model: row.id, effort: row.effort} : held;
 
   const run = useCallback(async (change: ModelChange) => {

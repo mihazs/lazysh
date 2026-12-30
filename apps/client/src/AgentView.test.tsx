@@ -363,6 +363,27 @@ describe('Model picker on the chip',()=>{
     expect(screen.getByText("Codex can't change model from here.")).toBeTruthy();
     expect(calls('agent_models_set')).toEqual([]);
   });
+
+  it('shows the model a /model pick put in the Gemini CLI footer before the next reply records it',async()=>{
+    host('gemini',[row('Gemini CLI','%3','done')],'available',[turn('First prompt','First answer')]);
+    sessionPage({model:'gemini-3.8-flash'});
+    modelHost=()=>({...catalog,agent:'gemini',models:[{id:'auto',name:'Auto',efforts:[]},{id:'gemini-3-flash-preview',name:'gemini-3-flash-preview',efforts:[]}],capability:{version:1,canModel:true,canEffort:false,midTurn:'refuse',mechanism:'geminiModelDialog'}});
+    // Real 0.74.1 screens, all after a reply from another model: Auto, a model picked under `/model`, Auto picked again, then a footer cut short.
+    const pane=fakeTerminal(dialogScreen('gemini-0.74.1-footer-picked'));
+    await mountOnTerminal(pane);
+    const header=screen.getByRole('region',{name:'Agent view'}).querySelector('header')!;
+    expect(screen.getByRole('button',{name:'Model gemini-3-flash-preview. Change'})).toBeTruthy();
+    expect(header.querySelector('.agent-pill-model')!.textContent).toBe('gemini-3-flash-preview');
+    expect(calls('agent_models_list')).toEqual([]);
+    pane.set(dialogScreen('gemini-0.74.1-footer-auto-again'));await advance(200);
+    expect(screen.getByRole('button',{name:'Model Auto. Change'})).toBeTruthy();
+    // A footer that no longer names a model (cut short in a narrow pane) keeps what it last named.
+    pane.set(dialogScreen('gemini-0.74.1-footer-narrow'));await advance(200);
+    expect(screen.getByRole('button',{name:'Model Auto. Change'})).toBeTruthy();
+    // Opened, the list marks the model the footer names.
+    fireEvent.click(screen.getByRole('button',{name:'Model Auto. Change'}));await advance(0);
+    expect(within(screen.getByRole('dialog',{name:'Model and effort'})).getByRole('option',{name:/Auto/}).getAttribute('aria-selected')).toBe('true');
+  });
 });
 
 describe('Grok Build model badge',()=>{

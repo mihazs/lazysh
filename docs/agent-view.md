@@ -419,7 +419,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | --- | --- | --- | --- |
   | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing. The model picker shortcut (Alt+P) writes no record: its change shows with the next reply (observed 2.1.326), and the status line, which has the model at once, is not the companion's to read. A model-only change keeps the effort of the last reply until the next one |
   | Codex | `model` of the newest `turn_context` or `thread_settings_applied` event, whichever is later in the rollout | `effort` of the `turn_context` (0.174; older versions `collaboration_mode.settings.reasoning_effort`), `reasoning_effort` of the `thread_settings_applied` event | A change from `/model` is recorded as `thread_settings_applied` at once (observed 0.174.0), so it shows before the next turn; versions that do not write it show it from the next `turn_context` |
-  | Gemini CLI | newest message's model | not reported | Next message |
+  | Gemini CLI | newest message's model; on tmux, the one its footer names under `/model` | not reported | The chat file: next message. A `/model` pick on tmux: at once, from the footer (below) |
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | The database: next message. A `/models` pick on tmux: at once, from the row under the box (below) |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a badge in the state-only view of a tmux, Zellij or Herdr terminal (in Herdr, from the one report that names the focused pane, as for the agents that cannot switch) | From 1.6.4 the id names it (`gemini-3.8-flash-high`); the badge splits it once the host's list is read | Next hook report |
   | Grok Build | `current_model_id` of the session's `summary.json`, beside `updates.jsonl` (observed 1.0.116) | `reasoning_effort` of that file (absent for a model without one) | Grok rewrites the file as soon as `/model` or `/effort` changes it; the view reads it with the next conversation page, and before the first message there is no conversation yet |
@@ -432,12 +432,29 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
-  back to the value the session had before the app switched) replaces it for good. Gemini CLI,
-  Cline and Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
+  back to the value the session had before the app switched) replaces it for good. Cline and
+  Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
   above stay as recorded.
 
   Kimi Code 2.11.0 (loopback stand-in model): `/model` then `Alt+S` writes `config.update` records to the session's
   `wire.jsonl` at once, before any message, with `modelAlias`, `thinkingEffort` or both; the records view follows them.
+
+  Gemini CLI 0.74.1 (loopback stand-in model, one reply, then `/model`, "Remember model" off): the pick writes nothing
+  to the chat file, and the footer names it at once under `/model` (an id, or `Auto`). Where the Agent view reads that
+  pane (tmux), the chip and header show what the footer names, `Auto` included, instead of the last reply's model. A
+  narrow pane that cuts the footer (44 columns) names none, and what it last named is kept.
+
+  Recorded with the same stand-in, for agents whose model the Agent view does not show (a pick then `/model`, nothing
+  else sent):
+
+  - Kimi CLI 1.45.0: `/model` rewrites `default_model` in `config.toml`, one value for the whole user, and the status
+    line names it. 1.52.0 cannot be observed: every entry point is a stub that installs Kimi Code.
+  - Qwen Code 0.34.0: `/model` rewrites `model.name` in `settings.json`, appends a `slash_command` record
+    ("Using model: ...") to the session's chat file, and the footer names it.
+  - OMP 19.8.16: a pick for the `default` role appends `model_change` to the session file and writes `modelRoles` in
+    `config.yml`.
+  - Hermes 0.19.0: `/model` is for the session only and says so on screen; `config.yaml` and the session row in
+    `state.db` keep the previous model, so the screen is the only signal before the next message.
 
   OpenCode 2.6.7 (standalone TUI, free models, one reply, then `/models` and another pick, nothing sent): the pick
   was written only to `state/opencode/model.json` (`recent`, newest first). The session row (`session_v2.model`) and
