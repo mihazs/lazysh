@@ -8,7 +8,7 @@ import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScr
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
 /** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
-export type UnreadAgent = 'Cline CLI';
+export type UnreadAgent = 'Cline CLI' | 'Antigravity';
 /** The styled screens of OpenCode and Grok Build (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
 export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => (entry.agent === 'OpenCode' || entry.agent === 'Grok Build') && entry.file.endsWith('.ansi');
 export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
@@ -334,6 +334,7 @@ export const fixtures: readonly Fixture[] = [
   ...['narrow', 'picked', 'variant'].map(name => none(`opencode-2.6.7-model-row-${name}`, 'OpenCode', '2.6.7', 'the box and its model row after a model or variant change, no dialog (#4137)')),
   ...['auto-again', 'narrow', 'picked'].map(name => none(`gemini-0.74.1-footer-${name}`, 'Gemini CLI', '0.74.1', 'the box and its footer after a `/model` pick, no dialog (#4137)')),
   none('opencode-2.6.7-rewound', 'OpenCode', '2.6.7', 'OpenCode: the prompt Revert put back in the input box, under the banner of the reverted messages, no dialog (#4142)'),
+  ...['narrow', 'picked', 'plain', 'suffixed'].map(name => none(`agy-1.6.4-footer-${name}`, 'Antigravity', '1.6.4', 'the prompt box and its footer after a `/model` pick, no dialog (#4137)')),
   none('opencode-2.3.2-stream-editor', 'OpenCode', '2.3.2', 'OpenCode: the composer box holding a long streamed prompt, no dialog (#4607)'),
   none('opencode-2.6.7-undo-typed', 'OpenCode', '2.6.7', 'OpenCode: `/undo` typed in the composer box with its command list above, no dialog (#4142)'),
   none('opencode-2.6.7-undone', 'OpenCode', '2.6.7', 'OpenCode: after `/undo`, the undone prompt back in the composer box, no dialog (#4142)'),
