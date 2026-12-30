@@ -1182,10 +1182,14 @@ mod desktop {
         if matches!(entry.kind, crate::multiplexer::MultiplexerKind::Tmux) {
             env.push((wsl::CLIENT_MARK, mark));
         }
-        let mut words = wsl.argv(&env, &argv).into_iter();
+        Ok(wsl_command(wsl, &env, &argv))
+    }
+    /// `argv` run in `wsl` through its `wsl.exe`, for a PTY.
+    fn wsl_command(wsl: &Wsl, env: &[(&str, &str)], argv: &[String]) -> CommandBuilder {
+        let mut words = wsl.argv(env, argv).into_iter();
         let mut command = CommandBuilder::new(words.next().unwrap_or_default());
         command.args(words);
-        Ok(command)
+        command
     }
     fn target_command(
         found: &targets::Found,
@@ -1264,20 +1268,35 @@ mod desktop {
         events: Channel<SshEvent>,
     ) -> Result<Connected, String> {
         let (_, wsl) = host_session(state, session_id, &creation)?;
-        if wsl.is_some() {
-            return Err("Starting an agent in a new local terminal is unavailable for WSL".into());
-        }
-        #[cfg(windows)]
         #[cfg_attr(not(test), allow(unused_mut))]
-        let mut command = windows_agent_command(state, request)?;
-        #[cfg(not(windows))]
-        #[cfg_attr(not(test), allow(unused_mut))]
-        let mut command = agent_command(request, crate::host::login_path().await.cloned())?;
+        let mut command = match &wsl {
+            Some(wsl) => {
+                let words = crate::herdr_create::terminal_words(request)
+                    .map_err(|error| error.message().to_owned())?;
+                let argv = crate::herdr_create::in_login_shell(&words);
+                wsl_command(wsl, &[("TERM", "xterm-256color")], &argv)
+            }
+            None => {
+                #[cfg(windows)]
+                {
+                    windows_agent_command(state, request)?
+                }
+                #[cfg(not(windows))]
+                {
+                    agent_command(request, crate::host::login_path().await.cloned())?
+                }
+            }
+        };
         #[cfg(test)]
         for (name, value) in state.test_env() {
             command.env(name, value);
         }
-        start_with_access(state, creation, command, cols, rows, events).await
+        let connected = start_with_access(state, creation, command, cols, rows, events).await?;
+        // The new terminal's host tools run in the same distribution.
+        if let Some(wsl) = wsl {
+            let _ = state.0.session(&connected.session_id)?.wsl.set(wsl);
+        }
+        Ok(connected)
     }
     pub(super) fn shell_command(
         directory: Option<std::path::PathBuf>,
