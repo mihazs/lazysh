@@ -49,6 +49,10 @@ test('Zellij attach history requires attach, Tab 2, detach, reattach on that tab
   expect(zellijTabHistoryVerified([null,0,1,null,1,0,1,null])).toBe(true);
   for(const history of [[],[null,0,1,null],[null,0,1,null,1,0],[null,0,1,null,1,0,null],[null,0,null,0,null],[null,0,1,null,0,1,null],[0,1,null,1,0,1,null],[null,0,1,null,1,0,1,null,0]])
     expect(zellijTabHistoryVerified(history)).toBe(false);
+  // The WebView case also pulls the header and swipes two fingers, each to the next tab.
+  expect(zellijTabHistoryVerified([null,0,1,null,1,0,1,0,1,null],true)).toBe(true);
+  for(const history of [[null,0,1,null,1,0,1,null],[null,0,1,null,1,0,1,0,null]] as const)
+    expect(zellijTabHistoryVerified(history,true)).toBe(false);
 });
 
 test('Zellij client count is the rows under the header and refuses anything else',()=>{
