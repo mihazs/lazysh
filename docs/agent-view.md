@@ -1477,6 +1477,10 @@ The typed dialog model (`agentDialogModel.ts`, #4111) reads two more shapes, whi
   and explaining that they may execute code or access system resources. The confirmation opens and closes without sending keys.
   Once confirmed, Agent view verifies the same selection while moving to the submit row, then sends one Enter. A selection change requires fresh confirmation.
   Each guarded input compares the current terminal rows with the rows the app just read.
+- **The GitHub App wizard** (`/install-github-app`, `agentDialogLiftGithubApp.ts`, recorded from Claude Code 2.1.326 and 2.1.354). Its notice pages offer **Continue**, its two-row lists and the last
+  check before writing to the repository are lists (**Yes, make these changes** asks once more), the repository field sends one line while it is empty, and the workflow list ticks boxes and
+  confirms with Enter from any box, with **Back** where the footer says so. Claude Code 2.1.326 writes to the repository when the workflow list is confirmed, so that confirmation asks once more.
+  A page of the wizard that was not recorded (one that needs a signed-in GitHub CLI, such as progress and results), or a repository field that already holds text, stays read-only terminal text.
 - **A plain text box** (`/add-dir`: a heading, a framed box, `Enter to add · Esc to cancel`) shows a field and **Send**. The line is typed only when **Send** is tapped, as one
   guarded line and its Enter (the same input path as a typed answer), and the card goes when the dialog closes; one still open says so. It needs a bound conversation: a first-run
   pane has only `pick` and `dismiss`, so the native text field stays disabled there until an appropriate binding exists.
@@ -1599,6 +1603,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Claude Code 2.1.326 | `/model`, `/resume`, `/rewind`, `/export` | choice | none | yes |
 | Claude Code 2.1.326 | `/add-dir` | input (path) | none | model only, terminal |
 | Claude Code 2.1.326 | `/hooks` (the hooks and `All events`; the event is the detail of each hook), `/release-notes` (`Show all` and the versions of the window) | choice `hooks`, `release-notes` | none | yes: arrows and Enter open the row's read-only view |
+| Claude Code 2.1.326 and 2.1.354 | `/install-github-app` (warnings, repository, app installation, workflows, last check) | choice, input and multi `github-app` | `caution` on the choice that writes to the repository | yes |
 | Claude Code 2.1.326 | `/memory` (file list) | choice `memory` | none | yes: arrows and Enter open the selected file; the focused Auto-memory toggle has its own guarded Space action |
 | Claude Code 2.1.326 | `/config`, `/permissions`, `/status` | unknown | none | terminal text |
 | Claude Code 2.1.354 (lower-case key names in footers, wide and narrow) | Folder trust (`Trust this folder?`), project MCP approval, custom API key, Bypass Permissions, `/model`, `/theme`, `/export`, `/memory`, empty `/hooks` | same kinds as 2.1.326 | folder trust dangerous (the page says its files can run code without asking); others as 2.1.326 | yes, as 2.1.326; managed Herdr needs the updated build for the trust page |

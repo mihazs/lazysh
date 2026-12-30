@@ -1,5 +1,6 @@
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {liftClaudeHooks} from './agentDialogLiftHooks';
+import {liftGithubApp} from './agentDialogLiftGithubApp';
 import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig} from './claudeSettingsScreen';
 import type {StyledRun} from './terminalAdapter';
 import {claudeAskHeader} from './agentQuestionPage';
@@ -87,6 +88,8 @@ export const liftDialog = (screen: readonly string[], styled?: readonly (readonl
   if (trust) return trust;
   const hooks = liftClaudeHooks(screen);
   if (hooks) return hooks;
+  const github = liftGithubApp(screen);
+  if (github) return github;
   const settings = readClaudeSettings(screen, styled);
   if (settings) return {kind: 'dialog', dialog: {
     id: 'claude-settings', title: 'Settings', body: settings.body,

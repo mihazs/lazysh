@@ -1,0 +1,12 @@
+@rows claude-2.1.354-github-app-workflows 1-5
+
+    [ ] @Claude Code
+        Tag @claude in issues and PR comments
+  ❯ [ ] Claude Code Review
+        Automated code review on new PRs
+
+  ✘ Select at least one workflow to continue
+
+  Learn more: https://github.com/anthropics/claude-code-action/blob/main/examples/
+
+  ↑/↓ to navigate · space to toggle · enter to continue · esc to go back

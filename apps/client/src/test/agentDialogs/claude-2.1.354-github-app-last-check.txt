@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Install GitHub App
+  last check
+
+  Make these changes to octo/demo?
+  ● Push a branch with the @Claude Code workflow
+  ● Save your API key as the secret ANTHROPIC_API_KEY, replacing any secret of that name
+
+  ❯ No, cancel
+    Yes, make these changes
+
+  enter to confirm · esc to cancel

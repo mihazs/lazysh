@@ -1,0 +1,14 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Install GitHub App
+  workflows
+
+  We'll create a workflow file in your repository for each one you select.
+
+  ❯ [✔] @Claude Code
+        Tag @claude in issues and PR comments
+    [✔] Claude Code Review
+        Automated code review on new PRs
+
+  Learn more: https://github.com/anthropics/claude-code-action/blob/main/examples/
+
+  ↑/↓ to navigate · space to toggle · enter to continue · esc to go back

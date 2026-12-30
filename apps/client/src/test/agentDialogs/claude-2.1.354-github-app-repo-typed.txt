@@ -1,0 +1,8 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Install GitHub App
+  repository
+
+  > octo/demo
+  A https://github.com/owner/repo address works too
+
+  enter to continue · esc to cancel

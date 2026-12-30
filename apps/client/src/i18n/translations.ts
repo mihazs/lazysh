@@ -3021,6 +3021,7 @@ const translations = {
   agentFormSecretNative: ["Isto pede um segredo. O que você digitar é enviado uma única vez ao agente no seu terminal e nunca fica em um rascunho, na conversa nem no armazenamento deste app.", "Esto pide un secreto. Lo que escribas se envía una sola vez al agente en tu terminal y nunca queda en un borrador, en la conversación ni en el almacenamiento de esta app."],
   agentFormSend: ["Enviar", "Enviar"],
   agentFormMcpConfirm: ["Ativar estes servidores MCP? Eles podem executar código ou acessar recursos do sistema.", "¿Activar estos servidores MCP? Pueden ejecutar código o acceder a recursos del sistema."],
+  agentFormWorkflowsConfirm: ["Adicionar estes workflows? O Claude Code pode enviar um branch e salvar um segredo no repositório.", "¿Añadir estos workflows? Claude Code puede subir una rama y guardar un secreto en el repositorio."],
   agentFormChecklistUnavailable: ["Esta conexão não permite alterar caixas de seleção ainda. Atualize o host gerenciado para habilitá-las.", "Esta conexión no permite cambiar casillas todavía. Actualiza el host administrado para habilitarlas."],
   agentFormNotTicked: ["A linha não mudou, então nada mais foi enviado. Aguarde uma atualização.", "La fila no cambió, así que no se envió nada más. Espera una actualización."],
   agentDialogUnrecognized: ["Este diálogo ainda não foi reconhecido. Aguardando uma atualização ao vivo.", "Este diálogo aún no se ha reconocido. Esperando una actualización en vivo."],

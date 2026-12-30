@@ -72,7 +72,8 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
   };
   async function submit(approved: AgentDialog) {
     setApproval(undefined);
-    const last = approved.options.length;
+    // Without a confirming row the highlight stays where it is.
+    const last = approved.enterSubmits ? approved.selected : approved.options.length;
     if (approved.selected !== last && !await act(
       now => now.selected === last ? [] : [{kind: 'pick', rows: last - now.selected, enter: false, seen: now.rows}],
       now => now?.selected === last && same(approved, now), 'notMoved', approved,
@@ -97,7 +98,7 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
   const textOk = secretEntry || control?.dialogText !== false;
   return <DialogDock sessionId={sessionId} dialog={{
     id: 'form:'+signature, title: dialog.title, body: dialog.body, fresh, multiple: checklist,
-    options: dialog.options.map((option, index) => ({label: option.label, checked: option.checked, current: index === dialog.selected, ...live || checklist ? {disabled: busy || (checklist&&!canToggle), onSelect: () => void toggle(index)} : {}})),
+    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, checked: option.checked, current: index === dialog.selected, ...live || checklist ? {disabled: busy || (checklist&&!canToggle), onSelect: () => void toggle(index)} : {}})),
     other: field && (secretEntry || !field.secret) ? {label: field.label, submit: t('agentFormSend'), secret: secretEntry, disabled: busy||!textOk, onSubmit: text => void (secretEntry ? sendSecret(text) : send(text))} : undefined,
     hints: dialog.hint, note: field?.secret ? t(secretEntry ? 'agentFormSecretNative' : 'agentFormSecret') : checklist ?
       (!answerable ? t('agentAsyncQuestionUnavailable') : control?.ready&&!canToggle ? t('agentFormChecklistUnavailable') : control?.failed ? t('agentAsyncQuestionDisconnected') : !control?.ready ? t('agentAsyncQuestionBinding') : undefined)
@@ -105,7 +106,7 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
     status: (!field?.secret||secretEntry)&&!checklist ? nativeDialogStatus(control,answerable&&textOk,phase==='sending') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined,
     children: confirming && <section className="agent-dialog-confirm" aria-label={t('agentPickerDangerTitle')}>
-      <p>{t('agentFormMcpConfirm')}</p>
+      <p>{t(dialog.id === 'github-app' ? 'agentFormWorkflowsConfirm' : 'agentFormMcpConfirm')}</p>
       <ul>{confirming.options.filter(option => option.checked).map((option, index) => <li key={index}>{option.label}</li>)}</ul>
       <div className="button-row">
         <button type="button" onClick={() => setApproval(undefined)}>{t('agentPickerRememberCancel')}</button>
@@ -113,8 +114,8 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
       </div>
     </section>,
     actions: [
-      ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy || !!confirming, onClick: reviewSubmission}] : [],
-      ...(live||checklist||!field?.secret) && dialog.cancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
+      ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.enterSubmits ? t('filesContinue') : dialog.submit.label, tone: 'primary' as const, disabled: busy || !!confirming, onClick: reviewSubmission}] : [],
+      ...(live||checklist||!field?.secret) && dialog.cancel ? [{id: 'cancel', label: t(dialog.back ? 'navigationBack' : 'agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
       ...!field?.secret||secretEntry ? reconnectDialog(control) : [],
     ],
   }}/>;
