@@ -1,5 +1,44 @@
 # @lazysh/agent
 
+## 2.68.0
+
+### Minor Changes
+
+- feat(agents): show hook, skill, loaded-file and sub-agent lines in the Agent view ([#5575](https://github.com/mihazs/lazysh/pull/5575))
+
+  <details><summary>Details</summary>
+
+  A Claude Code conversation now shows what its screen draws for hooks (a message, a failure, a problem, a stop, a timeout, a permission decision), for skills (loaded, available, restored) and for files it loads (read, listed, referenced, instructions loaded). A GitHub Copilot CLI session shows when a background sub-agent finishes or fails. What Claude Code says after its last answer now shows at once instead of at the next prompt.
+
+  Update the app and the host companion together: an app without this change refuses a conversation that holds one of the new lines.
+
+  </details>
+- feat(agents): switch Antigravity's model and effort from the Agent view's model badge ([#5468](https://github.com/mihazs/lazysh/pull/5468))
+
+  <details><summary>Details</summary>
+
+  In a tmux, Zellij or Herdr terminal, the badge of an `agy` 1.6.4 or later session lists `agy models`, one row per model with its effort
+  levels, and applies the choice with `/model`. `agy` saves that choice as its default for new sessions.
+
+  </details>
+
+### Patch Changes
+
+- fix(companion): keep a Windows update from holding the SSH command that started it ([#5718](https://github.com/mihazs/lazysh/pull/5718))
+
+  <details><summary>Details</summary>
+
+  On a Windows host the background updater could be handed handles of the SSH command beside its standard streams, so the app's request timed out while the update ran. The updater now starts with none of them.
+
+  </details>
+- fix(agents): recognize agents that run as node or bun scripts on macOS, Windows and behind package shims ([#5664](https://github.com/mihazs/lazysh/pull/5664))
+
+  <details><summary>Details</summary>
+
+  The host companion now sees these agents on macOS and Windows, where it reads the command line of `node` and `bun` processes only and never returns it. Linux also recognizes the current Gemini CLI, Qwen Code, Oh My Pi and OpenClaw entry scripts run by path, so their reported sessions can carry the Live process label. Update the host companion to get it.
+
+  </details>
+
 ## 2.67.0
 
 ### Patch Changes

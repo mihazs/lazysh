@@ -1,0 +1,7 @@
+- show hook, skill, loaded-file and sub-agent lines in the Agent view
+- suggest /undo and /redo for OpenCode in the composer
+- switch Antigravity's model and effort from the Agent view's model badge
+- answer Codex follow-up questions on Zellij in the Agent view
+- show a reported Antigravity session's step records in the Agent view
+- answer Claude Code's /install-github-app wizard in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.68.0
