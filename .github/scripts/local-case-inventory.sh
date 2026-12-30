@@ -54,6 +54,7 @@ else
     host::tests::local::wsl::install_in_wsl_runs_the_pinned_bootstrap_inside_the_distribution_and_confirms_it
     host::tests::local::wsl::only_this_distributions_paths_are_read_and_a_drive_path_is_translated_by_wslpath
     host::tests::local::wsl::transcript_watch_page_preserves_legacy_local_companion_fallback
+    host::tests::local::wsl::wsl_account_usage_is_read_by_the_distributions_companion
     host::tests::local::wsl::wsl_capability_reports_only_a_checked_distribution_companion
     host::tests::local::wsl::wsl_companion_cannot_spawn_after_access_or_session_is_closed
     host::tests::local::wsl::wsl_companion_output_is_bounded_and_a_closed_stream_is_reaped

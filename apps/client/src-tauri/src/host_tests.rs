@@ -2187,6 +2187,50 @@ esac
             );
         }
 
+        #[tokio::test]
+        async fn wsl_account_usage_is_read_by_the_distributions_companion() {
+            let (temp, app, id) = session("/").await;
+            app.manage(crate::account_usage::UsageState::default());
+            let data = temp.path().join("data");
+            let bin = system_tools(temp.path());
+            app.state::<LocalState>()
+                .set_test_env(companion_env(temp.path(), &data, &path(&bin)));
+            let read = || async {
+                let response = ok(Box::pin(crate::account_usage::account_usage(
+                    lease(),
+                    app.state(),
+                    app.state(),
+                    app.state(),
+                    id.clone(),
+                )))
+                .await;
+                serde_json::to_value(response).unwrap()
+            };
+            // No companion in the distribution: said so, never this device's accounts.
+            assert_eq!(read().await["state"], "companion_required");
+            // The channel stays open while the companion reads: `timeout` ends `cat` only then.
+            managed_agent(
+                &app,
+                temp.path(),
+                r#"#!/bin/sh
+printf '%s\n' "$*" > "$HOME/arguments"
+timeout 0.5 cat >/dev/null
+[ $? -eq 124 ] || exit 1
+printf '%s' '{"schemaVersion":1,"source":"builtin","state":"ready","report":{"primary":"codex","entries":[{"id":"codex","name":"Distribution Codex","shortName":"Codex","plan":null,"status":"ready","stale":false,"fetchedAt":null,"rows":[]}]}}'
+"#,
+            );
+            let ready = read().await;
+            assert_eq!(ready["state"], "ready", "{ready}");
+            assert_eq!(ready["report"]["entries"][0]["name"], "Distribution Codex");
+            assert_eq!(
+                fs::read_to_string(temp.path().join("arguments")).unwrap(),
+                "account-usage --watch-channel\n"
+            );
+            // A companion that predates the command: clap exits 2.
+            managed_agent(&app, temp.path(), "#!/bin/sh\nexit 2\n");
+            assert_eq!(read().await["state"], "companion_required");
+        }
+
         fn private_mode(file: &Path) -> u32 {
             fs::metadata(file).unwrap().permissions().mode() & 0o777
         }
