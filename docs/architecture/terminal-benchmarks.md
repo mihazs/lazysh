@@ -792,6 +792,22 @@ It needs `kwin_wayland`, `WebKitWebDriver`, `dbus-run-session` and `python3`. Th
 
 Not measured: input and output latency (W1, W12), frame pacing, idle frames, presentation (throughput ends when the terminal answers a cursor report sent after the last byte, so it times parsing, not drawing), pixels (correctness here is the reported cursor position; pixel parity is the renderer's own tests), energy, and any compositor, GPU or WebKit other than the ones above.
 
+#### Rerun with mapped fonts (#5337)
+
+Profiling the renderer changed the diagnosis. A renderer adds about 4 MiB for its wgpu device and atlases; with the system fonts it adds about 53 MiB, the Noto CJK and emoji files copied into its heap. A hidden pane has no renderer (one renderer thread at 1, 5 and 10 sessions), but each host then ran on a new thread (threads are reused since #5429, which the rerun below predates) and glibc kept what that thread had freed, the font copies included, in its arena. Fonts are now mapped from their files and a stopped host calls `malloc_trim`. The app process then does not grow from one to ten sessions; the growth that is left is in the WebKit web process, which both engines have.
+
+The [rerun](benchmarks/terminal-engine-linux-desktop-20261228.json) used a build of that change on `e3c03c3e5`, the same machine, KWin and WebKitGTK, three repetitions, in a scope with `MemorySwapMax=0` because the host was swapping and PSS does not count swapped pages:
+
+| Metric (median) | xterm.js | Native |
+| --- | ---: | ---: |
+| Memory (PSS), 1 session, MiB | 465 | 346 |
+| Memory (PSS), 5 sessions, MiB | 471 | 376 |
+| Memory (PSS), 10 sessions, MiB | 491 | 402 |
+| Growth from 1 to 5 sessions, MiB | 8 | 30 |
+| Growth from 1 to 10 sessions, MiB | 26 | 57 |
+
+Native now takes less memory than xterm.js at every session count, against 679 and 998 MiB at five and ten before. Its growth is still the larger figure: the [rules](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) judge it worse at five sessions and equal within tolerance at ten, so #5337's `pssGrowthMiB` criterion is not met.
+
 ## Results
 
 | Workload | xterm DOM (desktop Chromium) | xterm optimized: WebGL addon, hardware GL | xterm canvas addon; WebGL software GL | Native candidate(s) | Winner (per device) |
