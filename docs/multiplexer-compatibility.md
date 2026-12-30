@@ -174,20 +174,20 @@ implemented without full evidence, *part* means partial.
 | --- | --- | --- | --- | --- |
 | Discovery | yes | yes; live, exited and empty-session discovery ([main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428)) | yes | yes |
 | Attach, reattach | yes | yes (preflight refuses an already exited session; an exit before attach can still resurrect it or join a longer-named session, #3457) | existing-only never starts a server: managed uses the guarded attach, system Herdr its `client` mode (#3457) | yes while the session exists |
-| Navigation, Jump To, current marker | yes, with pane rows (#1691) | yes for tab Jump To; a current row requires one attached client (#2046). [main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | yes; marker assertion #990 | tree and window and pane actions yes; Jump To → #1675 |
-| Create in a directory | yes | part → #1141 | yes | yes |
-| Create in a worktree | impl, New agent flow → #1680 | impl, New agent flow → #1680 | yes | impl, backend only → #1680 |
-| Agent launch | impl, New agent flow → #1680 | impl, New agent flow → #1680 | yes | impl, backend only → #1680 |
-| Rename | session, window, pane | tab yes; session, pane impl → yes #1685 | workspace, tab, pane | session, window, pane |
-| Close | session, window (tab strip), pane | tab yes; pane, session impl → yes #1685 | workspace, tab (#1573), pane | session, window, pane |
+| Navigation, Jump To, current marker | yes, with pane rows (#1691) | yes for tab Jump To; a current row requires one attached client (#2046). [main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | yes; marker assertion #990 | tree and window and pane actions yes; Jump To on 0.11.0, unavailable with a notice on 0.10.x (#1675) |
+| Create in a directory | yes | yes | yes | yes |
+| Create in a worktree | yes | yes | yes | yes |
+| Agent launch | yes | yes | yes | yes (real rmux in Rust; no GUI or device case presses New agent) |
+| Rename | session, window, pane | tab, session, pane | workspace, tab, pane | session, window, pane |
+| Close | session, window (tab strip), pane | tab, pane, session | workspace, tab (#1573), pane | session, window, pane |
 | Split, zoom | yes | yes | yes | yes |
-| Resize | yes | impl → yes #1685 | yes | yes |
+| Resize | yes | yes | yes | yes |
 | History | yes: `real_tmux_lifecycle_and_literal_names` reads line 1 of 5000 lines ([main Linux runtimes job 153801395815](https://github.com/mihazs/lazysh/actions/runs/49898102739/job/153801395815)) | yes: `real_zellij_lifecycle_and_actions` reads line 1 of 5000 lines (same job) | part: Herdr serves the newest 1000 lines; `real_herdr_history_serves_the_newest_1000_lines_of_the_focused_pane` passed (same job) | yes on the tested 0.10.0: `real_rmux_lifecycle_and_literal_names` reads line 1 of 5000 lines (same job); other versions report History as missing |
 | OSC 52 | yes; `set-clipboard` documented. `e2e/tmux-clipboard.spec.ts` (tmux and rmux) and `e2e/multiplexer-clipboard.spec.ts` (Zellij and Herdr) passed 8 of 8 cases in the same job: a mouse selection and an application OSC 52 each reach the consent prompt | yes; default (same job) | yes; default over SSH (same job) | yes (same job, `e2e/tmux-clipboard.spec.ts` against rmux) |
-| Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145); draft insert without Enter is one host call that checks the pane and pastes (#3185) | guarded yes; stock #655 | no → #1140 |
-| Agent state | companion hooks | hooks, pane link `zellij:<session>:<pane>` (#1146) | native | no → #1146 |
-| Notification opens the pane | part → #1146 | part: the attached session's pane #1690 | part → #1146 | no → #1146 |
-| Restore | desktop yes; Android #988 | yes for live sessions. [main Linux GUI job 141264198977](https://github.com/mihazs/lazysh/actions/runs/46234739547/job/141264198977), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | impl → #990, #988 | yes while the daemon lives; a vanished session is offered for recreation |
+| Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145); draft insert without Enter is one host call that checks the pane and pastes (#3185) | guarded yes; stock #655 | on 0.11.0; unavailable with a notice on 0.10.x (#1675) |
+| Agent state | companion hooks | hooks, pane link `zellij:<session>:<pane>` (#1146) | native | companion hooks, `paneServer` `rmux:<label>` |
+| Notification opens the pane | yes: on the attached server | yes: the attached session's pane | yes: the attached server's pane | yes: on the attached server |
+| Restore | yes, desktop and Android ([main Linux GUI job 162425217847](https://github.com/mihazs/lazysh/actions/runs/52493791720/job/162425217847), [main Android tmux job 162398720376](https://github.com/mihazs/lazysh/actions/runs/52493791720/job/162398720376)) | yes for live sessions. [main Linux GUI job 141264198977](https://github.com/mihazs/lazysh/actions/runs/46234739547/job/141264198977), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | desktop yes ([main Linux GUI job 162425217847](https://github.com/mihazs/lazysh/actions/runs/52493791720/job/162425217847)); the Android force-stop case is not green ([job](https://github.com/mihazs/lazysh/actions/runs/52493791720/job/162425217939)) | yes while the daemon lives; a vanished session is offered for recreation |
 | Version detection | yes | yes | yes, version and API schema | yes (Limited until #1675) |
 
 Restore after a host reboot is not offered for rmux (in-memory daemon) or Zellij.
@@ -198,10 +198,10 @@ alive is reattached on reconnect and restore; one already gone at the preflight 
 
 | Multiplexer | Android (remote) | Linux remote | Linux local | Windows remote | Windows local |
 | --- | --- | --- | --- | --- | --- |
-| tmux | yes | yes | #1131 | yes; CI evidence → #1149 | n/a natively: no Windows tmux; WSL target in #1129 |
-| Zellij | yes with xterm.js; discovery, Jump To and restore. [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654). Native-engine Jump To → #3425 | yes | #1131 | yes; CI → #1149 | native ≥ 0.44 → #1131 |
-| Herdr | yes | yes | #1131 | yes; CI → #1149 | native ≥ 0.8.2 → #1131 |
-| rmux | → #1140 | → #1140 | yes; Jump To and confirmed input on 0.11.0 (#1148) | → #1140 | native: sessions and window actions; no Jump To (#1148) |
+| tmux | yes | yes | yes (#1131) | yes (`native-windows-linux-host`) | n/a natively: no Windows tmux; WSL target in #1129 |
+| Zellij | yes with xterm.js; discovery, Jump To and restore. [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654). Native-engine Jump To → #3425 | yes | yes (#1131) | yes (`native-windows-linux-host`) | native ≥ 0.44 (#1663) |
+| Herdr | yes | yes | yes (#1131) | yes (`native-windows-linux-host`) | native ≥ 0.8.2 (#1663) |
+| rmux | attach; Jump To on 0.11.0 | yes; Jump To and confirmed input on 0.11.0 | yes; Jump To and confirmed input on 0.11.0 (#1148) | implemented; no Windows-client case against a real rmux | native: sessions and window actions; no Jump To (#1148) |
 
 A local rmux session on Linux gets Jump To and confirmed Agent view input only when
 `rmux capabilities --json` reports the qualified 0.11.0 release (wire 9), the same gate as over
