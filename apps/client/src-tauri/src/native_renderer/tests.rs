@@ -367,6 +367,19 @@ fn a_lost_surface_detaches_and_a_newer_generation_draws_the_same_pixels_from_a_s
 }
 
 #[test]
+fn a_session_that_ended_leaves_its_renderer_thread_to_the_next_one() {
+    let threads: std::collections::HashSet<_> = (0..12)
+        .map(|_| {
+            let (session, inbox) = session();
+            let host = Host::attach(session, inbox, target(&look()), 1, look()).unwrap();
+            host.ask(|_| std::thread::current().id()).unwrap()
+        })
+        .collect();
+    // Tests beside this one may take an idle thread in between, but not every time.
+    assert!(threads.len() < 12, "each session made a thread of its own");
+}
+
+#[test]
 fn a_lost_device_is_rebuilt_and_the_screen_is_drawn_again_identically() {
     let text = format!("{STEADY}device \x1b[44mloss\x1b[0m");
     let shown = Shown::new(&text, look());

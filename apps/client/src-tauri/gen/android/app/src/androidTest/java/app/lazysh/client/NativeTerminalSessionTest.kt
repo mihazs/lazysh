@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Debug
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -1638,6 +1639,7 @@ class NativeTerminalSessionTest {
             // A multiplexer in the reconnected session, drawn by the core on its new surface.
             hostTmux(fresh)
             handsBackTheOwnedShell(fresh)
+            endedSessionsGiveBackTheirMemory()
         } catch (error: Throwable) {
             evidence.put("failure", (error.message ?: error.toString()).take(700))
             throw error
@@ -1645,6 +1647,29 @@ class NativeTerminalSessionTest {
             Evidence.record("native-session", evidence)
         }
     } }
+
+    /** Each session draws with a renderer of its own, and an ended session must give its memory back (#5429). */
+    private fun NativeSessionDriver.endedSessionsGiveBackTheirMemory() {
+        val tabs = "document.querySelectorAll('.session-tabs [role=tab]').length"
+        fun openAndEnd() {
+            val open = js(tabs).toInt()
+            connectSavedHost()
+            val id = PageDriver.poll("a new native session that draws", 90) {
+                ui { TerminalSurfaces.ids().singleOrNull { TerminalSurfaces.state(it).drawing == true } }
+            }
+            click("button.mobile-tools, button[aria-label='Workspace tools']")
+            click(".workspace-tools-end", "End $hostName connection")
+            until("the ended terminal tab to disappear", 30, "$tabs === $open")
+            PageDriver.poll("the ended surface to retire") { ui { true.takeIf { id !in TerminalSurfaces.ids() } } }
+        }
+        // The first sessions fill the driver's and the app's own caches.
+        repeat(2) { openAndEnd() }
+        val before = Debug.getNativeHeapAllocatedSize()
+        repeat(6) { openAndEnd() }
+        val grown = (Debug.getNativeHeapAllocatedSize() - before) shr 20
+        evidence.put("nativeHeapGrownMiBOverSixSessions", grown)
+        assertTrue("six more sessions, each ended, grew the native heap by $grown MiB", grown < 16)
+    }
 
     private fun NativeSessionDriver.handsBackTheOwnedShell(id: String) {
         val before = Regex("before_[0-9]+")
