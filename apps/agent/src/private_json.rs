@@ -131,9 +131,20 @@ pub(crate) fn write(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     temporary.write_all(bytes)?;
     temporary.write_all(b"\n")?;
     temporary.as_file().sync_all()?;
-    temporary
-        .persist(directory.join(name))
-        .map_err(|error| Error::Io(error.error))?;
+    let target = directory.join(name);
+    // Windows refuses to replace a file that a reader or a scanner has open (access denied 5,
+    // sharing violation 32). They let go within moments; giving up loses the write, such as the
+    // outcome of a detached update.
+    let mut attempts = 0;
+    while let Err(refused) = temporary.persist(&target) {
+        let held = cfg!(windows) && matches!(refused.error.raw_os_error(), Some(5 | 32));
+        if !held || attempts == 20 {
+            return Err(Error::Io(refused.error));
+        }
+        temporary = refused.file;
+        attempts += 1;
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     #[cfg(unix)]
     File::open(directory)?.sync_all()?;
     Ok(())
@@ -179,4 +190,31 @@ pub(crate) fn update_revisioned<T: serde::Serialize>(
         &serde_json::to_vec(&value).map_err(|_| Error::InvalidArgument)?,
     )?;
     Ok(value)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::{os::windows::fs::OpenOptionsExt, thread, time::Duration};
+
+    #[test]
+    fn a_state_file_held_open_for_a_moment_is_still_replaced() {
+        let home = tempfile::tempdir().unwrap();
+        let state = home.path().join("state");
+        let _lock = lock(&state, "test.lock").unwrap().unwrap();
+        write(&state, "record.json", b"running").unwrap();
+        // FILE_SHARE_READ | FILE_SHARE_WRITE: a holder that does not let the file be replaced.
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(state.join("record.json"))
+            .unwrap();
+        let holder = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        write(&state, "record.json", b"done").unwrap();
+        holder.join().unwrap();
+        assert_eq!(read(&state, "record.json").unwrap().unwrap(), b"done\n");
+    }
 }
