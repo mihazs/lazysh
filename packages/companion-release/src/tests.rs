@@ -374,6 +374,49 @@ fn failed_lookup_keeps_the_request_step_and_transport_detail() {
 
 #[cfg(feature = "test-support")]
 #[test]
+fn a_plain_http_probe_does_not_spend_a_dropped_connection() {
+    use crate::{
+        fake::{Release, Server},
+        Which,
+    };
+    use std::io::{Read, Write};
+
+    let server = Server::start(vec![
+        Release::new("1.0.0").binary("linux-agent-x64", b"companion")
+    ]);
+    server.drop_connections(3);
+    let port = reqwest::Url::parse(&server.api).unwrap().port().unwrap();
+    let mut probe = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    probe.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+    // Returns once the server has closed the probe, so it was handled before the client connects.
+    let _ = probe.read_to_end(&mut Vec::new());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime
+        .block_on(server.publisher().select("linux-agent-x64", Which::Stable))
+        .expect_err("all three client attempts are still dropped");
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn another_listener_on_the_ipv6_loopback_port_is_never_reached() {
+    use crate::{
+        fake::{Release, Server},
+        Which,
+    };
+
+    let server = Server::start(vec![
+        Release::new("1.0.0").binary("linux-agent-x64", b"companion")
+    ]);
+    let port = reqwest::Url::parse(&server.api).unwrap().port().unwrap();
+    // Never accepts, so a client that reaches it times out. A host without IPv6 cannot bind it.
+    let _stranger = std::net::TcpListener::bind(("::1", port));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let selection = runtime.block_on(server.publisher().select("linux-agent-x64", Which::Stable));
+    assert_eq!(selection.unwrap().version, "1.0.0");
+}
+
+#[cfg(feature = "test-support")]
+#[test]
 fn a_failed_connection_is_retried_a_bounded_number_of_times() {
     use crate::{
         fake::{Release, Server},
