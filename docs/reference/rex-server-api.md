@@ -18,7 +18,7 @@ lazysh-agent rex attach block:<uuid>       # the full id from the list; Ctrl+\ d
 - Questions a program asks the terminal (device attributes, cursor position, colors, clipboard reads) are answered by the Rex server only; they are not passed to your terminal.
 - A dropped server connection ends the command; run `attach` again. It never starts or stops a server and never creates, closes or rearranges sessions, windows or blocks.
 - Only the Unix socket is used, so access is that of the host account that runs the command. Rex's `--allow-anonymous`, Tailscale and pairing listeners are not used.
-- Limits: verified with Rex 1.0.1 (API revision 31) on Linux x64 only; macOS is untested and Windows has no command. An older server is refused. Typed bytes that are not UTF-8 are replaced. No agent transcript, approval or input action is bound to a Rex block.
+- Limits: verified with Rex 1.0.1 (API revision 31) on Linux x64 only; macOS is untested and Windows has no command. An older server is refused. Typed bytes that are not UTF-8 are replaced. Agent reports and approvals name the exact block ([how, and the limits](../multiplexers.md#rex-experimental)). No agent transcript view or input action is bound to a Rex block.
 
 ### In the app
 
@@ -34,7 +34,7 @@ On an SSH session, Sessions shows **Rex (experimental)**. **List Rex sessions** 
 LAZYSH_REX_BIN=/path/to/rex cargo test -p lazysh-agent --test rex -- --ignored
 ```
 
-It starts a throwaway server in a temporary directory and checks exact-block input, size restoration, reattach, the replay bound, program exit, a killed session and client cleanup. Without `LAZYSH_REX_BIN`, the other cases of that file run against a scripted server, which proves the client's handling and not compatibility. The pinned executable is `/usr/bin/rex` inside the package below.
+It starts a throwaway server in a temporary directory and checks exact-block input, size restoration, reattach, the replay bound, program exit, a killed session client cleanup, and that hooks and approvals are bound to the block, with the server started from an environment that carries tmux, Zellij, Herdr and launched-terminal variables. Without `LAZYSH_REX_BIN`, the other cases of that file run against a scripted server, which proves the client's handling and not compatibility. The pinned executable is `/usr/bin/rex` inside the package below.
 
 ## Evidence level
 
@@ -114,7 +114,7 @@ The only native desktop promise found is Rex on a Mac. No source promises Rex in
 
 ## What this does not establish
 
-- The discovery run above exercised no session, block, stream or input path. The attach test does (control and data framing, tickets, exact-block input, resize ownership); data resume and control reconnect remain documented by the server, not observed. Agent binding remains unimplemented.
+- The discovery run above exercised no session, block, stream or input path. The attach test does (control and data framing, tickets, exact-block input, resize ownership); data resume and control reconnect remain documented by the server, not observed. Hook and approval binding uses `com.superlogical.terminal.process`; on 2026-12-30 the pinned server was observed to remove the `TMUX*` and `ZELLIJ*` variables from a block, to pass `HERDR_*` and `LAZYSH_TERMINAL` through, and to set `REX_BLOCK`.
 - Behavior over SSH, Tailscale, pairing or `--allow-anonymous` listeners, and over Android or desktop clients, was not tested. Native desktop clients are covered from documentation only (see above).
 - Host IDs and process IDs in captured output were from a throwaway server and are omitted.
 - The server accepts the `ssh://` form only through the vendor CLI. lazysh runs its companion on the host, which connects to the Unix socket there.

@@ -33,6 +33,16 @@ describe('remote notification tap',()=>{
     }
     expect(invoke.mock.calls.filter(([command])=>command==='agent_snapshot')).toHaveLength(1);
   });
+  it('opens the terminal of the exact Rex block, never the Agent view or another block',async()=>{
+    const record={agent:'Codex',sessionId:'agent-one',paneId:'rex:block:00000000-0000-7000-8000-000000000002',paneServer:null};
+    const tab={...first,attached:{kind:'rex',name:'block:00000000-0000-7000-8000-000000000002'}};
+    const invoke=vi.fn(async(command:string)=>command==='agent_snapshot'
+      ? {...snapshot,sessions:[{...snapshot.sessions[0],paneId:record.paneId,paneServer:undefined}]}
+      : record);
+    expect(await resolvePushTap(tap,[tab],invoke,()=>true)).toEqual({sessionId:'one',paneId:record.paneId,paneServer:null,waiting:false,openTerminal:true});
+    const elsewhere={...first,attached:{kind:'rex',name:'block:00000000-0000-7000-8000-000000000003'}};
+    expect(await resolvePushTap(tap,[elsewhere],invoke,()=>true)).toMatchObject({paneId:null,fallback:true});
+  });
   it('does not guess between duplicate owners, disconnected or failed hosts, or stale access',async()=>{
     const both=vi.fn(async()=>owner);
     expect(await resolvePushTap(tap,[first,second],both,()=>true)).toBeUndefined();

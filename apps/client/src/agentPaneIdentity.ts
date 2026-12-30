@@ -30,10 +30,12 @@ export function herdrPaneOf(id:string|null|undefined):{session:string;pane:strin
   const match=herdrPane.exec(id ?? '');
   return match && !/^\.{1,2}$/.test(match[1]) && match[2].length<=50 ? {session:match[1],pane:match[2]} : undefined;
 }
-/** The panes a companion hook can name, as the companion validates them: tmux `%7`, Zellij `zellij:<session>:<pane>` and Herdr `herdr:<session>:<pane id>`.
+/** The Rex block a hook report names, as `rex list` names it: the companion writes `rex:block:<uuid>`. */
+export const rexBlockOf=(id:string|null|undefined)=>/^rex:(block:[0-9a-fA-F-]{36})$/.exec(id ?? '')?.[1];
+/** The panes a companion hook can name, as the companion validates them: tmux `%7`, Zellij `zellij:<session>:<pane>`, Herdr `herdr:<session>:<pane id>` and Rex `rex:block:<uuid>`.
  * An approval is answered with this identity unchanged, so anything else is refused rather than shown. */
 export function validPaneIdentity(id:string):boolean {
   if(herdrPane.test(id))return herdrPaneOf(id)!==undefined;
   const zellij=zellijPane(id);
-  return /^%\d{1,31}$/.test(id) || (zellij!==undefined && zellij.session.length<=200 && !/[\x00-\x1f\x7f-\x9f]/.test(zellij.session));
+  return /^%\d{1,31}$/.test(id) || rexBlockOf(id)!==undefined || (zellij!==undefined && zellij.session.length<=200 && !/[\x00-\x1f\x7f-\x9f]/.test(zellij.session));
 }
