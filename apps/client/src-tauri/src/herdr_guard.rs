@@ -2183,7 +2183,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
                 action,
                 lease,
                 mut reply,
-                _permit,
+                _permit: permit,
             } = work;
             let affects_binding = control.affects_binding(&action);
             if lease.check().is_err() || reply.is_closed() {
@@ -2196,6 +2196,8 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
                 .action(action, &lease, &mut cancel, &mut Some(&mut reply))
                 .await;
             let retire = matches!(result, Err(Fault::Protocol));
+            // Before the reply: a caller that has it can take the next turn at once.
+            drop(permit);
             let published = lease
                 .with_current(|| {
                     let cancelled = cancel.borrow();
