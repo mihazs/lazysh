@@ -1,0 +1,142 @@
+# One-off measurement for #2736, on its own branch only: release startup of db30830e (before) and 71acd31a (after).
+name: startup-measurement
+on:
+  push:
+    branches: [test/hosted-release-startup]
+permissions:
+  contents: read
+jobs:
+  desktop-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+        side: [{name: before, sha: db30830e125f0b7debd09ee3465ee557df805ed4}, {name: after, sha: 71acd31a78266a16d29f1936e9725b49730fc29b}]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      APPLE_SIGNING_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.side.sha }}', persist-credentials: false}
+      - uses: ./.github/actions/setup-bun
+        with: {restore-only: 'true'}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-registry
+      - run: bun install --frozen-lockfile
+      # macOS ships no desktop package, so it has no release recipe: default features, no native terminal.
+      - if: runner.os == 'macOS'
+        run: |
+          brew install protobuf openssl@3 zlib pkgconf
+          echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig:$(brew --prefix protobuf)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - if: runner.os == 'macOS'
+        env:
+          LAZYSH_NATIVE_TERMINAL: 'off'
+        run: |
+          bun run --cwd apps/client tauri build --bundles app -- --locked
+          mkdir out && tar -C target/release/bundle/macos -cf out/app.tar lazysh.app
+      - if: runner.os == 'Windows'
+        shell: bash
+        env:
+          LAZYSH_NATIVE_TERMINAL: 'on'
+        run: |
+          root="$(cygpath -m "$RUNNER_TEMP")/lazysh-windows-release"
+          sh .github/scripts/windows-terminal-zig.sh "$root"
+          export ZIG="$root/zig-x86_64-windows-0.16.0/zig.exe" LIBGHOSTTY_VT_WINDOWS_LIBC="$root/windows-libc.txt"
+          bun run --cwd apps/client tauri build --no-bundle --features native-terminal -- --locked
+          mkdir out && cp target/release/lazysh.exe out/
+          find target/release -maxdepth 1 -name '*.dll' -exec cp {} out/ \;
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ runner.os }}-${{ matrix.side.name }}', path: out, if-no-files-found: error}
+
+  android-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [{name: before, sha: db30830e125f0b7debd09ee3465ee557df805ed4}, {name: after, sha: 71acd31a78266a16d29f1936e9725b49730fc29b}]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+      CARGO_BUILD_JOBS: '4'
+      LAZYSH_NATIVE_TERMINAL: 'on'
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.side.sha }}', persist-credentials: false}
+      - uses: ./.github/actions/setup-bun
+        with: {restore-only: 'true'}
+      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/android-toolchains
+        with: {maven-mirror: 'true'}
+      - uses: dtolnay/rust-toolchain@stable
+        with: {targets: x86_64-linux-android}
+      - uses: ./.github/actions/cargo-registry
+      - uses: ./.github/actions/ghostty-zig
+        with: {link-source: 'true', restore-only: 'true'}
+      - name: Build the Google release APK for the emulator ABI
+        run: |
+          export CMAKE_ANDROID_NDK="$NDK_HOME" ANDROID_NDK_HOME="$NDK_HOME" WHISPER_DONT_GENERATE_BINDINGS=1
+          sh .github/scripts/retry-gradle-resolution.sh sh .github/scripts/retry-zig-fetch.sh bun run --cwd apps/client tauri android build --target x86_64 --apk --ci --features parakeet-android,native-terminal -- --locked
+          mkdir out && cp apps/client/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk out/unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with: {name: 'Android-${{ matrix.side.name }}', path: out, if-no-files-found: error}
+
+  desktop-measure:
+    needs: desktop-build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, system: windows, prefix: Windows, binary: lazysh.exe, packages: psutil}
+          - {os: macos-15, system: macos, prefix: macOS, binary: lazysh.app/Contents/MacOS/lazysh, packages: psutil pyobjc-framework-Quartz}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: '${{ matrix.prefix }}-before', path: before}
+      - uses: actions/download-artifact@v4
+        with: {name: '${{ matrix.prefix }}-after', path: after}
+      - if: matrix.system == 'macos'
+        run: |
+          for side in before after; do tar -C $side -xf $side/app.tar; done
+          python3 -m venv venv && echo "$PWD/venv/bin" >> "$GITHUB_PATH"
+      - shell: bash
+        run: python -m pip install ${{ matrix.packages }}
+      - shell: bash
+        run: python .github/scripts/measure-startup.py ${{ matrix.system }} before/${{ matrix.binary }} after/${{ matrix.binary }} startup-${{ matrix.system }}.json
+      - uses: actions/upload-artifact@v4
+        with: {name: 'startup-${{ matrix.system }}', path: 'startup-${{ matrix.system }}.json'}
+
+  android-measure:
+    needs: android-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: Android-before, path: before}
+      - uses: actions/download-artifact@v4
+        with: {name: Android-after, path: after}
+      - name: Sign both APKs with one throwaway key
+        run: |
+          keytool -genkeypair -keystore key.jks -storepass measurement -keypass measurement -alias m -keyalg RSA -keysize 2048 -validity 2 -dname CN=measurement
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for side in before after; do "$signer" sign --ks key.jks --ks-pass pass:measurement --out $side.apk $side/unsigned.apk; done
+      - name: Grant this owned VM access to KVM
+        run: sudo chown "$(id -u):$(id -g)" /dev/kvm
+      - uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 3072M
+          disk-size: 6G
+          emulator-boot-timeout: 300
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: python3 .github/scripts/measure-startup.py android before.apk after.apk startup-android.json
+      - uses: actions/upload-artifact@v4
+        with: {name: startup-android, path: startup-android.json}
