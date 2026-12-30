@@ -32,7 +32,7 @@ import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './ag
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useScreenValue} from './usePromptSuggestion';
-import {readGeminiFooterModel, readOpenCodeModelRow} from './agentInputLift';
+import {readAgyFooter, readGeminiFooterModel, readOpenCodeModelRow} from './agentInputLift';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents, startupConversationSource} from './agentConversationSource';
@@ -479,7 +479,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // Antigravity's records carry no model, so its hook's badge stays beside them.
   const reportedRow = herdrSession ? herdrPaneRow : !selected && binding.kind === 'partial' && (!binding.records || reportedModelAgent(binding.row.agent)) ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
-  const reportedPicker = useAgentModelPicker({turnRunning: reportedRow?.state === 'working', session: {model: reportedRow?.model}, invoke,
+  // `agy` reports a `/model` pick only with the next prompt's hook: its footer names it at once.
+  const footerPane = shown && tmux && !herdrSession && reportedAgent === 'antigravity' ? reportedRow?.paneId ?? undefined : undefined;
+  const agyFooter = useScreenValue(footerPane ? terminal : undefined, footerPane, readAgyFooter);
+  const reportedPicker = useAgentModelPicker({modelRow: agyFooter, turnRunning: reportedRow?.state === 'working', session: {model: reportedRow?.model}, invoke,
     target: shown && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: tmux ? paneServer : undefined, agentSessionId: reportedRow.sessionId} : undefined});
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
   // The pane a hook report names, or the pane Herdr reports as focused, is the evidence the composer binds on. A conversation the person

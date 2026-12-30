@@ -701,6 +701,25 @@ it('shows the model an Antigravity hook reported on a read-only badge with the h
   expect(screen.queryByRole('button',{name:/Model/})).toBeNull();
 });
 
+it('shows the model and effort a /model pick put in the agy footer before the next hook report',async()=>{
+  modelHost=()=>({schemaVersion:1,agent:'antigravity',capability:{version:1,canModel:true,canEffort:true,midTurn:'refuse',mechanism:'agyModelCommand'},models:[
+    {id:'gemini-3.8-flash',name:'Gemini 3.8 Flash',efforts:[{id:'low'},{id:'medium'},{id:'high'}]},
+    {id:'claude-sonnet-5-5',name:'claude-sonnet-5-5',efforts:[{id:'low'},{id:'max'}]},
+    {id:'claude-sonnet-4-6',name:'claude-sonnet-4-6',efforts:[]}]});
+  // The hook still names the model of the last prompt. Real `agy` 1.6.4 screens after each pick.
+  host('codex',[{...row('Antigravity','%3','done'),model:'gemini-3.8-flash-medium'}],'missing',[[]]);
+  const pane=fakeTerminal(dialogScreen('agy-1.6.4-footer-picked'));
+  await mountOnTerminal(pane);
+  expect(screen.getByRole('button',{name:'Model Gemini 3.8 Flash, effort low. Change'})).toBeTruthy();
+  pane.set(dialogScreen('agy-1.6.4-footer-suffixed'));await advance(200);
+  expect(screen.getByRole('button',{name:'Model claude-sonnet-5-5, effort max. Change'})).toBeTruthy();
+  pane.set(dialogScreen('agy-1.6.4-footer-plain'));await advance(200);
+  expect(screen.getByRole('button',{name:'Model claude-sonnet-4-6. Change'})).toBeTruthy();
+  // A narrow pane drops the model from the footer: the hook report is all that is left.
+  pane.set(dialogScreen('agy-1.6.4-footer-narrow'));await advance(200);
+  expect(screen.getByRole('button',{name:'Model Gemini 3.8 Flash, effort medium. Change'})).toBeTruthy();
+});
+
 it.each([
   ['Zellij','zellijSession','zellij:owned:7'],
   ['Herdr','herdrSession',`herdr:owned:${herdrNavigationTree.panes[0].pane_id}`],

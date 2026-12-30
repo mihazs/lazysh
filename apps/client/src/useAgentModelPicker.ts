@@ -18,16 +18,18 @@ const listed = (shown: Shown, models: ModelEntry[], host?: Shown): Shown => {
   const hit = named.length === 1 ? named[0] : named.find(model => model.id === host?.model);
   return hit ? {...shown, model: hit.id} : shown;
 };
-/** The listed model OpenCode's own model row names (`Build · Beta Model Stand In · high`) and its variant. Of two providers' models with one
- * name, only the one already held is picked. */
+/** The listed model the agent's own screen names, and its variant or effort: OpenCode's model row (`Build · Beta Model Stand In · high`)
+ * by name, `agy`'s footer by name or by id (`auto · claude-sonnet-5-5-max · max`). Of two providers' models with one name, only the one
+ * already held is picked. */
 const onModelRow = (row: string | undefined, models: ModelEntry[], held: Shown) => {
   const parts = row?.split(' · ') ?? [];
   for (const [index, part] of parts.entries()) {
     const named = models.filter(model => part === model.name || part.startsWith(`${model.name} `)).sort((a, b) => b.name.length - a.name.length);
-    if (!named.length) continue;
+    const byId = listed({model: part}, models);
     const same = named.filter(model => model.name === named[0].name);
-    const hit = same.length === 1 ? same[0] : same.find(model => model.id === held.model);
-    return hit && {id: hit.id, reportedAs: hit.reportedAs ?? hit.id, effort: hit.efforts.find(level => level.id === parts[index + 1])?.id};
+    const hit = !named.length ? models.find(model => model.id === byId.model) : same.length === 1 ? same[0] : same.find(model => model.id === held.model);
+    if (!named.length && !hit) continue;
+    return hit && {id: hit.id, reportedAs: hit.reportedAs ?? hit.id, effort: byId.effort ?? hit.efforts.find(level => level.id === parts[index + 1])?.id};
   }
 };
 export type AgentModelPicker = {

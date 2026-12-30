@@ -421,7 +421,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Codex | `model` of the newest `turn_context` or `thread_settings_applied` event, whichever is later in the rollout | `effort` of the `turn_context` (0.174; older versions `collaboration_mode.settings.reasoning_effort`), `reasoning_effort` of the `thread_settings_applied` event | A change from `/model` is recorded as `thread_settings_applied` at once (observed 0.174.0), so it shows before the next turn; versions that do not write it show it from the next `turn_context` |
   | Gemini CLI | newest message's model; on tmux, the one its footer names under `/model` | not reported | The chat file: next message. A `/model` pick on tmux: at once, from the footer (below) |
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | The database: next message. A `/models` pick on tmux: at once, from the row under the box (below) |
-  | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a badge in the state-only view of a tmux, Zellij or Herdr terminal (in Herdr, from the one report that names the focused pane, as for the agents that cannot switch) | From 1.6.4 the id names it (`gemini-3.8-flash-high`); the badge splits it once the host's list is read | Next hook report |
+  | Antigravity | `modelName` of the newest hook report (a plain identifier, else none), or on tmux the one its footer names; shown as a badge in the state-only view of a tmux, Zellij or Herdr terminal (in Herdr, from the one report that names the focused pane, as for the agents that cannot switch) | From 1.6.4 the id names it (`gemini-3.8-flash-high`); the badge splits it once the host's list is read | Next hook report. A `/model` pick on tmux: at once, from the footer (below) |
   | Grok Build | `current_model_id` of the session's `summary.json`, beside `updates.jsonl` (observed 1.0.116) | `reasoning_effort` of that file (absent for a model without one) | Grok rewrites the file as soon as `/model` or `/effort` changes it; the view reads it with the next conversation page, and before the first message there is no conversation yet |
   | Kimi Code | `modelAlias` of the newest main-agent `profile.bind` or `config.update` journal record (`agents/main/wire.jsonl`, Kimi Code 2.6.3; `config.update` from a `/model` switch observed on 2.11.0), shown as a header pill of the read-only records view; the alias as configured, not the provider's model id | `thinkingEffort` of the newest of those records that has one (`off` shown as recorded) | A later `profile.bind` or `config.update` record |
   | Cline | `modelInfo.id` of the newest recorded message in the conversation; the badge also asks for the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
@@ -432,9 +432,8 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
 
   The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
   read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
-  back to the value the session had before the app switched) replaces it for good. Cline and
-  Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
-  above stay as recorded.
+  back to the value the session had before the app switched) replaces it for good. Cline was not
+  observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): its cells above stay as recorded.
 
   Kimi Code 2.11.0 (loopback stand-in model): `/model` then `Alt+S` writes `config.update` records to the session's
   `wire.jsonl` at once, before any message, with `modelAlias`, `thinkingEffort` or both; the records view follows them.
@@ -443,6 +442,12 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   to the chat file, and the footer names it at once under `/model` (an id, or `Auto`). Where the Agent view reads that
   pane (tmux), the chip and header show what the footer names, `Auto` included, instead of the last reply's model. A
   narrow pane that cuts the footer (44 columns) names none, and what it last named is kept.
+
+  Antigravity (`agy`) 1.6.4 (loopback stand-in model): the footer under the prompt box names the pick at once
+  (`auto · Gemini 3.8 Flash · low`), by the list's name or by the suffixed id (`auto · claude-sonnet-5-5-max · max`).
+  Where the Agent view reads that pane (tmux) and the host listed the models, the badge shows what the footer names.
+  Below about 50 columns the footer drops the model, and while the `/model` picker is open it is not read: the badge
+  then shows the hook report again.
 
   Recorded with the same stand-in, for agents whose model the Agent view does not show (a pick then `/model`, nothing
   else sent):
