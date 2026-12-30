@@ -1097,6 +1097,18 @@ const FRESH_SEEN: [&str; 4] = [
 fn fresh_source(pid: &str) -> serde_json::Value {
     json!({"agent":"claude","path":"","view":"fresh","inlineImages":false,"panePid":pid.parse::<u32>().unwrap()})
 }
+/// A later binding of the same process (a reload, another display or device) takes no second first prompt.
+async fn assert_first_prompt_spent_for_new_binding(editor: &Editor, log: &[u8]) {
+    let receipt = editor.bind().await;
+    let second = json!({"kind":"stage_prompt","text":"second","start":true,"last":true});
+    assert!(editor
+        .call(&receipt, 1, second)
+        .await
+        .unwrap_err()
+        .contains("tmux_chat_first_prompt_spent"));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fs::read(&editor.log).unwrap(), log);
+}
 /// The first delivered commit ended the authority: a second prompt is stale.
 async fn assert_first_prompt_spent(editor: &Editor, receipt: &serde_json::Value, operation: u32) {
     let second = json!({"kind":"stage_prompt","text":"second","start":true,"last":true});
@@ -1184,6 +1196,7 @@ async fn fresh_probe() {
     assert!(servers
         .direct("chat-a", &["list-buffers", "-F", "#{buffer_name}"])
         .is_empty());
+    assert_first_prompt_spent_for_new_binding(&editor, &expected).await;
 
     // A pane respawned with a new process is a new runtime: the old identity binds nothing and the new one is offered afresh.
     let (program, script) = (f.dir.path().join("claude"), f.dir.path().join("editor.py"));
@@ -1219,6 +1232,48 @@ async fn fresh_probe() {
         replaced.parse::<u32>().unwrap()
     );
     assert!(try_bind(fresh_source(&replaced)).await.is_ok());
+
+    // Spent by another binding between this one's staging and commit: the paste branch itself refuses.
+    timeout(BOUND, async {
+        while !servers
+            .direct("chat-a", &["capture-pane", "-p", "-t", "%0"])
+            .contains('❯')
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    editor.source = fresh_source(&replaced);
+    let receipt = editor.bind().await;
+    let operation = stage_owned_text(&editor, &receipt, "raced prompt", true).await;
+    servers.direct(
+        "chat-a",
+        &[
+            "set-option",
+            "-p",
+            "-t",
+            "%0",
+            "@lazysh_first_prompt",
+            &replaced,
+        ],
+    );
+    assert!(editor
+        .call(
+            &receipt,
+            operation,
+            json!({"kind":"commit_prompt","seen":FRESH_SEEN}),
+        )
+        .await
+        .unwrap_err()
+        .contains("tmux_chat_stale"));
+    // Only the cursor's move to the end of the empty editor reached the pane: no paste and no Enter.
+    chat_fixture_bytes(&again, b"\x05").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fs::read(&again).unwrap(), b"\x05");
+    assert!(servers
+        .direct("chat-a", &["list-buffers", "-F", "#{buffer_name}"])
+        .is_empty());
 }
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, tmux and Python 3"]
@@ -1316,6 +1371,7 @@ async fn real_tmux_legacy_first_prompt_types_one_verified_line_or_refuses() {
         assert_eq!(committed["nextOperation"], operation + 1);
         chat_fixture_bytes(&editor.log, b"first prompt\r").await;
         assert_first_prompt_spent(&editor, &receipt, operation + 1).await;
+        assert_first_prompt_spent_for_new_binding(&editor, b"first prompt\r").await;
         // Anything beyond one bounded printable line stays native, before any staging or key.
         for text in [
             "a\nb",
@@ -1329,6 +1385,8 @@ async fn real_tmux_legacy_first_prompt_types_one_verified_line_or_refuses() {
             let (editor, _, operation) = legacy_first_prompt(&f, &servers, text, "").await;
             assert_eq!(operation, 0, "{text:?}");
             assert_eq!(fs::read(&editor.log).unwrap(), b"");
+            // The same display binds again after the refusal.
+            editor.bind().await;
         }
         // Codex: the same line is typed, read back at its End and submitted once.
         let f = Fixture::new().await;

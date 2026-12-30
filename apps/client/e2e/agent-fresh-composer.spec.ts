@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {openAgentView,restoreAgentView} from './fixtures/agentViewHost';
+import {openAgentView,persistedAgentDraft,restoreAgentView} from './fixtures/agentViewHost';
 
 test.describe.configure({timeout:60000});
 const fresh={pid:4242};
@@ -148,6 +148,56 @@ for(const known of [false,true])test(`opens or discards a draft held for the con
   await expect(field).toHaveValue('theirs');
   await expect.poll(()=>drafts(next)).toEqual(['theirs']);
   expect(await next.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
+// The first prompt is committed and nothing reports it yet; the host then changes while the app is closed.
+for(const [name,whileClosed,kept] of [
+  ['reports while the app is closed',{'fresh-reported':'1'},true],
+  ['is replaced by another one before the report',{'fresh-reported':'1','fresh-pid':'4243'},false],
+] as const)test(`holds the unconfirmed first prompt ${kept?'in its conversation':'away from the pane'} when the process ${name}`,async({page})=>{
+  const view=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  await field.fill('first prompt');
+  await send.click();
+  await expect.poll(async()=>(await persistedAgentDraft(page,'first prompt'))?.phase).toBe('accepted');
+  await page.evaluate(entries=>{for(const [key,value] of Object.entries(entries))sessionStorage.setItem(key,value);},whileClosed);
+  await page.reload();await restoreAgentView(page);
+  await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
+  await expect(field).toHaveValue(kept?'first prompt':'',{timeout:15000});
+  await expect(view.getByText('Send remains blocked until the conversation confirms it.',{exact:false})).toHaveCount(kept?1:0);
+  await expect(send).toBeDisabled();
+});
+
+test('keeps the unconfirmed first prompt blocked across a reload and carries it into the conversation the process then reports',async({page})=>{
+  const view=await openAgentView(page,{agent:'codex',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  const awaited=view.getByText('Send remains blocked until the conversation confirms it.',{exact:false});
+  await field.fill('first prompt');
+  await send.click();
+  await expect.poll(async()=>(await persistedAgentDraft(page,'first prompt'))?.phase).toBe('accepted');
+  for(const report of [false,true]){
+    if(report)await page.evaluate(()=>window.agentViewDesign.reportFresh());
+    else {await page.reload();await restoreAgentView(page);}
+    if(report)await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
+    await expect(field).toHaveValue('first prompt',{timeout:15000});
+    await expect(awaited).toBeVisible();
+    await expect(send).toBeDisabled();
+  }
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
+test('says the process already took its first prompt and keeps the draft, when another display sent it',async({page})=>{
+  const view=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
+  await page.evaluate(()=>{window.agentViewDesign.onAction=action=>{
+    if((action.input as {kind?:string}|undefined)?.kind==='stage_prompt')throw {kind:'tmux_chat_first_prompt_spent',message:'This agent process already took its first prompt'};
+  };});
+  await field.fill('a second first prompt');
+  await send.click();
+  await expect(view.getByText(/already took a first prompt/)).toBeVisible();
+  await expect(field).toHaveValue('a second first prompt');
+  await expect(send).toBeDisabled();
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
 
 // The text a launch kept for its new pane: larger than any launch argument, with Unicode and line breaks.
