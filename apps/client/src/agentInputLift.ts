@@ -54,11 +54,15 @@ const joinRows = (parts: readonly string[], lengths: readonly number[], width: n
 /** The `╹▀▀▀` row that closes OpenCode's box, -1 when there is none. */
 const openCodeFloor = (lines: readonly string[]) => lines.flatMap((line, index) => /^ *╹▀{10,}$/.test(line) ? [index] : []).at(-1) ?? -1;
 
+const viewportLines = (screen: ScreenSource) => {
+  const {length, rows} = screen.viewport();
+  return (screen.readRows?.(length - rows, rows) ?? []).map(line => line.trimEnd());
+};
+
 /** The model row of OpenCode's box, above `╹▀▀▀` and under a blank `┃` row: `Build · Big Pickle OpenCode · high`, or `Big Pickle · high` in a narrow pane.
  * It follows a `/models` pick at once, which the session records only with the next message. */
 export function readOpenCodeModelRow(screen: ScreenSource): string | undefined {
-  const {length, rows} = screen.viewport();
-  const lines = (screen.readRows?.(length - rows, rows) ?? []).map(line => line.trimEnd()), bottom = openCodeFloor(lines);
+  const lines = viewportLines(screen), bottom = openCodeFloor(lines);
   if (bottom < 2) return;
   const bar = `${' '.repeat(lines[bottom].indexOf('╹'))}┃`;
   return lines[bottom - 2] === bar && lines[bottom - 1].startsWith(`${bar} `) ? lines[bottom - 1].slice(bar.length).trim() : undefined;
@@ -73,10 +77,18 @@ const geminiFloor = (lines: readonly string[]) => {
 /** The model Gemini CLI's footer names under `/model`: `Auto`, or an id. It follows a `/model` pick at once, which the chat file records only with the next reply.
  * A footer cut short by a narrow pane names none. */
 export function readGeminiFooterModel(screen: ScreenSource): string | undefined {
-  const {length, rows} = screen.viewport();
-  const lines = (screen.readRows?.(length - rows, rows) ?? []).map(line => line.trimEnd()), bottom = geminiFloor(lines);
+  const lines = viewportLines(screen), bottom = geminiFloor(lines);
   const value = bottom < 0 || !lines[bottom + 1].endsWith('/model') ? undefined : lines[bottom + 2]?.split(/ {2,}/).at(-1);
   return value && /^(?:Auto|[a-z][\w.:/-]*-[\w.:/-]+)$/.test(value) ? value : undefined;
+}
+
+/** The right end of the footer under `agy`'s prompt box: `auto · Gemini 3.8 Flash · medium`, the model by its name or its id.
+ * It follows a `/model` pick at once, which the hooks report only with the next prompt. A narrow pane drops the model. */
+export function readAgyFooter(screen: ScreenSource): string | undefined {
+  const lines = viewportLines(screen);
+  const bottom = lines.flatMap((line, index) => /^─{24,}$/.test(line) ? [index] : []).at(-1) ?? -1;
+  const value = bottom < 0 ? undefined : lines[bottom + 1]?.split(/ {2,}/).at(-1);
+  return value?.includes(' · ') ? value : undefined;
 }
 
 /** OpenCode 2.3.2 draws its box as the last run of `┃` rows above a `╹▀▀▀` row: a blank row, the text rows (at least one), a blank row and the
