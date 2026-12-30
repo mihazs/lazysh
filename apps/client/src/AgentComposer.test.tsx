@@ -1866,6 +1866,20 @@ it('writes the composer text into a Zellij pane with the pane-checked clear and 
   await afterSettle();expect(zellijInputs()).toHaveLength(2);
 });
 
+// A failed stock write is tried again after a pause; a composition holds that retry back, and Send must not wait for it (#1840).
+it('sends on the first tap from a composition opened while a failed Zellij draft write waits for its retry',async()=>{
+  let failures=1;
+  const pane=paneScreen(claudeBox('Try "write tests"'));
+  zellij(args=>{if((args as {input:{kind:string}}).input.kind==='insert'&&failures-->0)throw {kind:'zellij_chat',message:'Zellij did not answer'};return null;});
+  mountZellij({screen:pane.source,conversation:mirrorOf('/mirror/zellij-retry.jsonl')});
+  await settled();type('draft');
+  await waitFor(()=>expect(sendButton().disabled).toBe(true),{timeout:3000});
+  box().focus();fireEvent.compositionStart(box());
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(boxInputs(zellijInputs()).map(input=>(input as {kind:string}).kind)).toEqual(['insert','send']));
+});
+
 it('writes into an empty Zellij box without clearing, and writes nothing when Zellij refuses the pane',async()=>{
   const pane=paneScreen(claudeBox('Try "write tests"'));zellij();
   mountZellij({screen:pane.source,conversation:mirrorOf('/mirror/zellij-b.jsonl')});
