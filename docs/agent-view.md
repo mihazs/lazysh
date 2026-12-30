@@ -123,6 +123,12 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
   conversation shows that exact text as its newest prompt. A draft changed after the composer last
   held it is kept.
 - An IME composition pauses the mirror, and a dialog or a send in flight reads nothing.
+- While Codex shows one of its sub-agents (the box says `Viewing sub-agent`, or the status row
+  ends in the sub-agent's `/root/…` path), the box is that thread's: nothing is read from it or
+  written to it, **Send** and **Stop** are held, and the composer says why. Codex 0.180.0 takes no
+  input for a MultiAgentV2 sub-agent. A MultiAgentV1 sub-agent (only `gpt-5.6-luna` and hidden
+  models on 0.180.0) does take input, and its view looks like the main one once its box is empty,
+  so it is not detected ([#4583](https://github.com/mihazs/lazysh/issues/4583)).
 - A send from the composer remembers the sent text, so the box that still shows it for
   a moment is not taken back.
 
