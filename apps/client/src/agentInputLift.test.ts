@@ -1,6 +1,6 @@
 import {corpus} from './test/agentDialogFixtures';
 import {describe, expect, it} from 'vitest';
-import {codexPromptLengthRefusal,emptyAgentPromptSeen,liftInputBox,readInputBox,rejectedCodexInput} from './agentInputLift';
+import {codexPromptLengthRefusal,emptyAgentPromptSeen,liftInputBox,readGeminiFooterModel,readInputBox,rejectedCodexInput} from './agentInputLift';
 import {dialogScreen,fakeTerminal,onTmux} from './test/agentDialogScreens';
 
 /** Screens captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real 100-column tmux pane (`-s`: a session, `-h`: the start screen). */
@@ -308,4 +308,10 @@ describe('Cline CLI input box', () => {
 it('reads the prompt OpenCode 2.6.7 puts back in its box after /undo',()=>{
   expect(liftInputBox('OpenCode',dialogScreen('opencode-2.6.7-undo-typed'))).toMatchObject({kind:'text',text:'/undo'});
   expect(liftInputBox('OpenCode',dialogScreen('opencode-2.6.7-undone'))).toMatchObject({kind:'text',text:'please change the file'});
+});
+
+it('names a Gemini CLI footer model only under its /model heading',()=>{
+  const footer=(headings:string)=>({viewport:()=>({start:0,length:3,rows:3}),readRows:()=>['▀'.repeat(40),headings,' ~/project               feat-x']}) as unknown as Parameters<typeof readGeminiFooterModel>[0];
+  expect(readGeminiFooterModel(footer(' workspace (/directory)  branch  /model'))).toBe('feat-x');
+  expect(readGeminiFooterModel(footer(' workspace               branch'))).toBeUndefined();
 });

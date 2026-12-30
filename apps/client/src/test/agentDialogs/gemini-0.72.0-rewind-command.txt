@@ -1,0 +1,9 @@
+──────────────────────────────────────────
+ YOLO Ctrl+Y
+
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ * /rewind
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ rewind   Jump back to a specific mess…
+ workspace (/directory)    sandbox
+ ~/project                        no sandbox   …
