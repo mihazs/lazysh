@@ -37,6 +37,8 @@ const CJK: &[&str] = &[
     "Noto Sans Mono CJK JP",
     "Noto Sans CJK JP",
     "WenQuanYi Zen Hei Mono",
+    // Every macOS install has it, and it is one face with Japanese, Chinese and Korean (#5349).
+    "Arial Unicode MS",
 ];
 const EMOJI: &[&str] = &["Noto Color Emoji", "Apple Color Emoji"];
 /// Simplified Chinese, Japanese and Korean: a script the names above leave undrawn takes any installed
