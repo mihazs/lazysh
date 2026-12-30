@@ -42,7 +42,7 @@ The same case's `hardwareShortcuts` step sends Ctrl+Shift+W as Android key event
 
 ## Remaining verification
 
-- **Physical-device keyboards.** SwiftKey and Gboard still need typing, composition, and latency checks on a physical device. `NativeTerminalSessionTest#ownedRealKeyboardTyping` (`-e lazyshRealKeyboard true` with the usual `lazyshSshFixture`) taps and swipes the keys of whichever of the two is selected and holds the shell's line to them after each step; SwiftKey's key labels have not been tried with it. It passed with Gboard 15.1 on an API 36 `google_apis` x86_64 emulator: a repeated word, Backspace, a word then a dot, Shift, one swiped word and one Enter. Autocorrect and prediction taps were not exercised. Gboard there turned two spaces into `. `, its own double-space setting.
+- **Physical-device keyboards.** SwiftKey and Gboard still need typing, composition, and latency checks on a physical device. `NativeTerminalSessionTest#ownedRealKeyboardTyping` (`-e lazyshRealKeyboard true` with the usual `lazyshSshFixture`) taps and swipes the keys of whichever of the two is selected and holds the shell's line to them after each step; with SwiftKey it releases the Shift that SwiftKey arms on an empty line and erases the space SwiftKey adds after a full stop (run on an emulator only, below). It passed with Gboard 15.1 on an API 36 `google_apis` x86_64 emulator: a repeated word, Backspace, a word then a dot, Shift, one swiped word and one Enter. Autocorrect and prediction taps were not exercised. Gboard there turned two spaces into `. `, its own double-space setting.
 - **Touch and clipboard.** Long-press selection, handle movement, and clipboard consent still need the wider Android acceptance run. [#2501](https://github.com/mihazs/lazysh/issues/2501)
 - **Hardware keyboards.** Only synthetic key events. No physical keyboard, non-US layout, AltGr, or Alt and Meta from an Android keyboard (the core's platform key parity, [#1653](https://github.com/mihazs/lazysh/pull/1653), was held to DOM events), IME-composed hardware input, or dead keys beyond naming them.
 - **Latency.** No physical-device number exists. The paired echo diagnostic ([lane runbook](waydroid-lane.md#run-it), `androidImePair.ts`) reports p50, p95 and p99 from Android dispatch of an IME commit to the first screenshot with the echo, over SSH. On the same emulator (49 × 20, software GPU for native, 5 runs of 200 commits, medians of the runs) it read 103, 119 and 124 ms for xterm.js and 53, 61 and 72 ms for native: emulator figures qualify the harness only.
@@ -55,8 +55,8 @@ Run on 2026-12-24 on an Android 15 `google_apis` x86_64 emulator, with the debug
 phone was used.
 
 **Real keyboard.** The on-screen keys of SwiftKey were tapped and swiped into the native editor over an owned SSH
-shell, using the `ownedRealKeyboardTyping` case of [#5374](https://github.com/mihazs/lazysh/pull/5374) adjusted for
-SwiftKey. The shell's line matched after each step: a repeated word, Backspace, a word then a full stop, Shift, one
+shell, using the `ownedRealKeyboardTyping` case of [#5374](https://github.com/mihazs/lazysh/pull/5374) with the SwiftKey
+adjustment the case now carries. The shell's line matched after each step: a repeated word, Backspace, a word then a full stop, Shift, one
 Enter and one swiped word. Two SwiftKey habits look like terminal faults and are not: it arms Shift on an empty line
 (seen on xterm.js too), and it adds a space after a full stop.
 

@@ -132,7 +132,16 @@ class NativeTerminalSessionTest {
             device.wait(Until.findObject(By.pkg(keyboard).desc(Pattern.compile(label, Pattern.CASE_INSENSITIVE))), 15_000)
         ) { "the $label key of $keyboard" }
         fun tap(vararg labels: String) = labels.forEach { key(it).click() }
-        fun word(text: String) = text.forEach { tap(if (it == ' ') "space.*" else it.toString()) }
+        // SwiftKey arms shift by itself on an empty line (in the WebView too); turn it off before a lower-case letter.
+        fun unshift(letter: Char) {
+            var presses = 0
+            while (letter.isLetter() && presses++ < 2 && key("(capital )?$letter").contentDescription.startsWith("capital", ignoreCase = true)) {
+                // A second press inside the double-tap time would lock the capitals instead of releasing them.
+                if (presses > 1) android.os.SystemClock.sleep(600)
+                tap("shift.*|double tap for .*")
+            }
+        }
+        fun word(text: String) = text.forEach { unshift(it); tap(if (it == ' ') "space.*" else it.toString()) }
         fun line(expected: String) {
             var seen = ""
             try { PageDriver.poll("the line '$expected'", 15) { seen = cursorRow(id); true.takeIf { seen == "$prompt $expected".trim() } } }
@@ -150,9 +159,11 @@ class NativeTerminalSessionTest {
         word(" a")
         tap("\\.|period")
         line("echo git git a.")
+        // SwiftKey puts its own space after a full stop, so it takes one more erase.
+        if (keyboard.startsWith("com.touchtype.swiftkey")) tap("delete.*")
         tap("delete.*")
         line("echo git git a")
-        tap("shift.*", "b")
+        tap("shift.*|double tap for .*", "(capital )?b")
         line("echo git git aB")
         tap("delete.*", "delete.*", "delete.*")
         line("echo git git")
@@ -163,6 +174,7 @@ class NativeTerminalSessionTest {
         tap("delete.*")
         word("ok ")
         // A swipe across the keys: the keyboard decides the word and commits it through the same connection.
+        unshift('h')
         device.swipe("hello".map { key(it.toString()).visibleCenter }.toTypedArray(), 8)
         line("ok hello")
         assertEquals("Enter ran the command once", 1, coreText(id).lines().count { it.trim() == "git git" })
