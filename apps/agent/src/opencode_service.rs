@@ -725,13 +725,7 @@ pub fn reply(state: &Path, resolve: &Resolve, now: DateTime<Utc>) -> Result<Valu
 
 /// Adds an accepted answer to `approval-history`, without the request's resources, the reason or the answers.
 fn record(state: &Path, resolve: &Resolve, item: &Item) -> Result<()> {
-    let project = Store::open(state)?
-        .snapshot(100, Utc::now())?
-        .sessions
-        .into_iter()
-        .find(|row| row.event.agent == "OpenCode" && row.event.session_id == resolve.session_id)
-        .map(|row| row.event.project)
-        .unwrap_or_default();
+    let project = crate::approvals::project_of(state, "OpenCode", resolve.session_id)?;
     crate::approvals::record_result(
         state,
         &crate::approvals::Ended {

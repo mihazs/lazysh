@@ -2,6 +2,7 @@ use crate::app_lock::{AccessLease, Guarded, GuardedError};
 use crate::host::Host;
 use crate::local::LocalState;
 use crate::ssh::{quote, AppState, Result, SshError};
+use sha2::{Digest, Sha256};
 use tauri::State;
 
 pub(crate) type Reply = std::result::Result<Guarded<serde_json::Value>, GuardedError<SshError>>;
@@ -46,6 +47,19 @@ struct Extras<'a> {
     message: Option<&'a str>,
 }
 
+fn valid_agent_session(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 1024 && !id.chars().any(char::is_control)
+}
+
+fn pane_argument(pane_id: Option<&str>) -> Result<String> {
+    if pane_id.is_some_and(|pane| !lazysh_common::valid_pane_identity(pane)) {
+        return Err(SshError::new("invalid_input", "Invalid approval pane"));
+    }
+    Ok(pane_id
+        .map(|pane| format!(" --pane-id={}", quote(pane)))
+        .unwrap_or_default())
+}
+
 fn resolve_command(
     id: &str,
     hash: &str,
@@ -57,9 +71,7 @@ fn resolve_command(
     if uuid::Uuid::parse_str(id).is_err()
         || hash.len() != 64
         || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-        || agent_session_id.is_empty()
-        || agent_session_id.len() > 1024
-        || agent_session_id.chars().any(char::is_control)
+        || !valid_agent_session(agent_session_id)
         || !matches!(decision, "allow" | "deny")
         || extras
             .option
@@ -76,10 +88,8 @@ fn resolve_command(
             "Invalid approval identity or decision",
         ));
     }
-    if pane_id.is_some_and(|pane| !lazysh_common::valid_pane_identity(pane)) {
-        return Err(SshError::new("invalid_input", "Invalid approval pane"));
-    }
-    Ok(format!("lazysh-agent approval-resolve --id {} --expected-hash {} --session-id={} --decision {decision}{}", quote(id), quote(hash), quote(agent_session_id), pane_id.map(|pane| format!(" --pane-id={}", quote(pane))).unwrap_or_default())
+    let pane = pane_argument(pane_id)?;
+    Ok(format!("lazysh-agent approval-resolve --id {} --expected-hash {} --session-id={} --decision {decision}{pane}", quote(id), quote(hash), quote(agent_session_id))
         + &extras.option.map(|option| format!(" --option {option}")).unwrap_or_default()
         + &extras.message.map(|message| format!(" --message={}", quote(message))).unwrap_or_default())
 }
@@ -109,6 +119,52 @@ pub async fn resolve_agent_approval(
             option,
             message: message.as_deref(),
         },
+    );
+    companion_json(&state, &local, &session_id, command, &access).await
+}
+
+/// The prompt's text stays on this device: the host is told only its hash.
+fn record_command(
+    agent: &str,
+    agent_session_id: &str,
+    pane_id: Option<&str>,
+    prompt: &str,
+    decision: &str,
+) -> Result<String> {
+    if !matches!(agent, "claude" | "codex" | "opencode")
+        || !valid_agent_session(agent_session_id)
+        || prompt.is_empty()
+        || !matches!(decision, "allow" | "deny")
+    {
+        return Err(SshError::new(
+            "invalid_input",
+            "Invalid approval identity or decision",
+        ));
+    }
+    let pane = pane_argument(pane_id)?;
+    Ok(format!("lazysh-agent approval-record --agent {agent} --expected-hash {:x} --session-id={} --decision {decision}{pane}", Sha256::digest(prompt), quote(agent_session_id)))
+}
+
+/// Tells the host about an approval dialog answered by typing into its pane, for `approval-history`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn record_dialog_approval(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    agent: String,
+    agent_session_id: String,
+    pane_id: Option<String>,
+    prompt: String,
+    decision: String,
+    access: AccessLease,
+) -> Reply {
+    let command = record_command(
+        &agent,
+        &agent_session_id,
+        pane_id.as_deref(),
+        &prompt,
+        &decision,
     );
     companion_json(&state, &local, &session_id, command, &access).await
 }
@@ -159,6 +215,21 @@ mod tests {
             "",
         ] {
             assert!(command(pane).is_err(), "{pane}");
+        }
+    }
+
+    #[test]
+    fn a_dialog_record_carries_the_hash_of_the_prompt_and_never_its_text() {
+        let command = record_command("codex", "s'$(cmd)", Some("%7"), "abc", "deny").unwrap();
+        assert_eq!(command, "lazysh-agent approval-record --agent codex --expected-hash ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad --session-id='s'\\''$(cmd)' --decision deny --pane-id='%7'");
+        for refused in [
+            record_command("codex;cmd", "s", None, "abc", "deny"),
+            record_command("codex", "", None, "abc", "deny"),
+            record_command("codex", "s", Some("%7;cmd"), "abc", "deny"),
+            record_command("codex", "s", None, "", "deny"),
+            record_command("codex", "s", None, "abc", "allow;cmd"),
+        ] {
+            assert!(refused.is_err());
         }
     }
 

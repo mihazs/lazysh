@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {approvalAnswer, type ApprovalAnswer} from './agentDialogApproval';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {liftCodexDialog} from './agentDialogLiftCodex';
@@ -214,13 +215,14 @@ function settingsKeys({screen, scoped, read, end, guard, control}: Pick<Settings
  * A dialog it cannot read exactly stays visible as a native read-only card; no guessed keys. */
 // The address Codex's own "u usage settings" opens (`tui/src/status/card.rs`).
 const codexUsageSettings = 'https://chatgpt.com/settings/usage';
-export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, managedFresh}: {
+export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, managedFresh, onApproval}: {
   sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean; managedFresh?: boolean;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
   /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
   /** The type of interaction reported by the agent, when available. */
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
   /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean;
+  /** An approval dialog this card answered, once the screen no longer shows it. */ onApproval?: (answered: ApprovalAnswer) => void;
 }) {
   const {lift: screenLift, rows: screenRows, readFailed} = useScreenLift(terminal, shown, agent, sessionId);
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
@@ -741,7 +743,10 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (target !== undefined && requireSameDialog && (!await guard() || !current() || !highlightsChosen())) {finish('stale'); return;}
     if (!await bound.answer(target === undefined ? {kind: 'dismiss', seen: confirmed.rows} : {kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) {refused(); return;}
     // The card is gone once the dialog closes; one that is still open says so.
-    finish(await settles(() => !onScreen() && !highlightsChosen()) ? 'idle' : 'still');
+    const closed = await settles(() => !onScreen() && !highlightsChosen());
+    const answered = closed ? approvalAnswer(agent, before, chosen?.label) : undefined;
+    if (answered) onApproval?.(answered);
+    finish(closed ? 'idle' : 'still');
   }
   // Codex copies with OSC 52, which reaches the attached terminal; TerminalPane asks before this device's clipboard is written.
   async function copyStatus() {
