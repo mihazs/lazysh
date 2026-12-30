@@ -412,6 +412,7 @@ pub fn run() {
                 herdr::herdr_fresh_agent_screen,
                 zellij_input::zellij_agent_input,
                 zellij_input::zellij_agent_screen,
+                zellij_input::zellij_agent_other,
                 pty_foreground::pty_foreground_proof,
                 pty_foreground::pty_agent_input,
                 herdr::herdr_tree,

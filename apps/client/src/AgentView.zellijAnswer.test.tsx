@@ -157,3 +157,24 @@ describe('permission requests of the agent followed in a Zellij pane',()=>{
     expect(host.decided).toEqual([]);expect(within(dock()).getByRole('alert')).toBeTruthy();
   });
 });
+
+describe('the asynchronous follow-ups of a Codex followed in Zellij',()=>{
+  const fixture=(name:string)=>dialogScreen(`codex-0.175.0-async-${name}`);
+  const press=async(name:string)=>{await act(async()=>{fireEvent.click(screen.getByRole('button',{name}));await vi.advanceTimersByTimeAsync(3000);});};
+  it('opens the queue while the agent works, and clears an edited Other only after the host proves its caret',async()=>{
+    const host=zellij({agent:'Codex',state:'working',screen:fixture('queued')});
+    const answered=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='zellij_agent_other'?{value:'Mosaic',atEnd:true}:answered(command,args));
+    host.press=input=>{
+      if(input.kind==='open_async_question')host.screen=fixture('other-typed');
+      else if((input as {key?:string}).key==='clear')host.screen=fixture('other');
+    };
+    await mount();await advance(3000);await advance(400);
+    await press('Answer questions');await advance(400);
+    await press('Clear answer');
+    expect(keys()).toEqual([{kind:'open_async_question'},{kind:'edit_async_other',key:'end'},{kind:'edit_async_other',key:'clear'}]);
+    expect(calls('zellij_agent_input')[0]).toMatchObject({sessionId:'ssh',target:target('codex'),input:{seen:fixture('queued').slice(0,3)}});
+    expect(calls('zellij_agent_other')[0]).toMatchObject({sessionId:'ssh',target:target('codex')});
+    expect(calls('tmux_chat')).toEqual([]);
+  });
+});
