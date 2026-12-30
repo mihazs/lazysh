@@ -233,7 +233,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const answer=control?.answer,backend=labels?.backend;
   // Gemini CLI's box is only emptied, at Send: a paste into it can fold into a placeholder or open its lists, and then it cannot be read back.
   const clearOnly=backend==='tmux' && conversation.agent==='gemini';
-  const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode' || clearOnly) && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && (clearOnly || text===draft) && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
+  const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && (conversation.agent==='opencode' || conversation.agent==='grok-acp') || clearOnly) && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && (clearOnly || text===draft) && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end},...backend==='tmux' && !clearOnly && /[\n\t]/.test(draft) && {paste:true as const}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [first,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const [recovered,setRecovered]=useState(false);

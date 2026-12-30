@@ -289,6 +289,7 @@ export const fixtures: readonly Fixture[] = [
   none('grok-1.0.116-input-tall', 'Grok Build', '1.0.116', 'Grok Build: a recorded input box screen, read by the input box mirror (#4108)'),
   none('grok-1.0.116-input-typed', 'Grok Build', '1.0.116', 'Grok Build: a recorded input box screen, read by the input box mirror (#4108)'),
   none('grok-1.0.116-input-unfocused', 'Grok Build', '1.0.116', 'Grok Build: a recorded input box screen, read by the input box mirror (#4108)'),
+  none('grok-1.0.116-input-unfocused-text', 'Grok Build', '1.0.116', 'Grok Build: a recorded input box screen with text while the scrollback has the focus, read by the input box mirror and never written over (#2536)'),
   none('grok-1.0.116-input-wrapped', 'Grok Build', '1.0.116', 'Grok Build: a recorded input box screen, read by the input box mirror (#4108)'),
   none('cline-3.0.77-overlay-model', 'Cline CLI', '3.0.77', 'an overlay, not one of the Cline dialogs that are read; the input mirror returns unknown for it'),
   none('cline-3.0.77-overlay-settings', 'Cline CLI', '3.0.77', 'Cline CLI: the settings overlay above the input box, which keeps the mirror from reading it (#4108)'),

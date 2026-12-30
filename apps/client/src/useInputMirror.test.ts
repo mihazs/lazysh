@@ -71,7 +71,7 @@ it.each([
 const live=(box:InputBox,on:{clear?:(lines:number,end?:true)=>InputBox;insert?:(value:string)=>InputBox}) => {
   const calls:string[]=[];
   const writer={clear:async(lines:number,end?:true)=>{calls.push(`clear ${lines}${end?' end':''}`);box=on.clear?.(lines,end)??box;return true;},insert:async(value:string)=>{calls.push(`insert ${value}`);box=on.insert?.(value)??box;return true;}};
-  return {calls,run:(text:string,last:string,onBox?:(value:string)=>void)=>replaceBox({read:()=>box,writer,text,last,wait:idle,onBox})};
+  return {calls,run:(text:string,last:string,onBox?:(value:string)=>void,agent?:string)=>replaceBox({read:()=>box,writer,text,last,agent,wait:idle,onBox})};
 };
 it('replaceBox clears what a caret in a middle line left, once more from the end of its line',async()=>{
   const box=live({kind:'text',text:'a\nb\nc',caret:3},{clear:(lines,end)=>end&&lines===3?text('c'):{kind:'empty'}});
@@ -199,4 +199,22 @@ it('halts chunked Claude mirroring when the draft changes after a confirmed pref
   expect(await replaceBox({read:()=>shown?{...text(shown),caret:shown.length}:{kind:'empty'},writer,text:draft,last:'',agent:'Claude Code',current:()=>current,wait:idle,onBox})).toBe('skipped');
   expect(writer.insert).toHaveBeenCalledOnce();
   expect(onBox).toHaveBeenCalledExactlyOnceWith(shown);
+});
+
+// Measured on Grok Build 1.0.116 in tmux: four pasted lines become a token and a tab is drawn as spaces.
+it.each(['one\ntwo\nthree\nfour','a\tb'])('replaceBox never pastes %j into Grok Build, and takes its earlier text back out',async(draft)=>{
+  const {calls,run}=live(text('edited'),{clear:()=>({kind:'empty'})});
+  expect(await run(draft,'edited',undefined,'Grok Build')).toBe('unverified');
+  expect(calls).toEqual(['clear 1 end']);
+});
+// A box that scrolls, a full wrapped row and a slash command's argument hint are not read, and Send takes a draft back only from a box it reads.
+it('replaceBox takes back out a paste that Grok Build draws as a box it does not read',async()=>{
+  const {calls,run}=live({kind:'empty'},{insert:()=>({kind:'unknown'}),clear:()=>({kind:'empty'})});
+  expect(await run('/model ','',undefined,'Grok Build')).toBe('unverified');
+  expect(calls).toEqual(['insert /model ','clear 1 end']);
+});
+it('replaceBox gives Grok Build the whole text again when the composer adds to it',async()=>{
+  const {calls,run}=live(text('hello'),{clear:()=>({kind:'empty'}),insert:value=>text(value)});
+  expect(await run('hello there','hello',undefined,'Grok Build')).toBe('synced');
+  expect(calls).toEqual(['clear 1 end','insert hello there']);
 });
