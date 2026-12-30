@@ -130,8 +130,8 @@ Copilot CLI's hook file (`hooks\lazysh.json`) already names the executable in `e
 installs the real Copilot CLI 1.0.105 (win32 x64) without an account, against a scripted loopback
 model provider, and runs one print-mode turn through hooks installed for a companion whose path
 has spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the companion must
-report the session as `copilot`, `done`. Not exercised: an authenticated session or a real
-provider, the interactive UI, `notification` events, later CLI releases and ARM64.
+report the session as `GitHub Copilot CLI`, `done`. Not exercised: an authenticated session or a
+real provider, the interactive UI, `notification` events, later CLI releases and ARM64.
 
 Claude Code runs a hook `command` string through Git Bash on Windows, or PowerShell when Git
 Bash is not installed, and no single quoting is true for both. Lazysh therefore writes the
