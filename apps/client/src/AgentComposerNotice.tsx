@@ -3,8 +3,8 @@ import {t} from './i18n/core';
 import type {TerminalProblem} from './ChatTerminalInput';
 
 type Action='retry'|'reconnect';
-type Title='agentNoticeNotSentTitle'|'agentNoticeOfflineTitle'|'agentNoticeUnconfirmedTitle';
-type Reason='agentNoticeGuard'|'agentComposerWrongPane'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeBusy'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeInvalid'|'agentNoticeClaudeCollapsedPaste'|'agentNoticeUnconfirmed'|'agentNoticeOther'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrPromptRefused';
+type Title='agentNoticeNotSentTitle'|'agentNoticeStopRefusedTitle'|'agentNoticeOfflineTitle'|'agentNoticeUnconfirmedTitle';
+type Reason='agentNoticeGuard'|'agentComposerWrongPane'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeBusy'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeInvalid'|'agentNoticeClaudeCollapsedPaste'|'agentNoticeUnconfirmed'|'agentNoticeOther'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrPromptRefused'|'agentNoticeStopRefused';
 type Copy=Readonly<{title?:Title;reason:Reason;actions:readonly Action[]}>;
 const notSent:Copy={reason:'agentNoticeOther',actions:['retry']};
 /** One plain-language entry per way a send can fail; the first action is the one that gets the person unstuck. */
@@ -22,6 +22,7 @@ const copies:Partial<Record<TerminalProblem['key'],Copy>>={
   chatTerminalInvalid:{reason:'agentNoticeInvalid',actions:[]},
   chatTerminalInvalidDraft:{reason:'agentNoticeInvalid',actions:[]},
   agentNoticeClaudeCollapsedPaste:{reason:'agentNoticeClaudeCollapsedPaste',actions:['retry']},
+  agentNoticeStopRefused:{title:'agentNoticeStopRefusedTitle',reason:'agentNoticeStopRefused',actions:[]},
 };
 const unconfirmed:Copy={title:'agentNoticeUnconfirmedTitle',reason:'agentNoticeUnconfirmed',actions:['reconnect']};
 

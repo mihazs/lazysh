@@ -1,0 +1,5 @@
+    ⠙ Responding…       5.0s ⇣1.37k [stop]
+  ╭──────────────────────────────────────╮
+  │ ❯                                    │
+  ╰───────────── Stand In · auto-review ─╯
+  Shift+Tab:mode  │  Ctrl+c:cancel

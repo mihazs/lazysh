@@ -3,18 +3,12 @@
 //! `tests/fixtures/grok-acp/README.md`). No real Grok Build ran: the payloads are synthetic.
 #[path = "support/pane.rs"]
 mod pane;
+#[path = "support/report.rs"]
+mod report;
 use pane::run;
+use report::{ingest, json_of, reported, session};
 use serde_json::{json, Value};
-use std::{path::Path, process::Output};
-
-fn json_of(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
+use std::path::Path;
 
 /// A Grok hook input: both spellings of the common keys, and `extra` merged over them.
 fn hook(event: &str, session: &str, extra: Value) -> Value {
@@ -41,37 +35,6 @@ fn hook(event: &str, session: &str, extra: Value) -> Value {
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
     payload
-}
-
-fn ingest(directory: &Path, agent: &str, payload: &Value) {
-    let output = run(
-        directory,
-        &["ingest", "--agent", agent, "--reported-history"],
-        payload,
-    );
-    assert!(
-        output.status.success() && output.stdout.is_empty(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn session(directory: &Path, id: &str) -> Option<Value> {
-    let snapshot = json_of(run(directory, &["snapshot"], &Value::Null));
-    snapshot["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["sessionId"] == id)
-        .cloned()
-}
-
-fn reported(directory: &Path, id: &str) -> Value {
-    json_of(run(
-        directory,
-        &["reported-history", &format!("--session-id={id}")],
-        &Value::Null,
-    ))
 }
 
 #[test]

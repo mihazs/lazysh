@@ -1241,7 +1241,12 @@ What the companion accepts, so that the binding is evidence and not a guess:
   `elicitation_dialog` notification (the `ask_user_question` card) is **needs attention** waiting for an answer; both
   hold the draft and leave the answer to the terminal. `idle_prompt` (the prompt box sitting idle) and `agent_error` (the
   `StopFailure` beside it says more) are ignored.
-- The Agent view answers no Grok Build dialog and offers no Stop key, so questions, approvals and Stop are terminal-only.
+- The Agent view answers no Grok Build dialog, so questions and approvals are terminal-only.
+- **Stop** is offered on tmux only. Grok Build 1.0.122 ignores Escape while a turn runs, so the host sends one Ctrl+C, and
+  only after reading the pane: its footer must offer `Ctrl+c:cancel` and its prompt box must be empty. With text in the box
+  the key only clears the text, and on an idle screen a second Ctrl+C within about a second quits Grok Build. Otherwise
+  nothing is sent and the view says **Stop not sent**. A queued follow-up is sent once the running turn is cancelled
+  ([recorded screens](../apps/agent/tests/fixtures/grok-stop/README.md)).
   A question card submits on a single digit. The numbered rows differ between dialogs (a command prompt numbers its
   answers 1, 3, 4, 5 and a sub-agent start 2, 3). Ctrl+C cancels a running turn only with an empty prompt box: with a
   draft in it, the first press clears the draft and the turn goes on, and Grok Build's guide says further presses lead
