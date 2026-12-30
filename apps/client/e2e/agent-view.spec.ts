@@ -2573,7 +2573,7 @@ test('OpenCode: Update available offers Skip and Update, never shows Update as c
   // Update installs: nothing is sent until the person confirms.
   await dialog.getByRole('button',{name:'Update',exact:true}).click();
   const confirm=dialog.getByRole('region',{name:'Confirm an update',exact:true});
-  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('OpenCode updater');
   await dialog.getByRole('button',{name:'Update',exact:true}).click();
   await expect(confirm).toBeVisible();
   await confirm.getByRole('button',{name:'Back',exact:true}).click();

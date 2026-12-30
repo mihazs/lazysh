@@ -3011,7 +3011,7 @@ export const english = {
   agentPickerAlwaysInTerminal: "Always allow cannot be chosen here.",
   agentPickerInstallNote: "Update installs a new version of the agent. Nothing is installed until you confirm.",
   agentPickerInstallTitle: "Confirm an update",
-  agentPickerInstall: "This installs a new version of the agent. It will choose:",
+  agentPickerInstall: "This runs the {{agent}} updater, which installs a new version. It will choose:",
   agentPickerInstallApply: "Install the update",
   agentPickerStale: "The dialog changed. Nothing was sent.",
   agentPickerNotMoved: "The dialog did not move to that option, so Enter was not pressed.",

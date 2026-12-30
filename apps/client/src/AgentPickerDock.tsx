@@ -747,7 +747,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.options.some(option => option.unavailable) ? [t('agentPickerAlwaysInTerminal')] : [], ...dialog.more && !dialog.listScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: dialog.statusTabs ? <pre className="agent-dialog-screen">{dialog.body.join('\n')}</pre> : confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
-      <p>{t(consequence ?? 'agentPickerRemember')}</p>
+      <p>{t(consequence ?? 'agentPickerRemember', {agent: agent ?? ''})}</p>
       <p><code>{optionLabel(dialog.options[confirm])}</code></p>
       <div className="button-row">
         <button type="button" onClick={() => setConfirmation(undefined)}>{t('agentPickerRememberCancel')}</button>

@@ -49,6 +49,11 @@ export const fixtures: readonly Fixture[] = [
   // Redrawn since 2.1.326 with no reader yet: a path field without a box, and release notes as a searchable changelog.
   unknown('claude-2.1.354-add-dir', 'Claude Code', '2.1.354'),
   unknown('claude-2.1.354-release-notes', 'Claude Code', '2.1.354'),
+  none('claude-2.1.354-update-available', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
+  none('claude-2.1.354-update-available-narrow', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
+  none('claude-2.1.354-update-failed', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
+  none('claude-2.1.354-update-failed-narrow', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
+  none('gemini-0.74.1-update-available', 'Gemini CLI', '0.74.1', 'a passive update notice: nothing to choose, so no card (#4116)'),
   choice('claude-2.1.326-firstrun-apikey', 'Claude Code', '2.1.326', 'api-key', 'caution', 2, 1),
   choice('claude-2.1.326-firstrun-bypass', 'Claude Code', '2.1.326', 'bypass-permissions', 'dangerous', 2, 0),
   choice('claude-2.1.326-firstrun-mcp-single', 'Claude Code', '2.1.326', 'mcp-approval', 'dangerous', 3, 2),

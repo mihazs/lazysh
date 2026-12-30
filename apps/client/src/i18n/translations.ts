@@ -3009,7 +3009,7 @@ const translations = {
   agentPickerAlwaysInTerminal: ["Permitir sempre não pode ser escolhido aqui.", "Permitir siempre no se puede elegir aquí."],
   agentPickerInstallNote: ["Atualizar instala uma nova versão do agente. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente. No se instala nada hasta que confirmes."],
   agentPickerInstallTitle: ["Confirme uma atualização", "Confirma una actualización"],
-  agentPickerInstall: ["Isto instala uma nova versão do agente. Será escolhido:", "Esto instala una nueva versión del agente. Se elegirá:"],
+  agentPickerInstall: ["Isto executa o atualizador do {{agent}}, que instala uma nova versão. Será escolhido:", "Esto ejecuta el actualizador de {{agent}}, que instala una nueva versión. Se elegirá:"],
   agentPickerInstallApply: ["Instalar a atualização", "Instalar la actualización"],
   agentPickerStale: ["O diálogo mudou. Nada foi enviado.", "El diálogo cambió. No se envió nada."],
   agentPickerNotMoved: ["O diálogo não foi para essa opção, então o Enter não foi pressionado.", "El diálogo no pasó a esa opción, así que no se pulsó Enter."],

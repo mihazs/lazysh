@@ -1,0 +1,11 @@
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   ~/…/work
+
+
+────────────────────────────────────────
+❯
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+  ✘ Auto-update failed · Try claude d…
