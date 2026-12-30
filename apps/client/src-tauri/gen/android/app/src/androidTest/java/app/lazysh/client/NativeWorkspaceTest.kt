@@ -4089,7 +4089,7 @@ class NativeWorkspaceTest {
             null
         }
         // The cursor starts below the marker: k moves onto it, V selects the line and Enter copies it and leaves copy mode.
-        // One key at a time: tmux 3.4 did not copy when those three keys arrived in a single write.
+        // A slow link can still deliver them in one read, so the owned fixture turns tmux's paste guess off (#4469).
         fun press(code: Int, shift: Boolean = false) {
             if (nativeEditor != null) {
                 PageDriver.onActivity { activity ->
