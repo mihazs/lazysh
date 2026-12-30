@@ -3,7 +3,7 @@ import {mkdir,mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {SshFixture,OwnedProcess} from './support/androidSsh';
-import {androidSshParityAcceptance,etBinary,etTerminalCount,moshRanges,parityControl,previewListener,sshdLogFacts,startOwnedEt,startOwnedMosh,validateSshParityReport,sshParityCases,ParityProgress} from './support/androidSshParity';
+import {androidSshParityAcceptance,etBinary,etTerminalCount,moshRanges,parityControl,previewListener,sshdLogFacts,startOwnedEt,startOwnedMosh,startOwnedUsage,validateSshParityReport,sshParityCases,ParityProgress} from './support/androidSshParity';
 import {sshCommand} from './support/sshFixture';
 import {sftpListingNames,writeFilesFixture} from './support/androidFilesFixture';
 import {ShareService} from './support/androidShare';
@@ -315,3 +315,28 @@ test('the shared Android runtime job leaves every owned parity case to the parit
 test.skipIf(!parity)('actual Android app logs in by password, encrypted key, bastion and forwarded agent, refuses a rotated host key and sends LC_TERMINAL only for an opted-in host',async()=>{
   await androidSshParityAcceptance();
 },1_000_000);
+
+test.skipIf(!parity || !process.env.LAZYSH_TEST_AGENT_BIN)('owned usage sshd shows the current companion each change the usage case makes',async()=>{
+  const usage=await startOwnedUsage(process.env.LAZYSH_TEST_AGENT_BIN!,tmpdir());
+  try {
+    const companion=async(command:string)=>{
+      const client=await usage.ssh.client(true,`lazysh-agent ${command}`);client.child.stdin!.end();
+      return JSON.parse(await client.finish('owned usage read',15_000));
+    };
+    const account=async()=>(await companion('account-usage')).report.entries[0];
+    const sample=async()=>(await companion(`usage --agent claude --path ${usage.transcript}`)).samples.at(-1);
+    expect(await account()).toMatchObject({plan:'Owned plan',fetchedAt:usage.fetchedAt});
+    expect(await sample()).toMatchObject({freshness:'stale',cacheWriteTokens:8});
+    const refreshed=await usage.step('refresh');
+    expect((await account()).fetchedAt).toBe(refreshed.fetchedAt);
+    await usage.step('old');
+    expect((await account()).plan ?? null).toBeNull();
+    await usage.step('missing');
+    expect(await sample()).toMatchObject({inputTokens:120,cacheWriteTokens:null});
+    await expect(usage.step('remove')).rejects.toThrow('step');
+    const channel=parityControl({} as Parameters<typeof parityControl>[0],'n',async()=>{},undefined,undefined,undefined,undefined,usage.step);
+    await expect(channel.reply({nonce:'foreign',action:'usage',step:'latest'})).rejects.toThrow('nonce');
+    await channel.reply({nonce:'n',action:'usage',step:'latest'});
+    expect((await account()).plan).toBe('Owned plan');
+  } finally {await usage.ssh.stop();}
+},60_000);

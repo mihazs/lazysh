@@ -8626,6 +8626,136 @@ class NativeWorkspaceTest {
         }
     }
 
+    // Usage views and host usage settings (#5298): the current companion reads an owned `ai-usagebar` report and a
+    // synthetic Claude transcript; the control channel changes both and reads back the settings files the host saved.
+    @Test fun ownedSshUsageViewsAndHostSettingsThroughRealUi() {
+        val name = "Parity usage"
+        ownedParityCase(listOf(name)) { scenario, parity ->
+            val usage = parity.fixture.getJSONObject("usage")
+            val transcript = usage.getString("transcript")
+            val account = "section[aria-label=\"AI account usage\"]"
+            val inspector = "section[aria-label=\"Recorded token usage\"]"
+            val settings = "section[aria-label=\"Host companion settings\"]"
+            fun host(step: String) = parity.control("usage", "step" to step)
+            fun awaitPanel(stage: String, panel: String, expression: String) = awaitDocument(scenario, stage, expression,
+                observe = { evaluate(scenario, "(document.querySelector(${JSONObject.quote(panel)})?.innerText||'').slice(0,600)") })
+            fun shows(stage: String, panel: String, vararg texts: String) = awaitPanel(stage, panel,
+                "${jsArray(texts.toList())}.every(text=>document.querySelector(${JSONObject.quote(panel)})?.textContent.includes(text))")
+            fun times(panel: String) = "Array.from(document.querySelectorAll(${JSONObject.quote("$panel time")}),node=>node.getAttribute('datetime'))"
+            /** The value beside a term of the usage inspector. */
+            fun value(term: String) = "Array.from(document.querySelectorAll(${JSONObject.quote("$inspector dt")}))" +
+                ".find(node=>node.textContent===${JSONObject.quote(term)})?.nextElementSibling?.textContent"
+            /** A click on a disabled control does nothing, so every button is awaited enabled first. */
+            fun click(panel: String, label: String) {
+                awaitPanel("$label is enabled", panel, "Array.from(document.querySelectorAll(${JSONObject.quote("$panel button")}))" +
+                    ".some(x=>x.textContent.trim()===${JSONObject.quote(label)}&&!x.disabled)")
+                val region = panel.substringAfter('"').substringBefore('"')
+                onWebView().withElement(findElement(Locator.XPATH, "//section[@aria-label='$region']//button[normalize-space(.)='$label']"))
+                    .perform(webScrollIntoView()).perform(webClick())
+            }
+            /** The usage view starts empty each time it is opened, so the inspected path is typed again. */
+            fun openUsage() {
+                sessionView(scenario, "Usage")
+                awaitDocument(scenario, "usage view", present("$inspector input[placeholder='/host/session.jsonl']"))
+                replaceNativeText(scenario, "$inspector input[placeholder='/host/session.jsonl']", transcript)
+                closeSoftKeyboard()
+            }
+            fun openHostSettings() {
+                sessionView(scenario, "Agents")
+                openAgentPreferences(scenario)
+                awaitDocument(scenario, "host settings loaded", present("$settings input[type=checkbox]"))
+            }
+            /** Preferences was opened from the terminal (the Agents side menu closes first), so closing it returns there. */
+            fun closeHostSettings() {
+                closePreferences()
+                awaitDocument(scenario, "host settings closed", "!document.querySelector(\"button[aria-label='Close Preferences']\")")
+            }
+            fun turnOff(label: String, save: String, saved: String) {
+                awaitPanel("$label can be changed", settings, "Array.from(document.querySelectorAll(${JSONObject.quote("$settings label")}))" +
+                    ".some(x=>x.textContent.includes(${JSONObject.quote(label)})&&x.querySelector('input:checked:enabled'))")
+                onWebView().withElement(findElement(Locator.XPATH,
+                    "//section[@aria-label='Host companion settings']//label[contains(normalize-space(.),'$label')]/input[@type='checkbox']"))
+                    .perform(webScrollIntoView()).perform(webClick())
+                click(settings, save)
+                shows("$label saved", settings, saved)
+            }
+            val saved = "Host settings saved for new operations."
+            val refused = present("$inspector [role=alert]")
+            addOwnedHost(scenario, name, "127.0.0.1", parity.username, parity.port("usage")) { chooseOwnedSshTransport(scenario, parity.nonce) }
+            openOwnedConnect(scenario, name)
+            chooseOwnedPrivateKey(scenario, usage.getString("privateKey"), parity.label)
+            submitOwnedConnect(scenario)
+            trustOwnedHostKey(scenario, parity.fingerprint("usage"), "127.0.0.1:${parity.port("usage")}")
+            proveOwnedShell(scenario, parity, parity.prompt("usage"), "USAGE")
+
+            openUsage()
+            shows("account quota", account, "Owned plan", "Latest account data", "42%")
+            awaitPanel("the report's own time", account, "JSON.stringify(${times(account)})===${JSONObject.quote(JSONArray().put(usage.getString("fetchedAt")).toString())}")
+
+            val second = host("refresh").getString("fetchedAt")
+            click(account, "Refresh")
+            shows("account quota refreshed", account, "57%")
+            awaitPanel("the refreshed report time", account, "JSON.stringify(${times(account)})===${JSONObject.quote(JSONArray().put(second).toString())}")
+
+            host("old")
+            click(account, "Refresh")
+            shows("old and unreported account data", account, "Plan not reported", "Stale account data", "58%")
+
+            click(inspector, "Inspect usage")
+            shows("old recorded usage", inspector, "Stale report", "Stale record")
+            awaitPanel("recorded context with unknown window and remaining", inspector,
+                "${value("Recorded context tokens")}==='180' && ${value("Recorded context window")}==='Unknown' && " +
+                    "${value("Recorded context remaining")}==='Unknown' && ${value("Context remaining")}==='Unknown'")
+
+            host("missing")
+            click(inspector, "Refresh usage")
+            // A missing counter is Unknown and leaves no context sum to show.
+            awaitPanel("a missing counter", inspector,
+                "${value("Cache write tokens")}==='Unknown' && ${value("Input tokens")}==='120' && ${value("Recorded context tokens")}===undefined")
+
+            openHostSettings()
+            turnOff("Transcript discovery", "Save host settings", saved)
+            turnOff("Port scanning from the app", "Save feature switches", saved)
+            closeHostSettings()
+            val first = host("settings")
+            first.getJSONObject("settings").let {
+                assertFalse("Discovery is saved off: $first", it.getBoolean("transcriptDiscoveryEnabled"))
+                assertTrue("Recorded usage is untouched: $first", it.getBoolean("recordedUsageEnabled"))
+                assertTrue("Device tools are untouched: $first", it.getBoolean("deviceToolsEnabled"))
+            }
+            assertFalse("Port scanning is saved off: $first", first.getJSONObject("features").getBoolean("portScanEnabled"))
+            assertTrue("Streaming is untouched: $first", first.getJSONObject("features").getBoolean("simulatorStreamingEnabled"))
+
+            // Each switch applies to the next operation, with no restart. Inspecting a named transcript has its own.
+            openUsage()
+            click(inspector, "Find usage transcripts")
+            awaitPanel("discovery is refused", inspector, refused)
+            click(inspector, "Inspect usage")
+            awaitPanel("inspection still works", inspector,
+                "!($refused) && document.querySelector(${JSONObject.quote(inspector)}).textContent.includes('Stale report')")
+            openHostSettings()
+            turnOff("Recorded usage inspection", "Save host settings", saved)
+            closeHostSettings()
+            assertFalse(host("settings").getJSONObject("settings").getBoolean("recordedUsageEnabled"))
+            openUsage()
+            click(inspector, "Inspect usage")
+            awaitPanel("inspection is refused", inspector, refused)
+            // The account quota has its own switch and keeps answering.
+            host("latest")
+            click(account, "Refresh")
+            shows("account quota still answers", account, "61%", "Latest account data")
+
+            sessionView(scenario, "Preview")
+            val preview = "section[aria-label=\"Browser previews\"]"
+            awaitDocument(scenario, "preview panel", present(preview))
+            click(preview, "Discover listeners")
+            shows("the port scan switch is obeyed", preview, "Port scanning is turned off on this host")
+            println("lazysh parity: usage windows, report times, refresh, unknown values, recorded context and the host usage switches through the real UI")
+            sessionView(scenario, "Terminal")
+            endOwnedConnection(scenario, name)
+        }
+    }
+
     /**
      * Copy on a touch selection, observed at the operating system: a long press selects only the word under the finger,
      * selecting alone leaves the system clipboard untouched, and Copy in the selection actions writes exactly that word.
