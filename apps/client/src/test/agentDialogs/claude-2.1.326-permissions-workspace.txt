@@ -1,0 +1,9 @@
+   Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+   Claude Code can read files in the workspace, and make edits when auto-accept edits is on.
+
+     /dev/shm/demo (Original working directory)
+     Add directory…
+
+
+   ←/→ to switch · ↓ to select · Esc to cancel

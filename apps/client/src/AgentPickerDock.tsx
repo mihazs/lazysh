@@ -35,6 +35,8 @@ const statusTabLabels = ['agentCodexStatusOverview', 'agentCodexStatusConfigurat
 const complete = ['Claude Code', 'Codex'];
 /** Gemini CLI's dialogs are shown, never answered: the hosts send it no dialog keys. */
 export const hasDialogProfile = (agent: string | undefined) => agent !== undefined && agent !== 'Gemini CLI' && agent in lifters;
+/** The panes with a tab strip that Left and Right move, and the host capability each needs. */
+const tabCapability = (id?: string) => id === 'claude-settings' ? 'claudeSettingsTabs' : id === 'claude-permissions' ? 'claudePermissionTabs' : undefined;
 const readLift = (terminal: ScreenSource, agent: string): Lift => {
   // A backend that cannot inspect rows shows no dialog here; the terminal still has it.
   if (!terminal.readRows) return none;
@@ -415,15 +417,16 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     finally{otherFlight.current=false;setPhase(scope()?outcome:'idle');}
   }
 
-  /** One guarded Settings flight: `run` sends keys one at a time, each from a pane read again just before it, and ends on a note; leaving the pane or the session ends it silently. */
+  /** One guarded Settings or Permissions flight: `run` sends keys one at a time, each from a pane read again just before it, and ends on a note; leaving the pane or the session ends it silently. */
   async function claudeSettingsFlow(
     allowed: (initial: LiftedDialog) => boolean,
     run: (flight: {initial: LiftedDialog; screen: ScreenSource; scoped: () => unknown; read: () => LiftedDialog | undefined; end: (note: Exclude<Phase, 'sending'>) => void;
       press: (rows: number, enter: boolean, from: (now: ClaudeConfig) => boolean, arrived: (now: ClaudeConfig) => boolean) => Promise<boolean>}) => Promise<void>,
   ) {
     const {dialog: initial, terminal: screen, control: bound} = latest.current;
-    if (busy || !latest.current.answerable || settingsFlight.current || initial?.id !== 'claude-settings' || (initial.noCancel && !initial.clipped && initial.settingsConfig?.focus !== 'search') ||
-      !screen || !bound?.claudeSettingsTabs || !allowed(initial)) return;
+    const capability = tabCapability(initial?.id);
+    if (busy || !latest.current.answerable || settingsFlight.current || !initial || !capability || (initial.noCancel && !initial.clipped && initial.settingsConfig?.focus !== 'search') ||
+      !screen || !bound?.[capability] || !allowed(initial)) return;
     const flight = Symbol();
     settingsFlight.current = flight;
     setSettingsNote('idle');
@@ -431,11 +434,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const scoped = () => {
       const now = latest.current;
       return settingsFlight.current === flight && now.shown && now.answerable && now.terminal === screen &&
-        now.guard === guard && now.sessionId === sessionId && now.control?.ready && now.control.claudeSettingsTabs;
+        now.guard === guard && now.sessionId === sessionId && now.control?.ready && now.control[capability];
     };
     const read = () => {
       const lifted = readLift(screen, agent);
-      return lifted.kind === 'dialog' && lifted.dialog.id === 'claude-settings' ? lifted.dialog : undefined;
+      return lifted.kind === 'dialog' && lifted.dialog.id === initial.id ? lifted.dialog : undefined;
     };
     let result: Exclude<Phase, 'sending'> = 'stale';
     const end = (note: Exclude<Phase, 'sending'>) => {result = note;};
@@ -710,24 +713,30 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }}/>;
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
   const customReady=!!control?.inspectAsyncOther&&(!editedValue||confirmedOther?.value==='');
-  if (dialog?.id === 'claude-settings' && !ownCard) {
-    const live = !!control?.claudeSettingsTabs, config = dialog.settingsConfig, available = live && (!dialog.noCancel || config?.focus === 'search'), closable = available || live && !!dialog.clipped;
+  const capability = tabCapability(dialog?.id);
+  if (dialog && capability && !ownCard) {
+    const permissions = dialog.id === 'claude-permissions';
+    const title = t(permissions ? 'agentClaudePermissionsTitle' : 'agentClaudeSettingsTitle');
+    const live = !!control?.[capability], config = dialog.settingsConfig, available = live && (!dialog.noCancel || config?.focus === 'search'), closable = available || live && !!dialog.clipped;
     return <DialogDock sessionId={sessionId} dialog={{
-      id: 'claude-settings', title: t('agentClaudeSettingsTitle'), label: t('agentClaudeSettingsTitle'), fresh,
+      id: dialog.id!, title, label: title, fresh,
       children: <div className="agent-dialog-body">{config?.rows.length ? <>
         {config.rows.map((row, index) => isConfigSwitch(row)
           ? <label key={index} className="agent-dialog-row"><input type="checkbox" role="switch" aria-label={row.label} checked={row.value === 'on'} disabled={busy || !available || config.focus === 'list'} onChange={() => void toggleClaudeConfig(index)}/>{row.label}</label>
           : <p key={index} className="agent-dialog-row">{row.label}: {row.value}</p>)}
         {!!config.hidden && <p>{t('agentClaudeConfigHidden', {count: config.hidden})}</p>}
         <p>{t('agentClaudeConfigSaved')}</p>
-      </> : dialog.body.map((row, index) => <p key={index}>{row}</p>)}</div>,
+      </> : <>
+        {dialog.body.map((row, index) => <p key={index}>{row}</p>)}
+        {permissions && <p>{t('agentClaudePermissionsReadOnly')}</p>}
+      </>}</div>,
       options: dialog.options.map((option, index) => ({
         label: option.label, current: index === dialog.highlighted, disabled: busy || !available,
         onSelect: () => void navigateClaudeSettings(index),
       })),
-      status: closable || live && config && phase === 'sending' ? nativeDialogStatus(control, answerable, phase === 'sending') : t('agentClaudeSettingsUnavailable'),
+      status: closable || live && config && phase === 'sending' ? nativeDialogStatus(control, answerable, phase === 'sending') : t(permissions ? 'agentClaudePermissionsUnavailable' : 'agentClaudeSettingsUnavailable'),
       alert: settingsNote !== 'idle' ? phaseNote(settingsNote) : undefined,
-      actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !closable, onClick: () => void navigateClaudeSettings()}, ...reconnect],
+      actions: [{id: 'close', label: t(permissions ? 'agentClaudePermissionsClose' : 'agentClaudeSettingsClose'), disabled: busy || !closable, onClick: () => void navigateClaudeSettings()}, ...reconnect],
     }}/>;
   }
   if (dialog?.id === 'permission' && servicePermission) return null;

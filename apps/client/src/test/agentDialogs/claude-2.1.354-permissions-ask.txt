@@ -1,0 +1,10 @@
+  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+  Claude Code will always ask for confirmation before using these tools.
+
+  ⌕ type to search
+
+  ❯ Add a new rule…
+    Bash(git push:*)
+
+  ↓ to navigate · ←/→ to switch · / to search · esc to close

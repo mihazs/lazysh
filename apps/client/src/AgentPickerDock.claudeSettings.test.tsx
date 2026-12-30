@@ -20,7 +20,7 @@ const clickWhenReady = async (name: string) => {
 
 function bindSettings(answer: (action: DialogAnswer) => Promise<boolean>, supported = true) {
   act(() => publishComposerControl('s', {
-    ready: true, busy: false, failed: false, claudeSettingsTabs: supported,
+    ready: true, busy: false, failed: false, claudeSettingsTabs: supported, claudePermissionTabs: supported,
     send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: async () => undefined,
   }));
 }
@@ -74,6 +74,40 @@ it('requires the same live Settings pane after the input guard and takes no acti
   await waitFor(() => expect(button('Usage').getAttribute('aria-current')).toBe('true'));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(answer).not.toHaveBeenCalled();
+});
+
+const permissionRows = (name: string) =>
+  readFileSync(`src/test/agentDialogs/claude-2.1.354-permissions-${name}.txt`, 'utf8').trimEnd().split('\n').map(row => row.trimEnd());
+
+it('shows the rules of a permission tab, moves to another one with a verified arrow, and closes', async () => {
+  const [allow, ask, deny] = ['allow', 'ask', 'deny'].map(permissionRows);
+  const {screenOf: term} = mountPicker(allow);
+  const redraws = [ask, deny, ['❯ ']];
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {
+    inputs.push(action);
+    term.set(redraws[inputs.length - 1]);
+    return true;
+  });
+  expect(screen.getByText('Bash(npm run build)')).toBeTruthy();
+  await clickWhenReady('Deny');
+  await waitFor(() => expect(button('Deny').getAttribute('aria-current')).toBe('true'));
+  expect(screen.getByText('WebFetch(domain:example.com)')).toBeTruthy();
+  await clickWhenReady('Close permissions');
+  await waitFor(() => expect(screen.queryByRole('region', {name: 'Claude permissions'})).toBeNull());
+  expect(inputs).toEqual([
+    {kind: 'pick', rows: 1, enter: false, across: true, seen: allow},
+    {kind: 'pick', rows: 1, enter: false, across: true, seen: ask},
+    {kind: 'dismiss', seen: deny},
+  ]);
+});
+
+it('keeps the permission tabs read-only where the host cannot move them', () => {
+  mountPicker(permissionRows('allow'));
+  bindSettings(async () => true, false);
+  expect(button('Deny').disabled).toBe(true);
+  expect(button('Close permissions').disabled).toBe(true);
+  expect(screen.getByText("Permission tabs can't be switched from here in this session.")).toBeTruthy();
 });
 
 /** A terminal that shows one recorded styled screen at a time, as xterm.js reads it. */
