@@ -147,6 +147,13 @@ jobs:
       - name: Replace, keep and roll back a running companion on Windows
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: cargo test --locked --package lazysh-agent --features update-test-endpoint --test update_stub
+      - name: Replace a state file that is held open on Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          # A renamed case must not turn this step into a zero-test pass.
+          case_name=private_json::tests::a_state_file_held_open_for_a_moment_is_still_replaced
+          cargo test --locked --package lazysh-agent --lib -- --list --exact "$case_name" | grep -Fx -- "$case_name: test"
+          cargo test --locked --package lazysh-agent --lib -- --exact "$case_name"
       - name: Exercise app-driven companion updates on Windows
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:

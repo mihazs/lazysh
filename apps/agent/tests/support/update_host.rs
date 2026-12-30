@@ -189,7 +189,7 @@ impl Host {
                 Some(record) if record["to"] == to && record["state"] != "running" => {
                     return record
                 }
-                _ if Instant::now() > deadline => panic!("the update never settled"),
+                last if Instant::now() > deadline => panic!("the update never settled: {last:?}"),
                 _ => thread::sleep(Duration::from_millis(50)),
             }
         }
