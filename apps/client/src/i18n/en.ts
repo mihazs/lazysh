@@ -3013,6 +3013,7 @@ export const english = {
   agentPickerDangerHookTrust: "Trusted hooks run their commands on this computer, outside the sandbox, without asking. It will choose:",
   agentPickerDangerDangerous: "This removes a safeguard: the agent acts without asking you first. It will choose:",
   agentPickerDangerCaution: "This changes what the agent may do or load. It will choose:",
+  agentPickerDangerOpenCodeRevert: "OpenCode also restores the files changed since this message. /redo brings both back. It will choose:",
   agentPickerAlwaysInTerminal: "Always allow cannot be chosen here.",
   agentPickerInstallNote: "Update installs a new version of the agent. Nothing is installed until you confirm.",
   agentPickerInstallTitle: "Confirm an update",

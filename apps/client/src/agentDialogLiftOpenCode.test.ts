@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
+import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {keysFor, readDialog} from './agentDialogModel';
 import {fixtures, isStyled} from './test/agentDialogFixtures';
 import {screenOf, styledScreen} from './test/openCodeScreens';
@@ -68,5 +69,31 @@ describe('OpenCode modals and question prompt read from cell attributes', () => 
     const found = (await read('opencode-2.6.7-question.ansi'))!;
     const plain = readFileSync('src/test/agentDialogs/opencode-2.6.7-question.txt', 'utf8').split('\n').map(row => row.trimEnd()).join('\n');
     expect(plain.split(found.rows.join('\n'))).toHaveLength(2);
+  });
+});
+
+describe('OpenCode 2.6.7 rewind modals, whose search box is in the title row', () => {
+  it('names the prompts of /timeline newest first, at 100 and 46 columns', async () => {
+    for (const [name, cols] of [['timeline', 100], ['timeline-narrow', 46]] as const) {
+      const {rows, styled} = screenOf(await styledScreen(`opencode-2.6.7-${name}.ansi`, cols));
+      const found = readDialog('OpenCode', rows, styled)!;
+      expect(found.title).toBe('Timeline');
+      expect(found.options.map(option => option.label)).toEqual(['third prompt charlie', 'please change the file', 'first prompt alpha']);
+    }
+  });
+
+  it('marks Revert, which restores files, as a choice that takes one more tap', async () => {
+    const found = (await read('opencode-2.6.7-message-actions.ansi'))!;
+    expect(found.options.map(option => [option.label, option.danger])).toEqual([['Jump to', 'none'], ['Revert', 'caution'], ['Copy', 'none'], ['Fork', 'none']]);
+    expect(found.options[1].detail).toBe('undo messages and file changes');
+  });
+
+  it('gives the host a block of three rows with text for a list of one prompt', () => {
+    const panel = 'rgb(20,20,20)', run = (text: string, background = panel) => [{text, background, bold: false}];
+    const styled = [run('  earlier reply', ''), run(''.padEnd(30)), run('    Search timeline        esc'), run(''.padEnd(30)),
+      [{text: '┃', background: panel, bold: false}, {text: '   only prompt   12:00 PM', background: 'rgb(35,52,75)', bold: false}]];
+    const found = liftOpenCodeDialog(styled.map(row => row.map(cell => cell.text).join('')), styled);
+    expect(found).toMatchObject({kind: 'dialog', dialog: {options: [{label: 'only prompt'}], highlighted: 0}});
+    expect(found.kind === 'dialog' && found.dialog.rows.filter(row => row.trim()).length).toBe(3);
   });
 });

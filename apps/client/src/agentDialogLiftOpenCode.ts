@@ -19,6 +19,8 @@ const updateTitle = /^Update available$/;
 /** A window of a list shows as many rows as the terminal has, far more than the dialogs of the other agents list. */
 const listOptions = 40;
 const screenTitle = /^ {2,}\S.*? {3,}esc(?:\/enter)?$/;
+/** The title row of a modal that searches in it has no blank row under it on a narrow screen. */
+const searchTitle = /\bSearch (?:timeline|actions) {3,}esc\b/;
 
 type Cell = Readonly<{accent?: StyledRun; text: string; heading: boolean; runs: readonly StyledRun[]}>;
 const blank = (run: StyledRun) => !run.text.trim();
@@ -34,6 +36,41 @@ function cell(runs: readonly StyledRun[], panel: string): Cell {
   const accent = at >= 0 ? merged[at] : undefined;
   const text = merged.filter(run => run === accent || run.background === panel).map(run => run.text).join('');
   return {accent, text, heading: !accent && runs.some(run => run.background === panel && run.bold && !blank(run)), runs};
+}
+
+/** `/timeline` and its Message Actions (recorded from OpenCode 2.6.7) put the search box in the title row, and mark the highlighted row with `┃` before a highlight that runs to the panel's edge. */
+const searchTitles: Readonly<Record<string, string>> = {'Search timeline': 'Timeline', 'Search actions': 'Message Actions'};
+const actionRow = /^(Jump to|Revert|Copy|Fork) (\S.*)$/;
+const promptRow = /^(.*?\S)\s{2,}(\S.*)$/;
+
+function liftSearchList(lines: readonly string[], styled: readonly (readonly StyledRun[])[], top: number, title: string, panel: string): Lift {
+  const options: {label: string; detail?: string}[] = [];
+  let highlighted = -1, last = top;
+  for (let index = top + 1; index < styled.length; index++) {
+    const runs = styled[index], at = runs.findIndex(run => run.background === panel);
+    if (at < 0) break;
+    // Runs after the panel's first are the highlight (behind the `┃`) or what the modal covers.
+    let end = at;
+    while (runs[end + 1]?.background === panel) end++;
+    const own = runs.slice(at, end + 1).map(run => run.text).join(''), accent = own.trim() === '┃' ? runs[end + 1] : undefined;
+    let text = own.trim();
+    if (accent) {
+      text = '';
+      for (let next = end + 1; runs[next]?.background === accent.background; next++) text += runs[next].text;
+      text = text.trim();
+    }
+    if (!text) {if (options.length) break; continue;}
+    if (accent) highlighted = options.length;
+    const [, label = text, detail] = (title === 'Message Actions' ? actionRow : promptRow).exec(text) ?? [];
+    options.push({label: clip(label), ...detail ? {detail: clip(detail)} : {}});
+    last = index;
+  }
+  // The host compares a block of at least three rows with text that starts on one: a list of one prompt reaches up into what it covers.
+  let from = top;
+  while (from > 0 && lines.slice(from, last + 1).filter(Boolean).length < 3) from--;
+  const block = lines.slice(from, last + 1), seen = block.slice(block.findIndex(Boolean));
+  if (highlighted < 0 || options.length > listOptions || seen.some(line => /[\u0000-\u001f\u007f]/.test(line))) return unliftable;
+  return {kind: 'dialog', dialog: Object.freeze({title, body: [], options: Object.freeze(options), highlighted, hint: [], signature: JSON.stringify([title, options]), rows: Object.freeze(seen)})};
 }
 
 const modalRow = (runs: readonly StyledRun[], panel: string) => runs.some(run => run.background === panel);
@@ -73,7 +110,8 @@ export function liftOpenCodeDialog(screen: readonly string[], styled?: readonly 
   const question = liftOpenCodeQuestion(lines, styled);
   if (question) return question;
   // Without styles the modal is recognized by its title row only, to say that it waits in the terminal.
-  if (!styled) return lines.some((line, index) => screenTitle.test(line) && !lines[index + 1]) ? unliftable : none;
+  const waits = lines.some((line, index) => screenTitle.test(line) && !lines[index + 1] || searchTitle.test(line));
+  if (!styled) return waits ? unliftable : none;
   let top = -1, panel = '';
   for (let index = styled.length - 1; index >= 0 && top < 0; index--) {
     for (const background of new Set(styled[index].map(run => run.background))) {
@@ -81,8 +119,9 @@ export function liftOpenCodeDialog(screen: readonly string[], styled?: readonly 
       top = index; panel = background; break;
     }
   }
-  if (top < 0) return lines.some((line, index) => screenTitle.test(line) && !lines[index + 1]) ? unliftable : none;
+  if (top < 0) return waits ? unliftable : none;
   const head = titleRow.exec(cell(styled[top], panel).text.trim())![1];
+  if (searchTitles[head]) return liftSearchList(lines, styled, top, searchTitles[head], panel);
   const cells: Cell[] = [];
   for (let index = top + 1; index < styled.length && modalRow(styled[index], panel); index++) cells.push(cell(styled[index], panel));
   const width = cell(styled[top], panel).text.length;
