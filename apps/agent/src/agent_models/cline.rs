@@ -1,7 +1,7 @@
-//! Cline: read-only. Its CLI has no documented way to list models or change them in a running session, so this reports the
-//! model and reasoning effort its provider settings name (`providers.json`, found the way the CLI finds it). That is what the
-//! next session will use, not proof of what the running one uses (`-m`, `--thinking` and `/model` can differ), so the client
-//! shows it as configured. Switching waits for an observed `/model` on a real Cline (#3931).
+//! Cline: read-only. Its CLI has no command that lists models, and its `/model` dialog always saves the default for new
+//! sessions and drops a running turn (observed on 3.0.74, #3954), so this reports the model and reasoning effort its
+//! provider settings name (`providers.json`, found the way the CLI finds it). That is not proof of what the running
+//! session uses (`-m`, `--thinking` and a cancelled `/model` can differ), so the client shows it as configured.
 use super::{text, Capability, ModelAdapter, ModelAgent, ModelList, Observed, Target};
 use crate::{Error, Result};
 use serde::Deserialize;
