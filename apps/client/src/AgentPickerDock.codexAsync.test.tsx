@@ -410,6 +410,22 @@ async function submitText(value='Mosaic'){
   return field;
 }
 
+it('keeps a draft wrapped over several rows read-only with native skip and back',async()=>{
+  const mounted=mountPicker(dialogScreen('codex-0.175.0-async-text-wrapped'),{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async(_body:DialogAnswer)=>{mounted.screenOf.set(['› Ask Codex to do anything']);return true;});
+  act(()=>publishComposerControl('s',control(answer)));
+  expect(await screen.findByText('What name should we use?')).toBeTruthy();
+  expect(screen.getByText(/longer than one line/)).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Submit answer'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Clear answer'})).toBeNull();
+  expect(button('Back to main prompt')).toBeTruthy();
+  await waitFor(()=>expect(button('Skip question').disabled).toBe(false));
+  fireEvent.click(button('Skip question'));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Skip question'})).toBeNull());
+  expect(answer).toHaveBeenCalledExactlyOnceWith({kind:'skip_async_question',seen:expect.any(Array)});
+});
+
 it('clears an existing exact text draft in place and accepts a replacement only after readback',async()=>{
   const draft=dialogScreen('codex-0.175.0-async-text-draft');
   const mounted=mountPicker(draft,{agent:'Codex',asyncOnly:true});

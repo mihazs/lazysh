@@ -2952,6 +2952,7 @@ const translations = {
   agentAsyncQuestionBinding: ["Aguardando a conexão de entrada do agente.", "Esperando la conexión de entrada del agente."],
   agentAsyncQuestionReconnect: ["Reconectar controles de perguntas", "Reconectar controles de preguntas"],
   agentAsyncQuestionClear: ["Limpar resposta", "Borrar respuesta"],
+  agentAsyncQuestionWrappedText: ["O Codex contém um rascunho de resposta com mais de uma linha, que não pode ser enviado nem limpo aqui. Você pode pular a pergunta ou voltar.", "Codex contiene un borrador de respuesta de más de una línea, que no se puede enviar ni borrar aquí. Puedes omitir la pregunta o volver."],
   agentAsyncQuestionExistingText: ["O Codex já contém um rascunho da resposta. Envie ou limpe para escrever uma resposta diferente.", "Codex ya contiene un borrador de respuesta. Envíalo o bórralo para escribir una respuesta diferente."],
   agentBlockingNotesOpen: ["Adicionar notas ou resposta personalizada", "Añadir notas o respuesta personalizada"],
   agentBlockingNotesChoose: ["Escolha uma opção para adicionar uma nota ou escolha Nenhuma das anteriores para uma resposta personalizada.", "Elige una opción para añadir una nota o elige Ninguna de las anteriores para una respuesta personalizada."],
