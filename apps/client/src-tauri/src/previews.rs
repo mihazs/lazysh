@@ -464,12 +464,16 @@ fn safe_process(value: &str) -> Option<String> {
         .then(|| value.to_owned())
 }
 
+const LISTENERS: &str = "if command -v ss >/dev/null 2>&1; then ss -H -ltnp; else lsof -nP -iTCP -sTCP:LISTEN -F pcn; fi";
+
 /// Every loopback-reachable TCP listener the host shows this user, from `ss` or else `lsof`.
 pub(crate) async fn host_listeners(
     session: &crate::ssh::Session,
     access: &AccessLease,
 ) -> Result<Vec<Listener>> {
-    let text = crate::ssh::exec_for_access(session, "if command -v ss >/dev/null 2>&1; then ss -H -ltnp; else lsof -nP -iTCP -sTCP:LISTEN -F pcn; fi".into(), access).await.map_err(crate::multiplexer::host_shell)?;
+    let text = crate::ssh::exec_for_access(session, LISTENERS.into(), access)
+        .await
+        .map_err(crate::multiplexer::host_shell)?;
     Ok(parse_listeners(&text))
 }
 
@@ -552,11 +556,16 @@ pub async fn discover_preview_ports(
 }
 
 /// The host's TCP listeners: the remote shell line over SSH, argv on this device
-/// (`ss` or `lsof`, `netstat` on Windows) parsed here.
+/// (`ss` or `lsof`, `netstat` on Windows) parsed here. A WSL target lists its distribution's.
 async fn listening(host: &Host, access: &AccessLease) -> Result<Vec<Listener>> {
-    host.refuse_in_wsl("Previews")?;
     match host {
         Host::Remote(session) => host_listeners(session, access).await,
+        #[cfg(desktop)]
+        Host::Local(_) if host.in_wsl() => Ok(parse_listeners(
+            &host
+                .run(access, &Cmd::new(&[], &["sh", "-c", LISTENERS]))
+                .await?,
+        )),
         #[cfg(desktop)]
         Host::Local(_) if cfg!(windows) => Ok(parse_netstat(
             &host
