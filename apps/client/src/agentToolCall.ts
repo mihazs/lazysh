@@ -3,7 +3,7 @@
  * `tool_use` and `tool_result` blocks; a tool this table does not know stays `other` and keeps its name and raw input. */
 export type ToolKind = 'execute' | 'read' | 'search' | 'fetch' | 'edit' | 'other';
 export type ToolStatus = 'running' | 'ok' | 'error' | 'denied';
-export type ToolUse = {name?: string; text?: string; status?: 'pending' | 'in_progress' | 'completed' | 'failed'};
+export type ToolUse = {name?: string; text?: string; output?: string; status?: 'pending' | 'in_progress' | 'completed' | 'failed'};
 export type ToolResult = {text?: string; isError?: boolean};
 export type ToolCall = {kind: ToolKind; name: string; summary: string; status: ToolStatus; input: Record<string, unknown>; exitCode?: number; output?: string};
 
@@ -68,7 +68,7 @@ function summarize(kind: ToolKind, name: string, input: Record<string, unknown>)
 const refusal = /^(The user doesn't want to proceed with this tool use|Permission to use .{1,80} has been denied|The user rejected|User rejected|Tool use was rejected)/i;
 const exit = /^Exit code (-?\d+)\b/;
 
-/** `use` alone is a call that has not returned; with its `result` it is done. A call can also carry its own status (Codex, OpenCode). */
+/** `use` alone is a call that has not returned, with the `output` it has so far; with its `result` it is done. A call can also carry its own status (Codex, OpenCode). */
 export function describeTool(use: ToolUse, result?: ToolResult): ToolCall {
   const name = use.name ?? '', kind = toolKind(name), input = toolInput(use);
   const text = result?.text ?? '';
@@ -76,7 +76,7 @@ export function describeTool(use: ToolUse, result?: ToolResult): ToolCall {
   if (status === 'error' && refusal.test(text.trim())) status = 'denied';
   const code = status === 'error' ? exit.exec(text)?.[1] : undefined;
   return {kind, name, summary: summarize(kind, name, input), status, input, exitCode: code === undefined ? undefined : Number(code),
-    output: result ? (code === undefined ? text : text.replace(exit, '').replace(/^\n/, '')) : undefined};
+    output: result ? (code === undefined ? text : text.replace(exit, '').replace(/^\n/, '')) : use.output};
 }
 
 /** The last `count` lines of `text` and how many lines came before them. */

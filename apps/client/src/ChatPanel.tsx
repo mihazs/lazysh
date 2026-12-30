@@ -63,6 +63,8 @@ type Block = {
   text?: string;
   id?: string;
   name?: string;
+  /** What a call that has not returned has printed so far. */
+  output?: string;
   /** The type of a part the companion does not map, on an empty text block: drawn as a label-only line. */
   unmapped?: string;
   status?: 'pending' | 'in_progress' | 'completed' | 'failed';
@@ -186,7 +188,7 @@ export function parseTranscript(value: unknown): Page {
           ? parseRecordedAsyncQuestions(block.recordedAsyncQuestions) : undefined;
         if(recorded)block.recordedAsyncQuestions=recorded;else delete block.recordedAsyncQuestions;
       }
-      for (const field of ["text", "id", "name", "unmapped"] as const)
+      for (const field of ["text", "id", "name", "unmapped", "output"] as const)
         if (
           block[field] !== undefined &&
           (typeof block[field] !== "string" || block[field].length > 262144)

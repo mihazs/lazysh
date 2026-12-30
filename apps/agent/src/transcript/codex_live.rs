@@ -1,7 +1,7 @@
 //! What a running Codex turn is doing, read from the app-server daemon its terminal uses (#1611).
 //!
-//! Codex writes a reply, a proposed plan, a reasoning summary or a command to the rollout only when it
-//! is complete; the daemon announces it as it starts and streams its text in parts. This
+//! Codex writes a reply, a proposed plan, a reasoning summary, a command or a file change to the rollout
+//! only when it is complete; the daemon announces it as it starts and streams its text in parts. This
 //! client only reads: it never answers a server request, and it only joins a thread the daemon already
 //! runs. Any missing socket, refusal or unknown shape leaves the conversation as the rollout records it.
 use super::codex_conversation::canonical;
@@ -48,6 +48,43 @@ fn clip(text: &str, room: usize) -> &str {
     &text[..end]
 }
 
+/// The end of `text` that fits in `room` bytes, cut between characters.
+fn tail(text: &str, room: usize) -> &str {
+    let mut start = text.len().saturating_sub(room);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    &text[start..]
+}
+
+/// The daemon's list of file changes as the map the rollout records, their text bounded together.
+fn file_changes(changes: &Value) -> Option<serde_json::Map<String, Value>> {
+    let mut room = MAX_HELD;
+    let mut recorded = serde_json::Map::new();
+    for change in changes.as_array()?.iter().take(MAX_PARTS) {
+        let kind = change["kind"]["type"].as_str()?;
+        let moved = &change["kind"]["move_path"];
+        let mut diff = change["diff"].as_str()?;
+        // The daemon names the new path after the diff; the rollout records it only as `move_path`.
+        if let Some(moved) = moved.as_str() {
+            diff = diff
+                .strip_suffix(&format!("\n\nMoved to: {moved}"))
+                .unwrap_or(diff);
+        }
+        let diff = clip(diff, room);
+        room -= diff.len();
+        let field = if kind == "update" {
+            "unified_diff"
+        } else {
+            "content"
+        };
+        let mut file = json!({"type":kind,"move_path":moved});
+        file[field] = json!(diff);
+        recorded.insert(change["path"].as_str()?.to_owned(), file);
+    }
+    Some(recorded)
+}
+
 /// A daemon item as the rollout will record it, so both read the same. `None` for an item that is not
 /// shown ahead of its record.
 fn recorded(item: &Value) -> Option<Value> {
@@ -79,13 +116,24 @@ fn recorded(item: &Value) -> Option<Value> {
                 .map(|argument| clip(argument, MAX_HELD).to_owned())
                 .collect();
             let mut command = json!({"type":"CommandExecution","id":id,"command":argv});
-            // Output is added only once the command ended: a result marks the call as finished.
-            if item["status"] != "inProgress" {
+            // A result marks the call as finished, so a running command's output is held beside it.
+            if item["status"] == "inProgress" {
+                let output = item["aggregatedOutput"].as_str().unwrap_or_default();
+                command["live_output"] = json!(tail(output, MAX_HELD));
+            } else {
                 command["status"] = item["status"].clone();
                 command["exit_code"] = item["exitCode"].clone();
                 command["aggregated_output"] = json!(held(&item["aggregatedOutput"]));
             }
             command
+        }
+        "fileChange" => {
+            let changes = file_changes(&item["changes"])?;
+            let mut change = json!({"type":"FileChange","id":id,"changes":changes});
+            if item["status"] != "inProgress" {
+                change["status"] = item["status"].clone();
+            }
+            change
         }
         _ => return None,
     })
@@ -118,6 +166,25 @@ impl Items {
                 *held = item;
             }
         }
+    }
+
+    /// More output of the running command `id`; the newest of it is what is held.
+    fn output(&mut self, turn: &Value, id: &Value, delta: &Value) {
+        let (Some(turn), Some(id), Some(delta)) = (turn.as_str(), id.as_str(), delta.as_str())
+        else {
+            return;
+        };
+        let id = format!("{}:{turn}{id}", turn.len());
+        let Some((_, item)) = self.held.iter_mut().find(|(known, _)| *known == id) else {
+            return;
+        };
+        // Only a command that is still running has this field.
+        let Some(held) = item["live_output"].as_str() else {
+            return;
+        };
+        let grown = format!("{held}{delta}");
+        item["live_output"] = json!(tail(&grown, MAX_HELD));
+        self.revision += 1;
     }
 
     /// More text for part `part` of the item `id`, a daemon item of type `kind`.
@@ -196,6 +263,10 @@ impl Live {
                 continue;
             };
             if let Some(blocks) = message["blocks"].as_array_mut() {
+                // Not a result: an app that does not know the field still shows the command running.
+                if let Some(output) = item["live_output"].as_str().filter(|text| !text.is_empty()) {
+                    blocks[0]["output"] = json!(output);
+                }
                 blocks.retain(|block| block["type"] == "tool_result" || block["text"] != "");
                 if blocks.is_empty() {
                     continue;
@@ -313,6 +384,7 @@ fn join(rollout: &Path, items: &Arc<Mutex<Items>>) -> io::Result<UnixStream> {
             match message["method"].as_str() {
                 Some("item/agentMessage/delta") => grow("agentMessage", &Value::Null),
                 Some("item/plan/delta") => grow("plan", &Value::Null),
+                Some("item/commandExecution/outputDelta") => lock(&items).output(turn, id, delta),
                 Some("item/reasoning/summaryTextDelta") => {
                     grow("reasoning", &params["summaryIndex"])
                 }
@@ -453,5 +525,23 @@ mod tests {
         }
         let held: Vec<_> = items.held.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(held, ["1:tr", "1:tm2", "1:tm3", "1:tm4"]);
+    }
+
+    #[test]
+    fn a_running_command_holds_the_newest_output_and_a_finished_one_takes_none() {
+        let mut items = Items::default();
+        let turn = json!("t");
+        let command = |id: &str, status: &str| json!({"type":"commandExecution","id":id,"command":"make","status":status});
+        items.put(&turn, &command("c", "inProgress"));
+        items.output(&turn, &json!("c"), &json!("\u{e9}".repeat(MAX_HELD / 2)));
+        items.output(&turn, &json!("c"), &json!("end"));
+        let held = items.held[0].1["live_output"].as_str().unwrap();
+        assert!(held.len() <= MAX_HELD && held.ends_with("\u{e9}end"));
+        items.put(&turn, &command("done", "completed"));
+        let revision = items.revision;
+        items.output(&turn, &json!("done"), &json!("late"));
+        items.output(&turn, &json!("unknown"), &json!("x"));
+        assert_eq!(items.revision, revision);
+        assert_eq!(items.held.len(), 2);
     }
 }
