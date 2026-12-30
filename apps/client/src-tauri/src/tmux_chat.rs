@@ -90,6 +90,9 @@ enum Agent {
     Crush,
     #[serde(rename = "openclaw")]
     OpenClaw,
+    /// Read-only records: it takes only the dialog keys of its `/undo` picker (the dialog view).
+    #[serde(rename = "kimi-code")]
+    KimiCode,
 }
 // A missing selector preserves the legacy four fields; a present null is not absence.
 fn present_selector<'de, D: serde::Deserializer<'de>>(
@@ -115,6 +118,14 @@ impl Agent {
     }
 }
 impl Source {
+    /// The program tmux names for this source's pane. Kimi Code has no first-run corpus, so only its dialog view names one.
+    fn program(&self) -> Option<&'static str> {
+        if self.agent == Agent::KimiCode {
+            self.is_dialog().then_some("kimi")
+        } else {
+            self.agent.pane_program()
+        }
+    }
     /// A pane with no transcript, which only the program it runs ties to the agent.
     pub(crate) fn is_dialog(&self) -> bool {
         self.view == View::Dialog
@@ -140,6 +151,9 @@ impl Source {
     }
     /// A managed Herdr names its fresh runtime by the guard's own process proof, never by a tmux pane process id.
     pub(crate) fn validate_managed(&self) -> Result<()> {
+        if self.agent == Agent::KimiCode {
+            return Err(invalid());
+        }
         if self.view != View::Fresh {
             return self.validate();
         }
@@ -160,6 +174,9 @@ impl Source {
         self.view == View::Fresh
     }
     pub(crate) fn validate(&self) -> Result<()> {
+        if self.agent == Agent::KimiCode && !self.is_dialog() {
+            return Err(invalid());
+        }
         if self.startup {
             return if self.agent == Agent::Claude
                 && self.pane_pid.is_none()
@@ -194,7 +211,7 @@ impl Source {
             return if self.path.is_empty()
                 && !self.inline_images
                 && self.transcript_session_id.is_none()
-                && self.agent.pane_program().is_some()
+                && self.program().is_some()
             {
                 Ok(())
             } else {
@@ -677,11 +694,14 @@ pub enum RewindKey {
     Cancel,
     ClaudeOpen,
     ClaudeBack,
+    /// Types `/undo` and Enter into Kimi Code's empty box: its two-Escape gesture closes after 600 ms, less than a slow link needs.
+    KimiOpen,
 }
 impl RewindKey {
     pub(crate) fn for_agent(self, agent: &str) -> bool {
         match self {
             Self::ClaudeOpen | Self::ClaudeBack => agent == "claude",
+            Self::KimiOpen => agent == "kimi",
             _ => agent == "codex",
         }
     }
@@ -1006,6 +1026,16 @@ fn rewind_screen_valid(key: RewindKey, seen: &[String]) -> bool {
             seen.iter().any(|row| row.trim_start().starts_with("› "))
                 && !seen.iter().any(|row| row.contains("esc to interrupt"))
         }
+        RewindKey::KimiOpen => matches!(
+            seen,
+            [top, input, bottom] if top.trim().starts_with('╭')
+                && input
+                    .trim()
+                    .strip_prefix("│ >")
+                    .and_then(|rest| rest.strip_suffix('│'))
+                    .is_some_and(|rest| rest.trim().is_empty())
+                && bottom.trim().starts_with('╰')
+        ),
         RewindKey::ClaudeOpen => {
             let rule = |row: &str| row.chars().count() >= 20 && row.chars().all(|c| c == '─');
             seen.len() >= 3
@@ -1381,7 +1411,7 @@ impl Input {
             return Err(invalid());
         }
         if let Self::Rewind { key, .. } = self {
-            if !key.for_agent(source.agent.pane_program().unwrap_or("")) {
+            if !key.for_agent(source.program().unwrap_or("")) {
                 return Err(invalid());
             }
         }
@@ -1400,6 +1430,10 @@ impl Input {
                     | Self::Dismiss { .. }
                     | Self::TrustHook { .. }
                     | Self::TypeSecret { .. }
+                    | Self::Rewind {
+                        key: RewindKey::KimiOpen,
+                        ..
+                    }
             )
         {
             return Err(invalid());
@@ -1435,7 +1469,7 @@ impl Input {
         matches!(
             self,
             Self::Rewind {
-                key: RewindKey::Confirm | RewindKey::Cancel,
+                key: RewindKey::Confirm | RewindKey::Cancel | RewindKey::KimiOpen,
                 ..
             }
         )
@@ -1539,6 +1573,11 @@ impl Input {
                 key: RewindKey::Open | RewindKey::Cancel | RewindKey::ClaudeOpen,
                 ..
             } => format!("send-keys -t {pane} Escape"),
+            // `/undo` and Enter as one write.
+            Self::Rewind {
+                key: RewindKey::KimiOpen,
+                ..
+            } => format!("send-keys -t {pane} -H 2f 75 6e 64 6f 0d"),
             Self::Select { option, .. } => format!("send-keys -t {pane} -H {:02x}", b'0' + option),
             Self::SendLong { .. }
             | Self::Insert { .. }
@@ -1609,6 +1648,8 @@ impl Input {
                 RewindKey::ClaudeBack => "Up",
                 RewindKey::Back => "Left",
                 RewindKey::Confirm => "Enter",
+                // Typed by `keys`; Herdr and Zellij refuse it.
+                RewindKey::KimiOpen => return Vec::new(),
             }
             .to_owned()],
             Self::Back { .. } => vec!["Left".to_owned()],
@@ -2153,13 +2194,13 @@ impl Control {
             && (self.binary != Binary::Tmux
                 || self.direct_exec_pid(&destination.pane_id, budget).await? != source.pane_pid
                 || self.pane_program(&destination.pane_id, budget).await?
-                    != source.agent.pane_program().unwrap_or_default())
+                    != source.program().unwrap_or_default())
         {
             return Err(stale());
         }
         if self.binary == Binary::Rmux
             && self.pane_program(&destination.pane_id, budget).await?
-                != source.agent.pane_program().unwrap_or_default()
+                != source.program().unwrap_or_default()
         {
             return Err(stale());
         }
@@ -2200,7 +2241,7 @@ impl Control {
                 || input.rewind_requires_program()
                 || matches!(input, Input::ClaudeRewind { .. })
             {
-                bound.source.agent.pane_program()
+                bound.source.program()
             } else {
                 None
             },
@@ -3463,7 +3504,7 @@ impl Control {
                     && self
                         .pane_program(&bound.destination.pane_id, budget)
                         .await?
-                        != bound.source.agent.pane_program().unwrap_or_default()
+                        != bound.source.program().unwrap_or_default()
                 {
                     return Err(stale());
                 }
@@ -3518,7 +3559,7 @@ impl Control {
                 | Input::Next { seen } = &input
                 {
                     // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
-                    let program = bound.source.agent.pane_program();
+                    let program = bound.source.program();
                     if (bound.source.view == View::Dialog || input.rewind_requires_program())
                         && self
                             .pane_program(&bound.destination.pane_id, budget)
@@ -5674,6 +5715,62 @@ mod tests {
             r#"{"kind":"rewind","key":"back"}"#.to_owned(),
         ] {
             assert!(serde_json::from_str::<Input>(&wire).is_err(), "{wire}");
+        }
+    }
+
+    /// Kimi Code's records take no input but its `/undo` picker: typed into the empty box, then picked or left.
+    #[test]
+    fn kimi_code_takes_only_its_undo_picker_keys() {
+        let rows = |rows: &[&str]| rows.iter().map(|row| (*row).to_owned()).collect::<Vec<_>>();
+        let idle = rows(&[" ╭────╮", " │ >  │", " ╰────╯"]);
+        let open = |seen| Input::Rewind {
+            key: RewindKey::KimiOpen,
+            seen,
+            expected: None,
+        };
+        let source = dialog_source(Agent::KimiCode);
+        assert!(source.validate().is_ok());
+        assert!(open(idle.clone()).validate_for(&source).is_ok());
+        // A draft in the box would be sent with `/undo` after it.
+        let draft = rows(&[" ╭────╮", " │ > a│", " ╰────╯"]);
+        assert!(open(draft).validate_for(&source).is_err());
+        assert!(open(idle.clone())
+            .validate_for(&dialog_source(Agent::Claude))
+            .is_err());
+        let picker = rows(&[
+            " Select messages to undo",
+            " ↑↓ navigate · Enter select · Esc cancel",
+            "",
+            "   ❯ first",
+        ]);
+        for input in [
+            Input::Pick {
+                rows: -1,
+                enter: false,
+                space: false,
+                across: false,
+                seen: picker.clone(),
+            },
+            Input::Dismiss { seen: picker },
+        ] {
+            assert!(input.validate_for(&source).is_ok());
+        }
+        assert!(Input::Send { text: "hi".into() }
+            .validate_for(&source)
+            .is_err());
+        for view in [View::Records, View::Conversation, View::Fresh] {
+            let mut followed = ordinary_source_for(Agent::KimiCode);
+            followed.view = view;
+            assert!(followed.validate().is_err());
+        }
+        assert!(source.validate_managed().is_err());
+        let hex = "2f 75 6e 64 6f 0d";
+        assert_eq!(
+            open(idle.clone()).keys("%1").unwrap(),
+            format!("send-keys -t %1 -H {hex}")
+        );
+        if let Some(bytes) = bytes_received_by_a_real_pane(open(idle), 6) {
+            assert_eq!(bytes, hex);
         }
     }
 

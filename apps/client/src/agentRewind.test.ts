@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import {describe, expect, it} from 'vitest';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
-import {dismissRewind, readClaudeRewind, readRewind, readGeminiRewind, rewindClaude, rewindCodex, rewindGemini, rewindOpenCode, stepsBack} from './agentRewind';
+import {dismissRewind, readClaudeRewind, readRewind, readGeminiRewind, rewindClaude, rewindCodex, rewindGemini, rewindKimi, rewindOpenCode, stepsBack} from './agentRewind';
 import {readInputBox} from './agentInputLift';
 import {screenOf, styledScreen} from './test/openCodeScreens';
+import {liftKimiDialog} from './agentDialogLiftKimi';
 import {dialogScreen, runsOn} from './test/agentDialogScreens';
 
 const idle = dialogScreen('codex-input-empty'), hint = dialogScreen('codex-0.174.0-rewind-hint'), transcript = dialogScreen('codex-0.174.0-rewind-transcript'), reverted = dialogScreen('codex-0.174.0-rewind-reverted');
@@ -301,5 +302,40 @@ describe('rewindOpenCode on screens recorded from OpenCode 2.6.7', () => {
     expect(readInputBox('OpenCode', rows).box).toEqual({kind: 'text', text: 'please change the file'});
     expect(await run([{rows, lift: liftOpenCodeDialog(rows)}])).toEqual({result: {ok: false, reason: 'draft'}, keys: []});
     expect(await run([await screen('timeline')])).toEqual({result: {ok: false, reason: 'busy'}, keys: []});
+  });
+});
+
+describe('rewindKimi on recorded Kimi Code 2.6.3 screens', () => {
+  const idle = dialogScreen('kimi-code-2.6.3-idle'), newest = dialogScreen('kimi-code-2.6.3-undo-newest');
+  // The box after Enter, and the list after one Up, as recorded on the same release.
+  const restored = idle.map(row => row.replace(/│ > {14}/, '│ > list the files'));
+  const up = newest.map(row => row.replace('❯ sixth', '  sixth').replace('     fifth', '   ❯ fifth'));
+  const narrowOldest = dialogScreen('kimi-code-2.6.3-undo-narrow-oldest');
+  const run = async (screens: (readonly string[])[], steps?: number, expected?: string) => {
+    let at = 0;
+    const keys: string[] = [];
+    const result = await rewindKimi({read: async () => screens[Math.min(at, screens.length - 1)], pause: async () => {},
+      answer: async answer => {keys.push(answer.kind === 'rewind' ? answer.key : answer.kind === 'pick' ? `pick ${answer.rows} ${answer.enter}` : answer.kind); at++; return true;}}, steps, expected);
+    return {result, keys};
+  };
+
+  it('types /undo into the empty box and leaves the picker to the card', async () => {
+    expect(await run([idle, newest])).toEqual({result: {ok: true, picker: true}, keys: ['kimi_open']});
+  });
+  it('highlights the chosen earlier prompt without ever pressing Enter', async () => {
+    expect(await run([idle, newest, up], 1, 'fifth')).toEqual({result: {ok: true, picker: true}, keys: ['kimi_open', 'pick -1 false']});
+    expect(await run([idle, newest, up], 1, 'sixth')).toMatchObject({result: {ok: false, reason: 'screen'}});
+  });
+  it('proves a prompt the list cuts off by what is left of it', async () => {
+    const cut = narrowOldest.map(row => row.replace('❯ list the files', '  list the files').replace('     rename', '   ❯ rename'));
+    expect((await run([idle, cut], 0, 'rename the config loader to settings loader and update every import that names it')).result.ok).toBe(true);
+  });
+  it('presses nothing with a draft in the box or no box at all', async () => {
+    expect(await run([restored])).toEqual({result: {ok: false, reason: 'draft'}, keys: []});
+    expect(await run([newest])).toEqual({result: {ok: false, reason: 'busy'}, keys: []});
+  });
+  it('reads no picker left behind in the scrollback', () => {
+    expect(liftKimiDialog([...newest, ...idle.slice(-6)]).kind).toBe('none');
+    expect(liftKimiDialog(newest)).toMatchObject({kind: 'dialog', dialog: {title: 'Select messages to undo', highlighted: 4}});
   });
 });

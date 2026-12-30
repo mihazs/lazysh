@@ -364,7 +364,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     || binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope));
   // Before the first check of a remembered binding its conversation is shown (and read), nothing else.
   const remembered=!reader && !selected && (herdrSession ? unchecked.current && !!linkedKept : binding.kind==='finding' && !!retained.current);
-  // A records-only adapter's records stay read-only: no composer, no dock and no header tools, which are for a conversation the view follows.
+  // A records-only adapter's records stay read-only: no composer and no header tools, which are for a conversation the view follows. Kimi Code alone gets the dock, for its rewind.
   const records=!selected && binding.kind==='partial' ? binding.records : undefined;
   // The composer's bound input also answers the open dialog. Before every key the pane is read again, and nothing is sent
   // unless the same reported session still needs the user, so a dialog answered in the terminal first gets no stray key.
@@ -539,13 +539,16 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if (zellijAgent) return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  const rewindable = !childOpen && ((kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
+  // Kimi Code's records are read-only; the one thing a tmux pane takes for them is its `/undo` picker, through a dialog-only input.
+  const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && paneCommand === 'kimi' ? paneId : undefined;
+  const kimiTarget = useMemo(() => kimiPane ? {paneId: kimiPane} : undefined, [kimiPane]);
+  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
-  const rewind = useRewind(sessionId, kept?.agent);
+  const rewind = useRewind(sessionId, records?.agent ?? kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();
-  const rewindSource=kept && reader && rewindable && shown && fresh ? JSON.stringify([sessionId,kept]) : undefined;
+  const rewindSource=rewindable && shown && fresh && (records || kept && reader) ? JSON.stringify([sessionId,records ?? kept]) : undefined;
   useEffect(()=>{if(rewindFor!==rewindSource)setRewindFor(undefined);},[rewindSource,rewindFor]);
-  const askRewind=()=>{setMenu(false);if (kept?.agent!=='codex') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
+  const askRewind=()=>{setMenu(false);if (records || kept?.agent!=='codex') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
@@ -819,6 +822,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={rmuxFamily?undefined:onShowTerminal} liveState={liveState} onSession={setInfo} folder={viewFolder}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
+    {kimiTarget && terminalInput && <>
+      <AgentFreshInput sessionId={sessionId} agent="kimi-code" target={kimiTarget} labels={terminalInput} access={access} invoke={invoke}/>
+      <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent="Kimi Code" answerable guard={paneGuard}/>
+    </>}
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>
     {launchDraft?.text && <section className="agent-view-fallback" aria-label={t('agentLaunchHeldDraft')}>
