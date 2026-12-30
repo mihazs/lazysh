@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.view.SurfaceView
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -246,7 +247,9 @@ internal class NativeSessionDriver {
     fun typeIntoTheSurface(command: String, enter: Boolean = true) {
         val input = terminalEditor()
         ui {
-            val connection = checkNotNull(input.onCreateInputConnection(EditorInfo()))
+            // A second connection revokes the keyboard's own: Gboard then loses a hardware Enter, which it sends as text on that one.
+            val served = TerminalInputView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(input) as InputConnection?
+            val connection = served ?: checkNotNull(input.onCreateInputConnection(EditorInfo()))
             val accepted = connection.commitText(command, 1)
             val receipt = JSONObject().put("length", command.length).put("textAccepted", accepted).put("enterRequested", enter)
             evidence.put("lastNativeInput", receipt)
