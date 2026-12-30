@@ -1,0 +1,40 @@
+
+ ❯ TOOLTURN please
+
+ ⠦ Thinking... (esc to cancel)
+
+
+
+
+
+
+
+
+
+                     Select Model
+
+                        Provider: OpenAI Compatible (tab to change provider)
+
+                     ╭────────────────────────────────────────────────────────╮
+                     │ Search models...                                       │
+                     ╰────────────────────────────────────────────────────────╯
+
+                      ❯ stand-in-alpha (current)
+                        stand-in-beta
+                        Create custom model ID manual entry
+
+                     Type to search, ↑/↓ navigate, Enter to select, Tab to
+                     change provider, Esc to close
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Ask anything...
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ stand-in-alpha (0) $0.00                                                        ○ Plan ● Act (Tab)
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)

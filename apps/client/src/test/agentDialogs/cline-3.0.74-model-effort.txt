@@ -1,0 +1,30 @@
+
+ ❯ hello
+
+ * Error: getaddrinfo ETIMEOUT api.cline.bot
+
+
+
+
+                     Thinking Level for Claude Sonnet 5.5
+
+                        Off                     No extended thinking (current)
+                        Low                                  Minimal reasoning
+                      ❯ Medium                              Balanced reasoning
+                        High                                    Deep reasoning
+                        Extra High                           Maximum reasoning
+
+                     ↑/↓ navigate, Enter to select, Esc to go back
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Ask anything...
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Claude Sonnet 5.5 ██████ (0) $0.00                                              ○ Plan ● Act (Tab)
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)

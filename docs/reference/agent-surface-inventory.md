@@ -28,7 +28,7 @@ Other transcript readers are available through the picker or explicit path; thei
 | Devin ATIF | [export](../../apps/agent/tests/atif_transcript.rs) | Explicit export, not live native session storage. |
 | Amp | [export](../../apps/agent/tests/amp_json_transcript.rs) | Explicit JSON export; no automatic native-cache discovery. |
 | Antigravity | [step records](../../apps/agent/tests/antigravity_transcript.rs) | Explicit records, not a live conversation; ACP interaction is tracked in #3207. |
-| Cline | No transcript reader in the current [reader list](../../apps/client/src/transcriptSources.ts) | Account-usage support does not establish Agent-view history. Its TUI surfaces remain unverified. |
+| Cline | No transcript reader in the current [reader list](../../apps/client/src/transcriptSources.ts) | Account-usage support does not establish Agent-view history. Its [`/model` dialogs](../ux/agent-model-effort-picker.md#why-cline-stays-read-only) and input box screens are recorded; its other TUI surfaces remain unverified. |
 
 ## Unknown records and surfaces, per adapter
 
