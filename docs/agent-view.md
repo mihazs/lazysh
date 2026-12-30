@@ -1830,7 +1830,10 @@ agent, so a prompt is never typed at a shell. A line is typed with `write-chars 
 Enter is the byte 13; text with a line break or tab goes in as one bracketed `paste`; Stop is the byte 27.
 The first write failing is a plain refusal; a failure after it, or a lost connection, reads as unconfirmed
 and is never resent. The listing and the write are separate host calls, so a pane replaced between them is
-the one window left open, as for stock Herdr; Zellij's CLI has no atomic check.
+the one window left open, as for stock Herdr; Zellij's CLI has no atomic check. Zellij also accepts a write
+to a pane that was closed in that window, with exit 0, so the panes are listed once more after the last
+write: a pane that is no longer listed live reads as unconfirmed and the draft stays. That includes a
+message that itself closes the agent's pane, such as `/exit` in a pane that closes with its command.
 
 A dialog the followed agent has open (Claude Code's or Codex's list dialogs, an AskUserQuestion, a Codex question) is answered from the
 Agent view like on tmux and Herdr. The host reads the agent's own pane with `zellij action dump-screen --ansi --pane-id` (`zellij_agent_screen`, which keeps the rows and which text is faint, and reads again without `--ansi` when Zellij refuses it;
@@ -1857,7 +1860,8 @@ raw-mode fixture pane with bracketed paste on:
   1,200,024 and 4,000,008 bytes of multiline Unicode once and byte-exact inside one pair of paste markers. For the 4 MB paste
   0.46.1 answered that the action did not complete within 1 s although every byte arrived, so the reply is no receipt.
 - A closed or unknown pane id is accepted without an error (`paste` and `write` exit 0) and no other pane receives anything.
-  Success from Zellij does not prove delivery: a pane closed between the check and the write still reads as sent.
+  Success from Zellij does not prove delivery, so lazysh lists the panes again after the last write
+  ([#5506](https://github.com/mihazs/lazysh/issues/5506)).
 - Neither the CLI nor that message compares the pane's state and writes in one step.
 
 So the socket can carry a large prompt, but it is Zellij's internal protocol rather than its CLI, and it leaves the gap
