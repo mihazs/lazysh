@@ -18,6 +18,8 @@ jobs:
         with: {name: macOS-before, path: before, run-id: 52741114338, github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
         with: {name: macOS-after, path: after, run-id: 52741114338, github-token: '${{ github.token }}'}
+      # The source build links Homebrew libraries, so the launch runner needs them too.
+      - run: brew install protobuf openssl@3 zlib
       - run: |
           for side in before after; do tar -C $side -xf $side/app.tar; done
           python3 -m venv venv && echo "$PWD/venv/bin" >> "$GITHUB_PATH"
@@ -25,3 +27,35 @@ jobs:
       - run: python .github/scripts/measure-startup.py macos before/lazysh.app/Contents/MacOS/lazysh after/lazysh.app/Contents/MacOS/lazysh startup-macos.json
       - uses: actions/upload-artifact@v4
         with: {name: startup-macos, path: startup-macos.json}
+
+  # A second sample: startup CPU had the widest gap between the builds.
+  android-measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: Android-before, path: before, run-id: 52741114338, github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {name: Android-after, path: after, run-id: 52741114338, github-token: '${{ github.token }}'}
+      - name: Sign both APKs with one throwaway key
+        run: |
+          keytool -genkeypair -keystore key.jks -storepass measurement -keypass measurement -alias m -keyalg RSA -keysize 2048 -validity 2 -dname CN=measurement
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for side in before after; do "$signer" sign --ks key.jks --ks-pass pass:measurement --out $side.apk $side/unsigned.apk; done
+      - name: Grant this owned VM access to KVM
+        run: sudo chown "$(id -u):$(id -g)" /dev/kvm
+      - uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 3072M
+          disk-size: 6G
+          emulator-boot-timeout: 300
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: python3 .github/scripts/measure-startup.py android before.apk after.apk startup-android.json
+      - uses: actions/upload-artifact@v4
+        with: {name: startup-android, path: startup-android.json}
