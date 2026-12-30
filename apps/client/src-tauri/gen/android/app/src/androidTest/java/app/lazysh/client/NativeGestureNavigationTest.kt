@@ -191,7 +191,7 @@ class NativeGestureNavigationTest {
 
     @Test fun insetsAndBandsFollowEveryNavigationOverlay() {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
-        for ((overlay, gestures) in listOf("threebutton" to false, "gestural_wide_back" to true, "gestural_extra_wide_back" to true)) {
+        for ((overlay, gestures) in listOf("threebutton" to false, "gestural" to true, "gestural_wide_back" to true, "gestural_extra_wide_back" to true)) {
             if (!overlayExists(overlay)) continue
             underOverlay(overlay) {
                 val insets = poll("$overlay insets", 30) { insetsOf().takeIf { (it.navigation == "gesture") == gestures && ((it.left > 0) == gestures) } }
