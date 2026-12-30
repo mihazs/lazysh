@@ -515,6 +515,19 @@ it('accepts Windows drive and share profile roots and refuses device, stream and
   for(const path of ['C:\\Users\\me\\.codex','c:/Users/me/.codex','\\\\server\\share\\me\\.codex','D:\\a b\\é'])expect(profile(path).agents[0].profiles[0].path).toBe(path);
   for(const path of ['C:','C:\\','C:relative\\x','relative\\x','\\\\?\\C:\\x','\\\\.\\pipe\\x','\\\\server\\share','C:\\a\\..\\b','C:\\a\\.\\b','C:/a/../b','C:\\a:stream','C:\\a\\b:$DATA','C:\\a\nb','C:\\'+'x'.repeat(4100)])expect(()=>profile(path),path).toThrow();
 });
+it('keeps every character of a profile path typed faster than React renders between keys',async()=>{
+  render(<CompanionHooksPanel sessionId="fast-typing" visible/>);
+  await act(async()=>{});
+  const field=screen.getByLabelText('Host profile directory') as HTMLInputElement;
+  const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
+  const path=`${windowsProfile}\\${'a'.repeat(80)}`;
+  // A driver, an input method or a password manager queues keys with no task between them; `act` would flush after each one.
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',false);
+  try {
+    for(const key of path){native.call(field,field.value+key);field.dispatchEvent(new Event('input',{bubbles:true}));}
+    expect(field.value).toBe(path);
+  } finally {vi.unstubAllGlobals();}
+});
 it('inspects, installs and removes a Windows profile root unchanged and offers only the providers the host qualified',async()=>{
   discoverV6.mockResolvedValue(windowsHost);
   hooks.mockResolvedValueOnce(inspected).mockResolvedValueOnce({schemaVersion:1,outcome:{status:'configured'},reporting:'notChecked',trust:'notChecked'}).mockResolvedValueOnce({...inspected,state:'configured'}).mockResolvedValueOnce({schemaVersion:1,outcome:{status:'removed'},reporting:'notChecked',trust:'notChecked'}).mockResolvedValueOnce(inspected);

@@ -2,7 +2,7 @@ import {useMountedAccess,useProtectedApi} from './access';
 import {api as nativeApi} from './bridge';
 import {formatDateTime,t,useUi} from './i18n/core';
 import {captureUiError,LocalUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Webhook} from 'lucide-react';
 type Agent='claude'|'codex'|'droid'|'gemini'|'cursor'|'opencode'|'cline'|'copilot'|'amp'|'kimi-code'|'grok'|'antigravity';
 export const providers={claude:'Claude Code',codex:'Codex',droid:'Droid',gemini:'Gemini CLI',cursor:'Cursor CLI',opencode:'OpenCode',cline:'Cline',kimi:'Kimi',copilot:'GitHub Copilot',amp:'Amp',grok:'Grok Build',antigravity:'Antigravity',aider:'Aider'} as const;
@@ -93,7 +93,8 @@ export default function CompanionHooksPanel({sessionId,visible,reveal}:{sessionI
     if(disclosure.current){disclosure.current.open=true;setOpened(true);}
     disclosure.current?.querySelector('summary')?.focus();
   },[reveal]);
-  useEffect(()=>{revision.current++;flight.current=null;setBusy(false);setStatus(undefined);setError('');setUncertain(false);},[sessionId,visible,agent,profile]);
+  // A layout effect: a passive one leaves its updates pending after each keystroke, and React gives up after 50 in a row.
+  useLayoutEffect(()=>{revision.current++;flight.current=null;setBusy(false);setStatus(undefined);setError('');setUncertain(false);},[sessionId,visible,agent,profile]);
   useEffect(()=>{
     const id=++discoveryRevision.current;setDiscovery(undefined);setDiscoveryError(false);setDetecting(false);
     if(!visible||!opened||!access.current())return;
