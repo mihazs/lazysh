@@ -1,0 +1,233 @@
+{
+ "agent": "cline",
+ "hasMore": false,
+ "messages": [
+  {
+   "blocks": [
+    {
+     "text": "please list the files",
+     "type": "text"
+    }
+   ],
+   "id": "a4700881-5719-4d0c-8210-9b6ad0d3163c",
+   "role": "user",
+   "timestamp": "2026-12-28T23:11:14.083+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "I should look before I answer.",
+     "type": "thinking"
+    },
+    {
+     "text": "Checking the folder.",
+     "type": "text"
+    },
+    {
+     "id": "call_2",
+     "name": "run_commands",
+     "text": "{\"commands\":[\"ls\"]}",
+     "type": "tool_use"
+    }
+   ],
+   "id": "msg_3YlwhEII",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:14.166+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_2",
+     "isError": false,
+     "text": "notes.txt\n",
+     "type": "tool_result"
+    }
+   ],
+   "id": "msg_6L3SMOiU:results",
+   "role": "tool",
+   "timestamp": "2026-12-28T23:11:14.193+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_4",
+     "name": "read_files",
+     "text": "{\"files\":[{\"path\":\"notes.txt\"}]}",
+     "type": "tool_use"
+    }
+   ],
+   "id": "msg_0fXM5bLJ",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:14.228+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_4",
+     "isError": false,
+     "text": "1 | first line",
+     "type": "tool_result"
+    }
+   ],
+   "id": "msg_vDY1xB4R:results",
+   "role": "tool",
+   "timestamp": "2026-12-28T23:11:14.247+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "The folder holds `notes.txt`.\n\n- It is **one** file.",
+     "type": "text"
+    }
+   ],
+   "id": "msg_IucASdFr",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:14.265+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "edit the note",
+     "type": "text"
+    }
+   ],
+   "id": "6e32d58d-3c6d-4f76-8c3e-3204c92410ff",
+   "role": "user",
+   "timestamp": "2026-12-28T23:11:23.063+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "I should look before I answer.",
+     "type": "thinking"
+    },
+    {
+     "text": "Checking the folder.",
+     "type": "text"
+    },
+    {
+     "id": "call_8",
+     "name": "editor",
+     "text": "{\"new_text\":\"second line\",\"old_text\":\"first line\",\"path\":\"notes.txt\"}",
+     "type": "tool_use"
+    }
+   ],
+   "id": "msg_IFvsv1-C",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:23.097+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_8",
+     "isError": false,
+     "text": "Edited /home/user/work/notes.txt\n```diff\n-1: first line\n+1: second line\n```",
+     "type": "tool_result"
+    }
+   ],
+   "id": "msg_sX7X5UtT:results",
+   "role": "tool",
+   "timestamp": "2026-12-28T23:11:23.125+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_10",
+     "name": "run_commands",
+     "text": "{\"commands\":[\"cat missing.txt\"]}",
+     "type": "tool_use"
+    }
+   ],
+   "id": "msg_12xdiFhb",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:23.163+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_10",
+     "isError": true,
+     "text": "[Command exited with code 1]\n\n[stderr]\ncat: missing.txt: No such file or directory\n",
+     "type": "tool_result"
+    }
+   ],
+   "id": "msg_iPOOz-Ab:results",
+   "role": "tool",
+   "timestamp": "2026-12-28T23:11:23.170+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "The folder holds `notes.txt`.\n\n- It is **one** file.",
+     "type": "text"
+    }
+   ],
+   "id": "msg_xSuMSPCB",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:23.203+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "ask me",
+     "type": "text"
+    }
+   ],
+   "id": "560cb539-c7dd-4081-8e6f-6fbfafc05fd2",
+   "role": "user",
+   "timestamp": "2026-12-28T23:11:32.066+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "I should look before I answer.",
+     "type": "thinking"
+    },
+    {
+     "text": "Checking the folder.",
+     "type": "text"
+    },
+    {
+     "id": "call_14",
+     "name": "ask_question",
+     "text": "{\"options\":[\"Blue\",\"Green\"],\"question\":\"Which colour?\"}",
+     "type": "tool_use"
+    }
+   ],
+   "id": "msg_85QHo3Oj",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:32.093+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "id": "call_14",
+     "isError": false,
+     "text": "Green",
+     "type": "tool_result"
+    }
+   ],
+   "id": "msg_e01l4iSG:results",
+   "role": "tool",
+   "timestamp": "2026-12-28T23:11:41.061+00:00"
+  },
+  {
+   "blocks": [
+    {
+     "text": "The folder holds `notes.txt`.\n\n- It is **one** file.",
+     "type": "text"
+    }
+   ],
+   "id": "msg_IKZXBo6F",
+   "role": "assistant",
+   "timestamp": "2026-12-28T23:11:41.082+00:00"
+  }
+ ],
+ "nextOffset": 0,
+ "schemaVersion": 1,
+ "session": {
+  "model": "stand-in"
+ },
+ "truncated": false,
+ "view": "active_branch"
+}

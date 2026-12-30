@@ -412,12 +412,17 @@ pub(crate) fn cline_event(payload: &Value, pane: Option<&str>) -> Result<Option<
         Some("failed") => (SessionState::NeedsAttention, "Turn failed"),
         _ => return Ok(None),
     };
-    Ok(Some(report(
+    // The first message's id is also in the session file, which ties this report to its conversation.
+    let id = match payload.get("messageId") {
+        Some(_) => field(payload, "messageId", 256)?,
         // Validated identities exclude NUL, making this native pair unambiguous.
-        format!(
+        None => format!(
             "cline:{:x}",
             Sha256::digest(format!("cline-v1\0{agent}\0{conversation}").as_bytes())
         ),
+    };
+    Ok(Some(report(
+        id,
         "Cline CLI",
         field(payload, "directory", 4096)?,
         (state, summary),
