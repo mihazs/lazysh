@@ -3023,6 +3023,7 @@ export const english = {
   agentFormSecretNative: "This asks for a secret. What you type is sent once to the agent in your terminal and is never kept in a draft, the conversation or this app's storage.",
   agentFormSend: "Send",
   agentFormMcpConfirm: "Enable these MCP servers? They may execute code or access system resources.",
+  agentFormWorkflowsConfirm: "Add these workflows? Claude Code may push a branch and save a secret in the repository.",
   agentFormChecklistUnavailable: "This running connection does not support checkbox changes yet. Update the managed host to enable them.",
   agentFormNotTicked: "The row did not change, so nothing more was sent. Wait for a live update.",
   agentDialogUnrecognized: "This dialog is not recognized yet. Waiting for a live update.",

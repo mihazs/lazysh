@@ -1,0 +1,17 @@
+────────────────────────────────────────────
+  Install GitHub App
+  Set up GitHub Actions
+
+  GitHub App installed
+
+  The Claude GitHub App is now installed.
+  You can optionally set up GitHub Actions
+  workflows so Claude responds to @claude
+  mentions in issues and PRs.
+
+    1. Set up GitHub Actions workflows
+  ❯ 2. Skip for now (you can run
+       /install-github-app again later)
+
+  ↑/↓ to select · Enter to continue · Esc
+  to cancel

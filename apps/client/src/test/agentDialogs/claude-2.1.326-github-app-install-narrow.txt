@@ -1,0 +1,27 @@
+────────────────────────────────────────────
+  Install GitHub App
+
+  Install the Claude GitHub App
+
+  Opening browser to install the Claude
+  GitHub App…
+
+  If your browser doesn't open
+  automatically, visit:
+
+  https://github.com/apps/claude
+
+  Install the app for
+
+  Make sure to grant access to this
+  repository
+
+  Press Enter once you've installed the
+  app…
+
+  Having trouble? See manual setup
+  instructions at:
+  https://github.com/anthropics/claude-cod
+  e-action/blob/main/docs/setup.md
+
+  Enter to continue · Esc to cancel

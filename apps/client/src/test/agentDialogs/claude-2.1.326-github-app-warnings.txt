@@ -1,0 +1,20 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Install GitHub App
+
+  Setup warnings
+  You can continue anyway
+
+  ⚠ GitHub CLI not signed in
+    GitHub CLI isn't signed in to GitHub.
+
+    ● Run: gh auth login
+    ● Follow the prompts to authenticate with GitHub
+    ● Or set up authentication using environment variables or other methods
+
+
+  Press Enter to continue anyway, or Ctrl+C to exit and fix issues
+
+  You can also try the manual setup steps if needed:
+  https://github.com/anthropics/claude-code-action/blob/main/docs/setup.md
+
+  Enter to continue · Esc to cancel
