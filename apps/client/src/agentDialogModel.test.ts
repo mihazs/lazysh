@@ -25,7 +25,11 @@ describe('the registry of recorded screens', () => {
       expect(found).toMatchObject({id: entry.id, danger: entry.danger, selected: entry.selected, options: expect.any(Array)});
       expect(found?.options).toHaveLength(entry.options);
     }
-    if (entry.kind === 'input') expect(found).toMatchObject({id: entry.id, input: {secret: entry.secret}});
+    // An input with no `secret` is a text field the card may not write to: it has no field, only the dialog's rows and Cancel.
+    if (entry.kind === 'input') {
+      expect(found).toMatchObject({id: entry.id, cancel: true});
+      expect(found?.input?.secret).toBe(entry.secret);
+    }
     // A dialog nothing reads still carries the terminal's own text, so it can be shown with a way to the terminal.
     if (entry.kind === 'unknown') expect(found?.text.length).toBeGreaterThan(0);
   });

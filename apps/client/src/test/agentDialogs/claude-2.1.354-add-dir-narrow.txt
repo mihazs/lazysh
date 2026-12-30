@@ -1,0 +1,5 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Add directory to workspace
+
+@rows claude-2.1.354-add-dir 4-5 2:8,7,4
+@rows claude-2.1.354-add-dir 6-10

@@ -13,7 +13,7 @@ export type UnreadAgent = 'Cline CLI';
 export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => (entry.agent === 'OpenCode' || entry.agent === 'Grok Build') && entry.file.endsWith('.ansi');
 export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
   | {kind: 'choice' | 'multi' | 'tabs'; id: string; danger: Danger; options: number; selected: number}
-  | {kind: 'input'; id: string; secret: boolean}
+  | {kind: 'input'; id: string; /** Absent: the dialog is read with no field to write to. */ secret?: boolean}
   | {kind: 'unknown'}
   | {kind: 'none'; note: string})>;
 type Where = readonly [file: string, agent: Fixture['agent'], version: string];
@@ -21,7 +21,7 @@ const choice = (...[file, agent, version, id, danger, options, selected]: [...Wh
 const multi = (...[file, agent, version, id, danger, options, selected]: [...Where, string, Danger, number, number]): Fixture => ({file, agent, version, kind: 'multi', id, danger, options, selected});
 const status = (file: string, version: string, selected: number): Fixture => ({file, agent: 'Codex', version, kind: 'tabs',
   id: 'codex-status', danger: 'none', options: 3, selected});
-const input = (...[file, agent, version, id, secret]: [...Where, string, boolean]): Fixture => ({file, agent, version, kind: 'input', id, secret});
+const input = (...[file, agent, version, id, secret]: [...Where, string, boolean?]): Fixture => ({file, agent, version, kind: 'input', id, secret});
 const unknown = (...[file, agent, version]: Where): Fixture => ({file, agent, version, kind: 'unknown'});
 const none = (...[file, agent, version, note]: [...Where, string]): Fixture => ({file, agent, version, kind: 'none', note});
 
@@ -69,9 +69,20 @@ export const fixtures: readonly Fixture[] = [
   choice('claude-2.1.354-model', 'Claude Code', '2.1.354', 'model', 'none', 5, 0),
   choice('claude-2.1.354-export', 'Claude Code', '2.1.354', 'export', 'none', 2, 0),
   choice('claude-2.1.354-hooks-empty', 'Claude Code', '2.1.354', 'hooks', 'none', 1, 0),
-  // Redrawn since 2.1.326 with no reader yet: a path field without a box, and release notes as a searchable changelog.
-  unknown('claude-2.1.354-add-dir', 'Claude Code', '2.1.354'),
-  unknown('claude-2.1.354-release-notes', 'Claude Code', '2.1.354'),
+  // Redrawn since 2.1.326: a path field without a box (offered for a line only while it is empty), and release notes as a searchable changelog.
+  input('claude-2.1.354-add-dir', 'Claude Code', '2.1.354', 'add-directory', false),
+  input('claude-2.1.354-add-dir-narrow', 'Claude Code', '2.1.354', 'add-directory', false),
+  input('claude-2.1.354-add-dir-suggestions-narrow', 'Claude Code', '2.1.354', 'add-directory'),
+  input('claude-2.1.354-add-dir-error', 'Claude Code', '2.1.354', 'add-directory'),
+  choice('claude-2.1.354-add-dir-trust', 'Claude Code', '2.1.354', 'add-directory-trust', 'dangerous', 2, 0),
+  choice('claude-2.1.354-add-dir-trust-narrow', 'Claude Code', '2.1.354', 'add-directory-trust', 'dangerous', 2, 0),
+  choice('claude-2.1.354-release-notes', 'Claude Code', '2.1.354', 'release-notes', 'none', 8, 0),
+  choice('claude-2.1.354-release-notes-narrow', 'Claude Code', '2.1.354', 'release-notes', 'none', 20, 0),
+  choice('claude-2.1.354-release-notes-scrolled', 'Claude Code', '2.1.354', 'release-notes', 'none', 29, 28),
+  choice('claude-2.1.354-release-notes-version', 'Claude Code', '2.1.354', 'claude-release-notes-version', 'none', 14, 0),
+  choice('claude-2.1.354-release-notes-version-scrolled', 'Claude Code', '2.1.354', 'claude-release-notes-version', 'none', 19, 18),
+  choice('claude-2.1.354-release-notes-version-narrow', 'Claude Code', '2.1.354', 'claude-release-notes-version', 'none', 8, 0),
+  unknown('claude-2.1.354-release-notes-search', 'Claude Code', '2.1.354'),
   none('claude-2.1.354-update-available', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
   none('claude-2.1.354-update-available-narrow', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
   none('claude-2.1.354-update-failed', 'Claude Code', '2.1.354', 'a passive update notice: nothing to choose, so no card (#4116)'),
