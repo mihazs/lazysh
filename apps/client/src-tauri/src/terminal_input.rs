@@ -1,15 +1,32 @@
 use std::collections::VecDeque;
 use std::time::Duration;
-use tokio::time::Instant;
+use tokio::{sync::oneshot, time::Instant};
 
 // The reference behavior specifies a small inter-step delay without a duration.
 pub(crate) const STEP_DELAY: Duration = Duration::from_millis(50);
+/// How long a proof of the input's receiver may wait for the writer: an older one is dropped unwritten.
+const PROOF_FRESH: Duration = Duration::from_millis(500);
 
 pub(crate) struct InputSequence {
     steps: VecDeque<Vec<u8>>,
     offset: usize,
     ready_at: Instant,
     admitted_at: Instant,
+    receipt: Option<Receipt>,
+}
+
+/// Input whose receiver was proved just before it was queued.
+struct Receipt {
+    expires: Instant,
+    written: oneshot::Sender<bool>,
+}
+/// Every writer drops a sequence once it is done with it, so the drop is the answer.
+impl Drop for InputSequence {
+    fn drop(&mut self) {
+        if let Some(receipt) = self.receipt.take() {
+            let _ = receipt.written.send(self.steps.is_empty());
+        }
+    }
 }
 
 /// Bytes as they are: encoded input and terminal replies are not text (an X10 mouse report carries
@@ -26,6 +43,7 @@ impl From<Vec<u8>> for InputSequence {
             offset: 0,
             ready_at: now,
             admitted_at: now,
+            receipt: None,
         }
     }
 }
@@ -58,10 +76,28 @@ impl InputSequence {
             offset: 0,
             ready_at: now,
             admitted_at: now,
+            receipt: None,
         })
     }
+    /// `data` for a writer that must reach it while the proof made just now still holds. The answer is true once every byte
+    /// was handed to the transport, and false when the sequence went stale or the session ended first.
+    pub(crate) fn proved(data: String) -> (Self, oneshot::Receiver<bool>) {
+        let (written, answer) = oneshot::channel();
+        let mut input = Self::from(data);
+        input.receipt = Some(Receipt {
+            expires: Instant::now() + PROOF_FRESH,
+            written,
+        });
+        (input, answer)
+    }
+    /// Also true for a proved sequence no writer reached in time, so every writer drops it where it drops empty input.
     pub(crate) fn is_empty(&self) -> bool {
         self.steps.is_empty()
+            || self.offset == 0
+                && self
+                    .receipt
+                    .as_ref()
+                    .is_some_and(|receipt| Instant::now() > receipt.expires)
     }
     pub(crate) fn is_paced(&self) -> bool {
         self.steps.len() > 1
@@ -127,6 +163,23 @@ mod tests {
         assert_eq!(literal.bytes(), text.as_bytes());
         literal.advance(text.len());
         assert!(literal.is_empty());
+    }
+    #[tokio::test(start_paused = true)]
+    async fn proved_input_answers_whether_every_byte_was_written_in_time() {
+        let (mut written, answer) = InputSequence::proved("ab".into());
+        assert!(!written.is_empty());
+        written.advance(1);
+        // Once a byte is out the rest still goes: half a paste must not stay open.
+        tokio::time::advance(PROOF_FRESH * 2).await;
+        assert!(!written.is_empty());
+        written.advance(1);
+        drop(written);
+        assert_eq!(answer.await, Ok(true));
+        let (stale, answer) = InputSequence::proved("ab".into());
+        tokio::time::advance(PROOF_FRESH + Duration::from_millis(1)).await;
+        assert!(stale.is_empty());
+        drop(stale);
+        assert_eq!(answer.await, Ok(false));
     }
     #[test]
     fn encoded_input_that_is_not_text_keeps_every_byte() {
