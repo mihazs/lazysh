@@ -380,6 +380,12 @@ jobs:
       - name: Build the real optional Herdr binary
         working-directory: ${{ runner.temp }}/lazysh-herdr-native/herdr-upstream
         run: sh "$GITHUB_WORKSPACE/.github/scripts/retry-zig-fetch.sh" cargo +1.96.1 build --locked
+      # Both feature sets: the managed acceptance and its helpers compile only with the feature (#4589).
+      - name: Lint every Herdr target
+        working-directory: ${{ runner.temp }}/lazysh-herdr-native/herdr-upstream
+        run: |
+          cargo +1.96.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.96.1 clippy --locked --all-targets --features "$HERDR_FEATURES" -- -D warnings
       # The dependency set of the managed executable: the same target and feature the release build uses, from the
       # crates and Zig packages this build just fetched. Fails when anything it would ship has no recorded license.
       - name: Generate and verify the notice inventory of the managed Herdr executable

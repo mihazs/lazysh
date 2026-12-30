@@ -23,21 +23,7 @@ pub fn codex_empty_prompt_block(
     codex_prompt_block(rows, ink, inverses, caret, "")
 }
 
-/// Exact normal single-line input and physical End caret, for a fresh literal-only send.
-pub fn codex_typed_prompt(
-    rows: &[String],
-    ink: &[String],
-    inverses: &[(usize, usize)],
-    seen: &[String],
-    caret: VirtualCaret,
-    expected: &str,
-) -> bool {
-    !expected.is_empty()
-        && codex_prompt_block(rows, ink, inverses, caret, expected)
-            .is_some_and(|(first, end)| visible_block_once(rows, seen, first, end))
-}
-
-fn codex_prompt_block(
+pub(crate) fn codex_prompt_block(
     rows: &[String],
     ink: &[String],
     inverses: &[(usize, usize)],
@@ -307,10 +293,10 @@ fn refusal_warning_end(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    #[test]
-    fn literal_placeholder_and_changed_footers_are_not_empty() {
+    /// The idle editor with its faint placeholder, shared with the tmux-only typed proof.
+    pub(crate) fn idle_editor() -> (Vec<String>, Vec<String>, VirtualCaret) {
         let rule = "─".repeat(100);
         let rows = vec![
             rule.clone(),
@@ -327,33 +313,15 @@ mod tests {
             width: 100,
             height: rows.len(),
         };
+        (rows, ink, caret)
+    }
+    #[test]
+    fn literal_placeholder_and_changed_footers_are_not_empty() {
+        let (rows, ink, caret) = idle_editor();
         assert!(codex_empty_prompt(&rows, &ink, &[], &rows, caret));
         let mut literal = ink.clone();
         literal[1] = literal[1].replace('f', "t");
         assert!(!codex_empty_prompt(&rows, &literal, &[], &rows, caret));
-        let value = "Ask Codex to do anything";
-        let end = VirtualCaret {
-            x: value.len() + 2,
-            ..caret
-        };
-        assert!(codex_typed_prompt(&rows, &literal, &[], &rows, end, value));
-        assert!(!codex_typed_prompt(&rows, &ink, &[], &rows, end, value));
-        assert!(!codex_typed_prompt(
-            &rows,
-            &literal,
-            &[],
-            &rows,
-            caret,
-            value
-        ));
-        assert!(!codex_typed_prompt(
-            &rows,
-            &literal,
-            &[],
-            &rows,
-            end,
-            "another value"
-        ));
         let mut changed = rows.clone();
         changed[4] = "  1 question · Shift+Left".into();
         assert!(!codex_empty_prompt(&changed, &ink, &[], &changed, caret));

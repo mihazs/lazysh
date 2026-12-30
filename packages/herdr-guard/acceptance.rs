@@ -791,6 +791,7 @@ impl Peer {
         Fixture::answer(pending)
     }
 
+    #[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
     fn guarded_input(
         &mut self,
         fixture: &Fixture,
@@ -810,6 +811,7 @@ impl Peer {
     }
 }
 
+#[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
 fn wait_owned_agent_generation(fixture: &Fixture) {
     wait_replacement(&fixture.base.join("left/guard-generation"));
 }
@@ -2237,7 +2239,7 @@ fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
 
         // Another binding of the same unreported process (a second display, or a reattach) finds
         // the first prompt spent; once the agent reports its session it takes prompts again.
-        let mut again = |peer: &mut Peer| {
+        let again = |peer: &mut Peer| {
             let binding = prepare(peer);
             let staged =
                 peer.guarded_input(&fixture, "left", &binding, 1, stage("again", true, true));
@@ -3133,7 +3135,8 @@ impl OwnedRemote {
                 .expect("ssh-keygen");
             assert!(done.success());
         };
-        (keygen("host"), keygen("user"));
+        keygen("host");
+        keygen("user");
         let port = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .unwrap()
             .local_addr()
