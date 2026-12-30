@@ -7,6 +7,9 @@ import {SWITCHED} from './terminalBackendRegistry';
 import type {LiveSession} from './terminal';
 import {releaseNativeCore} from './tauriNativeCoreBridge';
 
+/** How long a switch waits for what was typed before it: a core that stopped answering must not keep the session. */
+const TYPED_WAIT_MS = 5000;
+
 export type HandbackOptions = {
   /** What the session does with an event of its transport: write the data to `session.adapter`, acknowledge it, note the close. */
   onEvent(event: SshEvent): void;
@@ -46,8 +49,12 @@ export async function handBackToXterm(session: LiveSession, {onEvent, createXter
   const disposeOutput = channelSessionOutput(events, event => holding ? held.push(event) : onEvent(event));
   let snapshot: Awaited<ReturnType<typeof releaseNativeCore>>;
   try {
+    // Release frees the core, so keys still queued for it would be lost (#3435).
+    await Promise.race([from.settled?.(), new Promise(resolve => setTimeout(resolve, TYPED_WAIT_MS))]);
+    session.handingBack = true;
     snapshot = await releaseNativeCore(lease, session.id, events);
   } catch (error) {
+    session.handingBack = false;
     disposeOutput();
     void to.dispose();
     throw error;
