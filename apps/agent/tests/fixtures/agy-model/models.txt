@@ -1,0 +1,9 @@
+gemini-3.8-flash-low	Gemini 3.8 Flash (Low)
+gemini-3.8-flash-medium	Gemini 3.8 Flash (Medium)
+gemini-3.8-flash-high	Gemini 3.8 Flash (High)
+gemini-3.1-pro-low	Gemini 3.1 Pro
+gemini-3.1-pro-high	gemini-3.1-pro-high
+claude-sonnet-5-5-low	claude-sonnet-5-5-low
+claude-sonnet-5-5-max	claude-sonnet-5-5-max
+claude-sonnet-4-6	claude-sonnet-4-6
+gemini-pro-orchestrator	Orchestrator

@@ -512,13 +512,9 @@ fn a_change_naming_a_model_or_effort_the_list_does_not_have_is_refused_before_an
 #[test]
 fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_failing() {
     let home = claude_home(None);
-    // Antigravity documents `agy models` and `/effort` but none was observed (#3928): unchecked, not "cannot".
-    for agent in ["opencode", "antigravity", "copilot", "droid", "pi"] {
-        let reason = if agent == "antigravity" {
-            "unsupported_version"
-        } else {
-            "agent_cannot_switch"
-        };
+    // Antigravity has its own mechanism; its read-only case is in `antigravity_lists_agy_models_...`.
+    for agent in ["opencode", "copilot", "droid", "pi"] {
+        let reason = "agent_cannot_switch";
         let listed = quota_host::json(&claude(
             home.path(),
             &["models", "--agent", agent, "--pane-id", "%1"],
@@ -755,4 +751,107 @@ fn a_store_written_by_cline_3_0_77_reports_the_model_picked_in_its_settings() {
         listed["current"],
         json!({"model": "stand-in-b", "effort": "none"})
     );
+}
+
+/// A PATH whose `agy` answers `--version` with `version` and `models` with the list recorded from 1.6.4.
+#[cfg(unix)]
+fn agy_path(directory: &Path, version: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let program = directory.join("agy");
+    let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy-model/models.txt");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && echo {version} && exit\necho 'Fetching available models...'\ncat '{}'\n",
+            list.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    format!(
+        "{}:{}",
+        directory.display(),
+        std::env::var("PATH").unwrap_or_default()
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn antigravity_lists_agy_models_with_their_levels_only_for_an_observed_version() {
+    let home = claude_home(None);
+    let list = |version: &str| {
+        let path = agy_path(home.path(), version);
+        let args = ["models", "--agent", "antigravity", "--pane-id", "%1"];
+        quota_host::json(&claude_in(home.path(), &args, &[("PATH", path)]))
+    };
+    let listed = list("1.6.4");
+    assert_eq!(
+        listed["actions"],
+        json!({"listModels": true, "setModel": true, "setEffort": true})
+    );
+    assert_eq!(listed["models"][0]["id"], "gemini-3.8-flash");
+    assert_eq!(
+        listed["models"][0]["efforts"],
+        json!([{"id": "low", "description": null}, {"id": "medium", "description": null}, {"id": "high", "description": null}])
+    );
+    let old = list("1.4.7");
+    assert_eq!(old["capability"]["readOnly"], "unsupported_version");
+    assert_eq!(old["models"], json!([]));
+    assert_eq!(
+        old["actions"],
+        json!({"listModels": false, "setModel": false, "setEffort": false})
+    );
+    let path = agy_path(home.path(), "1.4.7");
+    let args = [
+        "set-model",
+        "--agent",
+        "antigravity",
+        "--pane-id",
+        "%1",
+        "--model",
+        "x",
+    ];
+    let refused = quota_host::json(&claude_in(home.path(), &args, &[("PATH", path)]));
+    assert_eq!(refused["reason"], "unsupported_version");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_antigravity_model_and_effort_are_switched_through_each_multiplexer_and_never_over_a_draft() {
+    let home = claude_home(None);
+    let path = agy_path(home.path(), "1.6.4");
+    let stand_in =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy-model-stand-in.sh");
+    for kind in model_panes::KINDS {
+        for (draft, expected) in [
+            (
+                false,
+                json!({"schemaVersion": 1, "result": "applied", "observed": {"model": "gemini-3.8-flash", "effort": "high"}}),
+            ),
+            (
+                true,
+                json!({"schemaVersion": 1, "result": "refused", "reason": "pane_busy"}),
+            ),
+        ] {
+            let Some(rig) =
+                model_panes::start_when(kind, &stand_in, draft, "Antigravity CLI 1.6.4")
+            else {
+                continue;
+            };
+            let mut args = vec!["set-model", "--agent", "antigravity"];
+            let pane_args = rig.pane_args();
+            args.extend(pane_args.iter().map(String::as_str));
+            args.extend(["--model", "gemini-3.8-flash", "--effort", "high"]);
+            let mut environment = rig.env();
+            environment.push(("PATH", path.clone()));
+            let outcome = quota_host::json(&claude_in(home.path(), &args, &environment));
+            assert_eq!(outcome, expected, "{kind:?}");
+            let typed = if draft {
+                ""
+            } else {
+                "/model gemini-3.8-flash-high"
+            };
+            assert_eq!(rig.received(), typed, "{kind:?}");
+        }
+    }
 }
