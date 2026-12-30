@@ -1,3 +1,5 @@
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import {expect,it} from 'vitest';
 import {sendFromView,startSeeded,stopFromView,waitWorking} from './agentViewScenarios';
 import {ownedSshGui} from './sshUi';
@@ -59,4 +61,34 @@ it('switches the permission mode, follows a background job and a sub-agent and s
   await agent.expectSubmitted(['first question','background hold','subagent hold','hold the build']);
   expect((await agent.keys()).filter(key=>key==='27')).toHaveLength(2);
   expect((await agent.log()).filter(row=>row.startsWith('INTERRUPT'))).toEqual(['INTERRUPT']);
+},300_000);
+
+it('shows the diff counts, the exit code and the plan of a turn that edits a file and runs a command in a real pane',async()=>{
+  const {agent,view}=await startSeeded(fixture),{browser}=agent;
+
+  agent.gui.stage='owned file edit and command from the Agent view';
+  await sendFromView(agent,view,'change notes');
+  await agent.waitFor('CHANGED_NOTES');
+  await browser.waitUntil(async()=>(await view.getText()).includes('Changed the notes.'),{timeout:30_000,timeoutMsg:`The turn did not reach the Agent view: ${await view.getText()}`});
+  // The stand-in really changed the file it recorded.
+  expect(await readFile(join(agent.ssh.directory,'notes.txt'),'utf8')).toBe('alpha\ngamma\ndelta\n');
+
+  await (await view.$('.agent-turn-activity > summary')).click();
+  const edit=await view.$('.agent-tool[data-kind="diff"] > summary'),command=await view.$('.agent-tool[data-kind="execute"] > summary');
+  await edit.waitForDisplayed({timeout:20_000});
+  // WebKitWebDriver's `getText` leaves out the clipped one-line summary it paints, so the rows are read by their content.
+  expect(String(await edit.getProperty('textContent'))).toContain('notes.txt');
+  expect(await (await edit.$('.agent-diff-counts')).getAttribute('aria-label')).toBe('2 lines added, 1 removed');
+  await edit.click();
+  await browser.waitUntil(async()=>String(await (await view.$('.agent-diff-lines')).getProperty('textContent'))==='-beta\n+gamma\n+delta\n',{timeout:10_000,timeoutMsg:'The changed lines are not shown'});
+  expect(String(await command.getProperty('textContent'))).toContain('grep -c beta notes.txt');
+  expect(await command.getText()).toContain('exit code 1');
+
+  const chip=await view.$('.agent-plan-chip > button');
+  expect(String(await chip.getProperty('textContent'))).toBe('1 of 3Check the notes');
+  await chip.click();
+  const plan=await view.$('.agent-plan-chip section');
+  await plan.waitForDisplayed({timeout:10_000});
+  for(const step of ['Edit the notes','Check the notes','Report back'])expect(await plan.getText()).toContain(step);
+  await agent.expectSubmitted(['first question','change notes']);
 },300_000);

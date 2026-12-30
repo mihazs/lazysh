@@ -818,15 +818,15 @@ test('the reporting agent readback requires one logged, held, ended and shown de
 
 test('the full Agent view receipt refuses a repeated answer, approval key, missing end or duplicate prompt',()=>{
   const seed='seed ab12cd34',initial=[seed];
-  const [ask,permission,background,subagent,stop]=agentSessionPrompts;
-  const rows=['READY','SUBMIT '+seed,'MODE accept edits on','SUBMIT '+ask,'ASKING','ANSWER 2','SUBMIT '+permission,'PERMISSION_ASKED','PERMISSION allow','SUBMIT '+background,'BACKGROUND','SUBMIT '+subagent,'SUBAGENT','BACKGROUND_ENDED','SUBMIT '+stop,'HOLD','SUBAGENT_ENDED','INTERRUPT'];
+  const [ask,permission,background,subagent,stop,change]=agentSessionPrompts;
+  const rows=['READY','SUBMIT '+seed,'MODE accept edits on','SUBMIT '+ask,'ASKING','ANSWER 2','SUBMIT '+permission,'PERMISSION_ASKED','PERMISSION allow','SUBMIT '+background,'BACKGROUND','SUBMIT '+subagent,'SUBAGENT','BACKGROUND_ENDED','SUBMIT '+stop,'HOLD','SUBAGENT_ENDED','INTERRUPT','SUBMIT '+change,'CHANGED_NOTES'];
   const typedKeys=(prompt:string)=>[...codes(prompt),'13'];
-  const keys=[...initial.flatMap(typedKeys),'27',...typedKeys(ask),'50',...[permission,background,subagent,stop].flatMap(typedKeys),'27'];
+  const keys=[...initial.flatMap(typedKeys),'27',...typedKeys(ask),'50',...[permission,background,subagent,stop].flatMap(typedKeys),'27',...typedKeys(change)];
   const pane=agentSessionPrompts.map(prompt=>`> ${prompt}`).join('\n');
   const verify=(events:string[],raw:string[])=>reportingAgentSessionDeliveredOnce(events.join('\n'),raw.join('\n'),pane,initial);
   verify(rows,keys);
   for(const extra of ['ANSWER 2','PERMISSION allow','SUBMIT '+stop])expect(()=>verify([...rows,extra],keys)).toThrow('event receipt mismatch');
-  expect(()=>verify(rows.filter(row=>row!=='SUBAGENT_ENDED'),keys)).toThrow('event receipt mismatch');
+  for(const missing of ['SUBAGENT_ENDED','CHANGED_NOTES'])expect(()=>verify(rows.filter(row=>row!==missing),keys)).toThrow('event receipt mismatch');
   expect(()=>verify(rows,[...keys,'50'])).toThrow('unexpected pane keys');
   expect(()=>verify(rows,[...keys,'13'])).toThrow('unexpected pane keys');
 });

@@ -114,3 +114,18 @@ test.skipIf(process.platform!=='linux')('the reporting stand-in records Claude h
     expect(receipt).toEqual(['SessionStart','UserPromptSubmit','Stop'].map(event=>`CLAUDE_REPORT_EXIT ${event} ${code}`));
   }
 },15_000);
+
+test.skipIf(process.platform!=='linux')('the stand-in edits a file and records the command it ran on it with its own exit code',async()=>{
+  expect(await drive(`    try:
+        wait(lambda x:'READY' in x)
+        os.write(master,b'change notes\\r')
+        wait(lambda x:'CHANGED_NOTES' in x)
+        def done():
+            with open(os.path.join(root,'session.jsonl')) as f: return 'Changed the notes.' in f.read()
+        wait(lambda x:done())
+        with open(os.path.join(root,'session.jsonl')) as f: records=[json.loads(l)['message']['content'] for l in f]
+        blocks=[b for content in records if isinstance(content,list) for b in content]
+        with open(os.path.join(root,'notes.txt')) as f: notes=f.read()
+        print(json.dumps({'notes':notes,'tools':[b['name'] for b in blocks if b['type']=='tool_use'],'edit':[b['input'] for b in blocks if b.get('name')=='Edit'][0]['new_string'],'run':[b['content'] for b in blocks if b.get('is_error')]}))
+`)).toEqual({notes:'alpha\ngamma\ndelta\n',tools:['TodoWrite','Edit','Bash'],edit:'gamma\ndelta',run:['Exit code 1\n0']});
+},15_000);
