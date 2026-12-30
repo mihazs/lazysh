@@ -54,7 +54,7 @@ it.each([
   await act(()=>terminal.readAgain());
   await waitFor(()=>expect(field.disabled).toBe(false));
   expect(field.value).toBe('Mosaic');
-  read.mockResolvedValueOnce(hostRead([]));
+  read.mockResolvedValue(hostRead([])); // A closed pane stays closed, whoever reads it next.
   await act(()=>terminal.readAgain());
   await waitFor(()=>expect(screen.getByText('Composer available')).toBeTruthy());
   expect(screen.queryByRole('textbox',{name:fieldName})).toBeNull();
