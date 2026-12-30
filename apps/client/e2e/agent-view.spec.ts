@@ -1171,6 +1171,40 @@ test('asks a second tap that names the consequence before it accepts Bypass Perm
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
+/** The approval of one project MCP server as a 44 column pane draws it (recorded from 2.1.326, rows wrapped to the width): "all future" wraps under its own column. */
+test('confirms using all future project MCP servers on the single-server page with a second tap, and reads the next page back',async({page})=>{
+  const rows=(at:number)=>['─'.repeat(44),'  New MCP server found in this project: demo','','  MCP servers may execute code or access','  system resources. All tool calls require','  approval. Learn more in the MCP','  documentation.','',
+    ...[['Use this MCP server'],['Use this and all future MCP servers in','this project'],['Continue without using this MCP server']]
+      .flatMap((label,index)=>label.map((part,line)=>`${index===at&&!line?'  ❯ ':'    '}${part}`)),
+    '','  Enter to confirm · Esc to cancel'];
+  await freshPane(page,'claude',rows(2));
+  await page.evaluate(moved=>{
+    window.agentView.onKeys=input=>{
+      window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${input.enter?'Ready':moved.join('\r\n')}`)]});
+    };
+  },rows(1));
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  const confirm=card.getByRole('region',{name:'Confirm a choice with consequences',exact:true});
+  const future=card.getByRole('button',{name:'Use this and all future MCP servers in this project',exact:true});
+  await expect(future).toBeEnabled({timeout:8000});
+  await card.getByRole('button',{name:'Use this MCP server',exact:true}).click();
+  await expect(confirm).toContainText('changes what the agent may do or load');
+  await confirm.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(confirm).toHaveCount(0);
+  await future.click();
+  await expect(confirm).toContainText('Every MCP server this project adds later is turned on without asking you');
+  await expect(confirm).toContainText('Use this and all future MCP servers in this project');
+  const box=await confirm.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await typedInputs(page)).toEqual([]);
+  await confirm.getByRole('button',{name:'Yes, choose it',exact:true}).click();
+  await expect.poll(async()=>(await typedInputs(page)).map(action=>(action as {input:object}).input),{timeout:8000}).toEqual([
+    {kind:'pick',rows:-1,enter:false,seen:expect.any(Array)},
+    {kind:'pick',rows:0,enter:true,seen:expect.arrayContaining(['  ❯ Use this and all future MCP servers in'])},
+  ]);
+  await expect(card).toHaveCount(0,{timeout:8000});
+});
+
 /** Draws `rows` on the pane's screen, narrow as a phone's terminal is, and plays the TUI's reaction to the keys the guarded input delivers. */
 async function drawForm(page:Page,rows:string[],onKeys?:string) {
   await page.evaluate(([rows,onKeys])=>{
