@@ -68,8 +68,10 @@ function liftProfile(profile: Profile, screen: readonly string[]): Lift | undefi
   const candidate = recent.some(index => lines[index].trim().endsWith(distinctive));
   if (!candidate && (title < 0 || footer - title >= bounds.rows || lines.slice(title + 1).some(row => ruleRow.test(row.trim())))) return undefined;
   const failed: Lift = {kind: 'unliftable'};
-  if (title < 0 || lines[footer]?.trim() !== profile.footer || footer - title >= bounds.rows) return failed;
-  const choices = nonempty.slice(-3, -1), matched = profile.rows.map((pattern, index) => pattern.exec(lines[choices[index]] ?? ''));
+  // A pane narrower than the footer draws it on two rows.
+  const footerRows = [1, 2].find(count => lines.slice(footer - count + 1, footer + 1).map(row => row.trim()).join(' ') === profile.footer);
+  if (title < 0 || !footerRows || footer - title >= bounds.rows) return failed;
+  const choices = nonempty.slice(-2 - footerRows, -footerRows), matched = profile.rows.map((pattern, index) => pattern.exec(lines[choices[index]] ?? ''));
   if (choices.length !== 2 || choices[0] <= title || matched.some(item => !item)) return failed;
   const marks = matched.map(item => item![1].trim());
   if (marks.filter(Boolean).length !== 1) return failed;
