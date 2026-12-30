@@ -1,5 +1,6 @@
 import {lastWhere, liftDialog, rule as claudeRule, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftGeminiDialog} from './agentDialogLiftGemini';
+import {liftKimiDialog, readKimiBox} from './agentDialogLiftKimi';
 import {readInputBox} from './agentInputLift';
 import type {DialogAnswer} from './ChatTerminalInput';
 
@@ -43,7 +44,7 @@ export function readRewind(screen: readonly string[]): RewindScreen {
 export const stepsBack = (prompts: readonly unknown[], index: number) => index >= 0 && index < prompts.length ? prompts.length - 1 - index : -1;
 
 export type RewindFailure = 'busy' | 'draft' | 'screen' | 'refused' | 'unread' | 'recovery';
-export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean; /** Claude leaves its highlighted picker to the native card; no restore is confirmed. */ picker?: true} | {ok: false; reason: RewindFailure}>;
+export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean; /** Claude and Kimi Code leave their highlighted picker to the native card; no restore is confirmed. */ picker?: true} | {ok: false; reason: RewindFailure}>;
 type RewindKey = Extract<DialogAnswer, {kind: 'rewind'}>['key'];
 export type Dependencies<K extends RewindKey = RewindKey> = Readonly<{
   /** The pane's rows, read again from the host. */ read: () => Promise<readonly string[]>;
@@ -116,6 +117,29 @@ export function readClaudeRewind(screen: readonly string[]): ClaudeRewind {
   // The empty mark alone, not a typed or suggested prompt, is the screen the host admits.
   if (rules.length < 2 || bottom !== top + 2 || lines[top + 1].trim() !== '❯') return {kind: 'other'};
   return {kind: 'idle', rows: lines.slice(top, lastWhere(lines, line => !!line.trim()) + 1)};
+}
+
+/** Type `/undo` into Kimi Code's empty box, optionally highlight the chosen prompt, and leave the Enter to the native card. A list shows five rows and
+ * scrolls, so the chosen prompt is proved only once the highlight reaches it; a long one ends in `…`. */
+export async function rewindKimi({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Readonly<{read: Dependencies['read']; answer: (answer: DialogAnswer) => Promise<boolean>; pause?: Dependencies['pause']}>, steps?: number, expected?: string): Promise<Rewound> {
+  const box = readKimiBox(await read());
+  if (typeof box === 'string') return {ok: false, reason: box === 'draft' ? 'draft' : 'busy'};
+  if (!await answer({kind: 'rewind', key: 'kimi_open', seen: box})) return {ok: false, reason: 'refused'};
+  const settle = async (test: (dialog: LiftedDialog) => boolean) => {
+    for (let attempt = 0; attempt < 60; attempt++) {const now = liftKimiDialog(await read()); if (now.kind === 'dialog' && test(now.dialog)) return now.dialog; await pause(150);}
+    return undefined;
+  };
+  let page = await settle(() => true);
+  if (!page) return {ok: false, reason: 'screen'};
+  for (let step = 0; step < (steps ?? 0); step++) {
+    const before: string = JSON.stringify(page.rows);
+    if (!await answer({kind: 'pick', rows: -1, enter: false, seen: page.rows})) return {ok: false, reason: 'refused'};
+    page = await settle(dialog => JSON.stringify(dialog.rows) !== before);
+    if (!page) return {ok: false, reason: 'screen'};
+  }
+  const label = page.options[page.highlighted].label;
+  if (steps !== undefined && !(label.endsWith('…') ? normal(expected ?? '').startsWith(label.slice(0, -1).trimEnd()) : label === normal(expected ?? ''))) return {ok: false, reason: 'screen'};
+  return {ok: true, picker: true};
 }
 
 /** Open the recorded Claude 2.1.326 picker, optionally highlight a uniquely named earlier prompt, and leave every Enter and restore decision to the native card. */

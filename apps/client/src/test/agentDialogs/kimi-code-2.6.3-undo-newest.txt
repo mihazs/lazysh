@@ -1,0 +1,13 @@
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+  Select messages to undo
+  ↑↓ navigate · Enter select · Esc cancel
+
+     add a test
+     third
+     fourth
+     fifth
+   ❯ sixth
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ mock-model  /tmp/proj                                /compact compresses context when it gets long
+                                                                             context: 1% (162/125k)

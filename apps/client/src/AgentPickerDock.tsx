@@ -9,6 +9,7 @@ import CodexBlockingNotesDock from './CodexBlockingNotesDock';
 import {codexAsyncNavigation, codexAsyncTextPlaceholder, codexEditedOtherValue, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftGrokDialog} from './agentDialogLiftGrok';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
+import {liftKimiDialog} from './agentDialogLiftKimi';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useDockedCard, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
@@ -30,7 +31,7 @@ export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 
 };
 /** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. OpenCode and Grok Build's
  * rewind list mark their highlight by colour alone, so they are read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
-const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog, 'Cline CLI': liftClineDialog, 'Grok Build': liftGrokDialog};
+const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog, 'Cline CLI': liftClineDialog, 'Grok Build': liftGrokDialog, 'Kimi Code': liftKimiDialog};
 /** The agents whose every dialog a profile reads: the others show the banner for an approval or plan their profile does not know. */
 const statusTabLabels = ['agentCodexStatusOverview', 'agentCodexStatusConfiguration', 'sideMenuSession'] as const;
 const complete = ['Claude Code', 'Codex'];
@@ -115,6 +116,7 @@ function questionScreen(agent: string, rows: readonly string[]): string {
 /** What a caution or dangerous choice does, by dialog: the second tap shows this sentence. A dialog no sentence names gets the one for its level. */
 const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' | undefined, label = '') => {
   if (!danger) return undefined;
+  if (id === 'kimi-undo') return 'agentPickerDangerUndo';
   if (id === 'bypass-permissions') return 'agentPickerDangerBypass';
   if (id?.startsWith('codex-hook') && danger === 'dangerous') return 'agentPickerDangerHookTrust';
   if (id === 'message-actions') return 'agentPickerDangerOpenCodeRevert';
@@ -671,6 +673,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     : dialog?.id === 'codex-hook-list' ? ['agentCodexHooksAbove', 'agentCodexHooksBelow'] as const
     : dialog?.id === 'release-notes' ? ['agentPickerVersionAbove', 'agentPickerVersionBelow'] as const
     : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
+    : dialog?.id === 'kimi-undo' ? ['agentPickerPromptAbove', 'agentPickerPromptBelow'] as const
     : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
   const actions = [
     ...dialog?.listScroll?.previous ? [{id: 'list-previous', label: t(listAbove), disabled: busy, onClick: () => void answer('previous')}] : [],
@@ -739,6 +742,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     options: dialog.options.map(({label, detail}, index) => ({label, detail, current: index === dialog.highlighted})), hints: dialog.hint.length ? [dialog.hint.join(' ')] : [],
   }}/>;
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
+    // Kimi Code's dialog-only input takes no Stop.
+    ...dialog.id==='kimi-undo'&&{allowStop:false},
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.statusTabs ? t('agentCodexStatus') : dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : dialog.statusTabs ? 'agentCodexStatus' : 'agentPickerTitle'), body: dialog.statusTabs ? undefined : dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: dialog.memory?.clipped&&!dialog.toggle?dialog.memory.files.map(file=>({...file})): [
