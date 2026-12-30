@@ -177,7 +177,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const otherFlight = useRef(false);
   const settingsFlight = useRef<symbol | undefined>(undefined);
   const [settingsNote, setSettingsNote] = useState<Exclude<Phase, 'sending'>>('idle');
-  useEffect(() => setSettingsNote('idle'), [dialog?.id, terminal, guard, sessionId, shown]);
+  const [copyMissing, setCopyMissing] = useState(false);
+  useEffect(() => {setSettingsNote('idle'); setCopyMissing(false);}, [dialog?.id, terminal, guard, sessionId, shown]);
   useEffect(() => () => {settingsFlight.current = undefined;}, [terminal, guard, sessionId, shown]);
   const signature = dialog?.signature ?? asyncForm?.signature;
   // A tap that landed as the card appeared, or as the dialog changed under the finger, must not answer.
@@ -651,6 +652,26 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // The card is gone once the dialog closes; one that is still open says so.
     finish(await settles(() => !onScreen() && !highlightsChosen()) ? 'idle' : 'still');
   }
+  // Codex copies with OSC 52, which reaches the attached terminal; TerminalPane asks before this device's clipboard is written.
+  async function copyStatus() {
+    const {dialog: before, terminal: screen, control: bound} = latest.current;
+    if (busy || otherFlight.current || !latest.current.answerable || !before?.statusTabs || !screen || !bound?.copyStatus) return;
+    const scope = () => latest.current.shown && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId;
+    otherFlight.current = true; setPhase('sending'); setCopyMissing(false);
+    let received = false, outcome: Phase = 'failed';
+    const subscription = screen.subscribe(() => {received = true;}, ['clipboard']);
+    try {
+      await screen.readAgain?.();
+      const now = readLift(screen, agent);
+      if (now.kind !== 'dialog' || now.dialog.signature !== before.signature || !await guard() || !scope() || latest.current.control !== bound) outcome = 'stale';
+      else if (await bound.answer({kind: 'copy_status', seen: now.dialog.rows})) {
+        for (let attempt = 0; attempt < 20 && !received && scope(); attempt++) await pause(150);
+        if (scope()) setCopyMissing(!received);
+        outcome = 'idle';
+      }
+    } catch { /* An uncertain copy is never replayed. */ }
+    finally {subscription.dispose(); otherFlight.current = false; setPhase(scope() ? outcome : 'idle');}
+  }
   const [confirmation, setConfirmation] = useState<{signature: string; index: number}>();
   const confirm = confirmation?.signature === signature ? confirmation?.index : undefined;
   useEffect(() => setConfirmation(undefined), [signature]);
@@ -684,6 +705,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog?.listScroll?.next ? [{id: 'list-next', label: t(listBelow), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
+    ...dialog?.statusTabs && control?.copyStatus ? [{id: 'copy-status', label: t('agentCodexStatusCopy'), disabled: busy, onClick: () => void copyStatus()}] : [],
     ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
@@ -760,7 +782,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.statusTabs ? t(statusTabLabels[index]) : dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : dialog.id === 'github-app' && option.label === 'Continue' ? t('filesContinue') : optionLabel(option), detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!option.unavailable || (option.key === 't' && !control?.hookTrust) || (option.key === 'Space' && control?.pickSpace === false) || (freshUpdate && option.label!=='Skip') || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
       ...dialog.memory?.focus==='toggle'?dialog.memory.files.map(file=>({...file})):[],
     ],
-    note:dialog.memory?.clipped?t('agentPickerMemoryClipped'):dialog.memory&&!control?.memoryFocus?t('agentPickerMemoryFocusUnavailable'):undefined,
+    note:copyMissing?t('agentCodexStatusCopyMissing'):dialog.memory?.clipped?t('agentPickerMemoryClipped'):dialog.memory&&!control?.memoryFocus?t('agentPickerMemoryFocusUnavailable'):undefined,
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
     hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.options.some(option => option.unavailable) ? [t('agentPickerAlwaysInTerminal')] : [], ...dialog.more && !dialog.listScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,

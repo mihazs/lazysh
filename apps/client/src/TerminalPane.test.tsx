@@ -68,6 +68,15 @@ afterEach(async () => {cleanup(); await uiI18n.changeLanguage("en"); vi.useRealT
 function mount(props: {hostBrowserOffered?: boolean} = {}) {
   return render(<TerminalPane session={{id: "ssh", name: "Host", connected: true, terminal,adapter:adapterOf(terminal)} as unknown as LiveSession} active reportError={vi.fn()} {...props} />);
 }
+it('asks for a program\'s clipboard write in the slot another view gives it while this pane is hidden', async () => {
+  const slot = document.body.appendChild(document.createElement('div'));
+  render(<TerminalPane session={{id: 'ssh', name: 'Host', connected: true, terminal, adapter: adapterOf(terminal)} as unknown as LiveSession} active={false} consentTarget={slot} reportError={vi.fn()} />);
+  act(() => {osc('c;aGVsbG8=');});
+  fireEvent.click(await within(slot).findByRole('button', {name: 'Allow this copy'}));
+  expect(navigator.clipboard.writeText).toHaveBeenCalledWith('hello');
+  expect(slot.childElementCount).toBe(0);
+  slot.remove();
+});
 it('mirrors a native session\'s rows for a screen reader while that preference is on, and declares accessibility only then',async()=>{
   // The shell answers the pane's surface commands.
   mocks.invoke.mockResolvedValue({});

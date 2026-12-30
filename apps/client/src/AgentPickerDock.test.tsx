@@ -919,6 +919,27 @@ it.each([
   ]);
 });
 
+it('sends one Copy all for the status panel on screen and says when nothing reached this device', async () => {
+  const rows = fixture('codex-0.175.0-status-overview');
+  const made = mount(onTmux(rows), {agent: 'Codex'});
+  const answer = vi.fn(async (body: DialogAnswer) => {answers.push(body); return true;});
+  act(() => publishComposerControl('s', {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined), copyStatus: true}));
+  await waitFor(() => expect(option('Copy all').disabled).toBe(false));
+  fireEvent.click(option('Copy all'));
+  fireEvent.click(option('Copy all'));
+  await waitFor(() => expect(screen.getByRole('region', {name: 'Session status'}).textContent).toContain(t('agentCodexStatusCopyMissing')), {timeout: 8000});
+  expect(answers).toEqual([{kind: 'copy_status', seen: rows.slice(0, -1)}]);
+  expect(made).toBeDefined();
+}, 15000);
+
+it('offers no Copy all where the bound pane cannot take it', async () => {
+  answers.length = 0;
+  bindTo(vi.fn(async () => true));
+  mount(onTmux(fixture('codex-0.175.0-status-overview')), {agent: 'Codex'});
+  await waitFor(() => expect(option('Session').disabled).toBe(false));
+  expect(screen.queryByRole('button', {name: 'Copy all'})).toBeNull();
+});
+
 it('does not move a Codex status tab if its contents changed under the tap', async () => {
   const rows = fixture('codex-0.175.0-status-overview');
   mount(onTmux(rows), {agent: 'Codex'});

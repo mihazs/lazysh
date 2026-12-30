@@ -609,6 +609,11 @@ pub enum Input {
     TrustHook {
         seen: Vec<String>,
     },
+    /// `c` on Codex's Session status panel (Copy all), only while the pane still shows that panel. Codex copies with OSC 52,
+    /// which reaches the attached terminal and its clipboard consent.
+    CopyStatus {
+        seen: Vec<String>,
+    },
     /// Escapes a dialog only if the pane still shows the captured dialog block once.
     Dismiss {
         seen: Vec<String>,
@@ -847,6 +852,7 @@ pub(crate) fn valid_rejected_codex_editor(
         && seen_valid_trimmed(seen)
 }
 
+const BUFFER_NAMES: &str = "list-buffers -F '#{buffer_name}'";
 fn seen_valid_trimmed(seen: &[String]) -> bool {
     seen.len() <= SEEN_ROWS
         && seen.iter().map(String::len).sum::<usize>() <= SEEN_BYTES
@@ -885,6 +891,16 @@ fn secret_box_seen(seen: &[String]) -> bool {
             ["api key", "token", "secret", "password", "paste code"]
                 .iter()
                 .any(|word| row.contains(word))
+        })
+}
+/// Codex's Session status panel: its title row (the version, or the last copy's result) and a footer that offers `c`.
+fn status_panel_seen(seen: &[String]) -> bool {
+    const COPIED: &str = "  Sent Whole status · try pasting";
+    seen.first()
+        .is_some_and(|row| row.starts_with("  >_ Session status ") || row == COPIED)
+        && seen.last().is_some_and(|row| {
+            row.starts_with("  ←/→ tabs · ↑/↓/j/k select · c copy all · ")
+                || row.starts_with("  ←→  ↑/↓/j/k  c all  ")
         })
 }
 fn seen_valid(seen: &[String]) -> bool {
@@ -1292,6 +1308,9 @@ impl Input {
             {
                 return Err(invalid())
             }
+            Self::CopyStatus { seen } if !seen_valid(seen) || !status_panel_seen(seen) => {
+                return Err(invalid())
+            }
             Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
                 if !seen_valid(seen) =>
             {
@@ -1447,6 +1466,9 @@ impl Input {
         {
             return Err(invalid());
         }
+        if matches!(self, Self::CopyStatus { .. }) && source.agent != Agent::Codex {
+            return Err(invalid());
+        }
         if source.view == View::Dialog
             && !matches!(
                 self,
@@ -1458,6 +1480,7 @@ impl Input {
                         key: RewindKey::KimiOpen,
                         ..
                     }
+                    | Self::CopyStatus { .. }
             )
         {
             return Err(invalid());
@@ -1599,6 +1622,7 @@ impl Input {
             } => {
                 format!("send-keys -t {pane} {}", claude_rewind_key(*key))
             }
+            Self::CopyStatus { .. } => format!("send-keys -t {pane} -H 63"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -2384,6 +2408,39 @@ impl Control {
             )
             .await?;
         rows.into_iter().next().ok_or_else(protocol)
+    }
+    /// Codex copies with `tmux load-buffer -w`, and tmux forwards that to the session's most recently active client: this
+    /// control connection, which drops it. Send the new buffer on to the terminal client, whose OSC 52 asks for consent.
+    async fn relay_codex_copy(&mut self, before: &[String], budget: &mut usize) -> Result<()> {
+        if self.binary != Binary::Tmux {
+            return Ok(());
+        }
+        for _ in 0..20 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let rows = self
+                .command(
+                    "list-buffers -F '#{m:>_ OpenAI Codex*,#{buffer_sample}} #{buffer_name}'",
+                    budget,
+                )
+                .await?;
+            let Some(name) = rows
+                .iter()
+                .filter_map(|row| row.strip_prefix("1 "))
+                .find(|name| {
+                    !before.iter().any(|old| old == name)
+                        && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                })
+            else {
+                continue;
+            };
+            let command = format!(
+                "run-shell \"tmux -S #{{q:socket_path}} save-buffer -b {name} - | tmux -S #{{q:socket_path}} load-buffer -b {name} -w -t {} -\"",
+                self.identity.tty
+            );
+            self.command(&command, budget).await?;
+            break;
+        }
+        Ok(())
     }
     /// Read the pane again, right before a key, and tell whether it still shows `seen` once.
     async fn screen_shows(
@@ -3610,6 +3667,7 @@ impl Control {
                     };
                     editor_cursor = Some(cursor);
                 } else if let Input::Pick { seen, .. }
+                | Input::CopyStatus { seen }
                 | Input::Dismiss { seen }
                 | Input::TrustHook { seen }
                 | Input::Rewind { seen, .. }
@@ -3811,6 +3869,13 @@ impl Control {
                                 .await?;
                             }
                         }
+                    }
+                    Input::CopyStatus { .. } => {
+                        let before = self.command(BUFFER_NAMES, budget).await?;
+                        self.chat_dispatch(&bound, &input, editor_cursor, budget)
+                            .await?;
+                        // The key is sent: a relay that fails must not report it as unsent. The card says when nothing arrived.
+                        let _ = self.relay_codex_copy(&before, budget).await;
                     }
                     _ => {
                         // Dispatch cutoff: after this write begins, cancellation cannot recall bytes.
@@ -4328,6 +4393,23 @@ mod tests {
             across: false,
             seen: dialog(),
         }
+    }
+    #[test]
+    fn copy_status_is_one_c_to_codexs_status_panel_only() {
+        let panel: Vec<String> =
+            include_str!("../../src/test/agentDialogs/codex-0.180.0-status-api-key.txt")
+                .lines()
+                .map(str::to_owned)
+                .collect();
+        let copy = Input::CopyStatus { seen: panel };
+        assert_eq!(copy.keys("%12").unwrap(), "send-keys -t %12 -H 63");
+        assert!(copy
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert!(copy
+            .validate_for(&ordinary_source_for(Agent::Claude))
+            .is_err());
+        assert!(Input::CopyStatus { seen: dialog() }.validate().is_err());
     }
     fn ordinary_source() -> Source {
         ordinary_source_for(Agent::Claude)

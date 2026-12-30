@@ -3,6 +3,8 @@
 # (the approval prompt of Codex 0.167.0, the permission panel of OpenCode 2.6.7 or the question panel of Grok Build 1.0.116, drawn in a real tmux pane), moves the `›` with Up and Down, logs Left and Right (the question dialog's page keys), and logs every key and the row
 # Enter takes. No provider, network or account is used.
 screen=$1 log=$2 copies=${3:-1} at=1
+# The status panel's right-aligned version, which the copy result (23 columns longer) takes the place of.
+version='                       v0.180.0' result='                       v0.180.0'
 note() { printf '%s\n' "$1" >> "$log"; }
 draw() {
   printf '\033[2J\033[H'
@@ -12,7 +14,7 @@ draw() {
         mark=' '; [[ ${BASH_REMATCH[2]} == "$at" ]] && mark='›'
         printf '%s %s. %s\r\n' "$mark" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
       else
-        printf '%s\r\n' "$line"
+        printf '%s\r\n' "${line/"$version"/$result}"
       fi
     done < "$screen"
   done
@@ -22,6 +24,11 @@ draw
 note READY
 while IFS= read -rsn1 -d '' key; do
   case $key in
+    # Copy all as Codex does it inside tmux: `load-buffer -w` sends OSC 52 to the attached client, and the title says so.
+    c) note COPY
+      printf '>_ OpenAI Codex stand-in status' | tmux load-buffer -w -
+      result='Sent Whole status · try pasting'
+      draw ;;
     $'\r' | $'\n') note "CHOSE $at"; printf '\033[2J\033[H• You chose option %s\r\n' "$at"; sleep 60; exit ;;
     $'\e')
       next=

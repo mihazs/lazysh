@@ -1505,6 +1505,15 @@ mod tests {
         }
         assert!(!pick(status.clone(), 1, true, false).valid());
         assert!(!pick(status.clone(), 1, false, true).valid());
+        // Without a ChatGPT account the footer offers no usage settings.
+        for footer in [
+            "  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close",
+            "  ←→  ↑/↓/j/k  c all  esc",
+        ] {
+            let mut api_key = status.clone();
+            *api_key.last_mut().unwrap() = footer.into();
+            assert!(pick(api_key, 1, false, false).valid(), "{footer}");
+        }
         for title in [
             "  >_ Session status          Sent Whole status · try pasting",
             "  Sent Whole status · try pasting",
