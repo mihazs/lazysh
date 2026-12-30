@@ -12,6 +12,7 @@ import type { LiveSession } from "./terminal";
 import type {TerminalAdapter} from "./terminalAdapter";
 import {XtermTerminalAdapter} from "./xtermTerminalAdapter";
 import {openNativeTerminalAdapter} from "./nativeTerminalAdapter";
+import {handBackToXterm} from "./nativeHandback";
 import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {createHeadlessCore} from "./xterm/nativeCoreHeadless";
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
@@ -521,6 +522,33 @@ describe('a native session whose surface the shell cannot place',()=>{
     expect(reportError).toHaveBeenCalledWith('no surface host');
     view.unmount();
     await adapter.dispose();
+  });
+
+  it('reports nothing when the placement on its way finds the core released for xterm.js',async()=>{
+    acknowledgeAccessReady(accessSnapshot().epoch);
+    vi.spyOn(Element.prototype,'getBoundingClientRect').mockReturnValue({x:0,y:0,left:0,top:0,right:300,bottom:100,width:300,height:100,toJSON:()=>({})});
+    vi.stubGlobal('__TAURI_INTERNALS__',{transformCallback:()=>1,unregisterCallback:()=>{}});
+    let refuse:(()=>void)|undefined,released=false;
+    mocks.invoke.mockImplementation((command:string)=>{
+      if(command==='native_terminal_surface_place')return new Promise((_,reject)=>{refuse=()=>reject('The session has no native core to draw');});
+      if(command==='terminal_core_release'){released=true;refuse!();return new Promise(resolve=>setTimeout(()=>resolve(null),20));}
+      return Promise.resolve();
+    });
+    const adapter=await openNativeTerminalAdapter(createHeadlessCore({rows:3}));
+    const reportError=vi.fn();
+    const session={id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession;
+    const view=render(<TerminalPane session={session} active reportError={reportError} />);
+    await waitFor(()=>expect(refuse).toBeDefined());
+    // Any terminal stands in for xterm.js: the core answers no snapshot, so nothing is written to it.
+    const next=await openNativeTerminalAdapter(createHeadlessCore({rows:3}));
+    await act(async()=>{
+      await handBackToXterm(session,{onEvent:()=>{},createXterm:async()=>next});
+    });
+    expect(released).toBe(true);
+    expect(reportError).not.toHaveBeenCalled();
+    view.unmount();
+    await Promise.all([adapter.dispose(),next.dispose()]);
+    vi.unstubAllGlobals();
   });
 
   it('keeps the session where it is when the app is locked, which refuses the shell\'s commands without the engine failing',async()=>{

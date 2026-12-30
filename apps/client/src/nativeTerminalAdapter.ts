@@ -235,6 +235,9 @@ export class NativeTerminalAdapter implements TerminalAdapter {
       .then(() => { this.pulling = false; if (this.again) { this.again = false; this.ring(); } });
   }
 
+  /** Answers once every command issued before it has. */
+  settled() { return this.command(async () => {}); }
+
   afterSurfaceInput(action: () => Promise<void>) {
     if (!(this.capture instanceof SurfaceInput)) return false;
     this.capture.afterInput(() => this.command(action));

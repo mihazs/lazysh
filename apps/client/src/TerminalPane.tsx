@@ -1028,7 +1028,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       session: session.id, element,
       background: () => rgbOf(terminalPreferences(getPreferences()).theme.background ?? "") ?? 0,
       // A surface the shell cannot place leaves nothing to look at: the session moves to xterm.js, and Auto keeps away from native on this device. A locked app refuses the shell's commands too, and that is not a failure.
-      onError: error => {reportError(String(error)); setSurfaceFailed(true); if (isAccessReady()) void session.leaveNative?.(error).catch(failed => reportError(String(failed)));},
+      onError: error => {setSurfaceFailed(true); if (session.handingBack) return; reportError(String(error)); if (isAccessReady()) void session.leaveNative?.(error).catch(failed => reportError(String(failed)));},
     });
     return () => void tracker.stop();
   }, [surface, session.id]);

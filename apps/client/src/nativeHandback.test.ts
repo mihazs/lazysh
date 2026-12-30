@@ -9,7 +9,7 @@ import {StaleAccessError} from './access';
 import {setLocked} from './test/accessLock';
 import type {SshEvent} from './bridge';
 import {handBackToXterm} from './nativeHandback';
-import {openNativeTerminalAdapter} from './nativeTerminalAdapter';
+import {openNativeTerminalAdapter, type NativeTerminalAdapter} from './nativeTerminalAdapter';
 import {stubMatchMedia} from './test/stubMatchMedia';
 import type {LiveSession} from './terminal';
 import type {TerminalAdapter} from './terminalAdapter';
@@ -141,6 +141,40 @@ describe('leaving the native engine for xterm.js', () => {
     expect(intent).toHaveBeenCalledWith({cols: 50, rows: 12});
     expect(fresh.size()).toEqual({columns: 42, rows: 9});
     await fresh.dispose();
+  });
+
+  it('sends what was typed before the switch to the core before releasing it', async () => {
+    const {core, session, onEvent} = await nativeSession();
+    const order: string[] = [];
+    let answer!: () => void;
+    // A slow core: the text is still on its way, and Enter queued behind it, when the user switches.
+    const slow = new Promise<void>(resolve => { answer = resolve; });
+    core.input = async () => { await slow; order.push('text'); };
+    core.key = async () => { order.push('enter'); };
+    release.answer = async () => { order.push('release'); return snapshot; };
+    session.adapter.sendInput('typed', 'ime');
+    (session.adapter as NativeTerminalAdapter).sendKey({type: 'key', code: 'Enter', key: 'Enter', mods: {shift: false, ctrl: false, alt: false, meta: false}, repeat: false, release: false, composing: false});
+    const switching = handBackToXterm(session, {onEvent, createXterm: async () => createXtermAdapter()});
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(order).toEqual([]);
+    answer();
+    await switching;
+    expect(order).toEqual(['text', 'enter', 'release']);
+    await session.adapter.dispose();
+  });
+
+  it('does not let a core that stopped answering keep the session on the native engine', async () => {
+    const {core, session, onEvent} = await nativeSession();
+    core.input = () => new Promise<void>(() => {});
+    session.adapter.sendInput('typed', 'ime');
+    vi.useFakeTimers();
+    try {
+      const switching = handBackToXterm(session, {onEvent, createXterm: async () => createXtermAdapter()});
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(session.adapter.backend).toBe('xterm');
+      await switching;
+    } finally { vi.useRealTimers(); }
+    await session.adapter.dispose();
   });
 
   it('records the failure as the reason when the native engine broke, so the session says why it is on xterm.js', async () => {
