@@ -1,0 +1,11 @@
+{"sessionId":"34982f88-fb64-441e-9544-68cfb343ed50","projectHash":"p","startTime":"2026-12-24T04:58:15.337Z","lastUpdated":"2026-12-24T04:58:15.337Z","kind":"main"}
+{"id":"d04923d38bb0f6017037e74183378ef4","timestamp":"2026-12-24T04:58:15.338Z","type":"user","content":[{"text":"<session_context>removed</session_context>"}]}
+{"$set":{"lastUpdated":"2026-12-24T04:58:15.338Z"}}
+{"id":"12c72276-aa4c-456c-9ba2-979ded47febc","timestamp":"2026-12-24T04:58:43.323Z","type":"user","content":[{"text":"say hi"}]}
+{"$set":{"lastUpdated":"2026-12-24T04:58:43.324Z"}}
+{"id":"23dd2b70-ff8c-4a03-9353-eee0f7b0b44e","timestamp":"2026-12-24T04:58:43.439Z","type":"gemini","content":"Recorded reply.","thoughts":[],"tokens":{"input":100,"output":3,"cached":0,"thoughts":0,"tool":0,"total":103},"model":"gemini-3.5-flash-lite"}
+{"$set":{"lastUpdated":"2026-12-24T04:58:43.439Z"}}
+{"id":"e0d4e07e-76b9-48d1-bb06-f5ab65323ac1","timestamp":"2026-12-24T04:59:08.295Z","type":"user","content":[{"text":"say hi again"}]}
+{"$set":{"lastUpdated":"2026-12-24T04:59:08.295Z"}}
+{"id":"f578da40-972b-44cb-a170-1042c63634bd","timestamp":"2026-12-24T04:59:08.314Z","type":"gemini","content":"Recorded reply.","thoughts":[],"tokens":{"input":100,"output":3,"cached":0,"thoughts":0,"tool":0,"total":103},"model":"gemini-2.5-pro"}
+{"$set":{"lastUpdated":"2026-12-24T04:59:08.314Z"}}
