@@ -284,38 +284,46 @@ fn removed(reply: &Reply, unix: &resolve::Unix) -> Result<Removed> {
 fn unsupported_device() -> SshError {
     error(
         "companion_install_unsupported",
-        "The managed Herdr installs on this device only on Linux",
+        "The managed Herdr installs on this device only on Linux or in a WSL distribution",
     )
 }
-/// The managed Herdr for a local session: on this Linux device only, never in a WSL distribution.
+/// Whether a local session's commands run on a Linux this installs on: this device's, or a WSL distribution's.
+#[cfg(desktop)]
+fn linux_session(host: &Host) -> Option<&crate::host::LocalHost> {
+    match host {
+        Host::Local(local) if cfg!(target_os = "linux") || host.in_wsl() => Some(local),
+        _ => None,
+    }
+}
+/// The managed Herdr for a local session: on this Linux device or in the session's WSL distribution.
 pub(in crate::companion) async fn install_on_device(
     host: &Host,
     lease: &AccessLease,
     publisher: &release::Publisher,
 ) -> std::result::Result<Installed, InstallFailure> {
-    #[cfg(all(desktop, target_os = "linux"))]
-    if let (Host::Local(local), false) = (host, host.in_wsl()) {
+    #[cfg(desktop)]
+    if let Some(local) = linux_session(host) {
         return device::install(local, lease, publisher).await;
     }
     let _ = (host, lease, publisher);
     Err(unsupported_device().into())
 }
 pub(crate) async fn remove_on_device(host: &Host, lease: &AccessLease) -> Result<Removed> {
-    #[cfg(all(desktop, target_os = "linux"))]
-    if let (Host::Local(local), false) = (host, host.in_wsl()) {
+    #[cfg(desktop)]
+    if let Some(local) = linux_session(host) {
         return device::remove(local, lease).await;
     }
     let _ = (host, lease);
     Err(unsupported_device())
 }
 /// The same release, reviewed script and checks as over SSH. The script is this repository's file and runs
-/// here as argv; the staged copy of the verified download is written with `std::fs`.
-#[cfg(all(desktop, target_os = "linux"))]
+/// as argv on this device or in the distribution; the staged copy of the verified download is written
+/// with `std::fs` (through the distribution's share for WSL).
+#[cfg(desktop)]
 mod device {
     use super::*;
-    use crate::host::{Cmd, LocalHost};
-    use std::path::{Path, PathBuf};
-    use tokio::io::AsyncWriteExt;
+    use crate::host::{Cmd, CmdExec, LocalHost};
+    use std::path::PathBuf;
 
     async fn script(
         host: &LocalHost,
@@ -345,24 +353,35 @@ mod device {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    async fn stage(home: &str, bytes: &[u8]) -> Result<(Staged, String)> {
-        let directory = Path::new(home).join(format!(".lazysh-install-{}", uuid::Uuid::new_v4()));
-        tokio::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&directory)
-            .await?;
-        let staged = Staged(directory);
-        let file = staged.0.join("lazysh-herdr");
-        let mut writer = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&file)
-            .await?;
-        writer.write_all(bytes).await?;
-        writer.flush().await?;
-        let path = file.to_str().ok_or_else(unsupported_device)?.to_owned();
-        Ok((staged, path))
+    /// The session's own shell makes the directory and the file, so both are private where the script
+    /// checks them: a Windows client cannot set Linux modes through the share.
+    async fn stage(
+        host: &LocalHost,
+        lease: &AccessLease,
+        home: &str,
+        bytes: &[u8],
+    ) -> Result<(Staged, String)> {
+        let directory = format!("{home}/.lazysh-install-{}", uuid::Uuid::new_v4());
+        let private = Cmd::new(
+            &[],
+            &[
+                "sh",
+                "-c",
+                r#"umask 077 && mkdir "$1" && : >"$1/lazysh-herdr""#,
+                "sh",
+                &directory,
+            ],
+        );
+        host.exec_cmd(
+            lease,
+            &private,
+            Duration::from_secs(EXEC_SECONDS),
+            OUTPUT_LIMIT,
+        )
+        .await?;
+        let staged = Staged(host.locate(lease, &directory).await?);
+        tokio::fs::write(staged.0.join("lazysh-herdr"), bytes).await?;
+        Ok((staged, format!("{directory}/lazysh-herdr")))
     }
     pub(super) async fn install(
         host: &LocalHost,
@@ -384,7 +403,7 @@ mod device {
             }
         };
         let bytes = publisher.download(&selection).await?;
-        let (_staging, staged) = stage(&unix.home, &bytes).await?;
+        let (_staging, staged) = stage(host, lease, &unix.home, &bytes).await?;
         let (directory, target, destination, size) = (
             unix.herdr_dir(),
             unix.herdr_target(),

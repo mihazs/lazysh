@@ -1170,7 +1170,7 @@ impl LocalHost {
     }
     /// The native path `path` names: a local path, or one read through the WSL share, where a
     /// Windows drive path first becomes its Linux path with `wslpath`.
-    async fn locate(&self, lease: &AccessLease, path: &str) -> Result<PathBuf> {
+    pub(crate) async fn locate(&self, lease: &AccessLease, path: &str) -> Result<PathBuf> {
         let Some(wsl) = &self.wsl else {
             return local_fs::resolve(path);
         };
