@@ -36,6 +36,8 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
     let mut reader = BufReader::new(source.take(size));
     let mut actions = Vec::new();
     let mut boundaries = Vec::new();
+    // The event number of the latest prompt block.
+    let mut prompt_event = None;
     let mut session = None;
     let mut ambiguous = false;
     let mut offset = 0;
@@ -84,13 +86,20 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                     let mut key = None;
                     if tag == "user_message_chunk" {
                         if let Some(index) = update["_meta"]["promptIndex"].as_u64() {
+                            let event = event_number(&record);
                             if boundaries.last().map(|(last, _)| *last) != Some(index) {
                                 if index != boundaries.len() as u64 {
                                     return Err(Error::InvalidEvent);
                                 }
                                 boundaries.push((index, actions.len()));
                                 opens_prompt = true;
+                            } else if prompt_event.zip(event).is_some_and(|(a, b)| a + 1 != b) {
+                                // Grok Build gives the index of a prompt it took back (cancelled before any reply) to
+                                // the next one. Only the blocks of one prompt have consecutive event numbers.
+                                take_back(&mut actions[boundaries[boundaries.len() - 1].1..]);
+                                opens_prompt = true;
                             }
+                            prompt_event = event;
                             key = Some(format!("prompt:{index}"));
                         } else if update["_meta"]["hostTurn"] != true
                             && update["_meta"]["interjection"] != true
@@ -103,8 +112,16 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                         uuid::Uuid::parse_str(id).map_err(|_| Error::InvalidEvent)?;
                         key = Some(format!("message:{id}"));
                     }
-                    let message =
+                    let mut message =
                         grok_acp::normalize(&record, position).ok_or(Error::InvalidEvent)?;
+                    if tag == "user_message_chunk" {
+                        let goal = goals
+                            .last()
+                            .and_then(|(_, goal): &(_, Option<Value>)| goal.as_ref());
+                        if let Some(command) = goal_command(update, goal) {
+                            message["blocks"][0]["text"] = json!(command);
+                        }
+                    }
                     if tag == "user_message_chunk" && update["_meta"]["hideFromScrollback"] == true
                     {
                         Action::Barrier
@@ -283,6 +300,32 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
             (!session.is_empty()).then_some(Value::Object(session))
         },
     })
+}
+
+/// The `N` of a record's `<session>-<N>` event id.
+fn event_number(record: &Value) -> Option<u64> {
+    let id = record["params"]["_meta"]["eventId"].as_str()?;
+    id.rsplit_once('-')?.1.parse().ok()
+}
+
+/// Blanks the blocks of a taken-back prompt in place, so the positions that rewinds and work records hold stay valid.
+fn take_back(actions: &mut [Action]) {
+    for action in actions {
+        if matches!(action, Action::Chunk(message, Some(_)) if message["role"] == "user") {
+            *action = Action::Barrier;
+        }
+    }
+}
+
+/// `/goal <objective>` records the harness's whole instructions as the user's message; Grok Build shows the command.
+fn goal_command(update: &Value, goal: Option<&Value>) -> Option<String> {
+    let objective = goal?["objective"].as_str()?;
+    update["content"]["text"]
+        .as_str()?
+        .strip_prefix("<system-reminder>\nA goal has been set: ")?
+        .strip_prefix(objective)?
+        .starts_with('\n')
+        .then(|| format!("/goal {objective}"))
 }
 
 /// shortcut: only the end of `events.jsonl` is read; every turn repeats the setting, so raise this only if one turn outgrows it.

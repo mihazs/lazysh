@@ -707,12 +707,46 @@ pub fn reply(state: &Path, resolve: &Resolve, now: DateTime<Utc>) -> Result<Valu
             Some(&payload),
             Some(expires),
         ) {
-            Ok((204, _)) => accepted(),
+            Ok((204, _)) => {
+                // OpenCode already has the answer: a history that cannot be written must not report it as refused.
+                if let Err(error) = record(state, resolve, &item) {
+                    eprintln!("lazysh-agent: the answer was sent but not recorded: {error:?}");
+                }
+                accepted()
+            }
             Ok((404 | 409, _)) => refused("gone"),
             Ok((400, _)) => refused("invalid"),
             Ok(_) => refused("refused"),
             Err("expired") => refused("expired"),
             Err(_) => refused("unavailable"),
+        },
+    )
+}
+
+/// Adds an accepted answer to `approval-history`, without the request's resources, the reason or the answers.
+fn record(state: &Path, resolve: &Resolve, item: &Item) -> Result<()> {
+    let project = Store::open(state)?
+        .snapshot(100, Utc::now())?
+        .sessions
+        .into_iter()
+        .find(|row| row.event.agent == "OpenCode" && row.event.session_id == resolve.session_id)
+        .map(|row| row.event.project)
+        .unwrap_or_default();
+    crate::approvals::record_result(
+        state,
+        &crate::approvals::Ended {
+            id: &item.id,
+            hash: &resolve.expected_hash.to_ascii_lowercase(),
+            agent: "opencode",
+            session_id: resolve.session_id,
+            project: &project,
+            pane_id: resolve.pane_id,
+            tool_name: item.content["action"].as_str().unwrap_or("question"),
+            result: match resolve.body {
+                Body::Permission(Decision::Reject, _) => "deny",
+                Body::Permission(..) => "allow",
+                Body::Form(_) => "answer",
+            },
         },
     )
 }

@@ -38,6 +38,12 @@ describe('AgentToolCard', () => {
     rerender(<AgentToolCard use={bash('rm -rf x')} result={{text: "The user doesn't want to proceed with this tool use.", isError: true}} live={false} />);
     expect(screen.getByText('Declined')).toBeTruthy();
   });
+  it('shows what a running command has printed so far, without calling it done', () => {
+    render(<AgentToolCard use={{...bash('make test'), output: 'building\n'}} live />);
+    const card = screen.getByText('Bash').closest('details')!;
+    expect(card.getAttribute('data-status')).toBe('running');
+    expect(within(card).getByLabelText('Output').textContent).toContain('building');
+  });
   it('lists the files a successful shell command changed, resolved against the working folder, and offers Files only for files that remain', () => {
     const files = vi.fn(), diffs = vi.fn();
     window.addEventListener('lazysh-open-host-file', files);

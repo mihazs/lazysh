@@ -31,6 +31,19 @@ it('sends a prompt over one ACP frame whole',async()=>{
   expect(screen.queryByRole('button',{name:'Reload conversation history'})).toBeNull();
 });
 
+it('holds a message Antigravity would cut off, whole, until it fits',async()=>{
+  const {field,send,sent}=await started();
+  // One byte over in UTF-8, far under in characters.
+  const over='é'.repeat(95_500)+'x';
+  await send(over);
+  expect(field().value).toBe(over);
+  expect((screen.getByRole('button',{name:'Send'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('191 KB');
+  expect(sent()).toHaveLength(0);
+  await send(over.slice(0,-1));
+  expect(sent()).toEqual([{hostSession:'ssh',id:'owned-handle',text:over.slice(0,-1)}]);
+});
+
 it('keeps the message and the conversation when the companion is too old for a long prompt',async()=>{
   const {field,send,sent}=await started(async()=>{throw {kind:'companion_outdated'};});
   await send(long);

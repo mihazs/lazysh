@@ -377,14 +377,23 @@ the report intact without a label. This is informational and never authorizes in
 
 ### Sessions no hook reported
 
-On Linux, `lazysh-agent snapshot` also lists running Claude Code sessions that no hook reported, so a session started
-without the hooks or outside a multiplexer appears on the Agents page. For each Claude Code process the inventory
-recognizes (same user, exact executable name), it reads the registry file Claude Code keeps for that process,
-`sessions/<pid>.json` under the companion's `CLAUDE_CONFIG_DIR` (else `~/.claude`). A row is added only for an
-interactive session whose recorded `procStart` still matches the live process, with its project directory, name and
-state. It has no pane, so it never offers terminal input. A hook report of the same session wins, an exited process
-drops its row, and turning off Transcript discovery lists none. Other agents keep no such record that Lazysh reads, so
-they still need hooks, as do macOS and Windows hosts and a session with another configuration directory.
+On Linux, `lazysh-agent snapshot` also lists running Claude Code and Codex sessions that no hook reported, so a
+session started without the hooks or outside a multiplexer appears on the Agents page. It looks only at processes the
+inventory recognizes (same user, exact executable name):
+
+- Claude Code: the registry file it keeps for that process, `sessions/<pid>.json` under the `CLAUDE_CONFIG_DIR` the
+  process was started with (else the companion's, else `~/.claude`). That variable is the only one read from the
+  process environment, and it is never sent. A row is added only for an interactive session whose recorded `procStart`
+  still matches the live process.
+- Codex: each `rollout-*.jsonl` the process holds open for writing under `sessions/` of the `CODEX_HOME` it was
+  started with (else the companion's, else `~/.codex`), read from its environment the same way. A row is added only for
+  a thread started in the terminal (not a sub-agent, `codex exec` or an editor). It shows working from the start of a
+  turn to its end; a rollout records no approval prompt, so a session waiting on one also shows working. Threads held
+  by `codex app-server` are not listed, because it keeps them loaded after their terminal closed.
+
+A row has the project directory and state, and no pane, so it never offers terminal input. A hook report of the same
+session wins, an exited process drops its row, and turning off Transcript discovery lists none. Other agents keep no
+such record that Lazysh reads, so they still need hooks, as do macOS and Windows hosts.
 
 `correlate::correlate` attaches a live process to a stored session only when the claim revalidates at use: the PID is
 a live (not exited) process owned by the same user, its `/proc` start time equals the recorded one and it is still that
@@ -435,6 +444,12 @@ does not imply an active turn. Codex subagent hooks use the parent's session ID;
 SubagentStart and SubagentStop are deliberately ignored so child completion
 cannot finish the parent's row. A Stop report is an observation; another hook can
 continue the turn and subsequent activity updates its state again.
+
+A sub-agent's permission dialog keeps the Claude Code or Codex row at `needs_attention` while the parent's turn ends or
+its tools run: the sub-agent's hooks carry `agent_id` and the parent's carry none. It is released by that sub-agent's next
+tool report, by the result of Claude Code's `Agent` tool, or by a prompt, `Interrupt` or `SessionEnd`. Codex sends no hook
+when the dialog is rejected, so `lazysh-agent snapshot` reads the end of the sub-agent's own rollout. A sub-agent's tool
+never reopens a finished turn; [background work](reference/agent-background-work.md) shows it while it still runs.
 
 Answering a Codex permission request from the app is a separate, opt-in hook,
 `lazysh-agent approval-config --agent codex`; see [Remote decisions](approvals.md#codex).

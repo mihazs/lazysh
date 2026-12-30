@@ -4,8 +4,12 @@ import android.graphics.Rect
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -23,7 +27,8 @@ import org.junit.runner.RunWith
  * The native terminal surface host (#1327) on the real MainActivity and its Tauri WebView, driven through the renderer's own IPC:
  * placement at a DOM anchor, the surface lifecycle (stop and start, Activity recreation, removal) with the session's client told in
  * order, what is drawn on each new surface, and the developer-only gate. The composition order itself (surface below a transparent
- * WebView, overlays on top) is [NativeSurfaceCompositionTest]. No renderer, input, accessibility or physical device is involved.
+ * WebView, overlays on top) is [NativeSurfaceCompositionTest]. No renderer, accessibility or physical device is involved; input is only
+ * what the keyboard editor hands the page when a touch takes its focus.
  */
 @RunWith(AndroidJUnit4::class)
 class NativeTerminalSurfaceTest {
@@ -100,6 +105,27 @@ class NativeTerminalSurfaceTest {
 
     private fun awaitReady(generation: Int) = PageDriver.poll("a ready surface of generation $generation") {
         state().takeIf { it.getBoolean("ready") && it.getInt("generation") == generation }
+    }
+
+    /** #602: a finger on the page (a toolbar key, a scroll) takes view focus before its click runs; the word still composing must reach the shell. */
+    @Test fun aTouchOnThePageTypesTheWordStillComposing() {
+        val anchor = PageDriver.anchor("left:10%;top:25%;width:50%;height:30%")
+        place(anchor)
+        awaitReady(1)
+        val input = ui { activity ->
+            val frame = EdgeGestureExclusion.webView(activity.window.decorView)?.parent as ViewGroup
+            (0 until frame.childCount).map(frame::getChildAt).filterIsInstance<TerminalInputView>().single()
+        }
+        PageDriver.invoke("native_terminal_surface_focus", "{session:'$session',focused:true}")
+        PageDriver.poll("the editor to be served") { ui { (input.hasFocus() && input.context.getSystemService(InputMethodManager::class.java).isActive(input)).takeIf { it } } }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        ui { checkNotNull(input.onCreateInputConnection(EditorInfo())).setComposingText("sta", 1) }
+        val page = expectedRect(anchor)
+        assertTrue(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).click(page.centerX(), page.centerY()))
+        PageDriver.poll("the page to take the focus") { ui { (!input.hasFocus()).takeIf { it } } }
+        val events = JSONObject(PageDriver.invoke("native_terminal_surface_input", "{session:'$session'}")).getJSONArray("events")
+        val typed = (0 until events.length()).map(events::getJSONObject).filter { it.getString("type") == "text" }.map { it.getString("text") }
+        assertEquals(listOf("sta"), typed)
     }
 
     @Test fun theSurfaceIsPlacedAtTheDomAnchorThroughTheRendererIpcAndHoldsTheBackground() {

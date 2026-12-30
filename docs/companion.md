@@ -322,13 +322,19 @@ verified window separate from cached or older display pages.
 On Linux and macOS a Codex stream also shows what the running turn is doing, when the terminal that
 runs the thread uses the Codex app-server daemon (the terminal UI does when the daemon is already
 running and it was not started with `--no-daemon`): the reply, a proposed plan and the reasoning
-summary as they grow, and a command from the moment it starts, without a result until it ends. While
+summary as they grow, a command from the moment it starts, without a result until it ends, and a file
+change with its diff, also while Codex waits for its approval. A running command's `tool_use` block
+carries `output`, the newest 32 KiB of what the daemon has sent since the stream joined it; an app
+that does not know the field shows the command without it. The `tool_result` of the ended command
+holds what Codex reports for all of it. A file change is the `apply_patch` block the rollout records,
+its diffs cut at 32 KiB together. `turn/diff/updated` is not read: it repeats the changes of these
+blocks as one diff that the rollout never records. While
 the rollout records a running turn, the companion connects to
 `app-server-control/app-server-control.sock` in the Codex home that holds the rollout, only when this
 user owns that socket, and adds these items as the last entries, each under the id the rollout later
 records it with, so the record takes its place. A preview is at most the four newest items, each text
 at most 32 KiB; a longer one stops growing there until Codex records it. An item that Codex does not
-record leaves with a new snapshot. A command's output is not shown while it runs.
+record leaves with a new snapshot.
 
 The connection only reads. It never answers an approval or a question, and it leaves when the turn
 ends. It joins a thread only when `thread/loaded/list` names it, and resumes it with a model provider
@@ -338,6 +344,7 @@ load, so no thread is ever started from disk. It identifies itself as
 requests. Without a daemon, with a thread the daemon does not run, with a rollout that is not in
 `paginated` history mode or with any answer it does not expect, the stream is the one the rollout
 gives. Checked with Codex 0.180.0 (terminal UI, daemon and a local mock model provider).
+Command output and file changes were checked against a 0.180.0 app server without a terminal UI.
 
 Every 250 ms (`--interval-ms`) it opens the file and compares identity, length and
 modification time. Only a change re-projects the conversation with the same bounded readers
@@ -1838,7 +1845,7 @@ an actual Codex/provider lifecycle or native Android/desktop acceptance.
 
 Install Antigravity CLI on the SSH host and [sign in there](https://antigravity.google/docs/ide/extensions/acp#before-you-begin). Use the opt-in [Antigravity lifecycle hooks](agent-hooks.md#antigravity-cli) so lazysh can identify the reported session and its project. In that session's Agent view, select **Start Antigravity conversation**. This opens a separate conversation in the reported project on the same host. Antigravity keeps its credentials on that host.
 
-After the conversation opens, enter a message and select **Send**. lazysh sends a message over 32 KB to the companion in parts, and Antigravity receives it as one. A host with an older companion keeps the message in the box and asks you to update the companion. After sending such a message, **Reload conversation history** and **Restore previous Antigravity conversation** are not offered for that conversation. Use **Cancel turn** to stop a running turn. When Antigravity requests permission, review the request and choose an available **Allow once** or **Reject once** option. When Antigravity asks a structured question (`ask_question`), a form appears: pick the offered answers or type your own, review them, then send, decline or cancel. An unanswered form is cancelled after 60 seconds and Antigravity treats the question as skipped. A companion or CLI without question forms asks in chat instead. [Antigravity question forms](reference/antigravity-acp-questions.md) records the observed contract. If startup fails, check that `agy` is on the companion's host PATH and that Antigravity is signed in, then select **Try again**.
+After the conversation opens, enter a message and select **Send**. lazysh sends a message over 32 KB to the companion in parts, and Antigravity receives it as one. Antigravity cuts a user message near 192,000 bytes without saying so (measured with `agy` 1.6.4 without an account), so **Send** is off above 191,000 bytes and the message stays in the box. A host with an older companion keeps the message in the box and asks you to update the companion. After sending such a message, **Reload conversation history** and **Restore previous Antigravity conversation** are not offered for that conversation. Use **Cancel turn** to stop a running turn. When Antigravity requests permission, review the request and choose an available **Allow once** or **Reject once** option. When Antigravity asks a structured question (`ask_question`), a form appears: pick the offered answers or type your own, review them, then send, decline or cancel. An unanswered form is cancelled after 60 seconds and Antigravity treats the question as skipped. A companion or CLI without question forms asks in chat instead. [Antigravity question forms](reference/antigravity-acp-questions.md) records the observed contract. If startup fails, check that `agy` is on the companion's host PATH and that Antigravity is signed in, then select **Try again**.
 
 ### Antigravity ACP capability probe
 

@@ -79,6 +79,7 @@ fn a_recorded_process_is_correlated_while_it_lives_and_not_after_it_exits() {
             Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
                 .env("LAZYSH_STATE_DIR", state.path())
                 .env("CLAUDE_CONFIG_DIR", state.path())
+                .env("CODEX_HOME", state.path())
                 .args(["snapshot", "--limit", "5"]),
             b"",
         );

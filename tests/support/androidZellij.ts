@@ -32,22 +32,25 @@ async function readSettled<T>(read:()=>Promise<string>,parse:(text:string)=>T,at
 export function zellijActiveTabSettled(read:()=>Promise<string>,attempts?:number) {
   return readSettled(read,zellijActiveTab,attempts);
 }
-/** The attached clients of one `list-clients` readback: a header row, then one row per client. */
-export function zellijClientCount(text:string) {
+/** The focused pane of each attached client in one `list-clients` readback: a header row, then one row per client. */
+export function zellijClientPanes(text:string) {
   const unreadable=()=>new Error(`Owned Zellij client list unreadable (${text.length} bytes)`);
   if(text.length>16384)throw unreadable();
   const [header,...rows]=text.trim().split('\n');
   if(!/^CLIENT_ID\s+ZELLIJ_PANE_ID\s+RUNNING_COMMAND\s*$/.test(header))throw unreadable();
-  let clients=0;
+  const panes:string[]=[];
   for(const row of rows){
     if(!row.trim())continue;
     const [client,pane]=row.trim().split(/\s+/,2);
     const paneId=/^(?:terminal|plugin)_(\d+)$/.exec(pane??'')?.[1];
     // The running command can contain unescaped newlines, so an extra line is not necessarily a client.
     if(!/^\d+$/.test(client)||!paneId||Number(client)>0xffffffff||Number(paneId)>0xffffffff)throw unreadable();
-    clients++;
+    panes.push(pane);
   }
-  return clients;
+  return panes;
+}
+export function zellijClientCount(text:string) {
+  return zellijClientPanes(text).length;
 }
 export function zellijClientCountSettled(read:()=>Promise<string>) {
   return readSettled(read,zellijClientCount);
@@ -154,6 +157,7 @@ export class ZellijFixture {
   readonly name:string;
   private history:ActiveTab[]=[];
   private zooms:boolean[]=[false];
+  private panes:string[]=[];
   private constructor(readonly ssh:SshFixture,private readonly markers:Record<(typeof tabNames)[number],string>,name?:string) {this.name=name??`owned-zellij-${ssh.nonce.slice(0,12)}`;}
   /** `name` fixes the session's name for a saved host that must name it before the fixture exists. */
   static async start(binary=process.env.LAZYSH_TEST_ZELLIJ,name?:string) {
@@ -191,11 +195,16 @@ export class ZellijFixture {
   }
   private listTabs() {return this.ssh.zellij(['--session',this.name,'action','list-tabs','--json']);}
   private read() {return zellijActiveTabSettled(()=>this.listTabs());}
-  /** One host sample of the session's own active tab and whether any tab has a zoomed pane; only changes are kept. */
+  /** One host sample of the session's own active tab, the client's focused pane and whether any tab has a zoomed pane; only changes are kept. */
   async observe() {
     let tabs='';
     const active=await zellijActiveTabSettled(async()=>tabs=await this.listTabs());
     const zoomed=(JSON.parse(tabs) as {is_fullscreen_active?:unknown}[]).some(tab=>tab.is_fullscreen_active===true);
+    const [pane]=active===null?[]:await readSettled(()=>this.ssh.zellij(['--session',this.name,'action','list-clients']),zellijClientPanes);
+    if(pane!==undefined && this.panes.at(-1)!==pane) {
+      if(this.panes.length>=16)throw new Error('Owned Zellij pane history exceeded');
+      this.panes.push(pane);
+    }
     if(this.zooms.at(-1)!==zoomed) {
       if(this.zooms.length>=8)throw new Error('Owned Zellij zoom history exceeded');
       this.zooms.push(zoomed);
@@ -231,6 +240,12 @@ export class ZellijFixture {
   /** One pinch zoomed a pane and the next one restored it, as the session itself reported them. */
   verifyPinchZoom() {
     if(this.zooms.join()!=='false,true,false')throw new Error('Owned Zellij pinch zoom and unzoom were not observed');
+  }
+  /** After the split focused its new pane, one two-finger swipe moved the client to the other pane and the next one back. */
+  verifyPaneSwipes() {
+    // The split's new pane appears once, so only both swipes make the last four alternate between two panes.
+    const [before,split,other,back]=this.panes.slice(-4);
+    if(back===undefined || before!==other || split!==back || other===split)throw new Error(`Owned Zellij two-finger pane swipes were not observed: ${this.panes.join(' ')}`);
   }
   private async checkOriginal() {
     if((await this.ssh.zellij(['list-sessions','--short','--no-formatting'])).trim()!==this.name)throw new Error('Owned Zellij sessions changed');

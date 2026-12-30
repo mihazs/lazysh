@@ -28,6 +28,7 @@ mod droid;
 mod event_adapters;
 mod events;
 mod gemini_conversation;
+pub(crate) use codex_children::session_meta as codex_session_meta;
 pub(crate) use gemini_conversation::{
     cancelled_since as gemini_cancelled_since, running_agents as gemini_running_agents,
 };

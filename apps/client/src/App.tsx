@@ -379,8 +379,8 @@ type View =
 type LocalTool='files'|'repository'|'attachments'|'previews'|'companion'|'devices'|'tmux'|'rmux'|'herdr'|'zellij';
 type LocalCapability={available:boolean;reason:string;platform?:string;targets?:{id:string;label?:string;tools?:Partial<Record<LocalTool,boolean>>&{companionSource?:string|null}}[]};
 const localViewTools:Partial<Record<View,LocalTool>>={files:'files',diff:'repository',attachments:'attachments',preview:'previews',agents:'companion',chat:'companion',apple:'companion',devices:'devices'};
-/** Linux only, on this device's own shell: Sessions installs the managed Herdr there, with or without a multiplexer yet. */
-function localManagedHerdr(capability:LocalCapability,target='default') {return capability.platform==='linux' && target==='default';}
+/** Linux's own shell or a WSL distribution: Sessions installs the managed Herdr there, with or without a multiplexer yet. */
+function localManagedHerdr(capability:LocalCapability,target='default') {return target.startsWith('wsl:') || (capability.platform==='linux' && target==='default');}
 /** A local session offers its terminal tools plus the host tools its own target reports. */
 function localTools(capability:LocalCapability,target='default') {return capability.targets?.find(item=>item.id===target)?.tools;}
 function localTool(capability:LocalCapability,tool:LocalTool,target='default') {return localTools(capability,target)?.[tool];}

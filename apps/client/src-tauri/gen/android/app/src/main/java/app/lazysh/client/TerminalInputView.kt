@@ -34,6 +34,8 @@ class TerminalInputView(
     acceptsInput: () -> Boolean = { true },
     /** The composing text after every change (null: none), for the page to draw at the cursor. */
     private val onComposing: (String?) -> Unit = {},
+    /** True while this view is losing its focus to the page it serves. */
+    private val pageTookFocus: () -> Boolean = { false },
 ) : View(context) {
     private var connection: Connection? = null
     private var nextConnection = 0L
@@ -90,10 +92,15 @@ class TerminalInputView(
         return true
     }
 
-    // The WebView-side terminal drops its editor when it is blurred; so does this one, including text still composing.
+    // The WebView-side terminal drops its editor when it is blurred; so does this one, including text still composing. A touch on the page
+    // (a toolbar key, a scroll) is no blur to the user, yet the WebView takes view focus before the click runs: what was composing is typed first (#602).
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (!gainFocus) { editor.revoke(); onComposing(null) }
+        if (!gainFocus) {
+            if (pageTookFocus()) editor.flush()
+            editor.revoke()
+            onComposing(null)
+        }
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

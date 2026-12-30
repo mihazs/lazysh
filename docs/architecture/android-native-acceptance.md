@@ -45,7 +45,7 @@ The owned API 36 AOSP comparison with the helper restored the original disabled 
 
 ## Resize-spanning touch observation
 
-`NativeScrollFrameTest` holds one injected finger down while shrinking the native pane, and checks that the core viewport moves both before and after the grid changes. Run it with the same lane and owned SSH fixture above, selecting `app.lazysh.client.NativeScrollFrameTest#touchDragCrossesAResizeWhileCompositorFramesAreMeasured`. On an owned SwiftShader emulator use `lazyshSoftwareGpu=true`, as described above. The lane retains `native-scroll-frames.json` beside its report. Run this only on an exclusively owned guest: it clears, enables and then disables the display-wide SurfaceFlinger time statistics.
+`NativeScrollFrameTest` holds one injected finger down while shrinking the native pane (the guest keyboard hidden first), and checks that the core viewport moves both before and after the grid changes. Run it with the same lane and owned SSH fixture above, selecting `app.lazysh.client.NativeScrollFrameTest#touchDragCrossesAResizeWhileCompositorFramesAreMeasured`. On an owned SwiftShader emulator use `lazyshSoftwareGpu=true`, as described above. The lane retains `native-scroll-frames.json` beside its report. Run this only on an exclusively owned guest: it clears, enables and then disables the display-wide SurfaceFlinger time statistics.
 
 To exercise the guest's keyboard, use the owned AOSP LatinIME wrapper above with `app.lazysh.client.NativeScrollFrameTest#touchDragCrossesTheGuestKeyboardResize`. This case opens the real IME with a single touchscreen pointer still down. It requires a visible LatinIME Space key, positive IME insets, and a shorter surface and terminal grid. The viewport must move before and after the resize and stay anchored between those movements. Read its separate receipt from `/data/local/tmp/lazysh-evidence/native-scroll-ime.json`. Galaxy S23+ and SwiftKey qualification remains open in [#938](https://github.com/mihazs/lazysh/issues/938).
 
@@ -62,6 +62,17 @@ The histograms above measure the compositor. Both cases now also report the app'
 | Guest keyboard opening, 32 to 14 rows | 85 | 2.4 ms | 4.7 ms | 8.0 ms | 8.0 ms |
 
 This is CPU wall time on a shared host, with SwiftShader for the GPU. It is not GPU execution time or a phone's cost. The physical-device pass remains open in [#1792](https://github.com/mihazs/lazysh/issues/1792) and [#938](https://github.com/mihazs/lazysh/issues/938).
+
+`heldDragKeepsScrollingTmuxWhileTheGuestKeyboardOpensAndCloses` does the same inside a tmux server with its mouse on, started from the native session on the fixture host: one finger stays down while the keyboard opens over the point it is at and closes again, and tmux's copy mode must scroll further after each step. It needs the owned AOSP LatinIME wrapper and tmux on the fixture host, and records `native-scroll-tmux-ime.json`. On 2026-12-30 it passed three times on main `6be36d282`; with `TerminalPane.tsx` from before [#5695](https://github.com/mihazs/lazysh/pull/5695) it stopped scrolling once the keyboard opened.
+
+The injected pointer now says it is a finger. Until 2026-12-30 its tool type was unknown, so the page also handled it as a mouse drag (tmux received a button press, drag and release with the wheel reports, and without mouse tracking a mouse drag selects text). The frame counts and costs above come from that gesture. Five runs of each with a finger, on main `6be36d282` with the same kind of guest and build ([receipts](benchmarks/android-native-resize-scroll-renderer-emulator-2026-12-30.json)):
+
+| Gesture across a resize | Frames | p50 | p95 | p99 | Max |
+| --- | --- | --- | --- | --- | --- |
+| Pane shrunk by CSS, 32 to 24 rows | 91 | 4.3 ms | 11.3 ms | 16.6 ms | 16.6 ms |
+| Guest keyboard opening, 32 to 14 rows | 54 | 4.1 ms | 11.9 ms | 218.8 ms | 218.8 ms |
+
+The samples are small and the host was loaded (load average 14 to 23): the keyboard case's p99 is one stalled frame, and the next slowest was 12 ms. The physical-device pass remains open.
 
 ## The cases
 

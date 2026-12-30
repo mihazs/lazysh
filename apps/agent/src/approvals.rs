@@ -568,6 +568,7 @@ fn waiting_event(request: &Request, agent: ApprovalAgent) -> Result<Option<crate
         model: None,
         waiting: Some(crate::Waiting::for_tool(Some(&request.tool_name))),
         process: None,
+        child_id: None,
     }))
 }
 
@@ -750,8 +751,42 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
     Ok(json!({"schemaVersion":1,"requests":requests}))
 }
 
+/// An answer that reached an agent without a waiting hook, so no deleted row records it.
+pub(crate) struct Ended<'a> {
+    pub id: &'a str,
+    pub hash: &'a str,
+    pub agent: &'a str,
+    pub session_id: &'a str,
+    pub project: &'a str,
+    pub pane_id: Option<&'a str>,
+    pub tool_name: &'a str,
+    pub result: &'a str,
+}
+
+pub(crate) fn record_result(directory: &Path, ended: &Ended) -> Result<()> {
+    let connection = ApprovalStore::open(directory)?.store.connection;
+    connection.execute(
+        &format!("INSERT INTO approval_results VALUES (?1,?2,?3,?4,?5,?6,?7,?8,{NOW_MILLIS})"),
+        params![
+            ended.id,
+            ended.hash,
+            ended.agent,
+            ended.session_id,
+            ended.project,
+            ended.pane_id,
+            ended.tool_name,
+            ended.result
+        ],
+    )?;
+    connection.execute(
+        "DELETE FROM approval_results WHERE rowid <= last_insert_rowid() - ?1",
+        [MAX_RESULTS],
+    )?;
+    Ok(())
+}
+
 /// How the latest requests of this host ended, newest first: `allow` or `deny` (an accepted answer, which does not prove
-/// the tool ran), `expired`, or `withdrawn` (the hook ended unanswered).
+/// the tool ran), `answer` (an accepted OpenCode question), `expired`, or `withdrawn` (the hook ended unanswered).
 pub fn history(directory: &Path, limit: u16) -> Result<Value> {
     let store = readable(directory, limit, MAX_RESULTS)?;
     let mut statement = store.store.connection.prepare("SELECT id,hash,agent,session_id,project,pane_id,tool_name,result,ended FROM approval_results ORDER BY rowid DESC LIMIT ?1")?;

@@ -7,7 +7,7 @@ import {connectHost} from './fixtures/connectHost';
 import {fitsWidth} from './fixtures/dialogFit';
 import {onAdapter} from './fixtures/terminalState';
 import {tmuxChatBound,tmuxChatSnapshot} from '../src/test/tmuxChat';
-import {dialogScreen,claudeSignInMethodNarrow} from '../src/test/agentDialogScreens';
+import {dialogScreen,claudeSignInMethodNarrow,wrappedScreen} from '../src/test/agentDialogScreens';
 import {preview} from './fixtures/recorded-images/browser';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '../src/test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from '../src/test/recordsOnlyRecorded';
@@ -1169,6 +1169,48 @@ test('asks a second tap that names the consequence before it accepts Bypass Perm
   await confirm.getByRole('button',{name:'Back',exact:true}).click();
   await expect(confirm).toHaveCount(0);
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+});
+
+/** The risky first-run approvals as a phone's pane wraps them, one page after another: the first tap only names the consequence, the second moves the TUI's highlight, reads it back and presses Enter, and the next page is what the card shows. */
+test('confirms bypass permissions, an API key and folder trust on wrapped first-run pages, reading each next page back',async({page})=>{
+  const pages=([
+    ['bypass','Yes, I accept',1,'without asking you first'],
+    ['apikey','Yes',-1,'changes what the agent may do or load'],
+    ['trust-hooks','Yes, I trust this folder',1,'can load hooks, MCP servers, or pre-approved permissions'],
+  ] as const).map(([name,choice,steps,consequence])=>{
+    const rows=wrappedScreen(`claude-2.1.326-firstrun-${name}`,40);
+    const from=rows.findIndex(row=>row.includes('❯')),column=rows[from].indexOf('❯');
+    const moved=rows.map((row,index)=>index===from?row.replace('❯',' '):index===from+steps?`${row.slice(0,column)}❯${row.slice(column+1)}`:row);
+    return {choice,steps,consequence,rows,moved};
+  });
+  await freshPane(page,'claude',pages[0].rows);
+  await page.evaluate(pages=>{
+    let at=0;
+    window.agentView.onKeys=input=>{
+      const next=input.enter?pages[++at]?.rows??['Ready']:pages[at].moved;
+      window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${next.join('\r\n')}`)]});
+    };
+  },pages);
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  let sent=0;
+  for(const {choice,steps,consequence,moved} of pages) {
+    const option=card.getByRole('button',{name:choice,exact:true});
+    await expect(option).toBeEnabled({timeout:8000});
+    await option.click();
+    const confirm=card.getByRole('region',{name:'Confirm a choice with consequences',exact:true});
+    await expect(confirm).toContainText(consequence);
+    const box=await confirm.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await typedInputs(page)).toHaveLength(sent);
+    await confirm.getByRole('button',{name:'Yes, choose it',exact:true}).click();
+    await expect.poll(async()=>(await typedInputs(page)).slice(sent).map(action=>(action as {input:object}).input),{timeout:8000}).toEqual([
+      {kind:'pick',rows:steps,enter:false,seen:expect.any(Array)},
+      {kind:'pick',rows:0,enter:true,seen:expect.arrayContaining(moved.filter(row=>row.includes('❯')))},
+    ]);
+    sent+=2;
+    await expect(option).toHaveCount(0,{timeout:8000});
+  }
+  await expect(card).toHaveCount(0,{timeout:8000});
 });
 
 /** Draws `rows` on the pane's screen, narrow as a phone's terminal is, and plays the TUI's reaction to the keys the guarded input delivers. */

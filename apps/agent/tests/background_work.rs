@@ -9,27 +9,14 @@ mod claude_host;
 mod json_output;
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/stand_in.rs"]
+mod stand_in;
 use chrono::{Duration, Utc};
 use claude_host::{at, carry_on, queue_operation, sidechain_text, Host, SESSION};
 use lazysh_agent::background::holds_done;
 use serde_json::{json, Value};
 use std::fs;
 
-/// The start time Claude Code records for the process: field 22 of `/proc/<pid>/stat` on Linux.
-fn proc_start(pid: u32) -> String {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| {
-            Some(
-                stat.rsplit_once(") ")?
-                    .1
-                    .split_whitespace()
-                    .nth(19)?
-                    .to_owned(),
-            )
-        })
-        .unwrap_or_else(|| "0".into())
-}
 /// A process that has ended: its registry file outlives it when the agent is killed.
 fn dead_pid() -> u32 {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -43,16 +30,6 @@ fn dead_pid() -> u32 {
 }
 
 impl Host {
-    /// One `<config>/sessions/<pid>.json` as Claude Code writes it.
-    fn register(&self, pid: u32, session: &str, status: &str, status_at: Duration) {
-        let directory = self.config.path().join("sessions");
-        fs::create_dir_all(&directory).unwrap();
-        let millis = (Utc::now() + status_at).timestamp_millis();
-        let record = json!({"pid":pid,"sessionId":session,"cwd":"/work","startedAt":millis - 60_000,
-            "procStart":proc_start(pid),"version":"2.1.326","kind":"interactive","entrypoint":"cli",
-            "status":status,"updatedAt":millis,"statusUpdatedAt":millis});
-        fs::write(directory.join(format!("{pid}.json")), record.to_string()).unwrap();
-    }
     /// The `turn_duration` record Claude Code writes after a turn's `Stop` hooks; a count of zero is absent.
     fn turn_ended(&self, agents: u64, workflows: u64, age: Duration) {
         let mut record = json!({"type":"system","subtype":"turn_duration","durationMs":4072,"messageCount":12,
@@ -379,41 +356,7 @@ fn a_row_without_a_registry_entry_or_a_conversation_keeps_the_hook_state() {
 #[cfg(target_os = "linux")]
 mod unreported_sessions {
     use super::*;
-    use std::{
-        os::unix::process::CommandExt,
-        process::{Child, Command, Stdio},
-    };
-
-    struct Running(Child);
-    impl Running {
-        /// A shell that waits on its input, seen in the process table under `name`.
-        fn start(name: &str) -> Self {
-            Self(
-                Command::new("/bin/sh")
-                    .arg0(name)
-                    .args(["-c", "read _", "secret-argument"])
-                    .stdin(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
-            )
-        }
-    }
-    impl Drop for Running {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-    fn ids(sessions: &Value) -> Vec<&str> {
-        let mut ids: Vec<_> = sessions
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["sessionId"].as_str().unwrap())
-            .collect();
-        ids.sort_unstable();
-        ids
-    }
+    use stand_in::{ids, Running};
 
     #[test]
     fn appear_without_hooks_stay_separate_and_disappear_when_they_exit() {

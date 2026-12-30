@@ -214,6 +214,11 @@ export class NativeGui {
       const singleton=owner.match(/\bboolean (true|false)\s*$/)?.[1];
       return {tauriDriver:images.includes(this.driverFile),webKitDriver:images.includes(this.nativeDriverFile),application:images.includes(this.binary),
         singleton:singleton==='true'?'present':singleton==='false'?'absent':'unavailable'};
+    },async()=>{
+      // Not processes(): polling a starting application must not fill its bounded process history.
+      const root=await this.driver?.liveIdentity();
+      const images=await Promise.all((root?await descendants(root):[]).map(member=>readlink(`/proc/${member.pid}/exe`).catch(()=>undefined)));
+      return images.includes(this.binary);
     });
     const url=new URL(await this.browser.getUrl());
     if(!((url.protocol==='tauri:'&&url.hostname==='localhost')||(url.protocol==='http:'&&url.hostname==='tauri.localhost')))throw new Error('Native GUI did not load its bundled frontend');
@@ -384,6 +389,13 @@ export class NativeGui {
     this.clipboardOwners.push(owner);
     owner.child.stdin!.end(text);
     await until('owned X clipboard seed',async()=>await this.readClipboard(target)===text?true:undefined,5000);
+  }
+  /** Makes a separate X client own CLIPBOARD with a PNG, as a screenshot tool does. */
+  async seedClipboardImage(png:Buffer) {
+    const owner=await this.xclip(['-quiet','-in'],'image/png');
+    this.clipboardOwners.push(owner);
+    owner.child.stdin!.end(png);
+    await until('owned X clipboard image seed',async()=>(await this.readClipboard('TARGETS'))?.includes('image/png')||undefined,5000);
   }
   /** Puts a recording `xdg-open` first on the application's PATH; returns the URLs it was asked to open so far. */
   async stubUrlOpener() {

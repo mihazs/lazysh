@@ -261,8 +261,19 @@ The FOSS APK carried 9,290,184 bytes of `libc++_shared.so` with its debug data
 ([#5295](https://github.com/mihazs/lazysh/issues/5295)). Release builds now strip it to
 1,374,336 bytes, 7.5 MiB less; a release APK built locally with the published app library
 is 37,980,774 bytes. Pull requests that build the release APK fail on a packaged library
-with debug sections (`.github/scripts/apk-symbols.sh`). Measure the first published APK
-with the fix.
+with debug sections (`.github/scripts/apk-symbols.sh`).
+
+Published FOSS APKs with the fix, downloaded from the public release on 2026-12-30 and
+checked against its `SHA256SUMS`. v2.62.0 is the first release that has the fix.
+
+|Release|APK bytes|APK MiB|`libc++_shared.so` bytes|`liblazysh_lib.so` bytes|
+|---|---:|---:|---:|---:|
+|v2.62.0|37,437,638|35.7|1,374,336|33,954,800|
+|v2.67.0|37,554,578|35.8|1,374,336|34,071,736|
+
+Both libraries are stored uncompressed, and `apk-symbols.sh` reports both stripped in both
+APKs. v2.62.0 is 8,006,492 bytes (7.6 MiB) smaller than v2.60.0, of which 7,915,848 are the
+C++ runtime. v2.67.0 is inside the 47 MiB ceiling.
 
 Because the desktop builds wait for the companion artifacts, a release's critical path
 has three runner-queue entries (companion, desktop, publication) instead of two.

@@ -65,11 +65,37 @@ Measured 2026-12-24 for the epic's last criterion, "release artifacts keep their
 | before | 60,315,640 B | 640 (423 to 902) | 4925 (4610 to 5186) | 0.48 (0.34 to 0.58) | 0.07 (0.00 to 0.07) | 422 (413 to 424) |
 | after | 60,354,424 B (+0.06 %) | 499 (360 to 944) | 4679 (4533 to 5451) | 0.40 (0.32 to 0.61) | 0.03 (0.00 to 0.07) | 420 (414 to 424) |
 
-The ranges overlap on every metric, so this shows no regression, not a gain. The empty start page does not exercise the moved parsers. The other build-cost changes do not reach a release: the release profile is unchanged ([ADR 0007](../architecture/adr-0007-keep-fat-lto-release-profile.md)), the dev profile does not apply, and `cargo tree -p lazysh -e normal,build --target all` lists the same 729 packages before and after the lightweight-build feature ([#2764](https://github.com/mihazs/lazysh/pull/2764)). Package size ceilings are checked on every release (v2.60.1 published with all 18 assets). Android, macOS and Windows startup was not measured.
+The ranges overlap on every metric, so this shows no regression, not a gain. The empty start page does not exercise the moved parsers. The other build-cost changes do not reach a release: the release profile is unchanged ([ADR 0007](../architecture/adr-0007-keep-fat-lto-release-profile.md)), the dev profile does not apply, and `cargo tree -p lazysh -e normal,build --target all` lists the same 729 packages before and after the lightweight-build feature ([#2764](https://github.com/mihazs/lazysh/pull/2764)). Package size ceilings are checked on every release (v2.60.1 published with all 18 assets). Windows, Android and macOS were measured afterwards, [below](#windows-android-and-macos).
+
+### Windows, Android and macOS
+
+Measured 2026-12-30 on GitHub-hosted runners: `db30830e` (before) and `71acd31a` (after), built from source with the release profile, then 8 interleaved launches each on one runner, after one discarded warm-up launch per build and each from an empty profile. The builds come from [run 52741114338](https://github.com/mihazs/lazysh/actions/runs/52741114338) (workflow and sampler at [58813853](https://github.com/mihazs/lazysh/commit/58813853b1523e3a1e469af311a9cd8705000870)), which also holds the Windows and first Android launches. The macOS and second Android launches reuse those builds in [run 52779254614](https://github.com/mihazs/lazysh/actions/runs/52779254614) ([4ec53028](https://github.com/mihazs/lazysh/commit/4ec53028fcc376ca655b3af66e9620acb5c17919)).
+
+| Platform | Build recipe and runner |
+| --- | --- |
+| Windows | `tauri build --no-bundle --features native-terminal` (no bundled companion or installer), `windows-2025`, 4 cores |
+| Android | Google release APK, `parakeet-android,native-terminal`, x86_64 instead of the published arm64, API 36 emulator (SwiftShader) on `ubuntu-24.04` |
+| macOS | ad-hoc signed `.app`, default features (no native terminal), `macos-15` arm64, 3 cores; no macOS package is published |
+
+`coldStartMs` ends at the first window at least 360 px wide (Windows), the first on-screen window (macOS) or `am start -W`'s `TotalTime` (Android). `settledMs` ends once the app's processes stay under 5 % of one core for three one-second samples. These samplers differ from the Linux one, so compare before with after, not platforms with each other. Medians (min to max):
+
+| Build | Binary or APK | `coldStartMs` | `settledMs` | `startupCpuSeconds` | `idleCpuPercent` | `peakRssMiB` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Windows, before | 59,012,096 B | 43 (43 to 43) | 5064 (5061 to 7072) | 1.36 (1.27 to 1.55) | 0.10 (0.00 to 0.10) | 367 (364 to 372) |
+| Windows, after | 59,031,040 B (+0.03 %) | 43 (43 to 43) | 5063 (5061 to 7070) | 1.33 (1.19 to 1.45) | 0.21 (0.00 to 0.31) | 367 (364 to 368) |
+| Android, run 1, before | 74,041,346 B | 946 (774 to 1098) | 9411 (9229 to 10397) | 6.82 (5.35 to 7.96) | 0.03 (0.00 to 0.13) | 549 (548 to 550) |
+| Android, run 1, after | 74,086,402 B (+0.06 %) | 852 (689 to 1048) | 9374 (9051 to 10577) | 7.53 (7.06 to 8.26) | 0.07 (0.00 to 0.13) | 550 (549 to 550) |
+| Android, run 2, before | 74,041,346 B | 554 (465 to 654) | 9013 (8824 to 10068) | 7.62 (5.73 to 9.06) | 0.07 (0.00 to 0.13) | 548 (546 to 549) |
+| Android, run 2, after | 74,086,402 B (+0.06 %) | 525 (485 to 632) | 9489 (8824 to 10008) | 7.97 (6.16 to 8.96) | 0.07 (0.00 to 0.13) | 548 (547 to 549) |
+| macOS, before | 25,863,504 B | 498 (385 to 868) | 6802 (5964 to 7602) | 2.70 (2.39 to 3.63) | 0.45 (0.13 to 2.06) | 232 (226 to 314) |
+| macOS, after | 25,880,080 B (+0.06 %) | 565 (390 to 704) | 7028 (6025 to 11301) | 2.91 (2.47 to 3.60) | 0.28 (0.11 to 0.65) | 230 (227 to 308) |
+
+The ranges of before and after overlap on every metric of every platform, so no startup regression shows, and no gain is claimed. Binaries and APKs grew by less than 0.1 %. The widest gap, Android `startupCpuSeconds` in the first run (+10 % median), shrank to +5 % in the second, inside a spread of about 3 s on the same APKs.
 
 ## Not measured
 
-- Windows, macOS, Android and iOS graphs: only the host (Linux x86_64) was built. Their target-specific dependencies were checked with `cargo tree` only.
+- iOS startup, and startup on physical Android, Windows or macOS hardware.
+- Windows, macOS, Android and iOS graphs: only the host (Linux x86_64) graph was built for the audit. Their target-specific dependencies were checked with `cargo tree` only.
 - LTO and codegen units: they belong to [#2737](https://github.com/mihazs/lazysh/issues/2737).
 - Warm and incremental rebuilds, except finding 6.
 

@@ -737,7 +737,7 @@ async fn real_ntfy_android_encrypted_challenge() {
         untrusted_identity,
     )
     .await;
-    let config=format!("base-url: {}\nlisten-http: '-'\nlisten-https: {}\ncert-file: {}\nkey-file: {}\ncache-file: {}\nupstream-base-url: ''\nfirebase-key-file: ''\nlog-level: error\n",
+    let config=format!("base-url: {}\nlisten-http: '-'\nlisten-https: {}\ncert-file: {}\nkey-file: {}\ncache-file: {}\nupstream-base-url: ''\nfirebase-key-file: ''\nlog-level: error\nlog-format: json\nlog-level-overrides:\n  - 'tag=publish -> debug'\n  - 'tag=subscribe -> debug'\n  - 'tag=websocket -> debug'\n",
         serde_json::to_string(&ntfy_origin).unwrap(),serde_json::to_string(&format!("127.0.0.1:{ntfy_port}")).unwrap(),
         serde_json::to_string(&directory.join("server.pem")).unwrap(),serde_json::to_string(&directory.join("server.key")).unwrap(),
         serde_json::to_string(&directory.join("ntfy.db")).unwrap());

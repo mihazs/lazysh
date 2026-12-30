@@ -4,7 +4,7 @@
 // The native engine's driver writes the same record into the same lane run; `androidCompare.ts` then sets them side by side.
 // Run it as a lane step so the lock, the guest checks and the run id come with it:
 //   waydroid-lane.sh --out <lane.json> --label engine-xterm --bench engine 'cd apps/client && bun bench/androidEngineBench.ts --out "$LAZYSH_LANE_OUT/engine.json"'
-// Usage: bun bench/androidEngineBench.ts --out <record.json> [--renderers dom,webgl [--native-stream <receipt.json>] | --packaged-ssh-echo] [--label <text>] [--run-id <id>] [--serial <adb serial>]
+// Usage: bun bench/androidEngineBench.ts --out <record.json> [--renderers dom,webgl [--native-stream <receipt.json>] | --packaged-ssh-echo [--echo-kind commit|input|repeat|ime]] [--label <text>] [--run-id <id>] [--serial <adb serial>]
 // Needs: the host app (bench/android-webview) installed in the guest and adb; LAZYSH_BENCH_ANDROID or --serial names the guest.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -57,24 +57,29 @@ function nativeStream(file: string, runId: string, serial: string): NonNullable<
   return { cols, rows, fixtures: { W2: sha256.plain, W3: sha256.ansi, W4: sha256.redraw } };
 }
 
-export function packagedSshEcho(adb: Adb, fixture: string, packageName: string) {
+// The inputs each echo variant sends; the same counts as the native arm's `--check-input` and `--check-commit`.
+const echoInputs = { commit: 200, input: 200, repeat: 150, ime: 50 };
+type Echo = keyof typeof echoInputs;
+
+export function packagedSshEcho(adb: Adb, fixture: string, packageName: string, echo: Echo = 'commit') {
   if (!/^\/data\/local\/tmp\/lazysh-ui-ssh-[a-f0-9]{32}\/fixture\.json$/.test(fixture)) {
     throw new Error('Packaged xterm requires the owned lane SSH fixture');
   }
   const output = adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'waitForActivitiesToComplete', 'false',
     '-e', 'class', 'app.lazysh.client.NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart', '-e', 'lazyshSshFixture', fixture,
-    '-e', 'lazyshXtermSshEcho', 'true', `${packageName}.test/androidx.test.runner.AndroidJUnitRunner`);
+    '-e', 'lazyshXtermSshEcho', echo === 'commit' ? 'true' : echo, `${packageName}.test/androidx.test.runner.AndroidJUnitRunner`);
   const receipts = [...output.matchAll(/^INSTRUMENTATION_STATUS: lazyshXtermSshEcho=(.+)$/gm)];
   if (!/^OK \(1 test\)$/m.test(output) || !/^INSTRUMENTATION_CODE: -1$/m.test(output)
     || receipts.length !== 1 || /shortMsg=/.test(output)) {
     throw new Error('Packaged xterm instrumentation did not finish with one echo receipt');
   }
   const sample = JSON.parse(receipts[0][1]);
-  if (sample?.engine !== 'xterm' || sample.transport !== 'ssh' || !/^[a-f0-9]{64}$/.test(sample.inputSha256)
+  // Only the letter commits have a display endpoint; the other variants end at the WebView's frame commit.
+  if (sample?.engine !== 'xterm' || sample.transport !== 'ssh' || sample.echo !== echo || !/^[a-f0-9]{64}$/.test(sample.inputSha256)
     || !Number.isSafeInteger(sample.ptyColumns) || sample.ptyColumns <= 0
     || !Number.isSafeInteger(sample.renderedRows) || sample.renderedRows <= 0 || sample.ptyRowsAfterInput !== sample.renderedRows
-    || [sample.androidDispatchToFrameCommitMs, sample.androidDispatchToDisplayCaptureMs].some(timings =>
-      !Array.isArray(timings) || timings.length !== 200
+    || [[sample.androidDispatchToFrameCommitMs, echoInputs[echo]], [sample.androidDispatchToDisplayCaptureMs, echo === 'commit' ? echoInputs[echo] : 0]].some(([timings, count]) =>
+      !Array.isArray(timings) || timings.length !== count
       || timings.some(ms => typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0))) {
     throw new Error('Packaged xterm instrumentation returned an invalid frame sample');
   }
@@ -85,16 +90,18 @@ if (import.meta.main) {
   const out = arg('out'), serial = arg('serial', process.env.LAZYSH_BENCH_ANDROID), renderers = (arg('renderers', 'dom') ?? '').split(',');
   const nativeReceipt = arg('native-stream');
   if (!out || !serial || (process.argv.includes('--native-stream') && (!nativeReceipt || nativeReceipt.startsWith('--') || process.argv.includes('--packaged-ssh-echo'))) || renderers.some(r => !['dom', 'webgl', 'canvas'].includes(r))) {
-    console.error('usage: bun bench/androidEngineBench.ts --out <record.json> [--renderers dom,webgl [--native-stream <receipt.json>] | --packaged-ssh-echo] [--label <text>] [--run-id <id>] [--serial <adb serial>]  (the guest: --serial or LAZYSH_BENCH_ANDROID)');
+    console.error('usage: bun bench/androidEngineBench.ts --out <record.json> [--renderers dom,webgl [--native-stream <receipt.json>] | --packaged-ssh-echo [--echo-kind commit|input|repeat|ime]] [--label <text>] [--run-id <id>] [--serial <adb serial>]  (the guest: --serial or LAZYSH_BENCH_ANDROID)');
     process.exit(2);
   }
   if (process.argv.includes('--packaged-ssh-echo')) {
     const packageName = process.env.LAZYSH_LANE_PACKAGE ?? 'app.lazysh.client';
     const runId = process.env.LAZYSH_LANE_RUN_ID;
     if (!runId || !/^[A-Za-z0-9_.]+$/.test(packageName)) throw new Error('Packaged xterm requires a lane identity');
+    const echo = arg('echo-kind', 'commit') as Echo;
+    if (!Object.hasOwn(echoInputs, echo)) throw new Error('--echo-kind must be commit, input, repeat or ime');
     const adb = adbFor(serial);
     const apks = installedApkDigests(adb, packageName);
-    const samples = Array.from({ length: 5 }, () => packagedSshEcho(adb, process.env.LAZYSH_LANE_SSH_FIXTURE ?? '', packageName));
+    const samples = Array.from({ length: 5 }, () => packagedSshEcho(adb, process.env.LAZYSH_LANE_SSH_FIXTURE ?? '', packageName, echo));
     if (samples.some(sample => sample.ptyColumns !== samples[0].ptyColumns || sample.renderedRows !== samples[0].renderedRows)) {
       throw new Error('Packaged xterm repetitions used different terminal grids');
     }

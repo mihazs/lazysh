@@ -492,6 +492,35 @@ export function challengeDeliveryObservation(text:string) {
   if(pairs.some(pair=>pair===null) || names.length!==deliveryOutcomes.length || !deliveryOutcomes.every(name=>names.includes(name)))return;
   return {available:true,...Object.fromEntries(pairs.map(pair=>[pair![1],pair![2]]))};
 }
+/** What the owned ntfy server saw on UnifiedPush (`up…`) topics, as bounded counts; raw lines are never retained. */
+export function relayStreamObserver() {
+  let pending='';
+  const counts={published:0,forwarded:0,opened:0,closed:0};
+  const bucket=(count:number)=>count===0?'zero':count===1?'one':'many';
+  const upTopic=/^up[A-Za-z0-9_-]+$/;
+  return {
+    consume(chunk:Buffer|string) {
+      const lines=(pending+String(chunk)).split('\n');
+      pending=lines.pop()!.slice(-OUTPUT_LIMIT);
+      for(const line of lines){
+        let row:{message?:unknown;topic?:unknown;http_path?:unknown};
+        try{row=JSON.parse(line)??{};}catch{continue;}
+        const message=String(row.message);
+        if(upTopic.test(String(row.topic))){
+          if(message==='Adding message to cache')counts.published++;
+          else if(/^Forwarding to [1-9]\d* subscriber\(s\)$/.test(message))counts.forwarded++;
+          continue;
+        }
+        const stream=/^(?:HTTP stream|WebSocket) connection (opened|closed)$/.exec(message)?.[1] as 'opened'|'closed'|undefined;
+        const topics=/^\/([^/?]+)\/(?:json|ws)(?:\?|$)/.exec(String(row.http_path))?.[1].split(',');
+        if(stream && topics?.some(topic=>upTopic.test(topic)))counts[stream]++;
+      }
+    },
+    observation:()=>({published:bucket(counts.published),forwarded:bucket(counts.forwarded),
+      streamsOpened:bucket(counts.opened),streamOpen:counts.opened>counts.closed}),
+  };
+}
+
 export function distributorHandoffObservation(log:string) {
   // OwnedProcess retains only a tail. A full buffer cannot support a negative observation.
   if(log.length>=OUTPUT_LIMIT)return;
@@ -575,6 +604,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
   let clockComparison=unavailableClock('commandFailed');
   let clock:OwnedNtfyClock|undefined;
   let receiptValue:Record<string,unknown>|undefined;
+  const relayStream=relayStreamObserver();
   let failureValue:Record<string,unknown>|undefined;
   let originalFailure:Error|undefined;
   let nativeReceiptValidated=false;
@@ -595,6 +625,10 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
   };
   const shell=(stage:string,args:string[])=>run(stage,adb,['-s',serial,...args]);
   const installed=new OwnedNtfyPackages(args=>shell('owned package operation',args));
+  const distributorHandoffNow=()=>observeDistributorHandoff(async args=>{
+    await owned.check();
+    return new OwnedProcess(adb,['-s',serial,...args],root).finish('owned distributor observation',2000);
+  });
   const stream=async(stage:string,program:string,args:string[],limit:number,consume:(bytes:Buffer)=>void)=>{
     phase=stage;
     await owned.check();
@@ -661,6 +695,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     const origins=[data.relayOrigin,data.ntfyOrigin,data.untrustedOrigin];
     if(data.nonce!==nonce||!origins.every(value=>typeof value==='string'&&/^https:\/\/localhost:[1-9]\d{0,4}$/.test(value)&&Number(new URL(value).port)<=65535))throw invalid();
     const ntfy=new OwnedProcess(binary,['serve','--config',join(directory,'ntfy.yml')],directory,ntfyEnvironment(process.env));children.push(ntfy);
+    ntfy.child.stderr!.on('data',relayStream.consume);
     await ntfyHealth(ntfy,data.ntfyOrigin,directory,run);
     for(const origin of origins){
       const port=new URL(origin).port;
@@ -708,6 +743,8 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
       '-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyAcceptance=true',
       `-Pandroid.testInstrumentationRunnerArguments.lazyshNtfyNonce=${nonce}`],300_000);
     const native=await receipt(directory);
+    // The same two observations a challenge timeout retains, so a passing run is their control.
+    const delivered={relayStream:relayStream.observation(),distributorHandoff:await distributorHandoffNow()};
     await deadProcessDelivery(command=>shell('dead-process delivery',['shell',command]),()=>run('dead-process event publication',
       'curl',['--fail','--silent','--show-error','--cacert',join(directory,'ca.pem'),'--max-time','10','--request','POST',
         '--header',`X-Lazysh-Fixture: ${nonce}`,data.relayOrigin+'/__fixture/dead-event'],12_000));
@@ -749,7 +786,7 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
       'apps/client/src-tauri/src/push/consent.rs']){
       source[path]=createHash('sha256').update(await boundedFile(join(root,path),1024*1024)).digest('hex');
     }
-    receiptValue={schemaVersion:1,variant,head,source,...native,deadProcessDozeDelivery:true,nativeReceiptValidated,clockComparison,serverVersion:pins.server.version,
+    receiptValue={schemaVersion:1,variant,head,source,...native,...delivered,deadProcessDozeDelivery:true,nativeReceiptValidated,clockComparison,serverVersion:pins.server.version,
       distributorVersion:pins.android.version,serverArchiveSha256:pins.server.sha256,distributorSha256:pins.android.sha256,
       distributorSignerSha256:pins.android.signerSha256,googleComponentsAbsent:variant==='fdroid',distributorGoogleComponentsAbsent:true,actualEncryptedChallenge:true,
       activityBackground:true,boundTapOpenedOwnerPane:true,authenticatedPause:true,confirmedAfterRedelivery:redelivery[1]==='true',normalDebugAndReleaseTrustAbsent:true,nativeLibraryUnchanged:true,
@@ -759,13 +796,11 @@ export async function realNtfyChallenge(root=resolve(import.meta.dir,'../..')) {
     const code=error instanceof Error?/; exit=([0-9]{1,3})$/.exec(error.message):null;
     // Snapshot the primary run's observations before finally invokes cleanup through run again.
     const native=await nativeFailure(directory);
-    const distributorHandoff=native.nativeStage==='challenge_confirmation' && await observeDistributorHandoff(async args=>{
-      await owned.check();
-      return new OwnedProcess(adb,['-s',serial,...args],root).finish('owned distributor observation',2000);
-    });
+    const challengeTimedOut=native.nativeStage==='challenge_confirmation';
+    const distributorHandoff=challengeTimedOut && await distributorHandoffNow();
     failureValue={schemaVersion:1,variant,phase,exit:code?Number(code[1]):null,clockComparison,nativeReceiptValidated,
       ...(lastRunError===error && lastToolFailure?{toolFailure:lastToolFailure}:{}),
-      ...native,...(distributorHandoff?{distributorHandoff}:{}),runtimePassed:false,notificationDelivery:false};
+      ...native,...(distributorHandoff?{distributorHandoff}:{}),...(challengeTimedOut?{relayStream:relayStream.observation()}:{}),runtimePassed:false,notificationDelivery:false};
     // Framework/private protocol errors may contain values. Keep only the fixed
     // source stage and finite exit; raw logs remain private until owned cleanup.
     originalFailure=new Error(`Native ntfy acceptance failed at ${phase}${code?`; exit=${code[1]}`:''}`);
