@@ -446,10 +446,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
   // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.
-  const reportedRow = !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
+  // A Herdr terminal binds no report: the badge stands on the one report that names the focused pane.
+  const herdrPaneId = !selected && focus?.agent && navigation.data?.server ? herdrPaneIdentity(navigation.data.server, focus.agent.pane_id) : undefined;
+  const herdrPaneRows = herdrPaneId ? herdrReports.filter(item => item.paneId === herdrPaneId) : [];
+  const herdrPaneRow = herdrPaneRows.length === 1 ? herdrPaneRows[0] : undefined;
+  const reportedRow = herdrSession ? herdrPaneRow : !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
   const reportedPicker = useAgentModelPicker({turnRunning: false, session: {model: reportedRow?.model}, invoke,
-    target: shown && tmux && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: paneServer, agentSessionId: reportedRow.sessionId} : undefined});
+    target: shown && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: tmux ? paneServer : undefined, agentSessionId: reportedRow.sessionId} : undefined});
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
   // The pane a hook report names, or the pane Herdr reports as focused, is the evidence the composer binds on. A conversation the person
   // picked has none, so its destination stays an explicit confirmation (tmux) or is not offered (Herdr).
@@ -481,12 +485,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.path}
     : undefined;
   // An agent with no way to switch needs no pane: its badge only asks the host for the reason (and Cline for its configured model).
-  const fixedKind = !kept && row ? fixedModelAgent(row.agent) : undefined;
+  const fixedRow = herdrSession ? herdrPaneRow : row;
+  const fixedKind = !kept && fixedRow ? fixedModelAgent(fixedRow.agent) : undefined;
   const modelKind = kept ? modelAgent(kept.agent) : fixedKind;
   // OpenCode's `/models` pick reaches its session only with the next message: the row under its box names it at once.
   const modelRowPane = shown && !childOpen && kept?.agent === 'opencode' && proof?.kind === 'tmux' ? proof.paneId : undefined;
   const modelRow = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readOpenCodeModelRow, true);
-  const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : row?.model} : {model: info?.model, effort: info?.effort}, invoke,
+  const modelPicker = useAgentModelPicker({modelRow, turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && (fixedKind || modelPane) ? {sessionId, agent: modelKind, ...!fixedKind && modelPane} : undefined});
   const pillInfo = modelPicker.onScreen ? {...headerInfo, ...modelPicker.onScreen} : headerInfo;
   // The `/model` send is only for a companion too old to switch models itself.
@@ -663,6 +668,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
     invoke={invoke} access={access} returnFocus={()=>trigger.current}
     close={()=>{setNativeCodex(false);requestAnimationFrame(()=>trigger.current?.focus());}}/>;
+  // The model badge of an agent with no conversation to follow.
+  const stateBadges = <>
+    {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
+    {fixedKind && fixedRow && <div className="agent-view-model"><AgentModelChip session={{model: records ? info?.model : fixedRow.model}} picker={modelPicker} agent={fixedRow.agent.replace(/ CLI$/, '')}/></div>}
+  </>;
   return <section className="agent-view" data-testid="agent-view" data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
     <header className="agent-view-header">
       {state && !canSwitch && <StatusRing tone={state.tone} />}
@@ -724,8 +734,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {(rechecking || freshRechecking && !!freshConversation) && <p role="status">{t('agentViewRecheckingDraft')}</p>}
     {!reader && !rechecking && !herdrSession && binding.kind !== 'finding' && !freshDialog && !freshConversation && <div className="agent-view-fallback">
-      {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
-      {fixedKind && row && <div className="agent-view-model"><AgentModelChip session={{model: records ? info?.model : row.model}} picker={modelPicker} agent={row.agent.replace(/ CLI$/, '')}/></div>}
+      {stateBadges}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       {shown && access.current() && binding.kind==='partial' && binding.row.agent==='Antigravity' && validAbsolutePath(binding.row.project) && <AgentAntigravity key={JSON.stringify([sessionId,binding.row.sessionId,binding.row.paneId,binding.row.project])} hostSession={sessionId} cwd={binding.row.project} owner={JSON.stringify([binding.row.sessionId,binding.row.paneId])} access={access} invoke={invoke}/>}
       {binding.kind === 'none' && <div className="button-row">{launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}</div>}
@@ -741,6 +750,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {freshConversation && !freshDialog && !childOpen && <div className="agent-empty" role="status">
       <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshNativeHint',{agent:agentNames[freshConversation.agent as 'claude'|'codex']})}</p>
     </div>}
+    {herdrSession && !choosing && stateBadges}
     {listing && fresh && !choosing && focus && !empty && <p role="status">{focus.agent ? t('agentViewPaneNoConversation',{agent:focus.agent.agent ?? focus.agent.name ?? ''}) : t('agentViewPaneNoAgent')}</p>}
     {listing && empty && navigation.data && <section className="agent-view-fallback" aria-label={t('agentViewStartAgent')}>
       <p>{t('agentViewNoAgentRunning')}</p>
