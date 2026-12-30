@@ -2,7 +2,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState,type RefObject} fr
 import type {RejectedCodexInput} from './agentInputLift';
 import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './access';
 import {isDatabaseAgent,transcriptAgents,type DatabaseAgentId,type TranscriptAgentId} from './transcriptSources';
-import {opencodeStreamText,promptChunks} from './agentPromptChunks';
+import {promptChunks,tmuxStreamText} from './agentPromptChunks';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
 import AgentComposerNotice from './AgentComposerNotice';
@@ -544,7 +544,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(flight.current || !permission || !current(context) || composing.current)return false;
     const streamed=body.kind==='stream_prompt';
     const composerSend=kind==='send'||body.kind==='submit_mirrored_prompt'||streamed;
-    if(streamed && (!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.promptStream===true))||(!['claude','codex'].includes(source.agent)&&!(source.agent==='opencode'&&labels.backend==='tmux'&&!!source.transcriptSessionId&&opencodeStreamText(body.text)))||(source.view!=='conversation'&&!fresh)||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
+    if(streamed && (!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.promptStream===true))||!(labels.backend==='tmux'?tmuxStreamText(source.agent,body.text)&&(source.agent!=='opencode'||!!source.transcriptSessionId):['claude','codex'].includes(source.agent))||(source.view!=='conversation'&&!fresh)||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
     if(body.kind==='submit_mirrored_prompt' && (labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text)||!body.seen.length)){
       onFailed?.('refused');return false;
     }

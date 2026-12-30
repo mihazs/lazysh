@@ -249,7 +249,14 @@ fn display(message: &Value) -> Vec<Value> {
                 .get("displayContent")
                 .filter(|value| !value.is_null())
                 .unwrap_or(&message["content"]);
-            let text = clip(text_of(shown_content).trim(), MAX_TEXT);
+            let recorded = text_of(shown_content);
+            // The exact identity of one typed text part, taken before it is trimmed and cut.
+            let digest = shown_content
+                .as_array()
+                .is_none_or(|parts| parts.len() == 1)
+                .then(|| super::prompt_receipt::digest(&recorded))
+                .flatten();
+            let text = clip(recorded.trim(), MAX_TEXT);
             // The CLI records its injected session and hook context as user messages and does not show them.
             let injected =
                 text.starts_with("<session_context>") || text.starts_with("<hook_context>");
@@ -262,6 +269,9 @@ fn display(message: &Value) -> Vec<Value> {
                     vec![block("text", text, None, None)]
                 },
             );
+            if let (Some(sha), Some(message)) = (digest, shown.last_mut()) {
+                message["promptSha256"] = json!(sha);
+            }
         }
         Some("gemini") => {
             let mut blocks: Vec<Value> = message["thoughts"]

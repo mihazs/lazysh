@@ -10,5 +10,8 @@ export function* promptChunks(text:string,maximum:number):Generator<string> {
   if(chunk)yield chunk;
 }
 
-/** OpenCode 2.3.2 trims the outer whitespace of its opaque long-paste token. */
-export const opencodeStreamText=(text:string)=>!!text&&!/^\s|\s$/u.test(text);
+/** Whether the agent records this draft exactly when it arrives in tmux as one large paste: OpenCode 2.3.2 and Gemini CLI 0.74.1 cut
+ * outer whitespace, and Grok Build 1.0.116 rewrites tabs. No other agent has a checked paste. */
+export const tmuxStreamText=(agent:string,text:string)=>agent==='claude'||agent==='codex'
+  ||(agent==='opencode'||agent==='gemini')&&!!text&&!/^\s|\s$/u.test(text)
+  ||agent==='grok-acp'&&!text.includes('\t');

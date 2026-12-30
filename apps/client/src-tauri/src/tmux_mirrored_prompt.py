@@ -2,6 +2,7 @@
 import os
 import signal
 import sys
+import time
 import tty
 
 text, log, profile, *options = sys.argv[1:]
@@ -24,18 +25,40 @@ if claude_clear:
         text = text.removeprefix("change:")
 line = text.count("\n")
 caret = 0 if rejection else min(5, len(text.split("\n")[line]))
-opencode_behavior = text if profile == "opencode" else ""
+# OpenCode, Gemini CLI and Grok Build show one token for a large paste.
+pasting_profile = profile in ("opencode", "gemini", "grok")
+opencode_behavior = text if pasting_profile else ""
 opencode_marker = ""
 opencode_separator = False
 opencode_pending = bytearray()
 opencode_pasting = False
-if profile == "opencode":
+caret_in_box = 0
+if pasting_profile:
     text = "changed draft" if opencode_behavior == "changed" else ""
 
 
 def repaint(*_):
     size = os.get_terminal_size()
     width = size.columns
+    if profile in ("gemini", "grok"):
+        y = size.lines - 6
+        body = opencode_marker or text
+        if profile == "gemini":
+            x = 3 + len(opencode_marker)
+            box = ["▄" * width, " > " + (body or "  Type your message or @path/to/file"), "▀" * width,
+                   " workspace (/directory)   sandbox"]
+            cursor = "\x1b[?25l"
+        else:
+            # The typed draft is left with the caret at Home until End moves it.
+            x = 6 + caret_in_box
+            box = ["  ╭" + "─" * (width - 6) + "╮", "  │ ❯ " + body.ljust(width - 9) + "│",
+                   "  ╰" + "─" * (width - 16) + " stand-in ─╯"]
+            cursor = "\x1b[?25h"
+        screen = "\x1b[2J" + cursor + bracketed
+        screen += "".join(f"\x1b[{y + offset};1H{row}" for offset, row in enumerate(box))
+        screen += f"\x1b[{y + 1};{x + 1}H"
+        os.write(1, screen.encode())
+        return
     if profile == "opencode":
         y = size.lines - 6
         body = opencode_marker or text
@@ -96,6 +119,16 @@ def repaint(*_):
     os.write(1, screen.encode())
 
 
+def marker(payload):
+    lines = payload.count(b"\n") + 1 + int(opencode_behavior == "wrong-marker")
+    if profile == "opencode":
+        return f"[Pasted ~{lines} lines]"
+    if profile == "grok":
+        return "[Pasted: owned]"
+    units = len(payload.decode().encode("utf-16-le")) // 2
+    return f"[Pasted Text: {lines} lines]" if lines > 5 else f"[Pasted Text: {units} chars]"
+
+
 def disable_bracketed(*_):
     global bracketed
     bracketed = "\x1b[?2004l"
@@ -104,12 +137,18 @@ def disable_bracketed(*_):
 
 tty.setraw(0)
 signal.signal(signal.SIGWINCH, repaint)
+last_input = 0.0
 signal.signal(signal.SIGUSR1, disable_bracketed)
 repaint()
 with open(log, "wb", buffering=0) as delivered:
     while key := os.read(0, 65536):
+        # Gemini CLI 0.74.1 takes an Enter within 30 ms of other input as a newline, so it is logged as one.
+        now = time.monotonic()
+        if profile == "gemini" and key.endswith(b"\r") and (key != b"\r" or now - last_input < 0.03):
+            delivered.write(b"!newline")
+        last_input = now
         delivered.write(key)
-        if profile == "opencode":
+        if pasting_profile:
             opencode_pending.extend(key)
             start, end = b"\x1b[200~", b"\x1b[201~"
             while opencode_pending:
@@ -120,8 +159,7 @@ with open(log, "wb", buffering=0) as delivered:
                     payload = opencode_pending[:at]
                     del opencode_pending[:at + len(end)]
                     opencode_pasting = False
-                    lines = payload.count(b"\n") + 1 + int(opencode_behavior == "wrong-marker")
-                    opencode_marker = f"[Pasted ~{lines} lines]"
+                    opencode_marker = marker(payload)
                     opencode_separator = True
                     repaint()
                 elif start.startswith(opencode_pending):
@@ -136,6 +174,8 @@ with open(log, "wb", buffering=0) as delivered:
                     byte = opencode_pending.pop(0)
                     if byte == 127 and opencode_behavior != "separator-stuck":
                         opencode_separator = False
+                    if byte == 5 and not opencode_marker:
+                        caret_in_box = len(text)
                     repaint()
             continue
         if not rejection and all(32 <= byte <= 126 for byte in key):
