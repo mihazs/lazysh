@@ -6097,7 +6097,8 @@ async fn recording_companion(mosh: bool) -> (Fixture, tempfile::TempDir, std::pa
         None,
         mosh,
         false,
-        vec![("PATH", format!("{}:/usr/bin:/bin", bin.path().display()))],
+        // Only the stand-in: system directories here would shadow `LAZYSH_TEST_TMUX` with the host's own tmux.
+        vec![("PATH", bin.path().display().to_string())],
     )
     .await;
     (fixture, bin, calls)
