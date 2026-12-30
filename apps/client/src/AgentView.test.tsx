@@ -11,6 +11,7 @@ import {herdrBound,herdrChatReply,herdrPrepared,herdrTarget} from './test/herdrC
 import {dialogScreen,fakeTerminal,modelScreen,onTmux} from './test/agentDialogScreens';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
+import clinePage from './test/cline-3.0.77-conversation.json';
 import copilotGoals from '../../agent/tests/fixtures/copilot-goal-projection.json';
 import kimiCodeTools from '../../agent/tests/fixtures/kimi-code-tools.projected.json';
 import {openFolds} from './test/openFolds';
@@ -1706,6 +1707,25 @@ describe('session info sheet',()=>{
     expect(screen.queryByRole('alert')).toBeNull();expect(screen.getByText('Here is the plan.')).toBeTruthy();
   });
 });
+describe('Cline pane',()=>{
+  // The companion's output for a session recorded from Cline CLI 3.0.77; the hook report names its first message.
+  const session=clinePage.messages[0].id,path='/home/user/.cline/data/sessions/recorded/recorded.messages.json';
+  const found={schemaVersion:1,agent:'cline',sessions:[{path,name:'recorded',sessionId:session}],truncated:false};
+
+  it('renders the recorded conversation found by the reported id, with no message box and nothing typed into the terminal',async()=>{
+    discoveryHost([{...row('Cline CLI','%3'),sessionId:session}],found,[clinePage]);
+    await mountTmux();await advance(0);
+    expect(screen.getByText('please list the files')).toBeTruthy();
+    expect(screen.getByText('ask me')).toBeTruthy();
+    expect(calls('agent_transcripts')[0]).toEqual({sessionId:'ssh',agent:'cline'});
+    expect(calls('agent_transcript')[0]).toMatchObject({agent:'cline',path,view:'conversation'});
+    // The keys that edit Cline's box are unchecked: no composer, so nothing can write into it.
+    expect(screen.queryByRole('region',{name:'Message composer'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Send to the agent'})).toBeNull();
+    expect(calls('tmux_chat').every(args=>(args as {action:{kind:string}}).action.kind==='snapshot')).toBe(true);
+  });
+});
+
 describe('OpenCode pane',()=>{
   // The companion's own output for a real OpenCode session; the hook report names the same session id.
   const opencodeRow=(session=opencodeSession)=>({...row('OpenCode','%3'),sessionId:session});

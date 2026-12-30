@@ -11,13 +11,13 @@ type Invoke = ReturnType<typeof bindProtectedInvoke>;
 export type ConversationSource = Readonly<{path: string; transcriptSessionId?: string; paneId?: string | null; reference?: true}>;
 
 /** The agents whose conversation the Agent view reads, by the name their hook reports use. Grok Build's session log is the `grok-acp` reader. */
-export const conversationAgents = {'Claude Code': 'claude', Codex: 'codex', OpenCode: 'opencode', 'Gemini CLI': 'gemini', 'Grok Build': 'grok-acp'} as const;
+export const conversationAgents = {'Claude Code': 'claude', Codex: 'codex', OpenCode: 'opencode', 'Gemini CLI': 'gemini', 'Grok Build': 'grok-acp', 'Cline CLI': 'cline'} as const;
 export type ConversationAgent = (typeof conversationAgents)[keyof typeof conversationAgents];
 /** Records-only adapters whose records name the session (the session's directory or its UUID file name), by the name their hook reports use.
  * Their records are shown read-only and labelled partial. A records-only adapter missing here has no id to tie a report to its records. */
 export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi-code', Droid: 'droid'} as const;
 export type RecordsAgent = (typeof recordsAgents)[keyof typeof recordsAgents];
-const discoveredAgents: readonly string[] = ['opencode', ...Object.values(recordsAgents)];
+const discoveredAgents: readonly string[] = ['opencode', 'cline', ...Object.values(recordsAgents)];
 export const isRecordsAgent = (agent: string): agent is RecordsAgent => (Object.values(recordsAgents) as string[]).includes(agent);
 
 /** A pane-scoped Claude SessionStart witness. An unavailable startup is never a fleet session. */
@@ -36,7 +36,7 @@ export async function startupConversationSource(invoke: Invoke, sessionId: strin
 
 /** Claude Code, Codex, Gemini CLI and Grok Build report the transcript file with their hooks, and the companion hands this app a
  * reference to it instead of the file's path; OpenCode keeps every session in one database, so its source is that file plus the
- * session id the hook reported, found in the companion's own discovery of it.
+ * session id the hook reported, found in the companion's own discovery of it. Cline's session files are discovered the same way.
  * The records-only adapters are found the same way: the discovery names the session where the path carries its id. */
 export async function conversationSource(invoke: Invoke, sessionId: string, agent: ConversationAgent | RecordsAgent, reportedId: string): Promise<ConversationSource | undefined> {
   if (discoveredAgents.includes(agent)) {

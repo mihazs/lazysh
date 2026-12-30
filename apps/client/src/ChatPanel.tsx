@@ -109,7 +109,8 @@ export function parseTranscript(value: unknown): Page {
   const page = value as Page;
   if (
     page.schemaVersion !== 1 ||
-    !Object.hasOwn(agents, page.agent) ||
+    // Cline is read through the Agent view's binding alone: it is not offered as a Chat source, which could type into its box.
+    !Object.hasOwn(agents, page.agent) && page.agent !== 'cline' ||
     (page.agent === "grok-acp" && !["record_stream", "active_branch"].includes(page.view ?? "")) ||
     (page.agent === "antigravity-jsonl" && page.view !== "record_stream") ||
     (page.agent === "antigravity-jsonl" && (typeof page.checkpoint !== "string" || !/^v1:[0-9]{1,8}:[0-9a-f]{64}$/.test(page.checkpoint))) ||
@@ -200,7 +201,7 @@ export function parseTranscript(value: unknown): Page {
         || !['pending','in_progress','completed','failed'].includes(block.status)
         || typeof block.id !== 'string' || !block.id || block.id.length > 256 || new TextEncoder().encode(block.id).length > 256))
         throw new LocalUiError('chatInvalidToolStatus');
-      if (block.isError !== undefined && ((page.agent !== 'claude' && page.agent !== 'opencode' && page.agent !== 'gemini' && !(page.agent==='codex' && page.view==='active_branch')
+      if (block.isError !== undefined && ((page.agent !== 'claude' && page.agent !== 'opencode' && page.agent !== 'gemini' && page.agent !== 'cline' && !(page.agent==='codex' && page.view==='active_branch')
         && !(['pi','senpi'].includes(page.agent) && page.view === 'record_stream' && message.role === 'tool'))
         || block.type !== 'tool_result' || typeof block.isError !== 'boolean'))
         throw new LocalUiError('chatInvalidToolError');
@@ -470,7 +471,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const [compositionActive,setCompositionActive]=useState(false);
   const request = useRef(0);
   // Grok Build's conversation is a recorded display with no Follow of its own; the Agent view still follows it for the pane.
-  const conversation = (['claude','opencode','codex','gemini'].includes(opened?.agent??'') || (!!bound && opened?.agent==='grok-acp')) && opened?.view === 'conversation';
+  const conversation = (['claude','opencode','codex','gemini','cline'].includes(opened?.agent??'') || (!!bound && opened?.agent==='grok-acp')) && opened?.view === 'conversation';
   const recorded = opened?.agent === 'grok-acp' && opened.checkpointed === true;
   // Records of a records-only adapter have no stream: the Agent view reads on, from the cursor, every few seconds.
   const recordsBound = !!bound && isRecordsAgent(bound.agent) && opened?.agent === bound.agent;
@@ -726,7 +727,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           ...(isDatabaseAgent(agent)
             ? { transcriptSessionId }
             : {}),
-          ...(view === "conversation" && ["claude", "grok-acp", "opencode", "codex", "gemini"].includes(agent) ? { view } : {}),
+          ...(view === "conversation" && ["claude", "grok-acp", "opencode", "codex", "gemini", "cline"].includes(agent) ? { view } : {}),
         }
       : opened;
     if (!source) return;

@@ -788,7 +788,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       labels={terminalInput} stage={false} promptDigests={freshDigests}
       proof={freshConversation.fresh.terminalId?{kind:'herdr',pane:freshConversation.fresh.paneId,terminal:freshConversation.fresh.terminalId}:{kind:'tmux',paneId:freshConversation.fresh.paneId}}
       holdSend={freshDialog || freshRechecking} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
-    {kept && (reader || rechecking) && !selected?.history && <AgentComposer
+    {/* Nothing is written to Cline: the keys that edit its input box are unchecked (#5473). */}
+    {kept && kept.agent !== 'cline' && (reader || rechecking) && !selected?.history && <AgentComposer
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && childOpen !== 'conversation'} covered={childOpen === 'workflow'}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}

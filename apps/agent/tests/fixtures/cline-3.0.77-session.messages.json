@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-28T23:11:41.099Z",
+  "agent": "lead",
+  "sessionId": "1798499466759_yeq1n",
+  "origin": {
+    "source": "cli",
+    "mode": "user",
+    "sessionId": "1798499466759_yeq1n",
+    "version": "3.0.77"
+  },
+  "messages": [
+    {
+      "id": "a4700881-5719-4d0c-8210-9b6ad0d3163c",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<user_input mode=\"act\">please list the files</user_input>"
+        }
+      ],
+      "ts": 1798499474083
+    },
+    {
+      "id": "msg_3YlwhEII",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "I should look before I answer."
+        },
+        {
+          "type": "text",
+          "text": "Checking the folder."
+        },
+        {
+          "type": "tool_use",
+          "id": "call_2",
+          "name": "run_commands",
+          "input": {
+            "commands": [
+              "ls"
+            ]
+          }
+        }
+      ],
+      "ts": 1798499474166,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "msg_6L3SMOiU",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_2",
+          "name": "run_commands",
+          "content": [
+            {
+              "query": "ls",
+              "result": "notes.txt\n",
+              "success": true
+            }
+          ]
+        }
+      ],
+      "ts": 1798499474193
+    },
+    {
+      "id": "msg_0fXM5bLJ",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_4",
+          "name": "read_files",
+          "input": {
+            "files": [
+              {
+                "path": "notes.txt"
+              }
+            ]
+          }
+        }
+      ],
+      "ts": 1798499474228,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "msg_vDY1xB4R",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_4",
+          "name": "read_files",
+          "content": [
+            {
+              "query": "notes.txt",
+              "result": "1 | first line",
+              "success": true
+            }
+          ]
+        }
+      ],
+      "ts": 1798499474247
+    },
+    {
+      "id": "msg_IucASdFr",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "The folder holds `notes.txt`.\n\n- It is **one** file."
+        }
+      ],
+      "ts": 1798499474265,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "6e32d58d-3c6d-4f76-8c3e-3204c92410ff",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<user_input mode=\"act\">edit the note</user_input>"
+        }
+      ],
+      "ts": 1798499483063
+    },
+    {
+      "id": "msg_IFvsv1-C",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "I should look before I answer."
+        },
+        {
+          "type": "text",
+          "text": "Checking the folder."
+        },
+        {
+          "type": "tool_use",
+          "id": "call_8",
+          "name": "editor",
+          "input": {
+            "path": "notes.txt",
+            "old_text": "first line",
+            "new_text": "second line"
+          }
+        }
+      ],
+      "ts": 1798499483097,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "msg_sX7X5UtT",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_8",
+          "name": "editor",
+          "content": "{\"query\":\"edit:notes.txt\",\"result\":\"Edited /home/user/work/notes.txt\\n```diff\\n-1: first line\\n+1: second line\\n```\",\"success\":true}"
+        }
+      ],
+      "ts": 1798499483125
+    },
+    {
+      "id": "msg_12xdiFhb",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_10",
+          "name": "run_commands",
+          "input": {
+            "commands": [
+              "cat missing.txt"
+            ]
+          }
+        }
+      ],
+      "ts": 1798499483163,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "msg_iPOOz-Ab",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_10",
+          "name": "run_commands",
+          "content": [
+            {
+              "query": "cat missing.txt",
+              "result": "[Command exited with code 1]\n\n[stderr]\ncat: missing.txt: No such file or directory\n",
+              "error": "Command exited with code 1",
+              "success": false
+            }
+          ]
+        }
+      ],
+      "ts": 1798499483170
+    },
+    {
+      "id": "msg_xSuMSPCB",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "The folder holds `notes.txt`.\n\n- It is **one** file."
+        }
+      ],
+      "ts": 1798499483203,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "560cb539-c7dd-4081-8e6f-6fbfafc05fd2",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<user_input mode=\"act\">ask me</user_input>"
+        }
+      ],
+      "ts": 1798499492066
+    },
+    {
+      "id": "msg_85QHo3Oj",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "I should look before I answer."
+        },
+        {
+          "type": "text",
+          "text": "Checking the folder."
+        },
+        {
+          "type": "tool_use",
+          "id": "call_14",
+          "name": "ask_question",
+          "input": {
+            "question": "Which colour?",
+            "options": [
+              "Blue",
+              "Green"
+            ]
+          }
+        }
+      ],
+      "ts": 1798499492093,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "msg_e01l4iSG",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_14",
+          "name": "ask_question",
+          "content": "Green"
+        }
+      ],
+      "ts": 1798499501061
+    },
+    {
+      "id": "msg_4XUFN5oi",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<hook_context source=\"ToolSuccess\" tool_name=\"ask__question\" tool_call_id=\"call__14\">\nThe user has answered the question. Continue working on their task using that answer.\n</hook_context>"
+        }
+      ],
+      "ts": 1798499501062,
+      "metadata": {
+        "userRunSpan": 0,
+        "displayRole": "system"
+      }
+    },
+    {
+      "id": "msg_IKZXBo6F",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "The folder holds `notes.txt`.\n\n- It is **one** file."
+        }
+      ],
+      "ts": 1798499501082,
+      "modelInfo": {
+        "id": "stand-in",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 1200,
+        "outputTokens": 30,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    }
+  ],
+  "system_prompt": "(Cline's system prompt, removed from this recording)"
+}

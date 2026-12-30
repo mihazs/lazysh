@@ -13,7 +13,7 @@ async function publish(context, run, status) {
       try {
         context.child = childProcess.execFile('lazysh-agent', ['ingest','--agent','cline'], { timeout: 2000, killSignal: 'SIGKILL', maxBuffer: 1024, windowsHide: true }, () => { context.child = undefined; resolve(); });
         context.child.stdin.on('error', () => {});
-        context.child.stdin.end(JSON.stringify({ schemaVersion: 1, agentId: run.agentId, conversationId: run.conversationId, runId: run.runId, parentAgentId: null, directory: context.directory, status }));
+        context.child.stdin.end(JSON.stringify({ schemaVersion: 1, agentId: run.agentId, conversationId: run.conversationId, runId: run.runId, parentAgentId: null, directory: context.directory, status, ...(run.messageId && { messageId: run.messageId }) }));
       } catch { resolve(); }
     });
   });
@@ -32,7 +32,9 @@ export default {
       try { owner.child?.kill('SIGKILL'); } catch { /* Already reaped. */ }
       return;
     }
-    const context = { directory: ctx.cwd, disposed: typeof ctx.cwd !== 'string' || !ctx.cwd || ctx.cwd.length > 4096, runs: new Map(), pending: 0, tail: Promise.resolve(), child: undefined };
+    // Cline 3.0.77 sets up the process that runs the hooks without `cwd`; that process starts in the session's directory.
+    const directory = ctx.cwd ?? process.cwd();
+    const context = { directory, disposed: typeof directory !== 'string' || !directory || directory.length > 4096, runs: new Map(), pending: 0, tail: Promise.resolve(), child: undefined };
     owner = context;
     ctx.onDispose?.(async () => {
       context.disposed = true;
@@ -47,7 +49,10 @@ export default {
       if (!context || context.disposed || !identity(snapshot)) return;
       const previous = context.runs.get(snapshot.agentId);
       if (previous?.runId === snapshot.runId || (!previous && context.runs.size >= 64)) return;
-      const run = { agentId: snapshot.agentId, conversationId: snapshot.conversationId, runId: snapshot.runId, finished: false };
+      // Only the first message's id, never its text: it names the session file this run is written to.
+      const first = snapshot.messages?.[0]?.id;
+      const messageId = typeof first === 'string' && first.length <= 256 ? first : undefined;
+      const run = { messageId, agentId: snapshot.agentId, conversationId: snapshot.conversationId, runId: snapshot.runId, finished: false };
       context.runs.set(run.agentId, run);
       await publish(context, run, 'start');
     },

@@ -68,6 +68,9 @@ fn conversation_options(
     if matches!(agent, TranscriptAgent::Gemini) {
         return super::gemini_conversation::conversation(path, limit, window);
     }
+    if matches!(agent, TranscriptAgent::Cline) {
+        return super::cline_conversation::conversation(path, limit, window);
+    }
     if !matches!(agent, TranscriptAgent::Claude) {
         return Err(Error::InvalidArgument);
     }
