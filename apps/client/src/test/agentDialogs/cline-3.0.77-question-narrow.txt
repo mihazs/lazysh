@@ -1,0 +1,18 @@
+ ⠼ ask_question(Which colour should the    █
+   button be?)                             █
+                                           █
+
+ Cline is asking a question
+
+ Which colour should the button be?
+
+  > Red
+    Green
+    Blue
+    Type a response...
+
+
+ stand-in-model          ○ Plan ● Act (Tab)
+ (0) $0.00
+ proj
+ Auto-approve all disabled (Shift+Tab)
