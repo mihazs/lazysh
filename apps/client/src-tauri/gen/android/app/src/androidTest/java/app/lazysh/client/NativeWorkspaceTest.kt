@@ -4834,9 +4834,10 @@ class NativeWorkspaceTest {
         }
         // Two real fingers on the attached display run the default gestures against the real tmux client behind it. The split's pane is beta's active pane (the
         // Sessions panel's zoom made it so), so a pinch zooms it and hides beta's original marker, a second pinch returns it, then a two-finger swipe left selects
-        // the next window and a swipe right the previous one. Each state is held long enough for the host's tmux sampler (about every 100 ms) to read the active window and zoom flag.
+        // the next window and a swipe right the previous one, then swipes up and down move the focus to the other pane and back.
+        // Each state is held long enough for the host's tmux sampler (about every 100 ms) to read the active window, zoom flag and focused pane.
         fun gestures() {
-            fun swipe(dx: Double) = twoFingerGesture(scenario, ownedCanvas, ownedFingers(40.0), ownedFingers(40.0, dx))
+            fun swipe(dx: Double, dy: Double = 0.0) = twoFingerGesture(scenario, ownedCanvas, ownedFingers(40.0), ownedFingers(40.0, dx, dy))
             val seen = 1_000L
             pinchOwnedSplit(scenario, beta.getString("marker"))
             swipe(-120.0)
@@ -4844,6 +4845,12 @@ class NativeWorkspaceTest {
             Thread.sleep(seen)
             swipe(120.0)
             visible(beta, alpha, "a two-finger swipe right returns to beta")
+            // Both panes stay on screen, so only the host can tell which one has the focus.
+            Thread.sleep(seen)
+            swipe(0.0, -100.0)
+            Thread.sleep(seen)
+            swipe(0.0, 100.0)
+            Thread.sleep(seen)
         }
         val lifecycle = tmux.getJSONArray("lifecycle")
         require(lifecycle.length() == 2) { "Owned tmux window names required" }
@@ -4908,7 +4915,7 @@ class NativeWorkspaceTest {
             paneAndSessionClose(tmux.getString("panelSession"), added)
             clipboardThroughPassthrough()
             detach("after reattach")
-            println("lazysh tmux: live discovery, Jump To current marker, numbered window, copy mode and a copied line, a created, renamed and closed window, a closed pane and a created and closed session, split, zoom, a pinch zoom and unzoom, two-finger window swipes, tab-close detach, reattach and OSC 52 passthrough to the system clipboard completed")
+            println("lazysh tmux: live discovery, Jump To current marker, numbered window, copy mode and a copied line, a created, renamed and closed window, a closed pane and a created and closed session, split, zoom, a pinch zoom and unzoom, two-finger window and pane swipes, tab-close detach, reattach and OSC 52 passthrough to the system clipboard completed")
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
@@ -4945,8 +4952,8 @@ class NativeWorkspaceTest {
 
     private val ownedCanvas = "Array.from(document.querySelectorAll('.terminal-pane')).filter(p=>p.style.display!=='none').map(p=>p.querySelector('.terminal-canvas')).find(Boolean)"
 
-    /** Two finger positions `half` CSS pixels either side of the element's centre, moved `dx` to the side. */
-    private fun ownedFingers(half: Double, dx: Double = 0.0) = listOf(doubleArrayOf(dx - half, 0.0), doubleArrayOf(dx + half, 0.0))
+    /** Two finger positions `half` CSS pixels either side of the element's centre, moved `dx` to the side and `dy` down. */
+    private fun ownedFingers(half: Double, dx: Double = 0.0, dy: Double = 0.0) = listOf(doubleArrayOf(dx - half, dy), doubleArrayOf(dx + half, dy))
 
     /** A real two-finger pinch on the attached display: the fingers move apart when `out`, together otherwise. */
     private fun pinchOwnedPane(scenario: ActivityScenario<MainActivity>, out: Boolean) =

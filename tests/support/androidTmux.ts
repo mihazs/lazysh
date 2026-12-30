@@ -259,6 +259,8 @@ export class TmuxFixture {
   private defaultHistory:number[]=[];
   private panelSession:TmuxPanelSession|undefined;
   private split:TmuxSplitPane|undefined;
+  /** Which of the split window's two panes had the focus, as a history of changes. */
+  private focus:('original'|'added')[]=[];
   private modes:number[]=[];
   private agent:OwnedAgent|undefined;
   private sessionSeed:string|undefined;
@@ -399,6 +401,13 @@ export class TmuxFixture {
     // The app's split case only runs on tmux, and the app closes the split pane before the host's final readback, so the pane is read while it is open.
     const beta=this.windows.find(window=>window.name==='beta');
     if(beta && this.binary==='tmux')this.split=tmuxSplitPane(await this.run(['list-panes','-t',beta.windowId,'-F','#{pane_id}|#{pane_pid}|#{window_zoomed_flag}|#{pane_current_path}']),{paneId:beta.paneId,pid:beta.pane.pid},this.split);
+    if(beta && this.split && !this.split.closed) {
+      const focused=(await this.run(['display-message','-p','-t',beta.windowId,'#{pane_id}'])).trim()===beta.paneId?'original':'added';
+      if(this.focus.at(-1)!==focused) {
+        if(this.focus.length>=8)throw new Error('Owned tmux pane focus history exceeded');
+        this.focus.push(focused);
+      }
+    }
     const count=tmuxDisplayClients(await this.run(['list-clients','-t',`=${this.name}`,'-F','#{client_control_mode}']));
     if(this.history.at(-1)!==count) {
       if(this.history.length>=8)throw new Error('Owned tmux attach history exceeded');
@@ -711,10 +720,14 @@ time.sleep(3600)
       this.views.some(view=>view.zoomed) || this.views.map(view=>view.window).join(',')!=='alpha,beta,alpha,beta')
       throw new Error('Owned tmux native controls did not preserve the original display and windows');
   }
-  /** After the split, the app pinched the zoom on and off and swiped to the next window and back: the monitor saw those states last, in that order. */
+  /**
+   * After the split, the app pinched the zoom on and off and swiped to the next window and back: the monitor saw those states last, in that order.
+   * Its swipes up and down then moved the focus from the added pane to the original one and back.
+   */
   async verifyGestures() {
     await this.observe();
     if(!tmuxGesturesVerified(this.views))throw new Error('Owned tmux pinch zoom, unzoom and two-finger window swipes were not observed');
+    if(!this.focus.join().includes('added,original,added'))throw new Error('Owned tmux two-finger pane swipes were not observed');
   }
   metadata() {
     if(this.windows.length!==2)throw new Error('Owned tmux topology required');
