@@ -249,13 +249,14 @@ jobs:
         if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
         timeout-minutes: 2
         run: cargo test --locked --package lazysh-agent --lib storage_diagnostics::profile_storage_commit_phases -- --ignored --exact --nocapture
-      - name: Start the real Antigravity CLI through the managed hooks, without an account
+      - name: Start the real Antigravity CLI through the managed hooks and over ACP, without an account
         if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
         timeout-minutes: 8
         run: &antigravity-hooks |
           sh .github/scripts/antigravity-cli.sh "$RUNNER_TEMP/antigravity-cli"
-          LAZYSH_TEST_ANTIGRAVITY_CLI="$RUNNER_TEMP/antigravity-cli/antigravity" \
-            cargo test --locked -p lazysh-agent --test hook_setup the_real_antigravity_cli -- --ignored
+          export LAZYSH_TEST_ANTIGRAVITY_CLI="$RUNNER_TEMP/antigravity-cli/antigravity"
+          cargo test --locked -p lazysh-agent --test hook_setup the_real_antigravity_cli -- --ignored
+          cargo test --locked -p lazysh-agent --test antigravity_acp_real_cli -- --ignored
       - name: Name the server of a hook run in a real named tmux pane
         if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
         timeout-minutes: 3
