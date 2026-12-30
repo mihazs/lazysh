@@ -180,3 +180,39 @@ it('leaves the narrow 2.1.354 Config tab that /config opens for Usage', async ()
   expect(keys(inputs)).toEqual([[-1, false], [1, false]]);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+// A 40x40 pane cuts these cards off; a managed Herdr pane is read as plain rows (#5535).
+const shortRows = async (name: string) =>
+  screenOf(await styledScreen(`claude-settings/claude-2.1.354-settings-short40-${name}.ansi`, 40)).rows;
+const gone = () => waitFor(() => expect(screen.queryByRole('region', {name: 'Claude Settings'})).toBeNull(), {timeout: 4000});
+
+it.each(['status', 'config-tabs'])('closes the cut %s card of a plain-text pane and sends no arrow', async name => {
+  const {screenOf: term} = mountPicker(await shortRows(name));
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {inputs.push(action); term.set(['❯ ']); return true;});
+  expect(['Status', 'Config', 'Usage', 'Stats'].every(tab => button(tab).disabled)).toBe(true);
+  await clickWhenReady('Close settings');
+  await gone();
+  expect(keys(inputs)).toEqual([['dismiss']]);
+});
+
+it('presses Esc again when the first one only moved a cut card from the search box into the list', async () => {
+  const search = await shortRows('config-search'), list = await shortRows('config-list');
+  const {screenOf: term} = mountPicker(search);
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {inputs.push(action); term.set(inputs.length === 1 ? list : ['❯ ']); return true;});
+  await clickWhenReady('Close settings');
+  await gone();
+  expect(keys(inputs)).toEqual([['dismiss'], ['dismiss']]);
+});
+
+it('offers the tabs of a cut card while its keyboard is on them, and only Close in the list', async () => {
+  const show = mountRecorded(await styledScreen('claude-settings/claude-2.1.354-settings-short40-config-tabs.ansi', 40));
+  bindSettings(async () => true);
+  await waitFor(() => expect(button('Status').disabled).toBe(false));
+  const list = await styledScreen('claude-settings/claude-2.1.354-settings-short40-config-list.ansi', 40);
+  act(() => show(list));
+  await waitFor(() => expect(button('Status').disabled).toBe(true));
+  await waitFor(() => expect(button('Close settings').disabled).toBe(false));
+  expect(button('Status').disabled).toBe(true);
+});

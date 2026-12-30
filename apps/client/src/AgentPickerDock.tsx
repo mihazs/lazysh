@@ -419,7 +419,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       press: (rows: number, enter: boolean, from: (now: ClaudeConfig) => boolean, arrived: (now: ClaudeConfig) => boolean) => Promise<boolean>}) => Promise<void>,
   ) {
     const {dialog: initial, terminal: screen, control: bound} = latest.current;
-    if (busy || !latest.current.answerable || settingsFlight.current || initial?.id !== 'claude-settings' || (initial.noCancel && initial.settingsConfig?.focus !== 'search') ||
+    if (busy || !latest.current.answerable || settingsFlight.current || initial?.id !== 'claude-settings' || (initial.noCancel && !initial.clipped && initial.settingsConfig?.focus !== 'search') ||
       !screen || !bound?.claudeSettingsTabs || !allowed(initial)) return;
     const flight = Symbol();
     settingsFlight.current = flight;
@@ -481,7 +481,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       await screen.readAgain?.();
       if (!scoped() || !await guard() || !scoped()) return;
       const pane = read();
-      if (!pane || pane.signature !== prior.signature || pane.noCancel) return;
+      if (!pane || pane.signature !== prior.signature || pane.noCancel && !(target === undefined && pane.clipped)) return;
       const active = latest.current.control;
       if (!active?.ready || active.busy) return;
       const action: DialogAnswer = target === undefined ? {kind: 'dismiss', seen: pane.rows}
@@ -495,6 +495,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         if (!scoped()) return;
         const current = read();
         if (target === undefined && !current) {end('idle'); return;}
+        // A cut card does not tell the search box from the tabs in plain text, and Esc there only steps into the list: Esc again.
+        if (target === undefined && pane.clipped === 'card' && current?.clipped === 'list') {prior = current; arrived = true; break;}
         if (!current || current.highlighted === pane.highlighted) continue;
         if (current.highlighted !== expected) return;
         if (current.highlighted === target) {end('idle'); return;}
@@ -706,7 +708,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
   const customReady=!!control?.inspectAsyncOther&&(!editedValue||confirmedOther?.value==='');
   if (dialog?.id === 'claude-settings' && !ownCard) {
-    const live = !!control?.claudeSettingsTabs, config = dialog.settingsConfig, available = live && (!dialog.noCancel || config?.focus === 'search');
+    const live = !!control?.claudeSettingsTabs, config = dialog.settingsConfig, available = live && (!dialog.noCancel || config?.focus === 'search'), closable = available || live && !!dialog.clipped;
     return <DialogDock sessionId={sessionId} dialog={{
       id: 'claude-settings', title: t('agentClaudeSettingsTitle'), label: t('agentClaudeSettingsTitle'), fresh,
       children: <div className="agent-dialog-body">{config?.rows.length ? <>
@@ -720,9 +722,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         label: option.label, current: index === dialog.highlighted, disabled: busy || !available,
         onSelect: () => void navigateClaudeSettings(index),
       })),
-      status: available || live && config && phase === 'sending' ? nativeDialogStatus(control, answerable, phase === 'sending') : t('agentClaudeSettingsUnavailable'),
+      status: closable || live && config && phase === 'sending' ? nativeDialogStatus(control, answerable, phase === 'sending') : t('agentClaudeSettingsUnavailable'),
       alert: settingsNote !== 'idle' ? phaseNote(settingsNote) : undefined,
-      actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !available, onClick: () => void navigateClaudeSettings()}, ...reconnect],
+      actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !closable, onClick: () => void navigateClaudeSettings()}, ...reconnect],
     }}/>;
   }
   if (dialog?.id === 'permission' && servicePermission) return null;

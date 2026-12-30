@@ -105,3 +105,21 @@ it.each([
 ] as const)('reads plain Config rows at %s with the keyboard in the search box', async (_name, rows) => {
   expect(readClaudeSettings(await rows())).toMatchObject({tab: 'Config', navigationReady: false, config: {focus: 'search'}});
 });
+
+// Claude Code 2.1.354 in a 40x40 pane: Status and Config are taller than it, so their footer is cut off (#5535).
+const short = (name: string) => styledScreen(`claude-settings/claude-2.1.354-settings-short40-${name}.ansi`, 40);
+
+it.each([
+  ['status', 'Status', 'card', true],
+  ['config-tabs', 'Config', 'card', true],
+  ['config-search', 'Config', 'card', false],
+  ['config-list', 'Config', 'list', false],
+  ['config-list-open', 'Config', 'list', false],
+] as const)('keeps the cut 2.1.354 card from %s, offering tabs only from the tab strip', async (name, tab, clipped, onTabs) => {
+  const {rows, styled} = screenOf(await short(name));
+  expect(readClaudeSettings(rows, styled)).toMatchObject({tab, clipped, navigationReady: onTabs});
+  expect(readClaudeSettings(rows)).toMatchObject({tab, clipped});
+  expect(readClaudeSettings([...rows, '❯ a new prompt'], styled)).toBeUndefined();
+  // Without the card's top edge the same rows are only a quoted header.
+  expect(readClaudeSettings(rows.filter(row => !row.startsWith('▔')))).toBeUndefined();
+});
