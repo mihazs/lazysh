@@ -151,7 +151,8 @@ quote character in the path, typographic ones included, is doubled. Preview labe
 `powershell`, and the record carries template version 2. Gemini CLI replaces its `$GEMINI_…` and
 `$CLAUDE_PROJECT_DIR` placeholders in the command text first, so a companion path holding one is
 refused. The Windows runner case runs the installed command through Windows PowerShell with the
-arguments Gemini CLI uses; it is a fixture, not the real Gemini CLI, and `pwsh` is not exercised.
+arguments Gemini CLI uses (a fixture launcher). A further case runs the real Gemini CLI 0.74.1,
+described below.
 
 Codex, Droid and Cursor CLI take only a command string, so Lazysh writes it for the shell each
 one starts:
@@ -202,14 +203,20 @@ stay, and the file keeps the DACL it had), repeat the owner, Everyone-grant, har
 symbolic-link and profile-grant refusals on it, and run the installed handler through a
 fixture launcher that spawns `command` with `args` and no shell, with a companion path holding
 spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the companion
-receives the lifecycle event. That launcher is a fixture: the real Claude Code needs an
-account, so its own spawn, Git Bash and PowerShell are not exercised. The Codex, Droid and
+receives the lifecycle event. CI also installs the pinned Claude Code 2.1.354 (win32 x64) and
+Gemini CLI 0.74.1, without an account and against a scripted loopback model, and each runs one
+print-mode turn through the hooks installed for a companion under that path: the session must
+read `done` with the prompt as its title. These two cases are verified only on the hosted runner
+(added, not yet run there). Gemini CLI withholds unlisted environment variables from hooks when it
+detects a GitHub runner, so the case removes `GITHUB_SHA` for that turn. The Codex, Droid and
 Cursor CLI cases install, reuse, update and remove their commands in a `hooks.json` holding
 foreign values; CI also installs the pinned Codex 0.180.0 and Droid 1.41.0 CLIs, without an
 account and against a scripted loopback model, and each runs the installed hooks of a
 companion under that path until the session reads `done` (Codex with its hook trust bypassed
 for that one turn). The Cursor CLI launcher is a fixture that repeats its bundle's PowerShell
-line, because a Cursor turn needs an account. Not exercised: Codex and Droid interactive
+line, because a Cursor turn needs an account. Not exercised: authenticated Claude Code and Gemini
+CLI sessions or a real provider, their interactive interfaces, tool, permission and child events,
+`pwsh`, Claude Code on a host without Git Bash, Codex and Droid interactive
 interfaces, their tool, permission and child events, the Cursor application, the real OpenCode, Cline
 and Amp CLIs on Windows (Bun stands for the plugin host), a non-elevated user, ReFS, FAT, a
 network drive, 32-bit and ARM64 Windows, and the Hooks panel against a real Windows companion (#1961). A directory handle has no durability barrier on
