@@ -1,0 +1,13 @@
+  [1mSettings[0m  Status  [1;7m Config [0m  Usage   Stats
+
+  [38;2;168;168;168m⌕ Search settings…[39m
+
+    [38;2;168;168;168m↑ 8 more[39m
+    Session recap                               [38;2;168;168;168mon[39m
+    Rewind code (checkpoints)                   [38;2;168;168;168mon[39m
+    Dynamic workflows                           [38;2;168;168;168mon[39m
+    Ultracode keyword trigger                   [38;2;168;168;168mon[39m
+  [38;2;177;185;249m❯[39m [38;2;177;185;249mDynamic workflow size[39m                       [38;2;168;168;168m‹ medium (default) ›[39m
+    [38;2;168;168;168m↓ 29 more[39m
+
+  [38;2;168;168;168m↑/↓ to navigate · ←/→ to adjust · / to search · esc to close[39m

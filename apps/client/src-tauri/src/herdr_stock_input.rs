@@ -140,6 +140,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::TrustHook { .. }
         | Input::CopyStatus { .. }
         | Input::TypeSecret { .. }
+        | Input::TypeSettings { .. }
         | Input::TypeAsyncQuestion { .. }
         | Input::PickBlockingQuestion { .. }
         | Input::NavigateBlockingQuestion { .. }
