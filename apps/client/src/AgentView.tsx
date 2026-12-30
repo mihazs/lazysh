@@ -476,7 +476,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const herdrPaneId = !selected && focus?.agent && navigation.data?.server ? herdrPaneIdentity(navigation.data.server, focus.agent.pane_id) : undefined;
   const herdrPaneRows = herdrPaneId ? herdrReports.filter(item => item.paneId === herdrPaneId) : [];
   const herdrPaneRow = herdrPaneRows.length === 1 ? herdrPaneRows[0] : undefined;
-  const reportedRow = herdrSession ? herdrPaneRow : !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
+  // Antigravity's records carry no model, so its hook's badge stays beside them.
+  const reportedRow = herdrSession ? herdrPaneRow : !selected && binding.kind === 'partial' && (!binding.records || reportedModelAgent(binding.row.agent)) ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
   const reportedPicker = useAgentModelPicker({turnRunning: false, session: {model: reportedRow?.model}, invoke,
     target: shown && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: tmux ? paneServer : undefined, agentSessionId: reportedRow.sessionId} : undefined});
