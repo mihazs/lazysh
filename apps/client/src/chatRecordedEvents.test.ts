@@ -90,3 +90,9 @@ it.each(['copilot','droid','kimi','hermes'])('opens a %s records view that holds
   const label={id:'u',role:'event',blocks:[],event:{kind:'unmapped',text:'session.warning'}};
   expect(parseTranscript(page([label],agent,'record_stream')).messages).toHaveLength(1);
 });
+
+// The Grok Build conversation reader labels an unknown update this way; refusing the line lost the whole page.
+it('opens a Grok Build conversation that holds a Not shown natively line',()=>{
+  const line={id:'g',role:'event',blocks:[],event:{kind:'unmapped',text:'plugin_status'}};
+  expect(parseTranscript(page([line],'grok-acp')).messages).toHaveLength(1);
+});

@@ -224,6 +224,18 @@ it.each([
   expect(drawn).toEqual(expect.arrayContaining(labels));
 });
 
+it("draws the Not shown natively line of a Grok Build conversation", async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({
+    ...page,
+    agent: "grok-acp",
+    view: "active_branch",
+    messages: [{ id: "g", role: "event", blocks: [], event: { kind: "unmapped", text: "plugin_status" } }],
+  });
+  const { container } = openHostTranscript(undefined, "grok-acp");
+  await waitFor(() => expect(container.querySelector(".agent-event p")?.textContent)
+    .toBe("Not shown natively · plugin_status"));
+});
+
 it("reads selected host transcript, pages by returned cursor, and does not fetch embedded images", async () => {
   vi.mocked(invoke)
     .mockResolvedValueOnce({

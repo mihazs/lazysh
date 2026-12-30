@@ -147,7 +147,7 @@ export function parseTranscript(value: unknown): Page {
       typeof message.id !== "string" ||
       message.id.length > 4096 ||
       !(["user", "assistant", "tool"].includes(message.role) || (page.agent === "antigravity-jsonl" && message.role === "record")
-        || (message.role === "event" && ((page.view === "active_branch" && ["claude", "codex", "opencode", "gemini"].includes(page.agent))
+        || (message.role === "event" && ((page.view === "active_branch" && ["claude", "codex", "opencode", "gemini", "grok-acp"].includes(page.agent))
           // A records view carries only its "Not shown natively" and compaction lines and Copilot's sub-agent lines.
           || (page.view === "record_stream" && ["unmapped", "compacted", ...subAgentEventKinds].includes(message.event?.kind as string))))) ||
       !Array.isArray(message.blocks) ||
