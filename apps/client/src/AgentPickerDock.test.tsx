@@ -1048,3 +1048,17 @@ it('reverts Gemini CLI code only after a second tap', async () => {
   fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerDangerApply')}));
   await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
 });
+
+it('answers Grok Build\'s rewind confirmation on its panel rows, and asks a second tap to stop being asked', async () => {
+  bind(false);
+  const rows = fixture('grok-1.0.116-rewind-confirm.ansi').map(row => row.replace(/\u001b\[[\d;]*m/g, ''));
+  mount(rows, {agent: 'Grok Build'});
+  await waitFor(() => expect(option('Yes, and don').disabled).toBe(false));
+  fireEvent.click(option('Yes, and don'));
+  expect(keys()).toEqual([]);
+  const kept = screen.getByRole('region', {name: t('agentPickerRememberTitle')});
+  fireEvent.click(within(kept).getByRole('button', {name: t('agentPickerRememberCancel')}));
+  fireEvent.click(option('Yes(?!,)'));
+  await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
+  expect(answers[0]).toMatchObject({seen: rows.filter(row => row.startsWith('  ┃')).map(row => row.trimEnd())});
+});
