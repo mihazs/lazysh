@@ -104,3 +104,12 @@ const codexModelRows = (() => {
 export const codexModelWindow = (first: number, at: number) => ['', '  Select Model and Effort', '', first > 1 ? '↑' : '',
   ...codexModelRows.slice(first - 1, first + 7).map((row, index) => first + index === at ? `›${row.slice(1)}` : row),
   first + 7 < codexModelRows.length ? '↓' : '', '  enter select · esc back'];
+
+/** `dialogScreen(name)` as a TUI redraws it in a pane `cols` wide: the rule cut to it, longer rows word-wrapped under their own indent. */
+export function wrappedScreen(name: string, cols: number): string[] {
+  return dialogScreen(name).flatMap(row => {
+    if (/^─+$/.test(row)) return [row.slice(0, cols)];
+    const indent = row.length - row.trimStart().length;
+    return row.length <= cols ? [row] : row.trim().match(new RegExp(`\\S.{0,${cols - indent - 1}}(?= |$)`, 'g'))!.map(part => ' '.repeat(indent) + part);
+  });
+}
