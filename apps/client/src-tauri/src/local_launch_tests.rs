@@ -159,31 +159,27 @@ async fn launch_in_session(
     .await
 }
 
-#[tokio::test]
-async fn a_local_launch_without_a_multiplexer_runs_the_agent_alone_in_a_new_terminal_in_its_folder()
-{
-    let home = Isolated::new();
-    let path = install_agent(home.path());
-    let (app, id) = session(&home, &path).await;
-    let folder = home.path().join("new parent/it's $(touch INJECTED1) here");
+/// Prepares a new folder, then starts the agent in a new terminal there with a prompt that must stay literal
+/// and a terminal identifier; returns that terminal's session id once the agent has printed both.
+async fn prepare_and_start(app: &App<MockRuntime>, id: &str, folder: &Path) -> String {
     let prompt = "say 'hi' $(touch INJECTED2); `x`";
     let prepared = ok(terminal_launch_prepare(
         lease(),
         app.state(),
         app.state(),
-        id.clone(),
-        request(directory(&folder, true, prompt)),
+        id.into(),
+        request(directory(folder, true, prompt)),
     ))
     .await;
     assert_outcome(&prepared);
     assert!(folder.is_dir());
 
-    let mut identified = directory(&folder, false, prompt);
+    let mut identified = directory(folder, false, prompt);
     identified["terminalId"] = "0123456789abcdef0123456789abcdef".into();
     let (channel, mut rx) = events();
-    let terminal = start(&app, &id, identified, channel).await;
+    let terminal = start(app, id, identified, channel).await;
     let output = until_within(&mut rx, "ID<", Duration::from_secs(10)).await;
-    let canonical = fs::canonicalize(&folder).unwrap();
+    let canonical = fs::canonicalize(folder).unwrap();
     assert!(
         output.contains(&format!(
             "AGENT<{}><{prompt}>END ID<0123456789abcdef0123456789abcdef>",
@@ -191,6 +187,17 @@ async fn a_local_launch_without_a_multiplexer_runs_the_agent_alone_in_a_new_term
         )),
         "{output:?}"
     );
+    terminal
+}
+
+#[tokio::test]
+async fn a_local_launch_without_a_multiplexer_runs_the_agent_alone_in_a_new_terminal_in_its_folder()
+{
+    let home = Isolated::new();
+    let path = install_agent(home.path());
+    let (app, id) = session(&home, &path).await;
+    let folder = home.path().join("new parent/it's $(touch INJECTED1) here");
+    let terminal = prepare_and_start(&app, &id, &folder).await;
     crate::local::local_disconnect(app.state(), terminal).unwrap();
     // Nothing the names or the prompt held ran as shell syntax.
     for name in ["INJECTED1", "INJECTED2"] {
@@ -247,6 +254,67 @@ async fn a_local_launch_in_a_new_worktree_starts_the_agent_in_it_and_keeps_the_r
         "{output:?}"
     );
     assert!(!home.path().join("NO").exists());
+}
+
+/// There is no WSL here: the distribution is a fake `wsl.exe` that checks the argument shape and runs the
+/// command with its own home and a bare `PATH`, so the agent is found only through that home's `.profile`.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_wsl_launch_without_a_multiplexer_runs_the_agent_in_a_new_terminal_of_the_distribution() {
+    use crate::local::{LocalState, Wsl};
+    let home = Isolated::new();
+    let root = fs::canonicalize(home.path()).unwrap();
+    install_agent(&root);
+    let distro_home = root.join("distro-home");
+    fs::create_dir(&distro_home).unwrap();
+    fs::write(
+        distro_home.join(".profile"),
+        format!("PATH='{}':\"$PATH\"\n", root.join("bin").display()),
+    )
+    .unwrap();
+    let program = root.join("wsl.exe");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\n[ \"$1 $2 $3 $4 $5\" = '-d Ubuntu --cd ~ -e' ] || exit 2\nshift 5\nexport HOME='{}' PATH=/usr/bin:/bin\ncd \"$HOME\" && exec \"$@\"\n",
+            distro_home.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let (app, id) = home.session_with(&[]).await;
+    app.state::<LocalState>()
+        .bind_wsl(&id, Wsl::with_root(program, "Ubuntu", "/".into()));
+
+    // The launcher's list and its checks look where the new terminal will.
+    let kinds = ok(crate::herdr_create::herdr_agent_kinds(
+        app.state(),
+        app.state(),
+        id.clone(),
+        Some(true),
+        lease(),
+    ))
+    .await;
+    let kinds = serde_json::to_value(kinds).unwrap();
+    assert!(
+        kinds
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["kind"] == "claude" && row["installed"] == true),
+        "{kinds}"
+    );
+    let folder = root.join("it's $(touch INJECTED1) here");
+    let terminal = prepare_and_start(&app, &id, &folder).await;
+    // The new terminal belongs to the distribution too, so its host tools run there.
+    crate::local::adopt(app.state::<LocalState>().inner(), &terminal, &lease()).unwrap();
+    let (_, wsl) =
+        crate::local::host_session(app.state::<LocalState>().inner(), &terminal, &lease()).unwrap();
+    assert!(wsl.is_some());
+    crate::local::local_disconnect(app.state(), terminal).unwrap();
+    for name in ["INJECTED1", "INJECTED2"] {
+        assert!(!root.join(name).exists() && !folder.join(name).exists());
+    }
 }
 
 #[tokio::test]
