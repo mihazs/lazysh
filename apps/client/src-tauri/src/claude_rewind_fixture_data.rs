@@ -1,9 +1,19 @@
-//! Lossless row-interned redacted captures of Claude Code 2.1.326's restore chooser.
+//! Lossless row-interned redacted captures of Claude Code's restore chooser (2.1.326 and 2.1.354).
 pub(super) fn capture(name: &str) -> String {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../src/test/agentDialogs/claude-2.1.326-rewind-restore.json"
-    ))
-    .unwrap();
+    frame(
+        include_str!("../../src/test/agentDialogs/claude-2.1.326-rewind-restore.json"),
+        name,
+    )
+}
+#[cfg(test)]
+pub(super) fn capture_2_1_354(name: &str) -> String {
+    frame(
+        include_str!("../../src/test/agentDialogs/claude-2.1.354-rewind-restore.json"),
+        name,
+    )
+}
+fn frame(fixture: &str, name: &str) -> String {
+    let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
     fixture["frames"][name]
         .as_array()
         .unwrap()

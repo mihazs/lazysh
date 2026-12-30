@@ -22,7 +22,9 @@ use lazysh_common::opencode_stream_prompt::{opencode_stream_editor, PasteMarker}
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 #[path = "claude_rewind.rs"]
-mod claude_rewind;
+mod claude_rewind_tests;
+use lazysh_common::claude_rewind;
+pub use lazysh_common::claude_rewind::ClaudeRewindAction;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -639,26 +641,13 @@ pub enum Input {
         seen: Vec<String>,
     },
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ClaudeRewindAction {
-    Up,
-    Down,
-    Choose,
-    Dismiss,
-    RestoreConversation,
-    RestoreBoth,
-    RestoreCode,
-    CancelRestore,
-}
-impl ClaudeRewindAction {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Up => "Up",
-            Self::Down => "Down",
-            Self::Dismiss => "Escape",
-            _ => "Enter",
-        }
+/// The tmux name of the key a person presses for it.
+fn claude_rewind_key(action: ClaudeRewindAction) -> &'static str {
+    match action {
+        ClaudeRewindAction::Up => "Up",
+        ClaudeRewindAction::Down => "Down",
+        ClaudeRewindAction::Dismiss => "Escape",
+        _ => "Enter",
     }
 }
 /// Opening and preselecting a rewind never automatically chooses a Claude restore.
@@ -1478,7 +1467,9 @@ impl Input {
             ),
             Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
             Self::SubmitMirroredPrompt { .. } => format!("send-keys -t {pane} Enter"),
-            Self::ClaudeRewind { key, .. } => format!("send-keys -t {pane} {}", key.key()),
+            Self::ClaudeRewind { key, .. } => {
+                format!("send-keys -t {pane} {}", claude_rewind_key(*key))
+            }
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -2252,9 +2243,9 @@ impl Control {
         key: ClaudeRewindAction,
         budget: &mut usize,
     ) -> Result<Option<EditorCursor>> {
-        let Some(selection) = claude_rewind::selected(seen, key) else {
+        if claude_rewind::selected(seen, key).is_none() {
             return Ok(None);
-        };
+        }
         if self.pane_program(pane, budget).await? != "claude" {
             return Ok(None);
         }
@@ -2265,17 +2256,7 @@ impl Control {
         };
         let capture = format!("capture-pane -p -t {pane}");
         let proves = |rows: &[String]| {
-            let Some(start) = seen_start(rows, seen) else {
-                return false;
-            };
-            start > 0
-                && rows.len() == cursor.height
-                && claude_rewind::rewind_frame(&rows[start - 1])
-                && rows[start + seen.len()..]
-                    .iter()
-                    .all(|row| row.trim().is_empty())
-                && cursor.y == start + selection.row
-                && selection.column.is_none_or(|column| column == cursor.x)
+            claude_rewind::proved(rows, seen, key, (cursor.x, cursor.y), cursor.height)
         };
         if !proves(&self.command(&capture, budget).await?)
             || EditorCursor::parse_flag(&self.command(&metadata, budget).await?, false)
