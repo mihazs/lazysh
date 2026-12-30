@@ -15,7 +15,7 @@ export type LiftedDialog = Readonly<{
   /** Text between the title and the options, such as the folder a trust prompt asks about. */
   body: readonly string[];
   /** `remember`: choosing it keeps a permission rule the agent will not ask about again, so a tap needs its own confirmation. */
-  options: readonly Readonly<{label: string; detail?: string; remember?: true; /** Choosing it installs a new version of the agent, so a tap needs its own confirmation. */ installs?: true; /** Shown, never chosen from the card. */ unavailable?: true; /** Set by the dock from `agentDialogModel`: a choice that needs a second tap naming its consequence. */ danger?: 'caution' | 'dangerous'}>[];
+  options: readonly Readonly<{label: string; detail?: string; remember?: true; /** Choosing it installs a new version of the agent, so a tap needs its own confirmation. */ installs?: true; /** Shown, never chosen from the card. */ unavailable?: true; /** Not a row of the TUI: choosing it presses this key on the highlighted row. */ key?: 't' | 'Space'; /** Set by the dock from `agentDialogModel`: a choice that needs a second tap naming its consequence. */ danger?: 'caution' | 'dangerous'}>[];
   /** A typed profile may name its dialog; otherwise the model and dock classify it with `danger`. */ id?: string;
   /** The option the TUI highlights now. */
   highlighted: number;
@@ -33,6 +33,8 @@ export type LiftedDialog = Readonly<{
   memory?: MemoryFocus;
   /** Claude Settings, Config tab: its rows and where the keyboard is, for the switches the card offers. */
   settingsConfig?: ClaudeConfig;
+  /** Choosing a row only moves the highlight there, which shows its details; the key options act on it. */
+  browse?: true;
   /** Horizontal movement activates a status tab immediately, without Enter. */
   statusTabs?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card can indicate that the visible list is partial. */

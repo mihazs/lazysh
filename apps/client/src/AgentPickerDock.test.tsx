@@ -23,8 +23,8 @@ let screenOf: ReturnType<typeof fakeTerminal>;
 let ahead = 0;
 /** The bound input of a pane running the picker: arrow keys move the highlight on screen, Enter and Escape close it. */
 /** Publishes a bound input whose answers are `answer`, as the composer of a pane would. */
-function bindTo(answer: TerminalControl['answer'],freshTheme?:boolean) {
-  const control: TerminalControl = {ready: true, busy: false, failed: false, memoryFocus:true, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined),freshTheme};
+function bindTo(answer: TerminalControl['answer'],freshTheme?:boolean,hookTrust?:boolean) {
+  const control: TerminalControl = {ready: true, busy: false, failed: false, memoryFocus:true, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined),freshTheme,hookTrust};
   act(() => publishComposerControl('s', control));
 }
 function bind(react = true) {
@@ -948,6 +948,43 @@ it.each(['codex-0.179.0-hooks-review', 'codex-0.179.0-hooks-review-narrow'])('as
   await act(async () => {fireEvent.click(option('Trust all and continue'));});
   expect(screen.getByRole('region', {name: t('agentPickerDangerTitle')})).toBeTruthy();
   expect(keys()).toEqual([]);
+});
+
+it('shows a Codex hook before trusting it with `t`, after a second tap', async () => {
+  const rows = onTmux(fixture('codex-0.180.0-hook-list'));
+  const second = rows.map(row => row.replace('› [!]  1', '  [!]  1').replace('  [!]  2', '› [!]  2').replace('printf guard', 'printf other'));
+  bindTo(async body => {answers.push(body); screenOf.set(body.kind === 'pick' ? second : closed); return true;}, undefined, true);
+  mount(rows, {agent: 'Codex', fresh: true});
+  const other = () => screen.getByRole('button', {name: /Checking the workspace/}) as HTMLButtonElement;
+  await waitFor(() => expect(other().disabled).toBe(false));
+  // Choosing another hook only moves the highlight, which shows its command.
+  await act(async () => {fireEvent.click(other());});
+  expect(await screen.findByText(/printf other/)).toBeTruthy();
+  expect(keys()).toEqual([expect.objectContaining({kind: 'pick', rows: 1, enter: false})]);
+  const trust = () => screen.getByRole('button', {name: t('agentCodexHookTrust')}) as HTMLButtonElement;
+  await waitFor(() => expect(trust().disabled).toBe(false));
+  await act(async () => {fireEvent.click(trust());});
+  expect(keys()).toHaveLength(1);
+  const confirm = screen.getByRole('region', {name: t('agentPickerDangerTitle')});
+  expect(confirm.textContent).toContain(t('agentPickerDangerHookTrust'));
+  await act(async () => {fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerDangerApply')}));});
+  await waitFor(() => expect(keys()).toHaveLength(2));
+  expect(keys()[1]).toEqual({kind: 'trust_hook', seen: expect.arrayContaining(['  PreToolUse hooks', '  t trust · esc back'])});
+});
+
+it('turns a trusted Codex hook off with Space', async () => {
+  mount(onTmux(fixture('codex-0.180.0-hook-list-trusted')), {agent: 'Codex', fresh: true});
+  const off = () => screen.getByRole('button', {name: t('agentCodexHookOff')}) as HTMLButtonElement;
+  await waitFor(() => expect(off().disabled).toBe(false));
+  await act(async () => {fireEvent.click(off());});
+  await act(async () => {fireEvent.click(within(screen.getByRole('region', {name: t('agentPickerDangerTitle')})).getByRole('button', {name: t('agentPickerDangerApply')}));});
+  await waitFor(() => expect(answers).toEqual([expect.objectContaining({kind: 'pick', rows: 0, enter: false, space: true})]));
+});
+
+it('offers no hook trust where the host cannot type `t`', async () => {
+  mount(onTmux(fixture('codex-0.180.0-hook-list')), {agent: 'Codex', fresh: true});
+  await waitFor(() => expect((screen.getByRole('button', {name: /Checking the workspace/}) as HTMLButtonElement).disabled).toBe(false));
+  expect((screen.getByRole('button', {name: t('agentCodexHookTrust')}) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it('keeps an unrecognized update choice native and read-only', async () => {
