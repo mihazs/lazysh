@@ -8,6 +8,7 @@ import {fitsWidth} from './fixtures/dialogFit';
 import {onAdapter} from './fixtures/terminalState';
 import {tmuxChatBound,tmuxChatSnapshot} from '../src/test/tmuxChat';
 import {dialogScreen,claudeSignInMethodNarrow,wrappedScreen} from '../src/test/agentDialogScreens';
+import {persistedAgentDraft} from './fixtures/agentViewHost';
 import {preview} from './fixtures/recorded-images/browser';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '../src/test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from '../src/test/recordsOnlyRecorded';
@@ -1978,9 +1979,44 @@ function herdrQuickCommand() {
   };
 }
 
+/** A managed Herdr whose Claude Code in pane `w2:p1` takes one streamed first prompt and reports nothing until `fresh-reported` is set.
+ * `fresh-runtime` replaces the guard's process proof, and `fresh-confirmed` is the digest the reported conversation then records. */
+function herdrFreshRuntime() {
+  const base=window.nativeFixtureInvoke!,rule='─'.repeat(30);
+  const editor={rows:['',rule,'❯ Try something',rule,'  ⏵⏵ auto mode on (shift+tab to cycle)'],ink:['','t'.repeat(30),'t ffffffffffffff','t'.repeat(30),'tt tttt ttt ttttttttttt']};
+  let staged='';
+  const digest=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),byte=>byte.toString(16).padStart(2,'0')).join('');
+  window.nativeFixtureInvoke=async(command,args)=>{
+    if(command==='herdr_fresh_agent_screen'||command==='herdr_agent_screen')return editor;
+    if(command==='herdr_tree'&&!sessionStorage.getItem('fresh-reported')){
+      const tree=await base(command,args) as {agents:object[]};
+      return {...tree,agents:tree.agents.map(agent=>({...agent,agent_session:undefined}))};
+    }
+    if(command==='agent_herdr_conversation'){
+      const sha=sessionStorage.getItem('fresh-confirmed');
+      return {schemaVersion:1,agent:'claude',view:'active_branch',nextOffset:0,hasMore:false,activity:'waiting',messages:sha?[{id:'p',role:'user',promptSha256:sha,blocks:[{type:'text',text:'first prompt'}]}]:[]};
+    }
+    if(command!=='herdr_chat')return base(command,args);
+    const action=args.action as {kind:string;operation:number;input?:{kind:string;text:string;last?:boolean}};
+    const destination={workspace:'w2',tab:'w2:t1',pane:'w2:p1',terminal:'term-2',runtimeGeneration:'7',viewport:{x:0,y:1,width:80,height:30},promptRuntime:sessionStorage.getItem('fresh-runtime')??'c'.repeat(64)};
+    if(action.kind==='status')return {kind:'status',available:true};
+    if(action.kind==='observe')return {kind:'observed',server:'owned',destination};
+    if(action.kind==='prompt_stream_capability')return {kind:action.kind,supported:true};
+    if(action.kind==='prepare')return {kind:'prepared',candidate:'32345678-1234-4234-8234-123456789abc',destination};
+    if(action.kind==='confirm')return {kind:'bound',receipt:'42345678-1234-4234-8234-123456789abc',destination,nextOperation:1};
+    if(action.kind==='release')return {kind:'released'};
+    if(action.input?.kind==='stage_prompt'){
+      staged+=action.input.text;
+      return {kind:'delivered',nextOperation:action.operation+1,...action.input.last&&{stagedSha256:await digest(staged)}};
+    }
+    if(action.input?.kind==='commit_prompt')return {kind:'delivered',nextOperation:action.operation+1,promptSha256:await digest(staged)};
+    throw {kind:'herdr_chat_unavailable',message:'not offered'};
+  };
+}
+
 /** Stock Herdr host: six live agents (one per workspace `w0`..`w5`), fifty ended hook reports without pane identity, and a companion that may predate conversation reading.
  * `focus` is the focused pane (`w2:p1`); the page can move it later through `herdrFixture.focus`. `agents` limits how many agents run. */
-async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean;quickCommand?:boolean;freshTheme?:{initial:string[];highlighted:string[]}}={}) {
+async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean;quickCommand?:boolean;/** The focused pane's new managed agent has not reported; `sessionStorage` plays what the host does next. */fresh?:boolean;freshTheme?:{initial:string[];highlighted:string[]}}={}) {
   await installBaseHost(page);
   await page.addInitScript(({companion,rich,richConversation,start})=>{
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'herdr',name:'owned'}}]));
@@ -2071,6 +2107,7 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
   if(start.dialog)await page.addInitScript(herdrModelDialog);
   if(start.suggestion)await page.addInitScript(herdrSuggestion);
   if(start.quickCommand)await page.addInitScript(herdrQuickCommand);
+  if(start.fresh)await page.addInitScript(herdrFreshRuntime);
   await page.goto('/');
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
@@ -2096,6 +2133,31 @@ test('chooses a Claude theme before managed Herdr has a conversation',async({pag
     {kind:'pick',rows:1,enter:false,seen:expect.any(Array)},
     {kind:'pick',rows:0,enter:true,seen:expect.arrayContaining([' ❯   Dark mode'])},
   ]);
+});
+
+for(const same of [true,false])test(`managed Herdr: a first prompt whose report arrives while the app is closed ${same?'follows its process into the conversation':'never follows a replaced process'}`,async({page})=>{
+  await openHerdr(page,true,false,{focus:'w2:p1',fresh:true});
+  const field=agentView(page).getByRole('textbox',{name:'Draft for this terminal'}),send=agentView(page).getByRole('button',{name:'Send to the agent'});
+  await field.fill('first prompt');
+  await send.click();
+  await expect.poll(async()=>(await persistedAgentDraft(page,'first prompt'))?.phase,{timeout:10000}).toBe('accepted');
+  // Set by the next document only: the running app must not see the report before it closes.
+  await page.addInitScript(same=>{sessionStorage.setItem('fresh-reported','1');if(!same)sessionStorage.setItem('fresh-runtime','d'.repeat(64));},same);
+  await page.reload();
+  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  await expect(agentView(page).getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
+  if(!same){
+    // The conversation's own editor is bound and empty; the other process's prompt stays where it was.
+    await field.fill('a new prompt');
+    await expect(send).toBeEnabled({timeout:10000});
+    expect((await persistedAgentDraft(page,'first prompt'))?.phase).toBe('accepted');
+    return;
+  }
+  await expect(field).toHaveValue('first prompt',{timeout:15000});
+  await expect(send).toBeDisabled();
+  await page.evaluate(sha=>sessionStorage.setItem('fresh-confirmed',sha),(await persistedAgentDraft(page,'first prompt'))!.sha256!);
+  await expect(field).toHaveValue('',{timeout:20000});
 });
 
 test('the Agent view can take the whole window and give it back, remembering the choice',async({page})=>{

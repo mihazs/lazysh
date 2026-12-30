@@ -70,6 +70,9 @@ pub enum ResponseResult {
     GuardClaudeRewindCapability {
         supported: bool,
     },
+    GuardFirstPromptCapability {
+        supported: bool,
+    },
     GuardPromptStreamCapability {
         supported: bool,
     },

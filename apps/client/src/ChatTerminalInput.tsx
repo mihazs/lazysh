@@ -226,6 +226,7 @@ function nativeFailure(error:unknown,backend:TerminalInputLabels['backend'],stoc
   const code=typeof kind==='string' && kind.startsWith(actor+'_chat_')?kind.slice(actor.length+6):undefined;
   // Herdr and Zellij hosts answer in the same words; only tmux has no way to refuse for a reason.
   if(actor!=='tmux') {
+    if(code==='first_prompt_spent')return new InputFailure('chatTerminalFirstPromptSpent');
     if(code==='unavailable')return new InputFailure('chatHerdrUnavailable');
     if(code==='uncertain')return new InputFailure('chatHerdrUncertain');
     if(code==='blocked')return new InputFailure('chatHerdrBlocked');

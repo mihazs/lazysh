@@ -40,6 +40,8 @@ Commit consumes the sealed stage only after a fresh, exact normal-empty-editor p
 
 The separate lazysh.guard.rejected_codex_recovery_capability proves that the running server can recover a Codex conversation whose staged prompt was acknowledged and then refused; the older prompt_stream_capability keeps its two-field reply for clients that predate it. The read-only lazysh.guard.observe_rejected_codex returns the full styled viewport and live caret only for the same receipt, source, bound Codex process and unconsumed staged character count; it sends no key. The recovery input then issues at most one End and one Ctrl+U to that original runtime, with a positive normal-empty-editor readback between and after them, and refuses a replacement process or a second recovery.
 
+The read-only `lazysh.guard.first_prompt_capability` says the server records, per foreground process proof, every staged prompt it admitted. A preparation for a fresh runtime then sends `first_prompt: true`, and that binding refuses `stage_prompt` with `guard_first_prompt_spent` before anything is staged when its process is already recorded; a conversation preparation omits the field and is not affected. The record is in memory only: a server restart or live handoff starts empty. Clients omit the field for an older server, which would reject it.
+
 ## Source and verification
 
 Managed Herdr on Unix binds a local Codex session report to the current pane process by matching the socket peer's stable ancestry against the foreground PID and start token. The detector supplies that same process identity on a tracked exit, so an older exit leaves a replacement session intact. This uses the existing session report wire format.

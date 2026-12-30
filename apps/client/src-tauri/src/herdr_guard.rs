@@ -270,6 +270,9 @@ enum WireResult {
     GuardRejectedCodexObserved {
         editor: Option<RejectedCodexObservation>,
     },
+    GuardFirstPromptCapability {
+        supported: bool,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -309,6 +312,7 @@ enum Fault {
     Unavailable,
     Uncertain,
     PromptRefused,
+    FirstPromptSpent,
     Protocol,
 }
 impl Fault {
@@ -329,6 +333,10 @@ impl Fault {
             Self::PromptRefused => (
                 "herdr_chat_prompt_refused",
                 "The verified empty editor is no longer available; no prompt was written",
+            ),
+            Self::FirstPromptSpent => (
+                "herdr_chat_first_prompt_spent",
+                "This agent process already took its first prompt",
             ),
             Self::Uncertain => (
                 "herdr_chat_uncertain",
@@ -367,6 +375,7 @@ fn response(status: Option<u32>, output: &[u8], errors: &[u8]) -> WireOutcome<Wi
                 "guard_unavailable" => Fault::Unavailable,
                 "guard_uncertain" => Fault::Uncertain,
                 "guard_prompt_refused" => Fault::PromptRefused,
+                "guard_first_prompt_spent" => Fault::FirstPromptSpent,
                 _ => Fault::Protocol,
             })
         }
@@ -1224,6 +1233,8 @@ struct Prepare<'a> {
     dialog_agent: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     prompt_agent: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    first_prompt: bool,
 }
 #[derive(Serialize)]
 struct Observe<'a> {
@@ -1542,6 +1553,25 @@ impl Control {
             .checked_add(1)
             .filter(|number| *number <= MAX_OPERATION)
             .ok_or(Fault::Stale)?;
+        // A read-only probe for a fresh runtime alone: an older guard rejects the unknown field, so it keeps the previous prepare.
+        let first_prompt = source.is_fresh()
+            && self.prompt_stream
+            && matches!(
+                rpc(
+                    &self.route,
+                    &self.startup.name,
+                    lease,
+                    cancel,
+                    "lazysh.guard.first_prompt_capability",
+                    &Observe {
+                        boot: &self.startup.boot,
+                        ownership: &self.startup.ownership,
+                    },
+                    reply,
+                )
+                .await,
+                Ok(WireResult::GuardFirstPromptCapability { supported: true })
+            );
         let source_digest = source_hash(&source)?;
         let params = Prepare {
             boot: &self.startup.boot,
@@ -1554,6 +1584,7 @@ impl Control {
             } else {
                 None
             },
+            first_prompt,
         };
         let result = rpc(
             &self.route,
