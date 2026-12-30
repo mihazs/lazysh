@@ -8,7 +8,7 @@ description = "Verified companion release resolution and bounded download shared
 [features]
 # Local endpoint and CA override for tests. Never enabled in a shipped build.
 test-endpoint = []
-# In-process fake HTTPS release server with fault injection.
+# In-process fake HTTPS release server with fault injection. The crate's own tests that use it need it, so moon.yml enables all features.
 test-support = ["test-endpoint", "dep:axum", "dep:futures-util", "dep:hyper-util", "dep:rcgen", "dep:rustls", "dep:tokio-rustls", "tokio/net", "tokio/rt", "tokio/rt-multi-thread", "tokio/sync"]
 
 [dependencies]
