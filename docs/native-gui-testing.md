@@ -216,6 +216,10 @@ The GUI stops before its SSH server. Cleanup verifies the exact owned server/des
 
 The Paste case failed on the first real run: WebKitGTK refused `navigator.clipboard.readText()` with `NotAllowedError` even after a user gesture, because a window created from its config cannot enable page clipboard access, and the app showed "Clipboard access was unavailable". On Linux `tauri.linux.conf.json` now leaves the main window uncreated and `build_unspawned_windows` (`src-tauri/src/lib.rs`) builds it from the same config with `enable_clipboard_access()`. The case is the regression test; Windows WebView2 (which asks permission without that setting) and macOS are not exercised by this suite.
 
+## Clipboard image attachment
+
+`native-e2e/attachmentClipboard.spec.ts` has a separate `xclip` client own `CLIPBOARD` with a PNG (`image/png`), then presses **Attach**, **Paste clipboard image** and **Upload attachment** for an owned SSH host and leaves the destination empty. The host must hold the same bytes at the returned private `/tmp` path, and after **Paste uploaded path** a raw `cat` that replaced the shell must have received exactly the quoted path, without Enter. It uses the same `enable_clipboard_access()` window as toolbar Paste. Windows (WebView2) and macOS clipboard images are not exercised.
+
 ## Theme import from the clipboard
 
 `native-e2e/themeImport.spec.ts` also covers **Read theme from clipboard** (Preferences, Appearance, Import and share theme). A separate `xclip` client owns `CLIPBOARD` with a theme, offered as `text/plain;charset=utf-8` like the Paste case. After the button press the case requires the theme draft to hold exactly that text and the named preview to appear while the app theme is unchanged; only **Apply to app and terminal** sets the custom app theme. It uses the same `enable_clipboard_access()` window as toolbar Paste: with a binary built before that change `navigator.clipboard.readText()` never resolves and no preview appears. Run it with `LAZYSH_NATIVE_GUI_XCLIP` set like the other clipboard cases. Windows and macOS clipboard reads are not exercised.
