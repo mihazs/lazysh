@@ -102,6 +102,8 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   private theme: string | undefined;
   /** The History lines the core was last told to keep, so a preference change that leaves it alone sends nothing. */
   private history: number;
+  /** The part of a row that pixel wheel deltas have not scrolled yet. */
+  private wheelCarry = 0;
 
   constructor(private readonly bridge: NativeCoreBridge, initial: NativeCoreSnapshot, private readonly options: NativeAdapterOptions = {}) {
     this.mirror = initial;
@@ -452,8 +454,15 @@ export class NativeTerminalAdapter implements TerminalAdapter {
       return;
     }
     // A program that tracks the mouse gets a report per notch and nothing scrolls, as under xterm.js.
-    if (this.mirror.state.modes.mouseTracking !== 'none') { if (deltaY) this.reportMouse('press', deltaY < 0 ? 'wheelUp' : 'wheelDown', clientX, clientY, modifiers); return; }
-    const lines = unit === 'line' ? deltaY : deltaY / (this.metrics().cellHeight || 16);
+    let lines = deltaY;
+    if (unit === 'pixel') {
+      // A touchpad sends many events of a few pixels each, so they add up to rows; rounded, so one short notch still moves.
+      this.wheelCarry += deltaY / (this.metrics().cellHeight || 16);
+      lines = Math.round(this.wheelCarry);
+      this.wheelCarry -= lines;
+    }
+    if (!lines) return;
+    if (this.mirror.state.modes.mouseTracking !== 'none') { this.reportMouse('press', lines < 0 ? 'wheelUp' : 'wheelDown', clientX, clientY, modifiers); return; }
     this.scroll({kind: 'lines', delta: Math.round(lines) || Math.sign(lines)});
   }
 

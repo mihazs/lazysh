@@ -720,6 +720,22 @@ describe('native wheel and finger scrolling', () => {
     expect(adapter.viewport().top).toBe(bottom - 3);
     expect(core.mice).toEqual([]);
   });
+
+  it.each([
+    ['history', '', 1, 0],
+    ['a program that tracks the mouse', '\x1b[?1000h\x1b[?1006h', 0, 1],
+  ])('adds up the small pixel deltas of a touchpad into whole rows for %s, as xterm.js does', async (_case, output, scrolled, reports) => {
+    const {core, adapter} = await open(Array.from({length: 60}, (_, i) => `row ${i}\r\n`).join('') + output);
+    const bottom = adapter.viewport().top;
+    // An unmeasured cell counts as 16 pixels: eight events of 2 pixels are one row.
+    const touch = (events: number) => { for (let i = 0; i < events; i++) adapter.wheel({clientX: 0, clientY: 0, deltaY: -2, unit: 'pixel'}); return sleep(10); };
+    await touch(3);
+    expect(adapter.viewport().top).toBe(bottom);
+    expect(core.mice).toEqual([]);
+    await touch(5);
+    expect(adapter.viewport().top).toBe(bottom - scrolled);
+    expect(core.mice).toHaveLength(reports);
+  });
 });
 
 describe('native selection and typing', () => {
