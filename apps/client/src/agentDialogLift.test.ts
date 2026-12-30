@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {liftDialog} from './agentDialogLift';
+import {readDialog} from './agentDialogModel';
 import {dialogScreen, memoryFocusScreen, memoryToggleScreen, onTmux, runsOn} from './test/agentDialogScreens';
 
 /** Screens captured from Claude Code 2.1.318 in a real 100x40 tmux pane. */
@@ -273,5 +274,30 @@ describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => 
   it('leaves a screen with no highlighted row and a pane with another row to the terminal', () => {
     expect(liftDialog(screen('claude-2.1.326-release-notes').map(row => row.replace('❯ Show all', '  Show all'))).kind).toBe('unliftable');
     expect(liftDialog(screen('claude-2.1.326-hooks').map(row => row.replace('All events', 'Something else'))).kind).toBe('unliftable');
+  });
+});
+
+describe('liftDialog on Claude Code 2.1.354, which writes its footers in lower case (#5453)', () => {
+  /** A 2.1.326 recording under the footer 2.1.354 draws for the same page. */
+  const redrawn = (name: string, footer: string) => [...screen(name).join('\n').trimEnd().split('\n').slice(0, -1), `  ${footer}`];
+  it.each([
+    ['claude-2.1.326-firstrun-bypass', 'enter to confirm · esc to cancel', {kind: 'choice', id: 'bypass-permissions', danger: 'dangerous'}],
+    ['claude-2.1.326-firstrun-mcp-single', 'enter to confirm · esc to reject', {kind: 'choice', id: 'mcp-approval', danger: 'dangerous'}],
+    ['claude-2.1.326-firstrun-mcp', 'space to select · esc to reject all', {kind: 'multi', id: 'mcp-approval', danger: 'caution'}],
+    ['claude-2.1.326-memory', '↑/↓ to navigate · enter to select · esc to close', {kind: 'choice', id: 'memory'}],
+    ['theme', 'enter to select · esc to cancel', {kind: 'choice', id: 'theme'}],
+  ])('reads %s under its new footer', (name, footer, expected) => {
+    expect(readDialog('Claude Code', redrawn(name, footer))).toMatchObject(expected);
+  });
+  it('rejoins a wrapped MCP choice on a narrow pane, so the arrow count stays right', () => {
+    const wrapped = redrawn('claude-2.1.326-firstrun-mcp-single', 'enter to confirm · esc to reject')
+      .flatMap(row => row.includes('all future') ? ['    Use this and all future MCP servers in', '    this project'] : [row]);
+    expect(liftDialog(wrapped)).toMatchObject({kind: 'dialog', dialog: {highlighted: 2,
+      options: [{label: 'Use this MCP server'}, {label: 'Use this and all future MCP servers in this project'}, {label: 'Continue without using this MCP server'}]}});
+  });
+  it('reads the new folder trust page only when its whole warning is there', () => {
+    const rows = screen('claude-2.1.354-firstrun-trust');
+    expect(liftDialog(rows)).toMatchObject({kind: 'dialog', dialog: {id: 'folder-trust', title: 'Trust this folder?', highlighted: 0}});
+    expect(liftDialog(rows.filter(row => !row.includes('Files here can run code'))).kind).toBe('unliftable');
   });
 });
