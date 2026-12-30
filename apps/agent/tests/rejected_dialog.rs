@@ -314,3 +314,57 @@ fn an_earlier_gemini_cancellation_or_one_the_conversation_passed_keeps_the_row_w
     );
     assert_eq!(host.row()["state"], "needs_attention");
 }
+
+// Esc on a running turn runs no hook either (#5567). Gemini CLI 0.74.1 writes the notice then the `$rewindTo`; with a tool
+// still running it cancels the call, runs `AfterTool`, then records the call's result after the notice.
+fn gemini_prompt(offset: Duration) -> Value {
+    json!({"id":"u1","timestamp":at(offset),"type":"user","content":[{"text":"say hello"}]})
+}
+fn gemini_interruption(offset: Duration) -> [Value; 2] {
+    [
+        json!({"id":"g2","timestamp":at(offset),"type":"info","content":"Request cancelled."}),
+        json!({"$rewindTo":"u1"}),
+    ]
+}
+
+#[test]
+fn an_interrupted_gemini_turn_settles_the_working_row_and_a_new_prompt_moves_it_on() {
+    let host = Host::new();
+    let session = gemini_session(&host);
+    gemini_hook(&host, json!({"hook_event_name":"BeforeAgent"}));
+    append(&session, &[gemini_prompt(Duration::zero())]);
+    assert_eq!(host.row()["state"], "working");
+
+    append(&session, &gemini_interruption(Duration::zero()));
+    let settled = host.row();
+    assert_eq!(settled["state"], "done");
+    assert_eq!(settled["summary"], "Turn interrupted");
+
+    // The next prompt's report is newer than the notice the file still ends in.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    gemini_hook(&host, json!({"hook_event_name":"BeforeAgent"}));
+    assert_eq!(host.row()["state"], "working");
+}
+
+#[test]
+fn a_gemini_tool_cancelled_while_running_settles_after_its_late_after_tool_report() {
+    let host = Host::new();
+    let session = gemini_session(&host);
+    gemini_hook(
+        &host,
+        json!({"hook_event_name":"BeforeTool","tool_name":"run_shell_command"}),
+    );
+    append(&session, &[gemini_call("executing", Duration::zero())]);
+    assert_eq!(host.row()["state"], "working");
+
+    let [cancelled, notice, _] = gemini_rejection(Duration::zero());
+    append(&session, &[cancelled.clone(), notice]);
+    gemini_hook(
+        &host,
+        json!({"hook_event_name":"AfterTool","tool_name":"run_shell_command"}),
+    );
+    let result = json!({"id":"u2","timestamp":at(Duration::zero()),"type":"user",
+        "content":[{"functionResponse":{"name":"run_shell_command","response":{"error":"[Operation Cancelled]"}}}]});
+    append(&session, &[cancelled, result]);
+    assert_eq!(host.row()["state"], "done");
+}
