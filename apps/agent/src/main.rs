@@ -285,6 +285,20 @@ enum Command {
         #[arg(long)]
         message: Option<String>,
     },
+    /// Add to `approval-history` an approval dialog the client answered in its pane.
+    ApprovalRecord {
+        #[arg(long, value_parser=["claude", "codex", "opencode"])]
+        agent: String,
+        #[arg(long)]
+        session_id: String,
+        #[arg(long)]
+        pane_id: Option<String>,
+        /// SHA-256 of the prompt the client read.
+        #[arg(long)]
+        expected_hash: String,
+        #[arg(long, value_enum)]
+        decision: lazysh_agent::approvals::Decision,
+    },
     /// Print how the latest permission requests ended, without their tool inputs.
     ApprovalHistory {
         #[arg(long, default_value_t=20, value_parser=clap::value_parser!(u16).range(1..=500))]
@@ -977,6 +991,20 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         Command::ApprovalList { limit } => Some(lazysh_agent::approvals::list(
             &lazysh_agent::state_directory()?,
             limit,
+        )?),
+        Command::ApprovalRecord {
+            agent,
+            session_id,
+            pane_id,
+            expected_hash,
+            decision,
+        } => Some(lazysh_agent::approvals::record_dialog(
+            &lazysh_agent::state_directory()?,
+            &agent,
+            &session_id,
+            pane_id.as_deref(),
+            &expected_hash,
+            decision,
         )?),
         Command::ApprovalHistory { limit } => Some(lazysh_agent::approvals::history(
             &lazysh_agent::state_directory()?,

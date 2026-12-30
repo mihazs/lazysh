@@ -30,6 +30,7 @@ function herdr(host:Partial<Host>={}) {
     if(command==='agent_snapshot'){if(!state.session)return {schemaVersion:1,sessions:[]};const report={sessionId:state.reportSession??SESSION,agent:state.agent==='claude'?'Claude Code':'Codex',project:'/work',state:state.waiting?'needs_attention':'working',updatedAt:new Date().toISOString(),summary:state.summary??'Answer requested',paneId:null,eventCount:3};return {schemaVersion:1,sessions:state.duplicateReport?[report,report]:[report]};}
     if(command==='agent_approvals')return {schemaVersion:1,requests:state.requests};
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
+    if(command==='record_dialog_approval')return {schemaVersion:1,recorded:true};
     // The guard is the same one the composer binds to; a stock host has none.
     if(command==='herdr_chat'){
       const {kind}=(args as {action:{kind:string}}).action;
@@ -351,6 +352,13 @@ describe('a dialog open on the pane of the agent followed in Herdr',()=>{
     expect(within(dialog()).getByRole('heading',{name:'Would you like to run the following command?'})).toBeTruthy();
     expect(within(dialog()).getByRole('button',{name:/^No, and tell Codex/})).toBeTruthy();
     expect(pressed()).toEqual([]);
+  });
+  it('tells the host what an approval dialog of the followed pane was answered, under its agent session and pane',async()=>{
+    const host=herdr({agent:'codex',status:'blocked',screen:onTmux(dialogScreen('codex-approval'))});
+    host.press=input=>{if(input.enter)host.screen=onTmux([]);};
+    await settle();
+    await act(async()=>{fireEvent.click(within(dialog()).getByRole('button',{name:/^Yes, proceed/}));await vi.advanceTimersByTimeAsync(3000);});
+    expect(calls('record_dialog_approval')).toEqual([{sessionId:'ssh',agent:'codex',agentSessionId:SESSION,paneId:`herdr:owned:${host.pane}`,decision:'allow',prompt:expect.stringContaining('touch note.txt')}]);
   });
   it('answers a question Codex asks through the same card, with the arrows and Enter and no Cancel that would interrupt the turn',async()=>{
     const host=herdr({agent:'codex',status:'blocked',screen:onTmux(dialogScreen('codex-question'))});

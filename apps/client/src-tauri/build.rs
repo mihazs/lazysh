@@ -172,6 +172,7 @@ fn main() {
         "agent_approvals",
         "companion_event_journal",
         "resolve_agent_approval",
+        "record_dialog_approval",
         "agent_models_list",
         "agent_models_set",
         "agent_codex_thread_open",

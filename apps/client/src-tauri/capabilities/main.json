@@ -69,6 +69,7 @@
     "allow-agent-approvals",
     "allow-companion-event-journal",
     "allow-resolve-agent-approval",
+    "allow-record-dialog-approval",
     "allow-agent-models-list",
     "allow-agent-models-set",
     "allow-agent-codex-thread-open",
