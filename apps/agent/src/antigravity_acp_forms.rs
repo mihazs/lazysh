@@ -1,4 +1,4 @@
-//! Internal ACP form validation. No production capability is advertised yet.
+//! ACP form validation, for the `elicitation/create` request `agy acp` sends for its questions.
 use lazysh_common::acp_form::{bounded_text, AcpForm};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};

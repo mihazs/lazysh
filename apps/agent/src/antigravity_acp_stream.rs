@@ -121,13 +121,18 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
     // is the host authority, not an identity supplied in a request.
     let mut owner = SessionOwner::default();
     let (mut binding, history) = match session_id {
-        Some(session) if !forms => {
+        Some(session) => {
             let (binding, history) = owner
-                .restore(Command::new(program), "managed-channel", &cwd, session)
+                .restore(
+                    Command::new(program),
+                    "managed-channel",
+                    &cwd,
+                    session,
+                    forms,
+                )
                 .await?;
             (binding, Some(history))
         }
-        Some(_) => return Err(invalid()),
         None => (
             owner
                 .start_with_forms(Command::new(program), "managed-channel", &cwd, forms)
@@ -167,12 +172,12 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
                 Some(Request::FormAnswer { session_id, token, action, content }) if forms && session_id == session => {
                     driver.as_ref().ok_or_else(invalid)?.answer_form(token, action, content)?;
                 }
-                Some(Request::Resume { session_id, history }) if session_id == session && !forms => {
+                Some(Request::Resume { session_id, history }) if session_id == session => {
                     if driver.as_ref().is_some_and(|current| !current.idle()) {
                         emit(&mut output, json!({"type":"resumeUnavailable","sessionId":session})).await?;
                         continue;
                     }
-                    let candidate = match ResumeCandidate::prepare(Command::new(program), history).await {
+                    let candidate = match ResumeCandidate::prepare(Command::new(program), history, forms).await {
                         Ok(Some(candidate)) => candidate,
                         _ => {
                             emit(&mut output, json!({"type":"resumeUnavailable","sessionId":session})).await?;
@@ -185,7 +190,7 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
                         Ok(attached) => attached,
                         // A rejected replay must not cost the conversation: load it again without one.
                         Err(error) if history => {
-                            let Ok(Some(candidate)) = ResumeCandidate::prepare(Command::new(program), true).await else {
+                            let Ok(Some(candidate)) = ResumeCandidate::prepare(Command::new(program), true, forms).await else {
                                 return Err(error);
                             };
                             binding = candidate.discarding_history().attach(&mut owner, &binding, &cwd).await?.0;
@@ -223,7 +228,9 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
     }
 }
 
-fn run_stdio_mode(permissions: bool, forms: bool) -> Result<()> {
+/// Run until the owner closes its input or the protocol fails. `forms` advertises ACP
+/// elicitation, so only a client that renders question forms may ask for it.
+pub fn run_stdio(permissions: bool, forms: bool) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -234,17 +241,6 @@ fn run_stdio_mode(permissions: bool, forms: bool) -> Result<()> {
         forms,
         "agy",
     ))
-}
-
-/// Run until the owner closes its input or the protocol fails.
-pub fn run_stdio(permissions: bool) -> Result<()> {
-    run_stdio_mode(permissions, false)
-}
-
-/// Test-only real-binary seam; the feature is never enabled in production builds.
-#[cfg(feature = "acp-form-test-fixtures")]
-pub fn run_test_forms_stdio(permissions: bool) -> Result<()> {
-    run_stdio_mode(permissions, true)
 }
 
 #[cfg(test)]

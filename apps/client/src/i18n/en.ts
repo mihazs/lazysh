@@ -2823,7 +2823,7 @@ export const english = {
   agentAcpTitle: "Antigravity conversation",
   agentAcpSeparate: "Start a separate conversation in {{path}}.",
   agentAcpPermission: "Review permission requests before choosing an option.",
-  agentAcpQuestions: "Structured question forms are not supported; Antigravity may ask in chat instead.",
+  agentAcpQuestions: "Antigravity questions open as a form that expires after 60 seconds. An older CLI or host companion asks in chat instead.",
   agentAcpFormTitle: "Antigravity requests information",
   agentAcpFormFields: "Question fields",
   agentAcpFormPrivacy: "Do not enter passwords, API keys or other secrets in this form.",

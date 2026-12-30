@@ -62,21 +62,43 @@ async fn start_mode(
     tokio::process::ChildStdin,
     BufReader<tokio::process::ChildStdout>,
 ) {
-    let dir = tempfile::tempdir().unwrap();
-    let executable = dir.path().join("agy");
     let header = r##"#!/bin/sh
 IFS= read -r init
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
 IFS= read -r new
 printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"owned-session"}}'
 "##;
-    fs::write(&executable, [header, body].concat()).unwrap();
+    let flags: &[&str] = if permissions { &["--permissions"] } else { &[] };
+    let (dir, child, input, mut output) = spawn(
+        &[header, body].concat(),
+        flags,
+        json!({"type":"start","cwd":"/owned"}),
+    )
+    .await;
+    assert_eq!(
+        receive(&mut output).await,
+        json!({"type":"ready","schemaVersion":1,"sessionId":"owned-session"})
+    );
+    (dir, child, input, output)
+}
+
+/// Runs the companion stream against `script` as `agy` and sends the start frame.
+async fn spawn(
+    script: &str,
+    flags: &[&str],
+    request: Value,
+) -> (
+    tempfile::TempDir,
+    tokio::process::Child,
+    tokio::process::ChildStdin,
+    BufReader<tokio::process::ChildStdout>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let executable = dir.path().join("agy");
+    fs::write(&executable, script).unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_lazysh-agent"));
-    command.arg("antigravity-acp-stream");
-    if permissions {
-        command.arg("--permissions");
-    }
+    command.arg("antigravity-acp-stream").args(flags);
     let mut child = command
         .env("PATH", dir.path())
         .env("HOME", dir.path())
@@ -87,15 +109,11 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"owned-session"}}'
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let output = BufReader::new(child.stdout.take().unwrap());
     input
-        .write_all(b"{\"type\":\"start\",\"cwd\":\"/owned\"}\n")
+        .write_all(format!("{request}\n").as_bytes())
         .await
         .unwrap();
-    assert_eq!(
-        receive(&mut output).await,
-        json!({"type":"ready","schemaVersion":1,"sessionId":"owned-session"})
-    );
     (dir, child, input, output)
 }
 
@@ -335,17 +353,72 @@ IFS= read -r end
         .success());
 }
 
-#[cfg(not(feature = "acp-form-test-fixtures"))]
-#[test]
-fn production_binary_does_not_expose_test_form_negotiation() {
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
-        .args(["antigravity-acp-stream", "--test-forms"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
+// The `elicitation/create` frame is what `agy` 1.6.4 sent for a two-question `ask_question` call
+// (docs/reference/antigravity-acp-questions.md), with the session and call ids replaced.
+#[tokio::test]
+async fn forms_flag_answers_the_captured_antigravity_question() {
+    let (_dir, child, mut input, mut output) = spawn(
+        r##"#!/bin/sh
+IFS= read -r init
+case "$init" in *'"elicitation":{"form":{}}'*) ;; *) exit 2 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+IFS= read -r new
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"owned-session"}}'
+IFS= read -r prompt
+printf '%s\n' '{"jsonrpc":"2.0","method":"elicitation/create","params":{"sessionId":"owned-session","toolCallId":"call","mode":"form","message":"The agent has 2 questions.","requestedSchema":{"type":"object","properties":{"q1":{"type":"string","title":"Which colour?","oneOf":[{"const":"1","title":"(Recommended) Red"},{"const":"2","title":"Blue"}]},"q1_other":{"type":"string","title":"Other","description":"Optional free-form answer to: Which colour?"},"q2":{"type":"array","title":"Which sizes?","items":{"anyOf":[{"const":"1","title":"Small"},{"const":"2","title":"Large"}]}},"q2_other":{"type":"string","title":"Other","description":"Optional free-form answer to: Which sizes?"}}}},"id":"1"}'
+IFS= read -r answer
+case "$answer" in *'"id":"1"'*) ;; *) exit 3 ;; esac
+case "$answer" in *'"action":"accept"'*) ;; *) exit 4 ;; esac
+case "$answer" in *'"q1":"2"'*'"q1_other":"teal"'*'"q2":["1","2"]'*) ;; *) exit 5 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+IFS= read -r end
+"##,
+        &["--forms"],
+        json!({"type":"start","cwd":"/owned"}),
+    )
+    .await;
+    assert_eq!(receive(&mut output).await["type"], "ready");
+    input
+        .write_all(b"{\"type\":\"prompt\",\"sessionId\":\"owned-session\",\"text\":\"ask\"}\n")
+        .await
         .unwrap();
-    assert!(!status.success());
+    assert_eq!(receive(&mut output).await["type"], "accepted");
+    let form = receive(&mut output).await;
+    assert_eq!(form["type"], "form");
+    let answer = json!({"type":"formAnswer","sessionId":"owned-session","token":form["request"]["token"],"action":"accept","content":{"q1":"2","q1_other":"teal","q2":["1","2"]}});
+    input
+        .write_all(format!("{answer}\n").as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(receive(&mut output).await["type"], "formClosed");
+    assert_eq!(receive(&mut output).await["type"], "finished");
+    drop(input);
+    let mut child = child;
+    assert!(timeout(Duration::from_secs(3), child.wait())
+        .await
+        .unwrap()
+        .unwrap()
+        .success());
+}
+
+#[tokio::test]
+async fn forms_flag_keeps_restoring_a_conversation() {
+    let (_dir, _child, _input, mut output) = spawn(
+        r##"#!/bin/sh
+IFS= read -r init
+case "$init" in *'"elicitation":{"form":{}}'*) ;; *) exit 2 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+IFS= read -r load
+case "$load" in *'"method":"session/load"'*) ;; *) exit 3 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{}}'
+IFS= read -r end
+"##,
+        &["--forms"],
+        json!({"type":"start","cwd":"/owned","sessionId":"owned-session"}),
+    )
+    .await;
+    assert_eq!(receive(&mut output).await["type"], "ready");
+    assert_eq!(receive(&mut output).await["type"], "replayed");
 }
 
 #[tokio::test]
