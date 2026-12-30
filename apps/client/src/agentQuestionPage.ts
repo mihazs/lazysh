@@ -46,15 +46,19 @@ function singleQuestionBlock(rows: readonly string[], question: QuestionText): r
 const reviewHeading = 'Review your answers';
 const submitRow = /^\s*[❯›]?\s*1\.\s+Submit answers$/;
 
-/** Reads which page the agent's question dialog is on, from the rows the terminal draws. Codex titles each page `Question n/m`; Claude Code draws a tab row
+/** Reads which page the agent's question dialog is on, from the rows the terminal draws. Codex titles each page `Question n/m` over its question; Claude Code draws a tab row
  * that does not mark the open tab, so the page is the question whose text sits under it, or the review page (its "Submit answers" row). */
 export function questionPage(agent: 'claude' | 'codex', screen: readonly string[], questions: readonly QuestionText[]): QuestionPage | undefined {
   const rows = screen.map(row => row.trimEnd());
   if (agent === 'codex') {
-    const found = [...rows].reverse().map(row => /^\s*Question (\d+)\/(\d+)\b/.exec(row)).find(Boolean);
-    if (!found || Number(found[2]) !== questions.length) return undefined;
-    const page = Number(found[1]);
-    return page >= 1 && page <= questions.length ? page - 1 : undefined;
+    let at = rows.length;
+    while (--at >= 0 && !/^\s*Question \d+\/\d+\b/.test(rows[at]));
+    const [, page, total] = /Question (\d+)\/(\d+)/.exec(rows[at] ?? '') ?? [];
+    if (Number(total) !== questions.length) return undefined;
+    // `n/m` alone agrees across different calls, so the question under it must be the card's.
+    const body = rows.slice(at + 1), end = body.findIndex(row => optionRow.test(row));
+    const asked = questions[Number(page) - 1];
+    return asked && end > 0 && questionText(body.slice(0, end)) === normal(asked.question) ? Number(page) - 1 : undefined;
   }
   const tabs = rows.map(row => tabRow.test(row.trim())).lastIndexOf(true);
   if (tabs < 0) return questions.length === 1 && singleQuestionBlock(rows, questions[0]) ? 0 : undefined;

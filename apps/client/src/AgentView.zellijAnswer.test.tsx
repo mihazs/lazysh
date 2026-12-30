@@ -114,7 +114,7 @@ describe('the open question of the agent followed in Zellij',()=>{
     expect(keys()).toEqual([]);
   });
   it('sends the digit of the chosen option once through Zellij\'s own pane input',async()=>{
-    zellij({messages:ask([color])});
+    zellij({messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     await click('Blue');await click('Blue');
     expect(keys()).toEqual([{kind:'select',option:2,of:2}]);
@@ -123,13 +123,13 @@ describe('the open question of the agent followed in Zellij',()=>{
     expect(within(card()).getByRole('status').textContent).toContain('Sent to the terminal');
   });
   it('types a free-text answer as one line and its Enter after picking the free-text row',async()=>{
-    zellij({messages:ask([color])});
+    zellij({messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     await typeOwnAnswer(card(),'Green',click);
     expect(keys()).toEqual([{kind:'select',option:3,of:3},{kind:'type',text:'Green'}]);
   });
   it('sends nothing when the report says the agent no longer waits',async()=>{
-    const host=zellij({messages:ask([color])});
+    const host=zellij({messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);
     host.state='working';await click('Red');
     expect(keys()).toEqual([]);expect(within(card()).getByRole('alert').textContent).toContain('not sent');
