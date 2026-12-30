@@ -105,6 +105,8 @@ describe('danger levels', () => {
     expect(wrapped('bypass')).toMatchObject({id: 'bypass-permissions', options: [{label: 'No, exit', danger: 'none'}, {label: 'Yes, I accept', danger: 'dangerous'}]});
     expect(wrapped('apikey')).toMatchObject({id: 'api-key', options: [{label: 'Yes', danger: 'caution'}, {label: 'No (recommended)', danger: 'none'}]});
     expect(wrapped('mcp')).toMatchObject({id: 'mcp-approval', submit: {danger: 'caution'}});
+    expect(wrapped('mcp-single')).toMatchObject({id: 'mcp-approval', options: [{danger: 'caution'}, {danger: 'dangerous'}, {danger: 'none'}]});
+    for (const page of ['trust-hooks', 'trust-permissions']) expect(wrapped(page)).toMatchObject({id: 'folder-trust', options: [{label: 'No, exit', danger: 'none'}, {label: 'Yes, I trust this folder', danger: 'dangerous'}]});
   });
   it('marks Codex Full Access dangerous, and a rule that is kept for later a caution', () => {
     expect(dialog('codex-permissions').options.map(option => option.danger)).toEqual(['none', 'caution', 'dangerous', 'none']);

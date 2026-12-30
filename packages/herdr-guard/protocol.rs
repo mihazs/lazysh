@@ -563,9 +563,6 @@ impl Input {
             return false;
         };
         let rows = dialog_content_rows(seen);
-        let [title, body @ .., first, second, footer] = rows.as_slice() else {
-            return false;
-        };
         // Each recorded wording: (title, footer, a row the warning starts with).
         let (wordings, wanted_first, wanted_second, marker): (&[(&str, &str, &str)], _, _, _) =
             match agent {
@@ -598,11 +595,23 @@ impl Input {
                     '›',
                 ),
             };
+        // A pane narrower than the footer draws it on two rows.
+        let Some((above, footer)) = (1..=2).find_map(|count| {
+            let (above, footer) = rows.split_at(rows.len().checked_sub(count)?);
+            let footer = footer.join(" ");
+            let known = wordings.iter().any(|wording| wording.1 == footer);
+            known.then_some((above, footer))
+        }) else {
+            return false;
+        };
+        let [title, body @ .., first, second] = above else {
+            return false;
+        };
         if !wordings
             .iter()
             .any(|(wanted_title, wanted_footer, prefix)| {
                 title == wanted_title
-                    && footer == wanted_footer
+                    && footer == *wanted_footer
                     && body.iter().any(|row| row.starts_with(prefix))
             })
             || body.iter().any(|row| row.starts_with(marker))
@@ -1412,6 +1421,12 @@ mod tests {
             .map(|row| row.replace("enter to confirm · esc", "Enter to confirm · Esc"))
             .collect();
         assert!(!pick(mixed).fresh_trust_action(DialogAgent::Claude));
+        let mut narrow = seen.clone();
+        narrow.splice(
+            5..,
+            [" enter to confirm · esc to", " cancel"].map(String::from),
+        );
+        assert!(pick(narrow).fresh_trust_action(DialogAgent::Claude));
     }
 
     #[test]
