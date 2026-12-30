@@ -1,0 +1,19 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│ Confirm Rewind                                                                                   │
+│                                                                                                  │
+│ ┌──────────────────────────────────────────────────────────────────────────────────────────────┐ │
+│ │ File: notes.txt                                                                              │ │
+│ │ Lines added: 1 Lines removed: 0 (just now)                                                   │ │
+│ │                                                                                              │ │
+│ │ ℹ Rewinding does not affect files edited manually or by the shell tool.                      │ │
+│ └──────────────────────────────────────────────────────────────────────────────────────────────┘ │
+│                                                                                                  │
+│ Select an action:                                                                                │
+│                                                                                                  │
+│ ● 1. Rewind conversation and revert code changes                                                 │
+│   2. Rewind conversation                                                                         │
+│   3. Revert code changes                                                                         │
+│   4. Do nothing (esc)                                                                            │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

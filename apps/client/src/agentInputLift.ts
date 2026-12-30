@@ -64,10 +64,10 @@ export function readOpenCodeModelRow(screen: ScreenSource): string | undefined {
   return lines[bottom - 2] === bar && lines[bottom - 1].startsWith(`${bar} `) ? lines[bottom - 1].slice(bar.length).trim() : undefined;
 }
 
-/** The row closing Gemini CLI's box, directly over its footer's `workspace … /model` headings; -1 when there is none. */
+/** The row closing Gemini CLI's box, directly over its footer's `workspace …` headings; -1 when there is none. A phone-wide pane drops the other columns and at times the `(/directory)` heading. */
 const geminiFloor = (lines: readonly string[]) => {
   const bottom = lines.flatMap((line, index) => /^▀{20,}$/.test(line) ? [index] : []).at(-1) ?? -1;
-  return bottom >= 0 && /^ workspace \(\/directory\) .*\/model$/.test(lines[bottom + 1] ?? '') ? bottom : -1;
+  return bottom >= 0 && /^ workspace(?: |$)/.test(lines[bottom + 1] ?? '') ? bottom : -1;
 };
 
 /** The model Gemini CLI's footer names under `/model`: `Auto`, or an id. It follows a `/model` pick at once, which the chat file records only with the next reply.
@@ -75,7 +75,7 @@ const geminiFloor = (lines: readonly string[]) => {
 export function readGeminiFooterModel(screen: ScreenSource): string | undefined {
   const {length, rows} = screen.viewport();
   const lines = (screen.readRows?.(length - rows, rows) ?? []).map(line => line.trimEnd()), bottom = geminiFloor(lines);
-  const value = bottom < 0 ? undefined : lines[bottom + 2]?.split(/ {2,}/).at(-1);
+  const value = bottom < 0 || !lines[bottom + 1].endsWith('/model') ? undefined : lines[bottom + 2]?.split(/ {2,}/).at(-1);
   return value && /^(?:Auto|[a-z][\w.:/-]*-[\w.:/-]+)$/.test(value) ? value : undefined;
 }
 
@@ -102,7 +102,7 @@ function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
 }
 
 /** Gemini CLI 0.72.0 draws its box between a `▄` row and a `▀` row: ` > ` (` * ` in YOLO mode), and continuation rows indented three columns. Its footer is the row
- * directly under the box: a submitted prompt is echoed in the same box without it, and the slash and `@` lists sit between the two, so both are not read. Shell mode (`!`) is not text.
+ * directly under the box (` workspace …`; a phone-wide pane drops the other columns and at times the `(/directory)` heading): a submitted prompt is echoed in the same box without it, and the slash and `@` lists sit between the two, so both are not read. Shell mode (`!`) is not text.
  * A row holds the columns of the box less six; a row that wraps also counts the space after its last word. A full row is a split word or an exact fit, which look the same. */
 function liftGeminiBox(screen: readonly string[], cursor?: Cursor): InputBox {
   const lines = screen.map(line => line.trimEnd());

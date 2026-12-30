@@ -1,12 +1,13 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {rewindRestoreCapture} from '../src/test/claudeRewindFrames';
 import {openAgentView} from './fixtures/agentViewHost';
+import {editOf,expectNoRewindWhileWorking,rewindMessages} from './fixtures/rewindMessages';
 
 /** Codex's input box and transcript as its pane draws them, sized for the fixture terminal (the recorded 100-column screens are read by Vitest). */
 const rule='─'.repeat(30),words=['alpha','bravo','charlie'];
 const idle=(footer:string)=>['',rule,'› Ask Codex to do anything',rule,`  ${footer}`];
 const transcript=['/ TRANSCRIPT /',...words.map(word=>`› Say ${word}`),'Browsing transcript · ↵ rewind'];
-const messages=words.flatMap(word=>[{id:`u-${word}`,role:'user',blocks:[{type:'text',text:`Say ${word}`}]},{id:`a-${word}`,role:'assistant',blocks:[{type:'text',text:word}]}]);
+const messages=rewindMessages(words);
 const open=(page:Page,state:'done'|'working'='done')=>openAgentView(page,{agent:'codex',state,activity:'idle',messages,terminal:`\x1b[2J\x1b[H${idle('? for shortcuts').join('\r\n')}`});
 /** A stand-in Codex that reacts to the rewind keys the app presses: Esc shows the hint, Esc again the transcript, Left moves back, Enter puts the prompt in its box. */
 const standIn=(page:Page,draft='',recovery?:'accepted'|'lost'|'selection-moved')=>page.evaluate(({idle,transcript,words,draft,recovery})=>{
@@ -23,12 +24,6 @@ const standIn=(page:Page,draft='',recovery?:'accepted'|'lost'|'selection-moved')
   };
 },{idle:idle('? for shortcuts'),transcript,words,draft,recovery});
 const keys=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {input?:{kind:string;key?:string;seen?:string[]}}).input?.kind==='rewind'||(action as {input?:{kind:string}}).input?.kind==='claude_rewind'?[(action as {input:{key:string}}).input.key]:[]));
-/** A tap or the pointer over a message shows what it offers. */
-const editOf=async(agent:Locator,word:string)=>{
-  const bubble=agent.locator(`[data-message-id="u-${word}"]`);
-  await bubble.getByText(`Say ${word}`).click();
-  return bubble.getByRole('button',{name:'Edit and resend from here'});
-};
 
 const openChooser=async(agent:Locator)=>{
   await agent.getByRole('button',{name:'Agent view options'}).click();
@@ -116,11 +111,7 @@ test('says why nothing was pressed when the agent input box holds a draft',async
   expect(await keys(page)).toEqual([]);
 });
 
-test('offers no rewind while the agent works',async({page})=>{
-  const agent=await open(page,'working');
-  await agent.locator('[data-message-id="u-alpha"]').getByText('Say alpha').click();
-  await expect(agent.getByRole('button',{name:'Edit and resend from here'})).toHaveCount(0);
-});
+test('offers no rewind while the agent works',({page})=>expectNoRewindWhileWorking(open,page));
 
 const claudeIdle=(draft='')=>['',rule,`❯ ${draft}`,rule,'  ⏸ manual mode on'];
 const openClaude=(page:Page)=>openAgentView(page,{agent:'claude',state:'done',activity:'idle',messages:messages.slice(0,4),terminal:`\x1b[2J\x1b[H${claudeIdle().join('\r\n')}`});

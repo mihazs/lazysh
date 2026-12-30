@@ -94,6 +94,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Gemini CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Trust /, 'caution']]},
   {agent: 'Gemini CLI', id: 'sign-in', when: /^Get started$/},
   {agent: 'Gemini CLI', id: 'model', when: /^Select Model$/},
+  {agent: 'Gemini CLI', id: 'rewind', when: /^Rewind$/},
+  {agent: 'Gemini CLI', id: 'rewind-confirm', when: /^Confirm Rewind$/, danger: [[/revert/i, 'caution']]},
   {agent: 'OpenCode', id: 'update', when: /^Update available$/, danger: [[/^Update$/, 'caution']]},
   {agent: 'OpenCode', id: 'model', when: /^Select model$/},
   {agent: 'OpenCode', id: 'connect', when: /^Connect an integration$/},

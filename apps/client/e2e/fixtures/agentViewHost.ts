@@ -6,7 +6,7 @@ import {opencodeDiscovery,opencodePage,opencodeSession} from '../../src/test/ope
 export type AgentViewOptions={
   /** Restore an attached local tmux session instead of the synthetic SSH host. */
   local?:boolean;
-  agent?:'claude'|'codex'|'opencode';
+  agent?:'claude'|'codex'|'opencode'|'gemini';
   messages:unknown[];
   state?:'working'|'needs_attention'|'done';
   /** The `session` object of the page: model, mode, context and where the agent works. */
@@ -128,7 +128,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           return {kind:'delivered',nextOperation:action.operation!+1};
         }
         case 'agent_reported_startup':return {schemaVersion:1,status:'missing'};
-        case 'agent_snapshot':if(offline)throw new Error('Report read unavailable');if(!reported)return {schemaVersion:1,sessions:[]};return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
+        case 'agent_snapshot':if(offline)throw new Error('Report read unavailable');if(!reported)return {schemaVersion:1,sessions:[]};return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':agent==='gemini'?'Gemini CLI':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
         case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'design-thread',status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'};
         case 'agent_transcripts':if(opencode)return opencodeDiscovery;throw new Error('Unexpected transcript discovery');
         case 'agent_transcript':if(opencode)return {...opencodePage,messages:options.messages};throw new Error('Unexpected transcript read');
