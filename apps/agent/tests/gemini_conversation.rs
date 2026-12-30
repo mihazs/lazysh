@@ -463,3 +463,42 @@ fn the_context_the_cli_injects_is_not_a_prompt_and_its_output_wrapper_is_not_out
         "Output: fixture.txt\nProcess Group PGID: 81"
     );
 }
+
+#[test]
+fn a_captured_0_74_1_rewind_shows_what_the_cli_shows_at_each_step() {
+    // Gemini CLI 0.74.1 wrote this session offline against a local stand-in model: three prompts, `/rewind` to the second
+    // (conversation only), then a new prompt. Only the scratch paths were replaced.
+    let records: Vec<Value> = include_str!("fixtures/gemini-rewind.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let rewind = records
+        .iter()
+        .position(|r| r.get("$rewindTo").is_some())
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let shown = |upto: usize| texts(&read(&session(directory.path(), &records[..upto])));
+    let first = ["first prompt alpha", "Noted: ntext>first prompt alpha"];
+    assert_eq!(
+        shown(rewind),
+        [
+            &first[..],
+            &["second prompt bravo", "Noted: second prompt bravo"],
+            &["third prompt charlie", "Noted: third prompt charlie"],
+        ]
+        .concat()
+    );
+    // The rewind and the `$patch` the CLI appends right after it.
+    assert_eq!(shown(rewind + 3), first);
+    assert_eq!(
+        shown(records.len()),
+        [
+            &first[..],
+            &[
+                "replacement prompt delta",
+                "Noted: replacement prompt delta"
+            ]
+        ]
+        .concat()
+    );
+}
