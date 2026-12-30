@@ -496,7 +496,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : zellij && zellij.session === zellijSession && sessions.filter(session => session.paneId === row?.paneId).length === 1 ? {kind:'zellij',session:zellij.session,pane:zellij.pane}
     : isLinked && selected?.conversation.herdr ? {kind:'herdr',pane:selected.conversation.herdr.paneId,terminal:selected.conversation.herdr.terminalId} : undefined;
   // A picked conversation has no destination to confirm under Herdr; under Zellij it takes input only through its own report's pane.
-  const composerLabels = !guarded || startup&&proof?.kind!=='tmux' ? undefined : rmux ? (proof?.kind==='rmux' ? terminalInput : undefined) : terminalInput?.backend==='zellij' ? (proof?.kind==='zellij' ? terminalInput : undefined)
+  const composerLabels = !guarded || kept?.agent==='cline' || startup&&proof?.kind!=='tmux' ? undefined : rmux ? (proof?.kind==='rmux' ? terminalInput : undefined) : terminalInput?.backend==='zellij' ? (proof?.kind==='zellij' ? terminalInput : undefined)
     : selected && !isLinked && terminalInput?.backend!=='tmux' ? undefined : terminalInput;
   // The followed agent of a Zellij pane: the agent's own report names the pane, the host proves the pane still runs the agent before every key,
   // and the pane's own viewport (not Zellij's composite screen) is what the dialog card reads.
@@ -829,8 +829,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       labels={terminalInput} stage={false} promptDigests={freshDigests}
       proof={freshConversation.fresh.terminalId?{kind:'herdr',pane:freshConversation.fresh.paneId,terminal:freshConversation.fresh.terminalId}:{kind:'tmux',paneId:freshConversation.fresh.paneId}}
       holdSend={freshDialog || freshRechecking} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
-    {/* Nothing is written to Cline: the keys that edit its input box are unchecked (#5473). */}
-    {kept && kept.agent !== 'cline' && (reader || rechecking) && !selected?.history && <AgentComposer
+    {/* Cline's composer gets no terminal labels, so its box is read and never written: the keys that edit it are unchecked (#5473). */}
+    {kept && (reader || rechecking) && !selected?.history && <AgentComposer
       key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && childOpen !== 'conversation'} covered={childOpen === 'workflow'}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
