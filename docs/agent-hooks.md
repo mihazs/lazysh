@@ -848,8 +848,9 @@ is the companion's own behavior: the generated command, run through `sh -c` with
 an empty `PATH` against a binary whose path holds a quote and a dollar sign,
 reports the pane and the session log, and the Agent view reads them (see
 [Grok Build in the Agent view](companion.md#grok-build-in-the-agent-view)). Grok
-Build 1.0.116 ran the printed fragment in a recorded run without an account; loading
-the managed file and a signed-in account are still open on
+Build 1.0.116 ran the printed fragment and loaded the managed file in
+[recorded runs](agent-view.md#recorded-grok-build-run) without an account; a
+signed-in account is still open on
 [#1842](https://github.com/mihazs/lazysh/issues/1842). Remove owned hooks
 with the current companion before downgrading to one that does not understand the
 Grok ownership record.
