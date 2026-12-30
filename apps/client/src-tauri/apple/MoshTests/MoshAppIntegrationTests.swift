@@ -98,6 +98,9 @@ final class MoshAppIntegrationTests: XCTestCase {
     let fingerprint = try XCTUnwrap(environment["LAZYSH_TERMINAL_FIXTURE_FINGERPRINT"])
     let password = try XCTUnwrap(environment["LAZYSH_TERMINAL_FIXTURE_PASSWORD"])
     let view = try loadedTerminalWebView()
+    // A tap makes the web view first responder. Script input does not, and xterm.js refuses input while
+    // document.hasFocus() is false.
+    XCTAssertTrue(view.becomeFirstResponder(), "The app web view refused keyboard focus")
     let completed = expectation(description: "Owned SSH Native terminal and handback")
     view.callAsyncJavaScript("""
       const ipc = window.__TAURI_INTERNALS__;
