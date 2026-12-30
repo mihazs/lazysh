@@ -26,12 +26,14 @@ pub fn correlate(store: &Store) -> Result<Vec<SessionProcess>> {
 pub fn annotate_snapshot(store: &Store, snapshot: &mut Snapshot) {
     for row in &mut snapshot.sessions {
         let event = &row.event;
-        row.live_process = store
+        let confirmed = store
             .session_process(&event.agent, &event.session_id)
             .ok()
             .flatten()
-            .filter(|claim| live_agents::confirms(&event.agent, claim))
-            .map(|_| true);
+            .map(|claim| live_agents::confirms(&event.agent, &claim));
+        row.live_process = (confirmed == Some(true)).then_some(true);
+        // Only Linux can revalidate a claim: elsewhere a failed check says nothing about the process.
+        row.process_gone = (cfg!(target_os = "linux") && confirmed == Some(false)).then_some(true);
     }
 }
 

@@ -312,6 +312,7 @@ fn discovered_row(entry: Entry) -> Option<SessionSummary> {
         event_count: 1,
         background: None,
         live_process: Some(true),
+        process_gone: None,
     })
 }
 

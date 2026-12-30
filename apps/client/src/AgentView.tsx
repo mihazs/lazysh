@@ -26,7 +26,7 @@ import AgentNativeCodex from './AgentNativeCodex';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishBlockingQuestionGuard, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
-import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
+import {geminiReport, hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {fixedModelAgent, listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
@@ -66,6 +66,12 @@ function herdrSelection(row:LinkedAgent,server:string,extra:Partial<Selection>):
   return {cwd:row.cwd ?? undefined,title:[agentNames[agent],row.cwd && pathBasename(row.cwd)].filter(Boolean).join(' · '),status:row.agent_status,
     conversation:Object.freeze({agent,path:row.agent_session.value,herdr:{herdrSession:server,paneId:row.pane_id,terminalId:row.terminal_id}}),...extra};
 }
+function geminiSelection(herdr:{herdrSession:string;paneId:string;terminalId:string},cwd:string|null|undefined,id:string,reference:string,extra:Partial<Selection>):Selection {
+  return {cwd:cwd ?? undefined,title:[agentNames.gemini,cwd && pathBasename(cwd)].filter(Boolean).join(' · '),
+    conversation:Object.freeze({agent:'gemini',path:reference,reference:true,herdr,report:{sessionId:id,agent:'Gemini CLI'}}),...extra};
+}
+/** The state Herdr's flags would name, from a report: Herdr lists no agent for a Gemini CLI pane on Node 24 or newer. */
+const reportedStatuses = {working:'working', needs_attention:'blocked', done:'idle'} as const;
 /** `partial` is an agent the view names but cannot follow as a conversation; `records` is what a records-only adapter wrote for that session, shown read-only. */
 type TmuxEvidence = Readonly<{scope: string; observed: string}>;
 type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords}
@@ -139,6 +145,20 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const readable=shown && navigation.data!==hiddenData.current && navigation.lease.current();
   const focus=herdrSession && readable && !navigation.agentFailure ? focusedPane(navigation.data) : undefined;
   const fresh=!herdrSession || !!focus;
+  // What the companion's report of the followed agent says it waits for: Herdr's own status has the wait but not its kind.
+  // The same read names every live agent in the switcher: a report carries the session's title.
+  const [herdrReports, setHerdrReports] = useState<AgentSession[]>([]);
+  useEffect(() => {
+    if (!shown || !herdrSession) {setHerdrReports([]); return;}
+    let alive = true;
+    const read = async () => {
+      try {const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})); if (alive) setHerdrReports(rows);}
+      catch {if (alive) setHerdrReports([]);}
+    };
+    void read();
+    const timer = setInterval(() => void read(), 5000);
+    return () => {alive = false; clearInterval(timer);};
+  }, [shown, herdrSession, invoke, sessionId]);
   const lastFocus=useRef<{key:string;sessionId:string;server:string}|undefined>(undefined);
   // A terminal whose focused Herdr pane was linked to a conversation before starts from that link (memory only, like the messages):
   // its conversation is read read-only until the first live reading of the focused pane confirms or drops it.
@@ -146,10 +166,29 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const linkedRef=useRef<Selection|undefined>(herdrSession ? cachedBinding<Selection>(herdrKey) : undefined);
   const unchecked=useRef(!!linkedRef.current);
   if(focus || navigation.agentFailure)unchecked.current=false;
+  // Herdr reports no session for Gemini CLI: the companion's report of the focused pane names it, and its conversation is read by reference.
+  const focusedTerminal=focus && !focus.link && (!focus.agent || focus.agent.agent==='gemini') ? navigation.data?.snapshot?.panes.find(pane=>pane.focused) : undefined;
+  const gemini=focusedTerminal && navigation.data ? geminiReport(herdrReports,navigation.data.server,focusedTerminal.pane_id) : undefined;
+  const geminiId=gemini?.sessionId;
+  const [geminiSource,setGeminiSource]=useState<{id:string;path:string}>();
+  useEffect(()=>{
+    if(!geminiId || geminiSource?.id===geminiId)return;
+    let alive=true;
+    // A refused or missing reference is asked for again with the next read of the reports.
+    void conversationSource(invoke,sessionId,'gemini',geminiId).then(found=>{if(alive && found)setGeminiSource({id:geminiId,path:found.path});},()=>undefined);
+    return()=>{alive=false;};
+  },[geminiId,herdrReports,geminiSource,invoke,sessionId]);
   if(!herdrSession)linkedRef.current=undefined;
   else if(focus){
     lastFocus.current={key:focus.key,sessionId,server:herdrSession};
-    const next=focus.link && navigation.data ? herdrSelection(focus.link,navigation.data.server,{place:focus.place,linked:true}) : undefined;
+    let next=focus.link && navigation.data ? herdrSelection(focus.link,navigation.data.server,{place:focus.place,linked:true}) : undefined;
+    if(focusedTerminal?.terminal_id && navigation.data) {
+      const previous=linkedRef.current,held=previous?.conversation;
+      const at={herdrSession:navigation.data.server,paneId:focusedTerminal.pane_id,terminalId:focusedTerminal.terminal_id};
+      if(gemini && geminiSource && geminiSource.id===geminiId)next=geminiSelection(at,focusedTerminal.cwd,gemini.sessionId,geminiSource.path,{place:focus.place,linked:true,status:focus.agent?.agent_status ?? reportedStatuses[gemini.state]});
+      // Until the reports or the reference are read again, the link of this very pane stays; the host checks every key itself.
+      else if(held?.agent==='gemini' && held.herdr?.paneId===at.paneId && held.herdr.terminalId===at.terminalId && (!herdrReports.length || held.report?.sessionId===geminiId))next=previous;
+    }
     if(JSON.stringify(next)!==JSON.stringify(linkedRef.current)){linkedRef.current=next;if(next)rememberBinding(herdrKey,next);else forgetBinding(herdrKey);}
   }
   const focusKey=focus?.key;
@@ -358,29 +397,16 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const taskable = childOpen !== 'conversation' && tmux && !selected && !!row && row.state !== 'needs_attention';
   useEffect(() => {publishTaskGuard(sessionId, taskable ? taskGuard : undefined); return () => publishTaskGuard(sessionId, undefined);}, [sessionId, taskable, taskGuard]);
   // The followed agent of a Herdr pane: its permission requests and questions (Claude Code) and its dialogs are answered here; Herdr names the pane, not a tmux id.
-  const followedAgent = selected?.conversation.agent === 'claude' || selected?.conversation.agent === 'codex' ? selected.conversation.agent : undefined;
+  const followedAgent = selected?.conversation.agent === 'claude' || selected?.conversation.agent === 'codex' || selected?.conversation.agent === 'gemini' ? selected.conversation.agent : undefined;
+  const followedSession = selected?.conversation.report?.sessionId ?? selected?.conversation.path;
   const followed = herdrSession && selected?.linked && followedAgent ? selected.conversation.herdr : undefined;
-  const herdrAgent = useMemo<HerdrAgentTarget | undefined>(() => followed && selected && followedAgent ? {server: followed.herdrSession, pane: followed.paneId, terminal: followed.terminalId, agent: followedAgent, agentSessionId: selected.conversation.path} : undefined,
-    [followed?.herdrSession, followed?.paneId, followed?.terminalId, followedAgent, selected?.conversation.path]);
+  const herdrAgent = useMemo<HerdrAgentTarget | undefined>(() => followed && selected && followedAgent ? {server: followed.herdrSession, pane: followed.paneId, terminal: followed.terminalId, agent: followedAgent, agentSessionId: followedSession!} : undefined,
+    [followed?.herdrSession, followed?.paneId, followed?.terminalId, followedAgent, followedSession]);
   const herdrClaude = herdrAgent?.agent === 'claude' ? herdrAgent : undefined;
   const herdrGuard = useCallback(async () => !!herdrClaude && shown && access.current() && await herdrStillWaits(invoke, sessionId, herdrClaude) && access.current(), [herdrClaude, shown, access, invoke, sessionId]);
   // The dialog card reads the followed agent's screen when idle or its exact companion report names a question.
   const herdrView = useMemo(() => herdrAgent && hostScreen(async () => hostRead(await invoke('herdr_agent_screen', {sessionId, target: {herdrSession: herdrAgent.server, pane: herdrAgent.pane, terminal: herdrAgent.terminal, agent: herdrAgent.agent, agentSessionId: herdrAgent.agentSessionId}}))), [herdrAgent, invoke, sessionId]);
   const herdrStillHere = useCallback(async () => !!herdrAgent && shown && access.current() && await herdrStillRuns(invoke, sessionId, herdrAgent) && access.current(), [herdrAgent, shown, access, invoke, sessionId]);
-  // What the companion's report of the followed agent says it waits for: Herdr's own status has the wait but not its kind.
-  // The same read names every live agent in the switcher: a report carries the session's title.
-  const [herdrReports, setHerdrReports] = useState<AgentSession[]>([]);
-  useEffect(() => {
-    if (!shown || !herdrSession) {setHerdrReports([]); return;}
-    let alive = true;
-    const read = async () => {
-      try {const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})); if (alive) setHerdrReports(rows);}
-      catch {if (alive) setHerdrReports([]);}
-    };
-    void read();
-    const timer = setInterval(() => void read(), 5000);
-    return () => {alive = false; clearInterval(timer);};
-  }, [shown, herdrSession, invoke, sessionId]);
   const herdrReport = useMemo(() => {
     const rows = herdrReports.filter(item => item.sessionId === herdrAgent?.agentSessionId);
     return herdrAgent && rows.length === 1 ? rows[0] : undefined;
@@ -414,7 +440,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     const agent = agentNames[ref.agent], own = herdrReports.filter(item => item.agent === agent && item.sessionId === ref.value);
     return names[reportKey({agent, sessionId: ref.value})] ?? (own.length === 1 ? own[0].title : undefined);
   };
-  const liveSelected = selected?.conversation.herdr ? liveName({agent: selected.conversation.agent, value: selected.conversation.path}) : undefined;
+  const liveSelected = selected?.conversation.herdr ? liveName({agent: selected.conversation.agent, value: selected.conversation.report?.sessionId ?? selected.conversation.path}) : undefined;
   const title = liveSelected ?? selected?.title ?? named ?? place ?? (startup?agentNames.claude:t('agentViewTitle'));
   const where = liveSelected ? selected?.title : named && !selected?.title ? place : undefined;
   // A report that waits for the user says what for; Herdr's blocked status is the same wait with no known kind.
@@ -482,7 +508,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const modelPane = tmux && !selected && row?.paneId ? {paneId: row.paneId, server: paneServer, agentSessionId: row.sessionId}
     : !selected && kept?.agent === 'opencode' && row?.sessionId ? {agentSessionId: row.sessionId, paneId: /^(zellij|herdr):/.test(row.paneId ?? '') ? row.paneId! : undefined}
     : proof?.kind === 'zellij' ? {paneId: `zellij:${proof.session}:${proof.pane}`, agentSessionId: row?.sessionId}
-    : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.path}
+    : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.report?.sessionId ?? selected.conversation.path}
     : undefined;
   // An agent with no way to switch needs no pane: its badge only asks the host for the reason (and Cline for its configured model).
   const fixedRow = herdrSession ? herdrPaneRow : row;

@@ -125,6 +125,22 @@ fn a_recorded_process_is_correlated_while_it_lives_and_not_after_it_exits() {
         rows(snapshot()),
         [("s1".into(), None), ("s2".into(), None)].into()
     );
+    // A claim that no longer revalidates says the process is gone; a report that never had one says nothing.
+    let gone: Vec<_> = snapshot()["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["sessionId"].as_str().unwrap().to_owned(),
+                row.get("processGone").cloned(),
+            )
+        })
+        .collect();
+    assert_eq!(gone.len(), 2);
+    for (session, value) in gone {
+        assert_eq!(value, (session == "s1").then(|| true.into()), "{session}");
+    }
     // The report itself is kept: only the process claim stopped being provable.
     assert!(store
         .session_process("Claude Code", "s1")
