@@ -1,7 +1,7 @@
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {liftClaudeHooks} from './agentDialogLiftHooks';
 import {liftGithubApp} from './agentDialogLiftGithubApp';
-import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig} from './claudeSettingsScreen';
+import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig, type ClaudeStats} from './claudeSettingsScreen';
 import {claudePermissionTabs, readClaudePermissions} from './claudePermissionsScreen';
 import type {StyledRun} from './terminalAdapter';
 import {claudeAskHeader} from './agentQuestionPage';
@@ -39,6 +39,7 @@ export type LiftedDialog = Readonly<{
   settingsConfig?: ClaudeConfig;
   /** Choosing a row only moves the highlight there, which shows its details; the key options act on it. */
   browse?: true;
+  settingsStats?: ClaudeStats;
   /** Horizontal movement activates a status tab immediately, without Enter. */
   statusTabs?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card can indicate that the visible list is partial. */
@@ -96,7 +97,8 @@ export const liftDialog = (screen: readonly string[], styled?: readonly (readonl
     id: 'claude-settings', title: 'Settings', body: settings.body,
     options: claudeSettingsTabs.map(label => ({label})), highlighted: claudeSettingsTabs.indexOf(settings.tab), across: true,
     hint: [], rows: settings.rows, signature: JSON.stringify([settings.tab, settings.rows]),
-    ...settings.navigationReady ? {} : {noCancel: true}, ...settings.clipped && {clipped: settings.clipped}, ...settings.config && {settingsConfig: settings.config},
+    ...settings.navigationReady || settings.config || settings.stats ? {} : {noCancel: true}, ...settings.clipped && {clipped: settings.clipped},
+    ...settings.config && {settingsConfig: settings.config}, ...settings.stats && {settingsStats: settings.stats},
   }};
   const permissions = readClaudePermissions(screen);
   if (permissions) return {kind: 'dialog', dialog: {
