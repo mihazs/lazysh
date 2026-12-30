@@ -1,0 +1,4 @@
+- start New agent without a multiplexer in a WSL terminal
+- clear leftover rows below the native terminal when its grid shrinks
+- do not answer a just finished update as interrupted
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.67.0

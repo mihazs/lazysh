@@ -10,6 +10,17 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.67.0] - 2026-12-30
+
+### New
+
+- **desktop:** start New agent without a multiplexer in a WSL terminal ([#5703](https://github.com/mihazs/lazysh/pull/5703))
+
+### Fixed
+
+- **terminal:** clear leftover rows below the native terminal when its grid shrinks ([#5712](https://github.com/mihazs/lazysh/pull/5712))
+- **companion:** do not answer a just finished update as interrupted ([#5705](https://github.com/mihazs/lazysh/pull/5705))
+
 ## [2.66.0] - 2026-12-30
 
 ### New
