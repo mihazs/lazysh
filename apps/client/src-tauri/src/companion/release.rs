@@ -18,6 +18,11 @@ pub(super) fn selection_error(
 ) -> SshError {
     *detail = error.detail.map(shared::Detail::as_str);
     *lookup = error.lookup;
+    // The hosted Android install fails to connect now and then; logcat keeps the cause the UI drops (#5638).
+    #[cfg(all(target_os = "android", debug_assertions))]
+    if let Some(kind) = error.io {
+        eprintln!("lazysh companion release connect: {kind:?}");
+    }
     rejected()
 }
 
