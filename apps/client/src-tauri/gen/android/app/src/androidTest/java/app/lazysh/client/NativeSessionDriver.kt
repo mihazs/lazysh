@@ -69,6 +69,8 @@ internal class NativeSessionDriver {
             revealHosts()
             if (js("window.__lz.click(\"button[aria-label='Delete $hostName']\")") == "true") {
                 click("[role=dialog] button", "Delete host")
+                // The runner kills the app as soon as the case returns: a host still saved then makes the next run's name ambiguous.
+                until("the saved host deleted", 15, "!window.__lz.find(\"button[aria-label='Delete $hostName']\")")
             }
         }
         if (choseEngine) runCatching {
