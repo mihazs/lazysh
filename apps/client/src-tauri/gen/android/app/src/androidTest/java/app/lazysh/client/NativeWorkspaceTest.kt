@@ -5140,13 +5140,25 @@ class NativeWorkspaceTest {
             jumpOwnedZellij(scenario, session, alpha, beta)
             shows(beta, alpha, "Zellij Jump To shows its tab")
             // Zellij refuses to zoom a tab's only pane, so beta is split first; the new pane takes the focus.
-            // The native surface has its own touch handling and no DOM text, so the pinch is the WebView case's.
+            // The native surface has its own touch handling and no DOM text, so the gestures and the pinch are the WebView case's.
             if (!native) {
+                // Level-aware defaults: a short header pull and a two-finger swipe each select the next tab (two tabs wrap round), a long pull
+                // the next lazysh session. Each tab is held long enough for the host's sampler to read it.
+                pullOwnedHeader(scenario, 100.0)
+                shows(alpha, beta, "a short header pull shows the next Zellij tab")
+                Thread.sleep(1_000)
+                twoFingerGesture(scenario, ownedCanvas, ownedFingers(40.0), ownedFingers(40.0, -120.0))
+                shows(beta, alpha, "a two-finger swipe shows the next Zellij tab")
+                Thread.sleep(1_000)
+                pullOwnedHeader(scenario, 220.0)
+                awaitDocument(scenario, "a long header pull selects the next lazysh session", "Array.from(document.querySelectorAll('.session-tabs [role=tab]')).find(x=>x.getAttribute('aria-selected')==='true')?.textContent.trim()===${quote(parent)}")
+                selectOwnedConnection(scenario, child)
+                shows(beta, alpha, "the Zellij display is back after the long header pull")
                 control("Split Zellij down")
                 pinchOwnedSplit(scenario, beta.getString("marker"))
             }
             detach("after the second attach")
-            println("lazysh Zellij: live discovery, session list, attach, numbered tabs, Jump To current marker${if (native) "" else ", a split, a pinch zoom and unzoom"}, tab-close detach and reattach completed")
+            println("lazysh Zellij: live discovery, session list, attach, numbered tabs, Jump To current marker${if (native) "" else ", header pulls and a two-finger tab swipe, a split, a pinch zoom and unzoom"}, tab-close detach and reattach completed")
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
@@ -10302,6 +10314,23 @@ class NativeWorkspaceTest {
         } finally {
             // Never leave a touch stream open: the next real gesture would start inside it.
             if (held > 0) runCatching { send(android.view.MotionEvent.ACTION_CANCEL, last, held) }
+        }
+    }
+
+    /** One real finger dragged `dy` CSS pixels down from the centre of the session header: a header pull. */
+    private fun pullOwnedHeader(scenario: ActivityScenario<MainActivity>, dy: Double) {
+        val (start, scale) = elementOnScreen(scenario, "document.querySelector('header .workspace-terminal-controls').closest('header')")
+        val pointer = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER }
+        fun point(progress: Double) = floatArrayOf(start[0], (start[1] + dy * progress * scale).toFloat())
+        val epoch = android.os.SystemClock.uptimeMillis()
+        sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_DOWN, point(0.0))
+        var released = false
+        try {
+            for (step in 1..8) { Thread.sleep(16); sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_MOVE, point(step / 8.0)) }
+            sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_UP, point(1.0))
+            released = true
+        } finally {
+            if (!released) runCatching { sendOwnedFinger(pointer, epoch, android.view.MotionEvent.ACTION_CANCEL, point(1.0)) }
         }
     }
 
