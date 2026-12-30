@@ -34,16 +34,35 @@ type SessionOpenSample = {
   singleton: 'present' | 'absent' | 'unavailable';
 };
 
+/** When the application process was first and last seen while `opened` was pending, so an early exit reads apart from no start at all. */
+// shortcut: an application that lives between two polls reads as never seen; trace the driver's spawn if that receipt recurs.
+function watchApplication(running: () => Promise<boolean>, opened: AbortSignal, interval: number) {
+  const started = performance.now();
+  const elapsed = () => Math.min(60000, Math.round(performance.now() - started));
+  let first: number | undefined, last = 0;
+  void (async () => {
+    while (!opened.aborted) {
+      if (await running().catch(() => false)) { last = elapsed(); first ??= last; }
+      await new Promise(resolve => setTimeout(resolve, interval));
+    }
+  })();
+  return () => first === undefined ? 'never' : `${first}-${last}ms`;
+}
+
 /** A failed POST can leave the driver alive while the application never registers on its private bus. */
-export async function observeSessionOpen<T>(open: () => Promise<T>, sample: () => Promise<SessionOpenSample>): Promise<T> {
+export async function observeSessionOpen<T>(open: () => Promise<T>, sample: () => Promise<SessionOpenSample>,
+  running: () => Promise<boolean>, interval = 50): Promise<T> {
+  const opened = new AbortController();
+  const seen = watchApplication(running, opened.signal, interval);
   try { return await open(); }
   catch (error) {
+    const applicationSeen = seen();
     let receipt = 'process or bus observation unavailable';
     try {
       const {tauriDriver,webKitDriver,application,singleton} = await sample();
       receipt = `tauriDriver=${tauriDriver}; webKitDriver=${webKitDriver}; application=${application}; singleton=${singleton}`;
     } catch { /* Preserve the WebDriver error if ownership cannot be sampled. */ }
-    try { console.info(`Owned GUI session open failed: ${receipt}`); } catch { /* Keep the original failure. */ }
+    try { console.info(`Owned GUI session open failed: ${receipt}; applicationSeen=${applicationSeen}`); } catch { /* Keep the original failure. */ }
     throw error;
-  }
+  } finally { opened.abort(); }
 }

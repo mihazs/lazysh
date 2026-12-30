@@ -214,6 +214,11 @@ export class NativeGui {
       const singleton=owner.match(/\bboolean (true|false)\s*$/)?.[1];
       return {tauriDriver:images.includes(this.driverFile),webKitDriver:images.includes(this.nativeDriverFile),application:images.includes(this.binary),
         singleton:singleton==='true'?'present':singleton==='false'?'absent':'unavailable'};
+    },async()=>{
+      // Not processes(): polling a starting application must not fill its bounded process history.
+      const root=await this.driver?.liveIdentity();
+      const images=await Promise.all((root?await descendants(root):[]).map(member=>readlink(`/proc/${member.pid}/exe`).catch(()=>undefined)));
+      return images.includes(this.binary);
     });
     const url=new URL(await this.browser.getUrl());
     if(!((url.protocol==='tauri:'&&url.hostname==='localhost')||(url.protocol==='http:'&&url.hostname==='tauri.localhost')))throw new Error('Native GUI did not load its bundled frontend');

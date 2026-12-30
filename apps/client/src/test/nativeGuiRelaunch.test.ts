@@ -48,15 +48,33 @@ it('does not replace the driver failure when logging fails',async()=>{
 it('samples owned WebDriver startup only after a refused session and preserves the startup error',async()=>{
   const log=vi.spyOn(console,'info').mockImplementation(()=>{});
   const sample=vi.fn(async()=>({tauriDriver:true,webKitDriver:true,application:false,singleton:'absent' as const}));
-  expect(await observeSessionOpen(async()=>42,sample)).toBe(42);
+  const running=async()=>false;
+  expect(await observeSessionOpen(async()=>42,sample,running)).toBe(42);
   expect(sample).not.toHaveBeenCalled();
 
   const error=Error('private driver output');
   const open=async()=>{throw error;};
-  await expect(observeSessionOpen(open,sample)).rejects.toBe(error);
+  await expect(observeSessionOpen(open,sample,running)).rejects.toBe(error);
   expect(sample).toHaveBeenCalledOnce();
-  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: tauriDriver=true; webKitDriver=true; application=false; singleton=absent');
+  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: tauriDriver=true; webKitDriver=true; application=false; singleton=absent; applicationSeen=never');
   sample.mockRejectedValueOnce(Error('private process snapshot'));
-  await expect(observeSessionOpen(open,sample)).rejects.toBe(error);
-  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: process or bus observation unavailable');
+  await expect(observeSessionOpen(open,sample,running)).rejects.toBe(error);
+  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: process or bus observation unavailable; applicationSeen=never');
+});
+
+it('tells an application that exited during a refused session from one that never started',async()=>{
+  vi.useFakeTimers();
+  const log=vi.spyOn(console,'info').mockImplementation(()=>{});
+  const sample=async()=>({tauriDriver:true,webKitDriver:true,application:false,singleton:'absent' as const});
+  // Polls land at 0, 50, 100 and 150 ms: the first fails, the next two find the application and it is gone by the fourth.
+  let polls=0;
+  const running=vi.fn(async()=>{polls++;if(polls===1)throw Error('private process snapshot');return polls<4;});
+  const open=()=>new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('refused')),20_000));
+  const refused=expect(observeSessionOpen(open,sample,running)).rejects.toThrow('refused');
+  await vi.advanceTimersByTimeAsync(20_000);
+  await refused;
+  expect(log).toHaveBeenLastCalledWith('Owned GUI session open failed: tauriDriver=true; webKitDriver=true; application=false; singleton=absent; applicationSeen=50-100ms');
+  const stopped=running.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(running).toHaveBeenCalledTimes(stopped);
 });
