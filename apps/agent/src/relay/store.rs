@@ -208,6 +208,9 @@ fn enqueue(
         "INSERT INTO relay_outbox VALUES(?1,?2,?3,?4,?5,?6,'queued',0,0,0,NULL)",
         params![event_id, revision, config, kind, now, now + TTL_SECONDS],
     )?;
+    if matches!(kind, "host_restarted" | "multiplexer_failed") {
+        crate::event_journal::record_host(transaction, event_id, kind, now as f64)?;
+    }
     Ok(Some(event_id.to_owned()))
 }
 
@@ -336,7 +339,23 @@ pub(super) fn resolve_owner(
         params![event_id,current.revision,now],
         |row| Ok(super::RelayEventOwner {agent:row.get(0)?,session_id:row.get(1)?,pane_id:row.get(2)?,pane_server:row.get(3)?}),
     ).optional()?;
-    Ok(owner)
+    if owner.is_some() {
+        return Ok(owner);
+    }
+    // A host event names no session: the placeholder sends the tap to any open connection of this host.
+    let host = connection
+        .query_row(
+            "SELECT id FROM relay_outbox WHERE id=?1 AND revision=?2 AND expires>?3 AND kind IN ('host_restarted','multiplexer_failed')",
+            params![event_id, current.revision, now],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(host.map(|id| super::RelayEventOwner {
+        agent: "Host".into(),
+        session_id: id,
+        pane_id: None,
+        pane_server: None,
+    }))
 }
 /// How long a `done` push waits, and is looked at again, while its session still runs background work.
 const HOLD_RECHECK: i64 = 20;
