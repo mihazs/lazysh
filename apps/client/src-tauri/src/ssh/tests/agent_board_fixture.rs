@@ -287,6 +287,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         title: None,
         model: None,
         process: None,
+        child_id: None,
         request_id: None,
     };
     let recorded = chrono::Utc::now() - chrono::TimeDelta::days(8);

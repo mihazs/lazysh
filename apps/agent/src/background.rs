@@ -430,6 +430,7 @@ fn unreported(
             title,
             model: None,
             process: None,
+            child_id: None,
         },
         waiting_since: waiting.map(|_| updated_at.clone()),
         updated_at,

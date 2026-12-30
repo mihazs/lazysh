@@ -831,10 +831,13 @@ impl CodexAgents {
     }
 }
 
-/// How many Codex sub-agents the records in `bytes` (the tail of a rollout) show launched at or after `since` and not
-/// ended. An agent whose start lies before the tail is never seen, so the count is a lower bound; a line cut by the tail
+/// The thread and launch time (seconds since the epoch) of each Codex sub-agent the records in `bytes` (the tail of a
+/// rollout) show launched at or after `since` and not ended. An agent whose start lies before the tail is never seen, so the count is a lower bound; a line cut by the tail
 /// is skipped.
-pub(crate) fn codex_running_agents(bytes: &[u8], since: chrono::DateTime<chrono::Utc>) -> usize {
+pub(crate) fn codex_running_agents(
+    bytes: &[u8],
+    since: chrono::DateTime<chrono::Utc>,
+) -> Vec<(String, f64)> {
     let mut agents = CodexAgents::default();
     for line in String::from_utf8_lossy(bytes).lines() {
         let Ok(record) = serde_json::from_str::<Value>(line) else {
@@ -858,11 +861,10 @@ pub(crate) fn codex_running_agents(bytes: &[u8], since: chrono::DateTime<chrono:
         .into_iter()
         .flatten()
         .filter(|task| task["state"] == "running")
-        .filter(|task| {
-            task["startedAt"]
-                .as_str()
-                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-                .is_some_and(|at| at >= since)
+        .filter_map(|task| {
+            let at = chrono::DateTime::parse_from_rfc3339(task["startedAt"].as_str()?).ok()?;
+            let started = at.timestamp_micros() as f64 / 1_000_000.0;
+            (at >= since).then(|| Some((task["id"].as_str()?.to_owned(), started)))?
         })
-        .count()
+        .collect()
 }

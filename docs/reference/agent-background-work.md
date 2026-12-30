@@ -99,7 +99,8 @@ The snapshot counts a Codex session's open sub-agents (`started` without a later
 `FINAL_ANSWER`, read from the last 1 MiB of its rollout under `$CODEX_HOME/sessions`) and overlays `working` with
 `background: {"agents": n}` on a `done` row. A row counts only while its `liveProcess` proof holds (the agent process
 its hook recorded still revalidates), and a launch older than 24 hours is not believed. An agent that started before
-the tail is not seen, so the count is a lower bound. Background terminals stay unavailable.
+the tail is not seen, so the count is a lower bound. An idle parent records no sub-agent's end until its next turn, so a
+sub-agent whose own rollout ends in a completed or aborted turn is not counted. Background terminals stay unavailable.
 
 ### Grok Build sub-agents and background commands
 
