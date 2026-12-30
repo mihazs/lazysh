@@ -400,6 +400,22 @@ fn the_recorded_idle_and_working_screens_are_told_apart_and_the_session_line_is_
     );
 }
 
+/// Recorded with a client attached: Codex then tints its prompt box, between blank rows, instead of ruling it.
+#[test]
+fn the_tinted_prompt_box_of_a_terminal_that_reports_its_colours_is_idle_only_while_empty() {
+    let screen = recorded("tinted");
+    assert!(idle(&screen));
+    let box_row = format!("› {PLACEHOLDER}");
+    // A draft, and one that starts with a line break, so that the row of the mark is bare.
+    for draft in ["› half a thought", "›"] {
+        let typed: Vec<String> = screen
+            .iter()
+            .map(|line| line.replace(&box_row, draft))
+            .collect();
+        assert!(!idle(&typed), "{draft}");
+    }
+}
+
 #[test]
 fn the_codex_version_comes_from_the_rollout_of_the_session() {
     let home = tempfile::tempdir().unwrap();

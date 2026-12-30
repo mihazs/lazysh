@@ -341,6 +341,26 @@ describe('Model picker on the chip',()=>{
     capability:{version:1,canModel:true,canEffort:true,midTurn:'refuse',mechanism:'tmuxModelDialog'},actions:{listModels:true,setModel:true,setEffort:true}};
   const mount=()=>render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
 
+  it('does not take what the host types into the pane during a switch for the draft',async()=>{
+    host('claude',[row('Claude Code','%3','done')],'available',[turn('First prompt','First answer')]);
+    sessionPage({model:'claude-opus-4-7',effort:'high'});
+    let answer!:(outcome:unknown)=>void;
+    modelHost=command=>command==='agent_models_list'?catalog:new Promise(resolve=>{answer=resolve;});
+    const box=(text:string)=>['─'.repeat(100),`❯ ${text}`,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];
+    const pane=await mountOnTerminal(fakeTerminal(box('')));
+    const draft=()=>screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'}).value;
+    fireEvent.click(screen.getByRole('button',{name:'Model Opus 4.7, effort high. Change'}));await advance(0);
+    fireEvent.click(within(screen.getByRole('dialog',{name:'Model and effort'})).getByRole('option',{name:/Sonnet 4.6/}));await advance(0);
+    pane.set(box('/model'));await advance(200);
+    expect(draft()).toBe('');
+    pane.set(box(''));await advance(200);
+    answer({schemaVersion:1,result:'applied',observed:{model:'claude-sonnet-4-6',effort:'high'}});await advance(200);
+    expect(draft()).toBe('');
+    // Once the switch has ended, what is typed in the terminal is mirrored again.
+    pane.set(box('typed there'));await advance(200);
+    expect(draft()).toBe('typed there');
+  });
+
   it('lists the models for the bound pane, drops the /model menu entry and sets the chosen model by id without typing into the pane',async()=>{
     host('claude',[row('Claude Code','%3','done')],'available',[turn('First prompt','First answer')]);
     sessionPage({model:'claude-opus-4-7',effort:'high'});
