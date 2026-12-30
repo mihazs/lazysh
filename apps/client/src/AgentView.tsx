@@ -533,8 +533,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const fixedKind = !kept && fixedRow ? fixedModelAgent(fixedRow.agent) : undefined;
   const modelKind = idlePane ? idleAgent!.agent : kept ? modelAgent(kept.agent) : fixedKind;
   // OpenCode's `/models` and Gemini CLI's `/model` picks reach the session only with the next message: the agent's screen names them at once.
+  // OpenCode's row is read in every terminal that shows the followed pane (tmux, rmux, none); the host reads Zellij and Herdr panes itself.
   const readModel = kept?.agent === 'opencode' ? readOpenCodeModelRow : kept?.agent === 'gemini' ? readGeminiFooterModel : undefined;
-  const modelRowPane = shown && !childOpen && readModel && proof?.kind === 'tmux' ? proof.paneId : undefined;
+  const modelRowPane = !shown || childOpen || !readModel ? undefined : kept?.agent === 'opencode' ? (!selected && !zellijSession ? row?.paneId ?? undefined : undefined) : proof?.kind === 'tmux' ? proof.paneId : undefined;
   const screenModel = useScreenValue(modelRowPane ? terminal : undefined, modelRowPane, readModel ?? readOpenCodeModelRow, true);
   const modelPicker = useAgentModelPicker({...kept?.agent === 'gemini' ? {footerModel: screenModel} : {modelRow: screenModel}, turnRunning: workState === 'working', lazy: !!modelKind && !fixedKind && listsOnOpen(modelKind), session: idlePane ? {} : fixedKind ? {model: records ? info?.model : fixedRow?.model} : {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !childOpen && modelKind && (idlePane || fixedKind || modelPane) ? {sessionId, agent: modelKind, ...idlePane ?? (!fixedKind && modelPane)} : undefined});

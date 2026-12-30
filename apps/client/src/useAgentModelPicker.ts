@@ -98,6 +98,10 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
   const row = footerModel ? {id: state.models.find(model => model.name === footerModel)?.id ?? footerModel, reportedAs: footerModel, effort: undefined}
     : onModelRow(modelRow, state.models, held);
   const current = row ? {model: row.id, effort: row.effort} : held;
+  // A switch the host answered for is not confirmed while the row names something else: with no pane it can read, only this screen can tell.
+  const sent = latest.current.last;
+  const shownNote: PickerNote | undefined = row && sent && (note?.kind === 'applied' || note?.kind === 'queued') && (row.id !== sent.model || row.effort !== sent.effort)
+    ? {kind: 'failed', model: note.model, reason: 'not_confirmed'} : note;
 
   const run = useCallback(async (change: ModelChange) => {
     const at = latest.current;
@@ -134,8 +138,8 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
 
   useEffect(() => { if (queued && !turnRunning && state.status === 'ready') { setQueued(undefined); void run(queued); } }, [queued, turnRunning, state.status, run]);
   // A confirmation fades from the note after a moment; a failure stays until the next try.
-  useEffect(() => { if (note?.kind !== 'applied') return; const timer = setTimeout(() => setNote(undefined), 2500); return () => clearTimeout(timer); }, [note]);
+  useEffect(() => { if (shownNote?.kind !== 'applied') return; const timer = setTimeout(() => setNote(undefined), 2500); return () => clearTimeout(timer); }, [shownNote]);
 
-  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, configured: state.configured, current, onScreen: row && {model: row.reportedAs, effort: row.effort}, requested, pending, note, apply,
+  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, configured: state.configured, current, onScreen: row && {model: row.reportedAs, effort: row.effort}, requested, pending, note: shownNote, apply,
     retry: () => { if (latest.current.last) void run(latest.current.last); }, reload: () => setReloads(count => count + 1), open: () => { if (lazy) { asked.current = key; setReloads(count => count + 1); } }};
 }
