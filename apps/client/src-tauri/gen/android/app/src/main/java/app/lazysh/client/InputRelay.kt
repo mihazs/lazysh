@@ -7,6 +7,9 @@ sealed interface SurfaceInput {
     data class Paste(val text: String) : SurfaceInput
     data class Barrier(val ticket: Int) : SurfaceInput
 
+    /** An edit the editor refused to send, for the page to offer for review. */
+    data class Unapplied(val edit: UnappliedEdit) : SurfaceInput
+
     /** The text the keyboard is composing (null: none), which the page draws at the cursor until it is committed or dropped. */
     data class Preedit(val text: String?) : SurfaceInput
 }
@@ -25,8 +28,9 @@ class InputRelay : TerminalInputSink {
     override fun key(key: TerminalKey) = push(SurfaceInput.Key(key))
     override fun paste(pasted: String) = push(SurfaceInput.Paste(pasted))
 
-    // The bridge keeps the text on the device for review; the page has no review surface yet.
-    override fun unapplied(edit: UnappliedEdit?) {}
+    // The editor's "nothing waiting" (null) is not passed on: tapping the page's notice itself takes focus from the editor, which would
+    // dismiss the notice under the finger. The page retires it.
+    override fun unapplied(edit: UnappliedEdit?) { if (edit != null) push(SurfaceInput.Unapplied(edit)) }
 
     fun preedit(text: String?) {
         if (text == preedit) return

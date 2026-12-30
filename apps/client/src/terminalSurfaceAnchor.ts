@@ -21,6 +21,7 @@ export type SurfaceInputEvent =
   | {type: 'paste'; text: string}
   | {type: 'key'; code: string; key: string; mods: {shift: boolean; ctrl: boolean; alt: boolean; meta: boolean}; repeat: boolean; release: boolean; composing: boolean}
   | {type: 'preedit'; text: string | null}
+  | {type: 'unapplied'; text: string; truncated: boolean}
   | {type: 'barrier'; ticket: number};
 
 /** The app commands; the renderer never reaches the Kotlin plugin directly. */

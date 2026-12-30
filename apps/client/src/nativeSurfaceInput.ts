@@ -154,6 +154,7 @@ export class SurfaceInput implements Disposable {
     if (event.type === 'text') this.adapter.sendInput(event.text, 'ime');
     else if (event.type === 'paste') this.adapter.paste(event.text);
     else if (event.type === 'key') this.key(event);
+    else if (event.type === 'unapplied') this.adapter.editRefused({text: event.text, truncated: event.truncated});
     else this.show(event.text);
   }
 

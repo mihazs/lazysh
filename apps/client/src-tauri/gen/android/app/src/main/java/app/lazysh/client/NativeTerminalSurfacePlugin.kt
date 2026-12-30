@@ -74,6 +74,7 @@ internal fun eventJson(event: SurfaceInput): JSONObject = when (event) {
     is SurfaceInput.Text -> JSONObject().put("type", "text").put("text", event.text)
     is SurfaceInput.Barrier -> JSONObject().put("type", "barrier").put("ticket", event.ticket)
     is SurfaceInput.Paste -> JSONObject().put("type", "paste").put("text", event.text)
+    is SurfaceInput.Unapplied -> JSONObject().put("type", "unapplied").put("text", event.edit.text).put("truncated", event.edit.truncated)
     is SurfaceInput.Preedit -> JSONObject().put("type", "preedit").put("text", event.text ?: JSONObject.NULL)
     is SurfaceInput.Key -> with(event.key) {
         JSONObject().put("type", "key").put("code", code).put("key", key)
