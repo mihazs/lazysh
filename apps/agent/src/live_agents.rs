@@ -117,7 +117,7 @@ fn unavailable() -> LiveAgents {
 #[cfg(target_os = "linux")]
 pub(crate) mod linux {
     use super::{LiveAgent, LiveAgents, ProcessIdentity};
-    use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
+    use std::{collections::HashSet, fs, io::Read, os::unix::fs::MetadataExt, path::Path};
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct Stat {
@@ -279,11 +279,22 @@ pub(crate) mod linux {
         super::named(name)
     }
 
+    /// Whether a recognized process is a JavaScript runtime, so the agent it was recognized as is a script.
+    fn runs_script(path: &Path) -> bool {
+        fs::read(path.join("cmdline")).is_ok_and(|command| {
+            let executable = command.split(|byte| *byte == 0).next().unwrap_or_default();
+            let name = executable.rsplit(|byte| *byte == b'/').next();
+            matches!(name, Some(b"node" | b"nodejs" | b"bun"))
+        })
+    }
+
     pub fn scan(root: &Path, uid: u32) -> LiveAgents {
         let Ok(entries) = fs::read_dir(root) else {
             return super::unavailable();
         };
-        let mut processes = Vec::new();
+        let mut found = Vec::new();
+        // `(parent, agent)` of every recognized process that is not a script.
+        let mut natives = HashSet::new();
         let mut scanned = 0;
         let mut truncated = false;
         for entry in entries.flatten() {
@@ -299,19 +310,28 @@ pub(crate) mod linux {
             else {
                 continue;
             };
-            let Some((agent, found)) = recognize(&entry.path(), uid) else {
+            let Some((agent, stat)) = recognize(&entry.path(), uid) else {
                 continue;
             };
-            if processes.len() == super::MAX_PROCESSES {
-                truncated = true;
-                break;
+            let script = runs_script(&entry.path());
+            if !script {
+                natives.insert((stat.parent, agent));
             }
-            processes.push(LiveAgent {
+            found.push((agent, pid, stat.start, script));
+        }
+        // A package loader (npm Codex and Copilot CLI) stays as the parent of the native binary it started: that is
+        // one session, listed as the binary, which is also the process its hooks name.
+        found.retain(|&(agent, pid, _, script)| !(script && natives.contains(&(pid, agent))));
+        truncated |= found.len() > super::MAX_PROCESSES;
+        let processes = found
+            .into_iter()
+            .take(super::MAX_PROCESSES)
+            .map(|(agent, pid, start_time, _)| LiveAgent {
                 agent: agent.into(),
                 pid,
-                start_time: found.start,
-            });
-        }
+                start_time,
+            })
+            .collect();
         super::report(processes, truncated)
     }
 }
@@ -634,6 +654,80 @@ pub(crate) mod tests {
             .processes
             .iter()
             .any(|process| process.pid == pid));
+    }
+
+    #[test]
+    fn a_package_loader_and_the_native_binary_it_started_are_one_owned_process() {
+        use std::{
+            os::unix::{fs::symlink, process::CommandExt},
+            process::Command,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        // `sh` under the name `node` runs a script called `codex`, which starts a native `codex` and waits for it.
+        fs::create_dir(root.join("native")).unwrap();
+        symlink("/bin/sh", root.join("node")).unwrap();
+        symlink("/bin/sleep", root.join("native/codex")).unwrap();
+        fs::write(
+            root.join("codex"),
+            "\"${0%/*}/native/codex\" 60 &\necho $! >\"$0.pid\"\nwait\n",
+        )
+        .unwrap();
+        let mut loader = Command::new(root.join("node"))
+            .arg(root.join("codex"))
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        // Waits for the pid and then for the child to have replaced the shell's command line with its own.
+        let native = loop {
+            let pid = fs::read_to_string(root.join("codex.pid"))
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok());
+            if let Some(pid) = pid {
+                let command = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+                if command.ends_with(b"/native/codex\x0060\0") {
+                    break pid;
+                }
+            }
+            assert!(started.elapsed() < std::time::Duration::from_secs(30));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let listed: Vec<u32> = scan(std::path::Path::new("/proc"), unsafe { libc::geteuid() })
+            .processes
+            .into_iter()
+            .map(|process| process.pid)
+            .filter(|pid| [loader.id(), native].contains(pid))
+            .collect();
+        unsafe { libc::kill(-(loader.id() as i32), libc::SIGKILL) };
+        loader.wait().unwrap();
+        assert_eq!(listed, [native]);
+    }
+
+    #[test]
+    fn only_a_native_child_of_a_script_loader_replaces_it() {
+        let loader: &[u8] = b"node\0/usr/bin/codex\0";
+        let native: &[u8] = b"/vendor/bin/codex\0";
+        let (root, uid) = proc_tree(&[
+            (10, 1, 'S', loader, 700),
+            (11, 10, 'S', native, 701),
+            // An agent that starts another of itself is two sessions, whether native or run as a script.
+            (12, 11, 'S', native, 702),
+            (20, 1, 'S', loader, 700),
+            (21, 20, 'S', loader, 701),
+            // Not a direct child, or another agent.
+            (30, 1, 'S', loader, 700),
+            (31, 30, 'S', b"/bin/sh\0", 701),
+            (32, 31, 'S', native, 702),
+            (40, 1, 'S', loader, 700),
+            (41, 40, 'S', b"/bin/claude\0", 701),
+        ]);
+        let pids: Vec<u32> = scan(root.path(), uid)
+            .processes
+            .iter()
+            .map(|process| process.pid)
+            .collect();
+        assert_eq!(pids, [11, 12, 20, 21, 30, 32, 40, 41]);
     }
 
     #[test]
