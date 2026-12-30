@@ -19,12 +19,23 @@ fn visible_board<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<tauri::Webview
         .get_webview_window("main")
         .ok_or("The display owner no longer exists.")?;
     if !window.is_visible().map_err(|e| e.to_string())?
-        || !window.is_focused().map_err(|e| e.to_string())?
+        || !foreground(&window)?
         || window.is_minimized().map_err(|e| e.to_string())?
     {
         return Err("Keep awake requires a visible, focused board.".into());
     }
     Ok(window)
+}
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "windows")))]
+fn foreground<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Result<bool, String> {
+    window.is_focused().map_err(|e| e.to_string())
+}
+/// `is_focused` is false on Windows while the WebView2 child holds keyboard focus (tauri#15903).
+#[cfg(target_os = "windows")]
+fn foreground<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Result<bool, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    Ok(unsafe { GetForegroundWindow() } == hwnd.0)
 }
 #[cfg(target_os = "linux")]
 mod portal;
