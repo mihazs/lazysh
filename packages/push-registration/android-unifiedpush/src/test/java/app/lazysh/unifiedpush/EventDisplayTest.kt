@@ -84,6 +84,16 @@ class EventDisplayTest {
         assertNull(f.controller().admittedReceipt(f.binding,f.id(7))?.target)
         assertEquals(1,f.posted)
     }
+    @Test fun aHostEventKeepsItsTapTargetAndSaysWhatHappened() {
+        for (kind in listOf("host_restarted","multiplexer_failed")) {
+            val f=Fixture()
+            f.display.enable(f.binding)
+            f.display.message(f.binding,DisplayEvent(f.binding.deviceId,f.binding.generation,f.id(7),f.id(8),kind,1000,1300,f.id(30),f.id(31)))
+            assertEquals(1,f.posted)
+            assertEquals(DisplayTarget(f.id(8),f.id(30),f.id(31),kind),f.controller().admittedReceipt(f.binding,f.id(7))?.target)
+        }
+        assertEquals(3,listOf("host_restarted","multiplexer_failed","done").map(::remoteNotificationText).toSet().size)
+    }
     @Test fun legacyReceiptStillOpensOnlyTheGenericFallback() {
         val f=Fixture()
         f.display.enable(f.binding)

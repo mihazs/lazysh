@@ -5,8 +5,9 @@ import { localHostLabel } from './localHost';
 import { attachedPaneServer, herdrPaneOf, zellijPane } from './agentPaneIdentity';
 
 export type InboxSession = { id: string; hostId: string; name: string; connected: boolean; local?: boolean; target?: string; attached?: { kind: string; name?: string } };
-/** Why a host's event journal recorded an entry: a question is a follow-up, approval, plan, menu and attention are blockers. */
-export const journalReasons = ['question', 'approval', 'plan', 'menu', 'attention', 'interrupted', 'completion'] as const;
+/** Why a host's event journal recorded an entry: a question is a follow-up, approval, plan, menu and attention are blockers,
+ * failed is a turn or session that ended in a provider error, and the last two are the host's own events. */
+export const journalReasons = ['question', 'approval', 'plan', 'menu', 'attention', 'interrupted', 'completion', 'failed', 'host_restarted', 'multiplexer_failed'] as const;
 export type JournalReason = typeof journalReasons[number];
 /** Where reading a host's event journal stopped: the journal's own ID and the cursor after the last entry read. */
 export type JournalCursor = { journalId: string; after: string };
