@@ -396,16 +396,19 @@ fn a_captured_session_fills_the_work_panel_and_shows_its_edits_as_diffs() {
     let blocks = tool_blocks(&page);
     let edits: Vec<Value> = blocks
         .iter()
-        .filter(|block| block["name"] == "edit")
+        .filter(|block| block["name"] == "edit" || block["name"] == "create")
         .map(|block| serde_json::from_str(block["text"].as_str().unwrap()).unwrap())
         .collect();
     assert_eq!(
         edits,
         [
             json!({"file_path":"/work/fixture/notes.txt","old_string":"beta","new_string":"gamma"}),
-            json!({"file_path":"/work/fixture/new.txt","old_string":"","new_string":"delta\n"}),
+            json!({"file_path":"/work/fixture/new.txt","content":"delta\n"}),
         ]
     );
+    // Grok says it created `new.txt`, so that card reads as a new file; its finished command is named as a shell call.
+    let names = |name: &str| blocks.iter().filter(|block| block["name"] == name).count();
+    assert_eq!((names("create"), names("run_terminal_command")), (1, 1));
     // The edit that matched nothing stays an ordinary failed call.
     let failed: Vec<_> = blocks
         .iter()

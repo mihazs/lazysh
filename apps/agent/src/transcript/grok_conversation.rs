@@ -460,7 +460,11 @@ fn tool_patch(update: &Value) -> Result<Value> {
         patch["kind"] = json!(kind);
     }
     if update["content"].is_array() {
-        patch["edit"] = edit_input(update);
+        patch["edit"] = edit_call(update);
+    }
+    // Grok titles a command "Execute `…`", which names no tool; one that exited 0 is named so its card reads as a shell call.
+    if update["rawOutput"]["type"] == "Bash" {
+        patch["shell"] = json!(update["rawOutput"]["exit_code"] == 0);
     }
     for field in ["content", "rawOutput"] {
         if let Some(value) = update.get(field).filter(|value| !value.is_null()) {
@@ -479,9 +483,9 @@ fn tool_patch(update: &Value) -> Result<Value> {
     Ok(patch)
 }
 
-/// The input of an `edit` call (`file_path`, `old_string`, `new_string`) for content that is exactly one ACP `diff` part,
-/// else null. A diff with no old text is a new file.
-fn edit_input(update: &Value) -> Value {
+/// The name and input of the shared edit card for content that is exactly one ACP `diff` part, else null: `edit` with
+/// `file_path`, `old_string` and `new_string`, or `create` with `file_path` and `content` when Grok says the file is new.
+fn edit_call(update: &Value) -> Value {
     let [part] = update["content"].as_array().map_or(&[][..], Vec::as_slice) else {
         return Value::Null;
     };
@@ -496,7 +500,18 @@ fn edit_input(update: &Value) -> Value {
         part["newText"].as_str(),
     ) {
         (Some("diff"), Some(path), Some(old), Some(new)) => {
-            json!(json!({"file_path":path,"old_string":old,"new_string":new}).to_string())
+            let created = old.is_empty()
+                && update["rawOutput"]["EditsApplied"]["tool_output_for_prompt"]
+                    .as_str()
+                    .is_some_and(|said| said.ends_with("has been created."));
+            match created {
+                true => {
+                    json!({"name":"create","input":json!({"file_path":path,"content":new}).to_string()})
+                }
+                false => {
+                    json!({"name":"edit","input":json!({"file_path":path,"old_string":old,"new_string":new}).to_string()})
+                }
+            }
         }
         _ => Value::Null,
     }
@@ -563,23 +578,24 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
     }
     for (id, (index, state)) in tools {
         // A completed edit whose only output is its diff is the shared diff card, named and shaped as the other agents' edits.
-        let edit = state["edit"]
-            .as_str()
-            .filter(|_| state["kind"] == "edit" && state["status"] == "completed");
+        let edit = Some(&state["edit"]).filter(|edit| {
+            edit.is_object() && state["kind"] == "edit" && state["status"] == "completed"
+        });
         let mut call = match edit {
-            Some(input) => super::block(
+            Some(edit) => super::block(
                 "tool_use",
-                input.into(),
+                edit["input"].as_str().unwrap_or_default().into(),
                 Some(id.clone()),
-                Some("edit".into()),
+                edit["name"].as_str().map(Into::into),
             ),
             None => super::block(
                 "tool_use",
                 state["rawInput"].as_str().unwrap_or_default().into(),
                 Some(id.clone()),
-                Some(match raw_edit(&state) {
-                    true => "edit".into(),
-                    false => state["title"].as_str().ok_or(Error::InvalidEvent)?.into(),
+                Some(match (raw_edit(&state), state["shell"] == true) {
+                    (true, _) => "edit".into(),
+                    (_, true) => "run_terminal_command".into(),
+                    _ => state["title"].as_str().ok_or(Error::InvalidEvent)?.into(),
                 }),
             ),
         };

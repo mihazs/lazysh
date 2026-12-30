@@ -241,6 +241,61 @@
       "type": "tool_result"
     }
   ],
+  "grok-build": [
+    {
+      "id": "call_0",
+      "name": "Read `/tmp/proj/edit.txt`",
+      "status": "completed",
+      "text": "{\"target_file\":\"/tmp/proj/edit.txt\",\"variant\":\"ReadFile\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "status": "completed",
+      "text": "1→alpha\nbeta\ngamma\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "edit",
+      "status": "completed",
+      "text": "{\"file_path\":\"/tmp/proj/edit.txt\",\"new_string\":\"delta\",\"old_string\":\"beta\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "name": "create",
+      "status": "completed",
+      "text": "{\"content\":\"new file\\n\",\"file_path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "name": "run_terminal_command",
+      "status": "completed",
+      "text": "{\"command\":\"rm delete.txt\",\"description\":\"rm delete.txt\",\"is_background\":false,\"variant\":\"Bash\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "status": "completed",
+      "text": "",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_4",
+      "name": "run_terminal_command",
+      "status": "completed",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\",\"description\":\"mv rename.txt renamed.txt\",\"is_background\":false,\"variant\":\"Bash\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_4",
+      "status": "completed",
+      "text": "",
+      "type": "tool_result"
+    }
+  ],
   "kimi-cli": [
     {
       "id": "call_0",
