@@ -82,6 +82,7 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
                 vec![block("tool_result", text, string(data, "toolCallId"), None)],
             )
         }
+        "system.notification" => return copilot_agent_notice(record, offset),
         kind => return copilot_unmapped(record, kind, offset),
     };
     let mut message = json!({"id":string(record,"id").unwrap_or_else(||format!("record-{offset}")),"role":role,"blocks":blocks});
@@ -97,6 +98,29 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
         }
     }
     Some(message)
+}
+
+/// The line Copilot draws when a background sub-agent finishes, goes idle or fails; its other notifications stay hidden.
+fn copilot_agent_notice(record: &Value, offset: u64) -> Option<Value> {
+    let notice = &record["data"]["kind"];
+    let kind = match (notice["type"].as_str()?, notice["status"].as_str()) {
+        ("agent_completed", Some("failed")) => "subAgentFailed",
+        ("agent_completed" | "agent_idle", _) => "subAgentCompleted",
+        _ => return None,
+    };
+    let name = string(notice, "description").or_else(|| string(notice, "displayName"))?;
+    let agent = match string(notice, "agentType") {
+        Some(role) => format!("{name} ({role})"),
+        None => name,
+    };
+    Some(super::events::sub_agent(
+        &string(record, "id").unwrap_or_else(|| format!("record-{offset}")),
+        kind,
+        Some(&agent),
+        None,
+        string(notice, "prompt").as_deref(),
+        &record["timestamp"],
+    ))
 }
 
 /// The autopilot objective of a Copilot session, from the state file beside its `events.jsonl`. The file

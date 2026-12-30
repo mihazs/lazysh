@@ -36,12 +36,12 @@ What each reader does today with what the agent records. A **label** is a muted 
 
 | Adapter | A record it does not know | Plug-in and extension messages | Hooks and skills | MCP and background jobs | Notices and recaps |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | Label with the record's text | Unknown record types labelled | Failed hooks shown; other `attachment` records hidden ([#5391](https://github.com/mihazs/lazysh/issues/5391)) | MCP calls as tool cards; background-work panel; a failed or sign-in MCP server shown ([fixtures](../../apps/agent/tests/claude_events.rs)) | Recaps shown |
+| Claude Code | Label with the record's text | Unknown record types labelled | What the screen draws for hooks, skills and loaded files is shown; the other `attachment` records are [bookkeeping](#hook-skill-and-sub-agent-bookkeeping) | MCP calls as tool cards; background-work panel; a failed or sign-in MCP server shown ([fixtures](../../apps/agent/tests/claude_events.rs)) | Recaps shown |
 | Codex | Label; an unknown completed item too | Unknown items and events labelled | Unknown hook events labelled; skill listings hidden | MCP calls as tool cards; no MCP server state recorded; background terminals [#1285](https://github.com/mihazs/lazysh/issues/1285) | Unknown notice events labelled |
 | OpenCode | Label for an unknown part or role | Unknown parts labelled; synthetic parts hidden | Unknown parts labelled | Tool cards; running tasks in the work list | Compaction shown |
 | Gemini CLI | Label with the text marked for display | Unknown message types labelled | Not mapped | Background shell work listed | `info`, `warning`, `error` shown |
 | Grok Build | Label in the conversation; an unknown `_x.ai` update refuses the read; the records view omits it | Unknown updates labelled | Not mapped | Background tasks listed | Not mapped |
-| GitHub Copilot CLI | Label | Unknown types labelled | `hook.*`, `skill.*`, `subagent.*` hidden ([#5391](https://github.com/mihazs/lazysh/issues/5391)) | Tool cards | `session.info`, `session.warning`, `session.error` labelled |
+| GitHub Copilot CLI | Label | Unknown types labelled | Background sub-agent results shown; `hook.*`, `skill.*`, `subagent.*` are [bookkeeping](#hook-skill-and-sub-agent-bookkeeping) | Tool cards | `session.info`, `session.warning`, `session.error` labelled |
 | Pi, OMP, OmO, Senpi | Label | Messages marked `display` shown with their text; `!` commands, compaction and branch summaries shown; `custom` state hidden | Unknown types labelled | Not mapped | Unknown types labelled |
 | Droid, Cursor IDE, Kimi CLI, Qoder IDE, Hermes, jcode | Label | Unknown types or roles labelled | Unknown types or roles labelled | Recorded tool calls only | Unknown types or roles labelled; Droid compaction shown |
 | Amp export | Label for an unknown role; a `system` message refuses the export | Unknown roles labelled | Not mapped | Recorded tool calls only | `info` messages hidden |
@@ -65,6 +65,13 @@ Which agents save a failed or sign-in MCP server in the history lazysh reads ([#
 | Grok Build, Droid, Cursor IDE, Kimi CLI, Kimi Code, Qoder IDE, Hermes, jcode, Pi, OMP, OmO, Senpi, Amp, Antigravity, Devin, Crush, OpenClaw | Unknown; no reader maps one | Not checked |
 
 A content part of an unknown type inside a known message shows as the same label inside that message, without its payload, in Claude Code, Codex, the Pi family, Droid, Cursor IDE, Amp, jcode, Kimi CLI, Hermes and Qoder IDE ([`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs)). Signatures, encrypted or redacted reasoning and `tool_reference` stay hidden. Kimi Code, Gemini CLI, Grok Build, Qwen Code and Devin ATIF read their parts with their own code and are not covered. Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
+
+## Hook, skill and sub-agent bookkeeping
+
+Recorded from the real CLIs and not drawn by their default screen, so the Agent view hides them ([the recording and the mapped records](agent-activity-records/README.md)):
+
+- Claude Code `attachment`: `hook_success`, `hook_additional_context`, `hook_cancelled` other than a timed-out `UserPromptSubmit` hook, `async_hook_response` (detail view only), the first `skill_listing`, `command_permissions`, `agent_listing_delta`, `deferred_tools_delta` that lists no failed or sign-in MCP server, `environment`, `model`, `date`, `session_context`, `remote_session_change`, `prompt_snapshot`.
+- GitHub Copilot CLI: `hook.*`, `skill.*`, `subagent.*`, and `system.notification` other than a background agent's.
 
 ## Remaining inventory work
 

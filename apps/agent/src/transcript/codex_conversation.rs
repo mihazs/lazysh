@@ -210,7 +210,7 @@ fn sub_agent_line(item: &Value, id: &str, timestamp: &Value) -> Option<Value> {
             .filter_map(|field| item[*field].as_str())
             .collect::<Vec<_>>()
             .join(" \u{b7} ");
-        return Some(events::codex_sub_agent(
+        return Some(events::sub_agent(
             id,
             kind,
             item["agent_path"].as_str(),
@@ -248,7 +248,7 @@ fn sub_agent_line(item: &Value, id: &str, timestamp: &Value) -> Option<Value> {
     if item["status"] == "failed" {
         lines.insert(0, "failed".to_owned());
     }
-    Some(events::codex_sub_agent(
+    Some(events::sub_agent(
         id,
         kind,
         None,
@@ -275,9 +275,7 @@ fn mail_payload(parts: &Value) -> String {
 /// messages to a sub-agent are the calls' lines, so mail from an agent to one below it adds nothing.
 fn collab_line(payload: &Value, timestamp: &Value, call_seen: bool) -> Option<Value> {
     let line = |id, kind, agent, detail: Option<&str>| {
-        Some(events::codex_sub_agent(
-            id, kind, agent, None, detail, timestamp,
-        ))
+        Some(events::sub_agent(id, kind, agent, None, detail, timestamp))
     };
     match payload["type"].as_str()? {
         "function_call" if payload["namespace"] == "collaboration" => {

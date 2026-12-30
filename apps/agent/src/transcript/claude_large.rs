@@ -1,7 +1,7 @@
 //! A bounded index of Claude records. Message bodies are re-read only for the requested page.
 use super::conversation::{
     active_chain, activity, claude_message, is_conversation_record, is_main, prepare_records,
-    project_claude_after, ClaudeContext,
+    project_claude_after, with_notes, ClaudeContext,
 };
 use super::window::{self, Window};
 use super::{
@@ -386,7 +386,7 @@ pub(super) fn read(
     let branch_id = chain
         .last()
         .and_then(|index| super::string(&records[*index].1, "uuid"));
-    let messages: Vec<_> = chain
+    let messages: Vec<_> = with_notes(&records, &chain)
         .into_iter()
         .filter_map(|index| {
             let (position, record) = &records[index];
