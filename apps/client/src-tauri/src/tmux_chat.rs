@@ -1500,7 +1500,7 @@ impl Input {
         if matches!(self, Self::Clear { .. })
             && !matches!(
                 source.agent,
-                Agent::Claude | Agent::Codex | Agent::Opencode | Agent::Gemini
+                Agent::Claude | Agent::Codex | Agent::Opencode | Agent::Gemini | Agent::GrokAcp
             )
         {
             return Err(invalid());
@@ -5328,6 +5328,9 @@ mod tests {
             "send-keys -t %12 C-u BSpace C-u BSpace C-k C-k C-k C-k"
         );
         source.agent = Agent::GrokAcp;
+        assert!(clear(1).validate_for(&source).is_ok());
+        // An agent whose box keys were never checked is refused.
+        source.agent = Agent::KimiCode;
         assert!(clear(1).validate_for(&source).is_err());
     }
     #[test]

@@ -1127,13 +1127,29 @@ it('takes the Gemini CLI box into the composer and never writes the composer tex
   expect(box().value).toBe('hello world');
 });
 
-it('takes the Grok Build box into the composer and never writes the composer text back into it',async()=>{
-  const pane=paneScreen(dialogScreen('grok-1.0.116-input-typed'));
+it('writes the Grok Build draft into its box through tmux without sending',async()=>{
+  const rows=dialogScreen('grok-1.0.116-input-typed');
+  const pane=paneScreen(rows);
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
+    if(input?.kind==='clear_input')pane.show(dialogScreen('grok-1.0.116-input-placeholder'));
+    if(input?.kind==='insert')pane.show(rows.map(row=>row.replace('hello world',input.text!)));
+    return tmuxChatReply(command,args);
+  });
   await bound({screen:pane.source,conversation:{...mirrorOf('/mirror/grok.jsonl'),agent:'grok-acp' as const}});
   await waitFor(()=>expect(box().value).toBe('hello world'));
-  type('hello world again');await new Promise(resolve=>setTimeout(resolve,writeDelayMs+200));
+  type('hello world again');
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello world again'}]));
+  await afterSettle();expect(box().value).toBe('hello world again');expect(inputs()).toHaveLength(2);
+});
+
+it('takes the text of a Grok Build box while its scrollback has the focus, and writes nothing over it',async()=>{
+  const pane=paneScreen(dialogScreen('grok-1.0.116-input-unfocused-text'));
+  await bound({screen:pane.source,conversation:{...mirrorOf('/mirror/grok-scrollback.jsonl'),agent:'grok-acp' as const}});
+  await waitFor(()=>expect(box().value).toBe('typed, then scrolled'));
+  type('typed here instead');await afterSettle();
   expect(inputs()).toHaveLength(0);
-  expect(box().value).toBe('hello world again');
+  expect(box().value).toBe('typed here instead');
 });
 
 // A draft over several lines asks no bracketed-paste proof of the clear: Gemini CLI's box is never written back.

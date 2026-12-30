@@ -1,0 +1,5 @@
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ typed, then scrolled                                                                       │
+  ╰──────────────────────────────────────────────────────────────── Fixture Alpha · auto-review ─╯
+
+  Ctrl+e:collapse thinking  │  Space:prompt  │  Ctrl+l:add to chat  │  Ctrl+x:shortcuts

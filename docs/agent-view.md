@@ -164,7 +164,7 @@ read and a box of several rows is not. Recorded screens:
 
 | Backend | TUI to Agent view | Agent view to TUI |
 | --- | --- | --- |
-| tmux | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex) |
+| tmux | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex, OpenCode, Grok Build) |
 | Herdr | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex), through Herdr's own commands for the pane the conversation is linked to, on a host whose Unix shell is known |
 | Zellij | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex), through Zellij's own commands for the pane the agent's report names |
 
@@ -267,14 +267,29 @@ read. The box shows ten rows of a longer draft and scrolls, so ten rows are not 
 Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
 endpoint (#4108); other versions were not captured.
 
-Grok Build is read only too, for the same reason. Its box is the rounded frame with `❯` and the
-model on the bottom border. The placeholder and the suggested next prompt (`Tab/→:accept
-suggestion`) are read as empty; the suggestion is not offered in the composer. Shell mode, a
-`[Pasted: N lines]` token, a box that scrolls, a wrapped row filled to the last column, a dialog
-over the frame and a slash command whose caret is not at its end (its argument hint and completion
-are drawn like typed text) are not read. Captured from Grok Build 1.0.116.
+Grok Build is read, and written on tmux ([#2536](https://github.com/mihazs/lazysh/issues/2536)). Its
+box is the rounded frame with `❯` and the model on the bottom border. The placeholder and the
+suggested next prompt (`Tab/→:accept suggestion`) are read as empty; the suggestion is not offered in
+the composer. Shell mode, a `[Pasted: N lines]` token, a box that scrolls, a wrapped row filled to
+the last column, a dialog over the frame and a slash command whose caret is not at its end (its
+argument hint and completion are drawn like typed text) are not read. Writing it differs from the
+steps above:
 
-Cline CLI is read only as well: the keys that edit its box are unchecked. Text typed in the box
+- The whole draft is cleared and pasted each time; there is no append of the added text.
+- A box without `Enter:send` or `Enter:queue` under it (a recalled history entry, or the scrollback
+  has the focus, where Ctrl+E and Ctrl+U act on the scrollback) is read and never written over.
+- A draft of four or more lines (Grok Build makes it a `[Pasted: 4 lines]` token) or with a tab (drawn
+  as spaces) is not pasted, and a paste that draws a box that is not read (a long draft that scrolls,
+  `/model ` with its argument hint) is taken back out. The draft stays in the composer for **Send**.
+- Zellij, Herdr and RMUX write nothing into it: the keys were checked on tmux only.
+
+Checked with Grok Build 1.0.116 in a private tmux 3.8a, in a sandbox with no network but loopback, a
+scratch `HOME`, a stand-in key and a local stand-in model: the app's box reader and mirror write ran
+against the live box with the keys the host sends, also during a running turn, and nothing was
+submitted. No account took part.
+
+Cline CLI is read only as well: nothing is written into its box, although Ctrl+E and Ctrl+U emptied it for one,
+two and three lines. Text typed in the box
 (between two rules, above the `Plan`/`Act` row) shows in the composer of a followed Cline
 conversation, which cannot send. An overlay above the box, a pasted-text token and a box of five
 rows (Cline scrolls it with no mark) are not read. Captured from Cline CLI 3.0.77. Both were run in a private tmux with a scratch `HOME`, a stand-in key and a local stand-in

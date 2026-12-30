@@ -30,8 +30,9 @@ const textOf = (box: InputBox) => box.kind === 'text' ? box.text : '';
 export type WriteOutcome = 'synced' | 'skipped' | 'stuck' | 'failed' | 'unreadable' | 'unverified';
 /** The most clear rounds (Ctrl+E, then Ctrl+U for each line and break) one write makes: each one removes at least a line, and a round that changes nothing is tried once more. */
 const clearRounds = 4;
-/** Whether the agent shows one paste of `text` as a token (`[Pasted ~3 lines]`, `[Pasted Content 1001 chars]`) that cannot be read back (measured on OpenCode 2.6.7 and Codex 0.180.0). Claude Code is pasted in chunks. */
-const collapses=(agent:string|undefined,text:string)=>agent==='OpenCode'&&(text.length>150||text.split('\n').length>2)||agent==='Codex'&&text.length>1000;
+/** Whether the agent shows one paste of `text` as a token (`[Pasted ~3 lines]`, `[Pasted Content 1001 chars]`) that cannot be read back (measured on OpenCode 2.6.7 and Codex 0.180.0). Claude Code is pasted in chunks.
+ * Grok Build 1.0.116 makes four lines a token (`[Pasted: 4 lines]`) and draws a tab as spaces, which reads back as other text. */
+const collapses=(agent:string|undefined,text:string)=>agent==='OpenCode'&&(text.length>150||text.split('\n').length>2)||agent==='Codex'&&text.length>1000||agent==='Grok Build'&&(text.split('\n').length>3||text.includes('\t'));
 // Claude Code 2.1.326 collapses >800 chars or >3 lines. Leave margin, and split inside text, never at a newline or trailing blank.
 const claudeNeedsChunks=(text:string)=>text.length>650||text.split('\n').length>3;
 function claudeChunks(text:string):string[]|undefined {
@@ -99,7 +100,8 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   };
   const atEnd = box.kind === 'text' && (box.caret === undefined || box.caret >= shown.length);
   const suffix=text.slice(shown.length);
-  if (shown && atEnd && text.startsWith(shown) && !collapses(agent,suffix) && (!claude||!suffix.startsWith('\n'))) {
+  // Grok Build takes the whole text every time: only the paste below is read back and undone.
+  if (shown && atEnd && agent!=='Grok Build' && text.startsWith(shown) && !collapses(agent,suffix) && (!claude||!suffix.startsWith('\n'))) {
     if(claude&&(chunked||claudeNeedsChunks(suffix))){
       const chunks=claudeChunks(suffix);
       if(chunks)return pasteChunks(shown,chunks);
@@ -136,6 +138,9 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   if(chunked)return pasteChunks('',full);
   if(collapses(agent,text))return 'unverified';
   if (!await writer.insert(text)) return 'failed';
+  // Grok Build's box is not read once it scrolls, fills a wrapped row or draws a command's argument hint, and Send takes a draft back only from a box it reads.
+  if (agent==='Grok Build' && !await until(read, wait, now => now.kind === 'text') && read().kind === 'unknown')
+    return await writer.clear(text.split('\n').length, true) && await until(read, wait, now => now.kind === 'empty') ? 'unverified' : 'stuck';
   return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
 }
 

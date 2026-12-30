@@ -327,6 +327,26 @@ async fn real_tmux_gemini_takes_its_enter_apart_from_the_text() {
         .flat_map(|read| read.1)
         .collect();
     assert_eq!(got, keys);
+
+    // Grok Build's box is written on tmux: Ctrl+E and Ctrl+U empty it, then one bracketed paste with no Enter.
+    let source = json!({"agent":"grok-acp","path":"/owned/grok.jsonl","view":"conversation","inlineImages":false});
+    let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
+    for (operation, input) in [
+        (1, json!({"kind":"clear_input","lines":1,"end":true})),
+        (2, json!({"kind":"insert","text":"hello there"})),
+    ] {
+        let input = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":operation,"input":input});
+        chat_fixture_call(&app, &lease, &child, input)
+            .await
+            .unwrap();
+    }
+    let written = format!("\x05\x15\x15\x15{}", pasted("hello there"));
+    let got: Vec<u8> = reads(written.len())
+        .await
+        .into_iter()
+        .flat_map(|read| read.1)
+        .collect();
+    assert_eq!(got, written.as_bytes());
     disconnect(app.state(), child).await.unwrap();
     disconnect(app.state(), parent.session_id).await.unwrap();
 }
