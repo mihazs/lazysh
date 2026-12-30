@@ -801,6 +801,13 @@ impl Drop for Host {
         let _ = self.wake.to.send(Message::Stop);
         // The renderer is destroyed when this returns: the platform may let go of the surface.
         let _ = self.finished.recv();
+        // What the renderer freed stays in its thread's glibc arena, and the thread is kept for the
+        // next session: give the free pages back (#5337).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        // SAFETY: malloc_trim only returns free pages to the kernel and may be called from any thread.
+        unsafe {
+            libc::malloc_trim(0);
+        }
     }
 }
 
