@@ -826,6 +826,49 @@ it('opens a visible version of /release-notes with the arrows and Enter', async 
   await chooseAndClose('Version 2.1.335');
   expect(keys()).toEqual([{kind: 'pick', rows: 3, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
 });
+it('walks the Claude Code 2.1.354 changelog: a version\'s notes page down and back, then a version opens with one arrow and Enter', async () => {
+  const list = fixture('claude-2.1.354-release-notes'), notes = fixture('claude-2.1.354-release-notes-version');
+  const second = list.map(row => row.replace('❯ 2.1.353', '  2.1.353').replace('  2.1.352', '❯ 2.1.352'));
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    if (body.kind === 'dismiss') screenOf.set(list);
+    else if (body.kind === 'pick') screenOf.set(body.enter ? notes : body.rows === 1 ? second : fixture('claude-2.1.354-release-notes-version-scrolled'));
+    return true;
+  }));
+  mount(notes);
+  expect(within(await screen.findByRole('region')).getByRole('heading', {name: 'Changelog 2.1.353'})).toBeTruthy();
+  await waitFor(() => expect(option('More notes below').disabled).toBe(false));
+  fireEvent.click(option('More notes below'));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'More notes above'})).toBeTruthy());
+  await waitFor(() => expect(option(t('navigationBack')).disabled).toBe(false));
+  fireEvent.click(option(t('navigationBack')));
+  await waitFor(() => expect(option('2.1.352').disabled).toBe(false));
+  fireEvent.click(option('2.1.352'));
+  await waitFor(() => expect(screen.getByRole('heading', {name: 'Changelog 2.1.353'})).toBeTruthy());
+  expect(keys()).toEqual([
+    {kind: 'pick', rows: 14, enter: false}, expect.objectContaining({kind: 'dismiss'}), {kind: 'pick', rows: 1, enter: false}, {kind: 'pick', rows: 0, enter: true},
+  ]);
+});
+
+it('adds a directory from Claude Code 2.1.354 only after a second tap that names what trusting it allows', async () => {
+  answers.length = 0;
+  const trust = fixture('claude-2.1.354-add-dir-trust-narrow');
+  const yes = trust.map(row => row.replace('❯ No, leave it out', '  No, leave it out').replace('  Yes, add it', '❯ Yes, add it'));
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    if (body.kind === 'pick') screenOf.set(body.enter ? closed : yes);
+    return true;
+  }));
+  mount(trust);
+  await waitFor(() => expect(option('Yes, add it').disabled).toBe(false));
+  fireEvent.click(option('Yes, add it'));
+  expect(screen.getByText(t('agentPickerDangerTrustFolder'))).toBeTruthy();
+  expect(answers).toEqual([]);
+  await chooseAndClose(t('agentPickerDangerApply'));
+  expect(keys()).toEqual([{kind: 'pick', rows: 1, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+});
+
 it('answers a first-run page of a fresh agent with one Enter on the highlighted row and offers no Cancel, because Esc has nowhere to go back to', async () => {
   bind(false);
   mount(onTmux(fixture('claude-2.1.326-firstrun-theme')), {fresh: true});

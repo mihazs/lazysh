@@ -1,0 +1,17 @@
+@rows claude-2.1.354-release-notes-version 1-5
+    ↑ 6 more
+@rows claude-2.1.354-release-notes-version 18-25
+    ● Fixed sample problem 9 in the sample area
+    ● Fixed sample problem 10 in the sample area
+    ● Fixed sample problem 11 in the sample area
+    ● Fixed sample problem 12 in the sample area
+    ● Fixed sample problem 13 in the sample area
+    ● Fixed sample problem 14 in the sample area
+    ● Fixed sample problem 15 in the sample area
+    ● Fixed sample problem 16 in the sample area
+    ● Fixed sample problem 17 in the sample area
+    ● Fixed sample problem 18 in the sample area
+  ❯ ● Fixed sample problem 19 in the sample area
+    ↓ 30 more
+
+  ↑/↓ to navigate · esc to go back
