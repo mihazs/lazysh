@@ -3,7 +3,7 @@ import {mkdtemp,readFile,writeFile,rm,stat,symlink,mkdir} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {PassThrough,Writable} from 'node:stream';
-import {OwnedNtfyPackages,ntfyAndroidVariant,ntfyToolFailure,ntfyEnvironment,distributorHasGooglePush,inspectAcceptanceTrust,realNtfyChallenge,realNtfyStartup,relayInput,ntfyHealth,privateInputCommand,writePrivateInput,firstLaunchObservation,permissionActionObservation,validateNtfyReport,deadProcessDelivery,nativeFailureStage,settingsObservation,returnStateObservation,challengeStateObservation,challengeDeliveryObservation,distributorHandoffObservation,challengeTrafficObservation,eventObservation,ntfyClockComparison,observeNtfyClock,OwnedNtfyClock,controlledNtfyClockReadback,sameNtfyClockOwner,absentNtfyPackages} from './support/androidNtfy';
+import {OwnedNtfyPackages,ntfyAndroidVariant,ntfyToolFailure,ntfyEnvironment,distributorHasGooglePush,inspectAcceptanceTrust,realNtfyChallenge,realNtfyStartup,relayInput,ntfyHealth,privateInputCommand,writePrivateInput,firstLaunchObservation,permissionActionObservation,validateNtfyReport,deadProcessDelivery,nativeFailureStage,settingsObservation,returnStateObservation,challengeStateObservation,challengeDeliveryObservation,distributorHandoffObservation,relayStreamObserver,challengeTrafficObservation,eventObservation,ntfyClockComparison,observeNtfyClock,OwnedNtfyClock,controlledNtfyClockReadback,sameNtfyClockOwner,absentNtfyPackages} from './support/androidNtfy';
 import {OwnedProcess} from './support/androidSsh';
 
 test('ntfy distribution admission is closed and defaults only to the original FOSS owner',()=>{
@@ -407,6 +407,28 @@ test('the ntfy distributor receipt projects only exact handoff markers',()=>{
   ].join('\n'))).toEqual({received:false,broadcastAttempted:false});
   expect(distributorHandoffObservation('')).toEqual({received:false,broadcastAttempted:false});
   expect(distributorHandoffObservation(received+'\n'+'x'.repeat(16*1024))).toBeUndefined();
+});
+
+test('the ntfy server log projects only whether a UnifiedPush stream received each publish',()=>{
+  const row=(message:string,fields:object)=>JSON.stringify({level:'DEBUG',message,...fields})+'\n';
+  const publish=row('Adding message to cache',{tag:'publish',topic:'upOwnedPrivate1'});
+  const open=row('HTTP stream connection opened',{tag:'subscribe',http_path:'/lazysh-owned,upOwnedPrivate1/json?since=none'});
+  const close=row('HTTP stream connection closed',{tag:'subscribe',http_path:'/lazysh-owned,upOwnedPrivate1/json?since=none'});
+  const forward=row('Forwarding to 1 subscriber(s)',{tag:'publish',topic:'upOwnedPrivate1'});
+  const observe=(log:string)=>{
+    const observer=relayStreamObserver();
+    // Chunk boundaries fall inside lines, as on a real pipe.
+    for(let at=0;at<log.length;at+=7)observer.consume(Buffer.from(log.slice(at,at+7)));
+    return observer.observation();
+  };
+  const trustOnly=row('HTTP stream connection opened',{tag:'subscribe',http_path:'/lazysh-owned/json'});
+  expect(observe(trustOnly+publish+publish+publish)).toEqual({published:'many',forwarded:'zero',streamsOpened:'zero',streamOpen:false});
+  expect(observe(publish+open)).toEqual({published:'one',forwarded:'zero',streamsOpened:'one',streamOpen:true});
+  expect(observe(open+publish+forward+close)).toEqual({published:'one',forwarded:'one',streamsOpened:'one',streamOpen:false});
+  expect(observe(row('WebSocket connection opened',{tag:'websocket',http_path:'/upOwnedPrivate1/ws?since=none'})))
+    .toEqual({published:'zero',forwarded:'zero',streamsOpened:'one',streamOpen:true});
+  expect(observe('not json\nnull\n'+row('Forwarding to 0 subscriber(s)',{topic:'upOwnedPrivate1'})+forward.trimEnd()))
+    .toEqual({published:'zero',forwarded:'zero',streamsOpened:'zero',streamOpen:false});
 });
 
 test('challenge relay snapshot retains only bounded flags after failure',()=>{
