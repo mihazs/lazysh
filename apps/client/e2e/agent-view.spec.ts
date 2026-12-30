@@ -1679,6 +1679,39 @@ test('opens Codex Session status from the composer and moves tabs without Enter'
     {kind:'dismiss',seen:expect.any(Array)}]);
 });
 
+test('copies Codex Session status from Agent view behind the clipboard consent',async({page,context})=>{
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await open(page);
+  const agent=await showAgent(page);
+  const [overview,copied,session]=['overview-narrow','overview-narrow-copied','session'].map(tab=>dialogScreen(`codex-0.175.0-status-${tab}`));
+  await page.evaluate(screens=>{
+    const write=(text:string)=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(text)]});
+    const draw=(rows:string[])=>write(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
+    window.agentView.onKeys=input=>{
+      if(input.kind==='send' && input.text==='/status')setTimeout(()=>draw(screens[0]),0);
+      // Codex answers `c` with an OSC 52 write and its copy result in the title row.
+      if(input.kind==='copy_status')setTimeout(()=>{draw(screens[1]);write(`\x1b]52;c;${btoa('stand-in status')}\x07`);},0);
+      if(input.kind==='pick' && input.across && !input.enter)draw(screens[2]);
+    };
+  },[overview,copied,session]);
+  await draftOf(page).fill('/status');
+  await agent.getByRole('button',{name:'Send to the agent'}).click();
+  const dialog=agent.getByRole('region',{name:'Session status',exact:true});
+  await dialog.getByRole('button',{name:'Copy all',exact:true}).click();
+  const consent=page.getByRole('region',{name:'Remote clipboard request',exact:true});
+  await expect(consent).toContainText('stand-in status');
+  await dockFits(page,dialog);
+  const allow=consent.getByRole('button',{name:'Allow this copy',exact:true});
+  await expect(allow).toBeInViewport();
+  await allow.click();
+  await expect(consent).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('stand-in status');
+  await dialog.getByRole('button',{name:'Session',exact:true}).click();
+  await expect(dialog).toContainText('Collaboration mode');
+  const sent=(await fixture(page)).inputs.filter(action=>action.kind==='input').map(action=>action.input.kind);
+  expect(sent).toEqual(['send','copy_status','pick']);
+});
+
 /** A tmux session whose Claude conversation lists one running background shell. */
 async function openWithShell(page:Page) {
   await open(page);await asClaude(page);
