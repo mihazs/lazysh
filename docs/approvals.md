@@ -35,13 +35,15 @@ Pass the listed `paneId` unchanged (`%7`, `zellij:work:3` or `herdr:default:w3V:
 
 ## Results of ended requests
 
-The companion records how each listed request ended, in the same private database:
+The companion records how each hook request ended, and each answer the OpenCode service accepted, in the same private database:
 
 ```sh
 lazysh-agent approval-history --limit 20
 ```
 
-The newest result is first. A result carries the request's `id`, `expectedHash`, `agent`, `sessionId`, `project`, `paneId`, `toolName`, `endedAt` and `result`: `allow` or `deny` (the accepted answer, which is not proof the tool ran), `expired` (nobody answered before the deadline) or `withdrawn` (the hook ended unanswered, for example when the prompt was interrupted; it is recorded the next time a request is listed, answered or raised). It never carries the tool input, a deny message or a chosen permission update. The host keeps the latest 500. A refused answer changes no request and is not recorded, and neither is an answer given through the Agent view's dialog card or the OpenCode service: those do not go through this hook.
+The newest result is first. A result carries the request's `id`, `expectedHash`, `agent`, `sessionId`, `project`, `paneId`, `toolName`, `endedAt` and `result`: `allow` or `deny` (the accepted answer, which is not proof the tool ran), `expired` (nobody answered before the deadline) or `withdrawn` (the hook ended unanswered, for example when the prompt was interrupted; it is recorded the next time a request is listed, answered or raised). It never carries the tool input, a deny message or a chosen permission update. The host keeps the latest 500. A refused answer changes no request and is not recorded.
+
+An answer sent through the OpenCode service carries `"agent":"opencode"`, the listed request's id and hash, the pane the reply named (null without one), the permission's action as `toolName` (`question` for a question form) and `allow` (`once` or `always`), `deny` or `answer`. It never carries the resources, the reject reason or the answers, and `project` is empty when no hook report names the session. Only a reply the service confirmed is recorded: one whose outcome is unknown (a lost connection) is not. An answer given through the Agent view's dialog card is not recorded: the client types it into the pane, so the companion never sees it.
 
 ## Codex
 
