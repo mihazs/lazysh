@@ -540,6 +540,9 @@ async function answersOpenQuestion(page:Page,tool:string,as?:{name:string;agent:
   const agent=agentView(page);
   const card=agent.getByRole('region',{name:'Question',exact:true});
   await expect(card).toContainText('Pick a color',{timeout:8000});
+  // As Codex draws it in a phone's pane: its rows and footer are short enough not to wrap.
+  if(as)await drawForm(page,['','','  Question 1/1 (1 unanswered)','  Pick a color','','  › 1. Red','    2. Blue','    3. None of the above','','  tab to add notes | enter to submit answer','  esc to interrupt']);
+  else await showQuestionDialog(page,['Pick a color'],[['Red','Blue']],'Color');
   await answerBlue(page,card);
   const fixture=await page.evaluate(()=>window.agentView.inputs);
   expect(fixture.filter(action=>action.kind==='input')).toEqual([expect.objectContaining({input:{kind:'select',option:2,of:2}})]);
@@ -825,6 +828,7 @@ test('a multi-page dialog keeps the message box away through every page, includi
 });
 test('a question offers its own free-text answer and the message box stays away while it is typed',async({page})=>{
   const card=await askCard(page,askMessages([colorQuestion]));
+  await showQuestionDialog(page,['Pick a color'],[['Red','Blue']],'Color');
   const other=card.getByRole('textbox',{name:'Or type your own answer'});
   await expect(other).toBeVisible({timeout:8000});
   await expect(other).toHaveAttribute('placeholder','Other…');
@@ -1832,6 +1836,7 @@ function herdrClaudeWaits() {
   window.nativeFixtureInvoke=async(command,args)=>{
     if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:session,agent:'Claude Code',project:'/home/owner/dev/project-2',state:'needs_attention',updatedAt:new Date().toISOString(),summary:'Answer requested',paneId:null,eventCount:3}]};
     // A Herdr pane has no tmux pane id: the hook names the session only.
+    if(command==='herdr_agent_screen')return ['─'.repeat(32),' ☐ Color','Pick a color','❯ 1. Red','  2. Blue','  3. Type something.','─'.repeat(32),'  4. Chat about this','Enter to select · ↑/↓ to','navigate · Esc to cancel'];
     if(command==='agent_approvals')return {schemaVersion:1,requests:window.approvals.decisions.length?[]:[{id:window.approvals.id,expectedHash:'a'.repeat(64),agent:'claude',sessionId:session,project:'/work',paneId:null,toolName:'Bash',toolInput:{command:'git push'},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300000).toISOString()}]};
     if(command==='resolve_agent_approval'){window.approvals.decisions.push(args);return {schemaVersion:1,accepted:true};}
     if(command==='agent_herdr_conversation')return {schemaVersion:1,agent:'claude',view:'active_branch',nextOffset:0,hasMore:false,activity:'waiting',messages:[

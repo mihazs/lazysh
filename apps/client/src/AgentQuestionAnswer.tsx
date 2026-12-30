@@ -153,8 +153,10 @@ export default function QuestionAnswers({questions, answerer: paneAnswerer, bloc
     const rows=await readScreen(screen);
     if(keys==='codex'&&codexNotesVisible(rows))return false;
     const page = questionPage(keys, rows, questions);
-    if (page === undefined) return expected !== 'review';
+    // A screen that does not show the card's question (another dialog, or one that cannot be read) takes no key.
+    setMoving(page === undefined ? 'stale' : 'idle');
     if (page === expected) return true;
+    if (page === undefined) return false;
     show(page, rowsNow(screen));
     return false;
   };
@@ -260,7 +262,10 @@ function QuestionAnswer({question, answerer, available, connectionStatus, review
     try {
       // The terminal may show another page than this card (moved there, or a key lost): nothing is sent to it, and the card moves to the page it shows.
       if (!await before()) {setState('idle'); return;}
-      for (const step of steps) {
+      for (const [sentSteps, step] of steps.entries()) {
+        // Every later key needs the same proof as the first: the dialog can be replaced between two of them. The typed line
+        // follows its own row's digit at once, and that row's footer differs between Claude Code versions, so it is not re-read.
+        if (sentSteps && step !== 'review' && step.kind !== 'type' && !await before()) {setState('stalled'); return;}
         // The review page needs a moment to draw before its digit means "Submit answers".
         if (step === 'review' && !await reviewReady()) {setState('stalled'); return;}
         if (!await answerer(step === 'review' ? {kind: 'select', option: 1, of: 2} : step)) {setState('failed'); return;}
