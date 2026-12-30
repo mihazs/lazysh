@@ -408,7 +408,11 @@ impl RendererCore {
 
     pub fn apply(&mut self, frame: &Frame) -> Result<(), RenderError> {
         self.live()?;
-        self.screen.apply(frame)
+        let before = (self.screen.cols, self.screen.rows);
+        self.screen.apply(frame)?;
+        // Another grid need not cover the pixels of the last one: clear the whole target.
+        self.repaint_all |= before != (self.screen.cols, self.screen.rows);
+        Ok(())
     }
 
     pub fn set_overlay(&mut self, overlay: Overlay) -> Result<(), RenderError> {
