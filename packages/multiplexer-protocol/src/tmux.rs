@@ -214,7 +214,7 @@ pub fn tool(kind: MultiplexerKind, line: &str) -> Tool {
     let missing: &'static [&'static str] = match kind {
         MultiplexerKind::Rmux => unreachable!("rmux is admitted by capabilities above"),
         MultiplexerKind::Tmux => &["jump", "confirmedInput"],
-        MultiplexerKind::Zellij if version == Some("0.46.1") => {
+        MultiplexerKind::Zellij if matches!(version, Some("0.46.1" | "0.46.2")) => {
             &["rename", "close", "resize", "launch", "confirmedInput"]
         }
         // Input to one named pane (`--pane-id`) and the JSON pane list are verified only on the tested 0.45.1.
@@ -861,10 +861,14 @@ mod tests {
             .missing
             .contains(&"confirmedInput"));
         assert!(tool(Zellij, "zellij 0.46.0").missing.contains(&"tree"));
-        assert_eq!(
-            tool(Zellij, "zellij 0.46.1").missing,
-            ["rename", "close", "resize", "launch", "confirmedInput"]
-        );
+        for jumps in ["zellij 0.46.1", "zellij 0.46.2"] {
+            assert_eq!(
+                tool(Zellij, jumps).missing,
+                ["rename", "close", "resize", "launch", "confirmedInput"],
+                "{jumps}"
+            );
+        }
+        assert!(tool(Zellij, "zellij 0.46.3").missing.contains(&"tree"));
         let tree = parse_tree("tmux\t1\ttmux 3.2a\nherdr\t0\nzellij\t1\tzellij 0.45.1\nrmux\t0\n")
             .unwrap();
         assert_eq!(
