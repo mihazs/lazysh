@@ -683,3 +683,53 @@ fn a_large_agent_or_tool_record_is_shown_clipped_and_the_rest_stays_readable() {
     ]);
     assert_eq!(page["messages"][1]["blocks"][1]["text"], "tail end");
 }
+
+/// Recorded from Grok Build 1.0.122 by `docs/reference/agent-file-edit-records/grok_prompts.py`: prompts typed in the
+/// TUI and sent over ACP to a local stand-in model.
+#[test]
+fn recorded_taken_back_prompts_are_dropped_and_the_goal_prompt_is_its_command() {
+    let shown = |records: &str| -> Vec<(String, String)> {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("updates.jsonl");
+        std::fs::write(&path, records).unwrap();
+        let page = conversation(&path, TranscriptAgent::GrokAcp, 100).unwrap();
+        page.messages
+            .iter()
+            .map(|message| {
+                let text = message["blocks"][0]["text"].as_str().unwrap();
+                (message["role"].as_str().unwrap().into(), text.into())
+            })
+            .collect()
+    };
+    let turns = |expected: &[(&str, &str)]| -> Vec<(String, String)> {
+        expected
+            .iter()
+            .map(|(role, text)| ((*role).into(), (*text).into()))
+            .collect()
+    };
+    // "held one", "held two" and the first goal prompt were cancelled before any reply; "refused four" failed and stays.
+    assert_eq!(
+        shown(include_str!("fixtures/grok-prompts/tui.jsonl")),
+        turns(&[
+            ("user", "kept three"),
+            ("assistant", "Done."),
+            ("user", "refused four"),
+            ("user", "kept five"),
+            ("assistant", "Done."),
+            ("assistant", "Goal resumed."),
+            ("user", "/goal Ship the held fix"),
+            ("assistant", "Done."),
+        ])
+    );
+    // Several blocks of one prompt stay one message.
+    assert_eq!(
+        shown(include_str!("fixtures/grok-prompts/acp.jsonl")),
+        turns(&[
+            ("user", "block one block two "),
+            ("assistant", "Done."),
+            ("user", "held acp"),
+            ("user", "after cancel"),
+            ("assistant", "Done."),
+        ])
+    );
+}
