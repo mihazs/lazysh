@@ -684,7 +684,10 @@ fn the_real_copilot_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward
     fs::create_dir(&project).unwrap();
     copilot_cli::turn(&cli, &fixture.target.profile, &state, &project);
     let report = snapshot(&fixture.companion, &state);
-    assert_eq!(report["sessions"][0]["agent"], "copilot", "{report}");
+    assert_eq!(
+        report["sessions"][0]["agent"], "GitHub Copilot CLI",
+        "{report}"
+    );
     assert_eq!(report["sessions"][0]["state"], "done", "{report}");
 }
 
