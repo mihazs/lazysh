@@ -689,7 +689,7 @@ pub(crate) fn stdin_closed() -> std::sync::mpsc::Receiver<()> {
 /// The terminal pane a hook runs in: tmux's `TMUX_PANE`, else Zellij's session and terminal pane as `zellij:<session>:<pane>`,
 /// else the random identifier lazysh exported when it launched the terminal (`LAZYSH_TERMINAL`) as `lazysh:<id>`.
 /// tmux wins when both are exported, as before Zellij was recognised; a multiplexer started inside a launched terminal names its own panes.
-pub fn pane_identity() -> Option<String> {
+fn pane_identity() -> Option<String> {
     let var = |name| std::env::var(name).ok();
     identity(
         var("TMUX_PANE"),
@@ -698,11 +698,26 @@ pub fn pane_identity() -> Option<String> {
         var("LAZYSH_TERMINAL").as_deref(),
     )
 }
-/// The multiplexer pane an approval is bound to, or the exact Herdr pane.
+/// The multiplexer pane an approval is bound to, or the exact Herdr pane or Rex block.
 pub fn approval_pane_identity() -> Option<String> {
-    pane_identity()
-        .filter(|pane| !pane.starts_with("lazysh:"))
-        .or_else(herdr::pane_identity)
+    report_pane_identity().filter(|pane| !pane.starts_with("lazysh:"))
+}
+/// The pane a lifecycle report names: tmux's or Zellij's, else the exact Rex block or Herdr pane, else the launched terminal.
+/// Rex removes the tmux and Zellij variables from a block, so those name a multiplexer running inside it; it passes the
+/// Herdr and launched-terminal ones through from wherever its server started, so a block is asked about first.
+pub fn report_pane_identity() -> Option<String> {
+    let named = pane_identity();
+    let launched = |pane: &String| pane.starts_with("lazysh:");
+    if named.as_ref().is_some_and(|pane| !launched(pane)) {
+        return named;
+    }
+    #[cfg(unix)]
+    match rex::hook_pane() {
+        rex::HookPane::Block(pane) => return Some(pane),
+        rex::HookPane::Unknown => return None,
+        rex::HookPane::Elsewhere => {}
+    }
+    herdr::pane_identity().or(named)
 }
 fn identity(
     tmux: Option<String>,

@@ -1,5 +1,7 @@
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/reports.rs"]
+mod reports;
 use serde_json::{json, Value};
 use std::process::Command;
 
@@ -30,16 +32,9 @@ fn reported_pane(environment: &[(&str, &str)]) -> Value {
     let payload = json!({"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/work"});
     let report = process::run(&mut hook, &serde_json::to_vec(&payload).unwrap());
     assert!(report.status.success(), "{report:?}");
-    let mut snapshot = Command::new(env!("CARGO_BIN_EXE_lazysh-agent"));
-    snapshot
-        .args(["snapshot", "--limit", "10"])
-        .env("LAZYSH_STATE_DIR", directory.path())
-        .env("CLAUDE_CONFIG_DIR", directory.path());
-    let output = process::run(&mut snapshot, b"");
-    assert!(output.status.success(), "{output:?}");
-    let state: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(state["sessions"].as_array().unwrap().len(), 1);
-    state["sessions"][0]["paneId"].clone()
+    let sessions = reports::stored(directory.path());
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    sessions[0]["paneId"].clone()
 }
 
 #[test]

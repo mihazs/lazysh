@@ -154,6 +154,17 @@ it('focuses a Herdr pane only on the attached server and only while the pane exi
   await expect(focusInboxPane(invoke, herdr, 'herdr:work:w3V:p1')).resolves.toBeUndefined();
 });
 
+it('keeps a Rex report on the tab of its own block and sends no multiplexer command', async () => {
+  const invoke = vi.fn(async () => undefined);
+  const tab = (id: string, block: string) => ({ id, hostId: 'host', connected: true, attached: { kind: 'rex', name: block } });
+  const own = tab('own', 'block:00000000-0000-7000-8000-000000000002'), other = tab('other', 'block:00000000-0000-7000-8000-000000000003');
+  const pane = 'rex:block:00000000-0000-7000-8000-000000000002';
+  expect(inboxPaneSession([other, own], other, pane)).toBe(own);
+  expect(await focusInboxPane(invoke, own, pane, undefined, true)).toBe(true);
+  expect(await focusInboxPane(invoke, other, pane, undefined, true)).toBe(false);
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it('carries the server a report names from the inbox row to the tap', async () => {
   await collectInbox(session, snapshot([{ ...row, paneServer: 'tmux:agents' } as typeof row]), true);
   expect(parseInbox(JSON.parse(JSON.stringify(getInbox()))).rows[0].paneServer).toBe('tmux:agents');

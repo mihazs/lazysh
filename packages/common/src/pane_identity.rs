@@ -19,13 +19,17 @@ pub fn valid_thread_id(value: &str) -> bool {
 }
 
 /// The pane a companion hook reports, exactly as it is bound into an approval: tmux `%7`, Zellij
-/// `zellij:<session>:<pane>` or Herdr `herdr:<session>:<pane id>` (the Herdr pane id carries a colon itself).
+/// `zellij:<session>:<pane>`, Herdr `herdr:<session>:<pane id>` (the Herdr pane id carries a colon itself) or Rex
+/// `rex:block:<uuid>`.
 pub fn valid_pane_identity(value: &str) -> bool {
     let digits = |text: &str, max| {
         (1..=max).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
     };
     if let Some(pane) = value.strip_prefix('%') {
         return digits(pane, 31);
+    }
+    if let Some(id) = value.strip_prefix("rex:block:") {
+        return id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     }
     if let Some(rest) = value.strip_prefix("zellij:") {
         return rest.rsplit_once(':').is_some_and(|(session, pane)| {
@@ -69,6 +73,7 @@ mod tests {
             "%7",
             "zellij:work:2",
             "zellij:my:odd name:12",
+            "rex:block:01a2c767-135b-7136-9a2e-b215de08d465",
             "herdr:default:w3V:p1",
             "herdr:work-2.a_b:w2E:pF",
         ] {
@@ -86,6 +91,9 @@ mod tests {
             "zellij:work:terminal_2",
             "zellij:bad\nname:2",
             "zellij:work:12345678901",
+            "rex:block:01a2c767",
+            "rex:session:01a2c767-135b-7136-9a2e-b215de08d465",
+            "rex:block:01a2c767-135b-7136-9a2e-b215de08d46;",
             "herdr:default:p1",
             "herdr:default:w3V",
             "herdr:default:w3V:p1:extra",

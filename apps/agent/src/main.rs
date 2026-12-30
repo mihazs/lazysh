@@ -1321,8 +1321,8 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             agent,
             reported_history,
         } => {
-            // A Herdr pane is named exactly, as an approval's pane is; a terminal lazysh launched names itself only when no multiplexer does.
-            let pane = lazysh_agent::approval_pane_identity().or_else(lazysh_agent::pane_identity);
+            // A Herdr pane or Rex block is named exactly, as an approval's pane is; a terminal lazysh launched names itself only when no multiplexer does.
+            let pane = lazysh_agent::report_pane_identity();
             // The environment's server belongs to the environment's pane, not to a pane a generic payload names itself.
             let named = |event: &mut lazysh_agent::Event| {
                 // Observed here, at hook time: the spool replays this event after the agent may be gone.
