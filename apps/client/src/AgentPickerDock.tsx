@@ -33,8 +33,7 @@ const lifters: Readonly<Record<string, (screen: readonly string[], styled?: read
 /** The agents whose every dialog a profile reads: the others show the banner for an approval or plan their profile does not know. */
 const statusTabLabels = ['agentCodexStatusOverview', 'agentCodexStatusConfiguration', 'sideMenuSession'] as const;
 const complete = ['Claude Code', 'Codex'];
-/** Gemini CLI's dialogs are shown, never answered: the hosts send it no dialog keys. */
-export const hasDialogProfile = (agent: string | undefined) => agent !== undefined && agent !== 'Gemini CLI' && agent in lifters;
+export const hasDialogProfile = (agent: string | undefined) => agent !== undefined && agent in lifters;
 /** The panes with a tab strip that Left and Right move, and the host capability each needs. */
 const tabCapability = (id?: string) => id === 'claude-settings' ? 'claudeSettingsTabs' : id === 'claude-permissions' ? 'claudePermissionTabs' : undefined;
 const readLift = (terminal: ScreenSource, agent: string): Lift => {
@@ -741,7 +740,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }
   if (dialog?.id === 'permission' && servicePermission) return null;
   if (serviceForm && (!dialog || dialog.id === 'question')) return null;
-  if (dialog && agent === 'Gemini CLI') return <DialogDock sessionId={sessionId} dialog={{
+  // Of Gemini CLI's dialogs only the two `/rewind` pages are answered; the others are shown.
+  if (dialog && agent === 'Gemini CLI' && !dialog.id?.startsWith('rewind')) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.id ?? 'list', title: dialog.title, fresh, body: dialog.body, status: t('openCodeNativeReadOnly'),
     options: dialog.options.map(({label, detail}, index) => ({label, detail, current: index === dialog.highlighted})), hints: dialog.hint.length ? [dialog.hint.join(' ')] : [],
   }}/>;

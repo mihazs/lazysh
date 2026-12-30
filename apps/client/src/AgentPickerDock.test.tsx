@@ -1036,3 +1036,15 @@ it('shows the Gemini CLI trust dialog read-only: its rows are listed, none is a 
   expect(within(card).getByRole('status').textContent).toBe(t('openCodeNativeReadOnly'));
   expect(answers).toEqual([]);
 });
+
+it('reverts Gemini CLI code only after a second tap', async () => {
+  bind(false);
+  mount(fixture('gemini-0.72.0-rewind-confirm'), {agent: 'Gemini CLI'});
+  const revert = 'Rewind conversation and revert code changes';
+  await waitFor(() => expect(option(revert).disabled).toBe(false));
+  fireEvent.click(option(revert));
+  expect(keys()).toEqual([]);
+  const confirm = screen.getByRole('region', {name: t('agentPickerDangerTitle')});
+  fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerDangerApply')}));
+  await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
+});

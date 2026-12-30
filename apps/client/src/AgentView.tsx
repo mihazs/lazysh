@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
-import {useRewind} from './useRewind';
+import {rewindNotes,useRewind} from './useRewind';
 import {adoptDraft,adoptFreshReceipt,draftKey,freshName as freshDraftName,herdrRuntimeId,paneDraftKey,readDraft,saveDraft,useDraftHydration} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
@@ -537,13 +537,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if (zellijAgent) return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  const rewindable = !childOpen && (kept?.agent === 'codex' || kept?.agent === 'claude') && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && ((kept?.agent === 'codex' || kept?.agent === 'claude') && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();
   const rewindSource=kept && reader && rewindable && shown && fresh ? JSON.stringify([sessionId,kept]) : undefined;
   useEffect(()=>{if(rewindFor!==rewindSource)setRewindFor(undefined);},[rewindSource,rewindFor]);
-  const askRewind=()=>{setMenu(false);if (kept?.agent==='claude') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
+  const askRewind=()=>{setMenu(false);if (kept?.agent!=='codex') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
@@ -823,6 +823,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <label>{t('agentLaunchHeldDraft')}<textarea rows={3} defaultValue={launchDraft.text} readOnly/></label>
     </section>}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
+    {/* A rewind asked from the options opens the agent's own picker: say here why it did not. */}
+    {rewind.note && <p role="alert" className="agent-composer-note">{t(rewindNotes[rewind.note])}</p>}
     {freshConversation?.fresh && freshComposer.current && !childOpen && terminalInput && <AgentComposer
       key={freshComposer.current.id} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={freshConversation} access={access} invoke={invoke} shown={shown && (fresh || freshRechecking)} rechecking={freshDialog || freshRechecking}
