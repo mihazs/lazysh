@@ -17,6 +17,7 @@ const RECOVERY_TTL: Duration = Duration::from_secs(10);
 pub(crate) struct Registry {
     boot: Secret,
     clients: HashMap<u64, Owner>,
+    /// The processes that already took a prompt: none of them has a first one left.
     // shortcut: held by this server only, so a live handoff forgets it (the app's durable receipt still blocks
     // its own repeat); persist it with the handoff state if a second app must stay refused across one.
     spent_first_prompts: Vec<DialogProcess>,
@@ -49,6 +50,7 @@ struct Binding {
     staged: Option<PromptStage>,
     committed_codex_chars: Option<usize>,
     recovery: Option<RejectedRecovery>,
+    first_prompt: bool,
 }
 struct Pending {
     challenge: Secret,
@@ -260,6 +262,7 @@ impl Registry {
             staged: None,
             committed_codex_chars: None,
             recovery: None,
+            first_prompt: false,
         });
         Ok(Prepared {
             boot: self.boot.clone(),
@@ -268,6 +271,17 @@ impl Registry {
             preparation: preparation.operation,
             source: preparation.source,
         })
+    }
+
+    /// Set in the same server turn as the preparation of a fresh runtime.
+    pub(crate) fn require_first_prompt(&mut self, client: u64) {
+        if let Some(binding) = self
+            .clients
+            .get_mut(&client)
+            .and_then(|owner| owner.binding.as_mut())
+        {
+            binding.first_prompt = true;
+        }
     }
 
     /// Read only from the exact bound receipt; a stale observation never retires or advances it.
@@ -375,6 +389,16 @@ impl Registry {
         }
         if input.is_prompt_stage() && binding.target.prompt_process.is_none() {
             return Err("guard_invalid");
+        }
+        // Refused before anything is staged. Only one binding of a process can hold a stage, so no later commit races past this.
+        if matches!(input, Input::StagePrompt { .. })
+            && binding.first_prompt
+            && binding
+                .target
+                .prompt_process
+                .is_some_and(|process| self.spent_first_prompts.contains(&process))
+        {
+            return Err("guard_first_prompt_spent");
         }
         let stage_valid = match &input {
             Input::StagePrompt { start, agent, .. } => {
@@ -543,10 +567,6 @@ impl Registry {
         self.spent_first_prompts.contains(&process)
     }
 
-    pub(crate) fn spend_first_prompt(&mut self, process: DialogProcess) {
-        self.spent_first_prompts.push(process);
-    }
-
     /// Called only after the staged prompt was admitted to the original runtime's input queue.
     pub(crate) fn record_prompt_admission(&mut self, client: u64, characters: usize, now: Instant) {
         if let Some(binding) = self
@@ -554,14 +574,16 @@ impl Registry {
             .get_mut(&client)
             .and_then(|owner| owner.binding.as_mut())
         {
-            if binding
-                .target
-                .prompt_process
-                .is_some_and(|process| process.0 == DialogAgent::Codex)
-            {
+            let Some(process) = binding.target.prompt_process else {
+                return;
+            };
+            if process.0 == DialogAgent::Codex {
                 binding.committed_codex_chars = Some(characters);
                 // A large transfer outlasts a lease counted from preparation; the refusal comes after it.
                 binding.prepared = now;
+            }
+            if !self.spent_first_prompts.contains(&process) {
+                self.spent_first_prompts.push(process);
             }
         }
     }
