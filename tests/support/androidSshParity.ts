@@ -33,6 +33,7 @@ export const sshParityCases=[
   'ownedSshImportsKeyFileThroughDocumentPickerAndLogsIn',
   'ownedSshRefusesPublicKeysBeforeAnyAuthentication',
   'ownedSshGeneratesKeyCopiesPublicKeyAndLogsIn',
+  'ownedSshUsageViewsAndHostSettingsThroughRealUi',
 ] as const;
 const nativeClass='app.lazysh.client.NativeWorkspaceTest';
 const caseNames:readonly string[]=sshParityCases;
@@ -129,13 +130,13 @@ export function nonceControl(nonce:string,actions:Record<string,()=>Record<strin
  * action; replies are closed facts. `rotate` points the pinned device port at a second sshd;
  * `authorize` installs one app-generated Ed25519 public key on the primary sshd.
  */
-export function parityControl(fixtures:Fixtures,nonce:string,rotate:()=>Promise<void>,listener?:{seen:PreviewFacts},etSessions:()=>Promise<number>=async()=>0,mosh:()=>Promise<Record<string,unknown>>=async()=>({}),share?:Pick<ShareService,'facts'|'open'>):Control {
+export function parityControl(fixtures:Fixtures,nonce:string,rotate:()=>Promise<void>,listener?:{seen:PreviewFacts},etSessions:()=>Promise<number>=async()=>0,mosh:()=>Promise<Record<string,unknown>>=async()=>({}),share?:Pick<ShareService,'facts'|'open'>,usage?:(step:unknown)=>Promise<Record<string,unknown>>):Control {
   const marks=new Map<ParityServer,number>(observed.map(name=>[name,0]));
   const log=(name:ParityServer)=>{const fixture=fixtures[name];if(!fixture)throw new Error('server');return readFile(join(fixture.directory,'sshd.log'));};
   const mark=async(name:ParityServer)=>{marks.set(name,(await log(name)).length);};
   return {reply:async request=>{
     if(!request || typeof request!=='object')throw new Error('request');
-    const {nonce:owner,action,server,url,publicKey}=request as Record<string,unknown>;
+    const {nonce:owner,action,server,url,publicKey,step}=request as Record<string,unknown>;
     if(owner!==nonce)throw new Error('nonce');
     const name=observed.find(value=>value===server);
     if(action==='mark' && name){await mark(name);return {};}
@@ -145,6 +146,7 @@ export function parityControl(fixtures:Fixtures,nonce:string,rotate:()=>Promise<
     if(action==='et')return {sessions:await etSessions()};
     if(action==='mosh')return mosh();
     if(action==='share' && share)return share.facts();
+    if(action==='usage' && usage)return usage(step);
     if(action==='open' && share)return share.open(url);
     if(action==='authorize')return authorizeKey(fixtures.primary.directory,publicKey);
     throw new Error('action');
@@ -274,6 +276,46 @@ export async function startOwnedMosh() {
     return {ssh,wrapper,udpPort,facts:async()=>({ranges:moshRanges(await readFile(log,'utf8').catch(()=> '')),udpPorts:await moshUdpPorts(ssh)})};
   } catch(error) {await ssh.stop();throw error;}
 }
+/** What the owned host's `ai-usagebar` reports; the app reads it through the current companion. */
+const quotaReport=(percent:number,fetchedAt:string,plan?:string)=>JSON.stringify({schema_version:1,primary:'openai',entries:[{id:'openai',display_name:'Owned quota',short_name:'own',plan,status:'ready',stale:false,fetched_at:fetchedAt,
+  sections:[{type:'metric',label:'Weekly',value:`${percent} of 100`,percent,headline:'percent',reading:'used'}]}]});
+const recordedLongAgo='2020-01-02T03:04:05Z';
+/** One Claude response recorded long ago; Claude Code records no context window. */
+const usageRecord=(usage:Record<string,number>)=>JSON.stringify({type:'assistant',uuid:'a1',sessionId:'owned-usage',timestamp:recordedLongAgo,
+  message:{id:'m1',role:'assistant',content:[{type:'text',text:'owned'}],usage}})+'\n';
+const usageCounters={input_tokens:120,output_tokens:12,cache_read_input_tokens:40};
+
+/**
+ * An exec sshd with the current companion, a stand-in `ai-usagebar` and one synthetic Claude transcript. `step` is the
+ * instrumentation's closed set of host changes, plus `settings`, which reads back what the companion saved.
+ */
+export async function startOwnedUsage(agent:string,sdk:string) {
+  const ssh=await SshFixture.start(undefined,{shellSeconds:300,agent:{binary:agent,sdk}});
+  try {
+    const report=join(ssh.directory,'quota.json'),transcript=join(ssh.directory,'.claude/projects/owned-usage/usage.jsonl');
+    await writeFile(join(ssh.directory,'bin/ai-usagebar'),'#!/bin/sh\nexec /usr/bin/cat "$HOME/quota.json"\n',{mode:0o700,flag:'wx'});
+    // No context probes and no notifications: the report file is the only account source.
+    await mkdir(join(ssh.directory,'.config/lazysh'),{recursive:true,mode:0o700});
+    await writeFile(join(ssh.directory,'.config/lazysh/account-usage.toml'),'[context]\nenabled=false\n[notifications]\nenabled=false\n',{mode:0o600});
+    await mkdir(join(ssh.directory,'.claude/projects/owned-usage'),{recursive:true,mode:0o700});
+    await writeFile(transcript,usageRecord({...usageCounters,cache_creation_input_tokens:8}),{mode:0o600});
+    const first=new Date(),fetchedAt=first.toISOString();
+    await writeFile(report,quotaReport(42,fetchedAt,'Owned plan'),{mode:0o600});
+    const saved=async(name:string)=>JSON.parse(await readFile(join(ssh.directory,'.local/state/lazysh',name),'utf8'));
+    const steps:Record<string,()=>Promise<Record<string,unknown>>>={
+      refresh:async()=>{const at=new Date(first.getTime()+1000).toISOString();await writeFile(report,quotaReport(57,at,'Owned plan'));return {fetchedAt:at};},
+      old:async()=>{await writeFile(report,quotaReport(58,recordedLongAgo));return {};},
+      missing:async()=>{await writeFile(transcript,usageRecord(usageCounters));return {};},
+      latest:async()=>{await writeFile(report,quotaReport(61,new Date().toISOString(),'Owned plan'));return {};},
+      settings:async()=>({settings:await saved('settings.json'),features:await saved('host-features.json')}),
+    };
+    return {ssh,transcript,fetchedAt,step:async(name:unknown)=>{
+      if(typeof name!=='string' || !Object.hasOwn(steps,name))throw new Error('step');
+      return steps[name]();
+    }};
+  } catch(error) {await ssh.stop();throw error;}
+}
+
 export const etBinary=(name:'ET_SERVER_BIN'|'ET_TERMINAL_BIN')=>{
   const value=process.env[name];
   if(!value || !isAbsolute(value))throw new Error(`Set ${name} to the pinned official ET 7.0.0 binary`);
@@ -315,6 +357,8 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
     // Keys only; SFTP serves Files and exec serves the repository's Git commands. A longer shell outlives the default 90 s.
     started.push(fixtures.files=await SshFixture.start(undefined,{log:true,sftp:true,shellSeconds:300}));
     const files=await writeFilesFixture(fixtures.files.directory,nonce);
+    const usage=await startOwnedUsage(agent,sdk);
+    started.push(usage.ssh);
     // The rotation case pins this device port to the primary key, then the host repoints it.
     const pinned={port:await availablePort()};
     const reverse=async(device_:number,host:number,rebind=false)=>{
@@ -323,9 +367,9 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
     };
     // The real share service behind a throwaway-certificate TLS front; the debug app is told to trust that one root.
     share=await ShareService.start(root,1000);
-    const channel=await listen(parityControl(fixtures,nonce,()=>reverse(pinned.port,fixtures.rotated.port,true),listener,et.sessions,mosh.facts,share));
+    const channel=await listen(parityControl(fixtures,nonce,()=>reverse(pinned.port,fixtures.rotated.port,true),listener,et.sessions,mosh.facts,share,usage.step));
     control=channel.server;
-    for(const port of [fixtures.primary.port,fixtures.bastion.port,fixtures.preview.port,fixtures.files.port,fixtures.devices.port,channel.port,transport.port,et.port,share.port])await reverse(port,port);
+    for(const port of [fixtures.primary.port,fixtures.bastion.port,fixtures.preview.port,fixtures.files.port,fixtures.devices.port,usage.ssh.port,channel.port,transport.port,et.port,share.port])await reverse(port,port);
     await reverse(pinned.port,fixtures.primary.port);
     keyboard=await ownedSoftwareKeyboard(adb,serial,5000,'aosp-latin');
     remote=`/data/local/tmp/lazysh-ui-ssh-${nonce}`;
@@ -337,7 +381,7 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
       privateKey:fixtures.primary.privateKey,publicKey:(await readFile(join(fixtures.primary.directory,'user.pub'),'utf8')).trim(),encryptedKey:await encryptedIdentity(fixtures.primary,passphrase),userFingerprint,
       challenge:fixtures.primary.challenge,expected:fixtures.primary.expected,
       primary:server(fixtures.primary),bastion:server(fixtures.bastion),preview:{...server(fixtures.preview),privateKey:fixtures.preview.privateKey,listener:listener.port,proof},files:{...server(fixtures.files),privateKey:fixtures.files.privateKey,...files},transport:{...server(transport),privateKey:transport.privateKey},share:{origin:share.origin,token:share.token,certificate:share.certificate},et:{port:et.port,terminal:etTerminal},
-      mosh:{...server(mosh.ssh),privateKey:mosh.ssh.privateKey,host:'10.0.2.2',serverPath:mosh.wrapper,udpPort:mosh.udpPort},devices:{...server(fixtures.devices),privateKey:fixtures.devices.privateKey,serial},rotation:{port:pinned.port,fingerprint:fixtures.rotated.fingerprint}}),{mode:0o600});
+      mosh:{...server(mosh.ssh),privateKey:mosh.ssh.privateKey,host:'10.0.2.2',serverPath:mosh.wrapper,udpPort:mosh.udpPort},devices:{...server(fixtures.devices),privateKey:fixtures.devices.privateKey,serial},usage:{...server(usage.ssh),privateKey:usage.ssh.privateKey,transcript:usage.transcript,fetchedAt:usage.fetchedAt},rotation:{port:pinned.port,fingerprint:fixtures.rotated.fingerprint}}),{mode:0o600});
     if((await stat(data)).size>16*1024)throw new Error('Owned Android parity fixture exceeds native bound');
     await device(['push',data,`${remote}/fixture.json`]);
     await device(['shell','chmod','600',`${remote}/fixture.json`]);
