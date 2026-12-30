@@ -406,7 +406,7 @@ fn reconstruction_enforces_file_record_block_and_assembled_text_limits() {
         vec![chunk(&"x".repeat(150000)), chunk(&"y".repeat(150000))],
         vec![event("agent_message_chunk", json!({"content":{"type":"image"}})); 1001],
         vec![event("turn_completed", json!({})); 100_001],
-        vec![chunk(&"z".repeat(262144))],
+        vec![chunk(&"z".repeat(262144)), chunk("z")],
     ] {
         jsonl::write(&path, &events);
         assert!(conversation(&path, TranscriptAgent::GrokAcp, 100).is_err());
@@ -603,4 +603,61 @@ fn the_session_reports_the_model_and_effort_its_record_holds() {
         cli(&path, &[])["session"],
         json!({"model": "fixture-alpha", "effort": "low"})
     );
+}
+
+#[test]
+fn a_large_agent_or_tool_record_is_shown_clipped_and_the_rest_stays_readable() {
+    let large = "héllo 漢字 🚀 line\n".repeat(30_000);
+    let of = |tag: &str| event(tag, json!({"content":{"type":"text","text":large}}));
+    let tool = |tag: &str, fields: Value| {
+        let mut record = event(tag, fields);
+        record["params"]["update"]["toolCallId"] = json!("t");
+        record
+    };
+    let output = json!([{"type":"content","content":{"type":"text","text":large}}]);
+    for records in [
+        vec![of("agent_message_chunk")],
+        vec![chunk("before "), of("agent_message_chunk")],
+        vec![of("agent_thought_chunk")],
+        vec![tool(
+            "tool_call",
+            json!({"title":large,"rawInput":{"command":large},"content":output,"status":"completed"}),
+        )],
+        vec![
+            tool("tool_call", json!({"title":"Run"})),
+            tool(
+                "tool_call_update",
+                json!({"rawOutput":large,"status":"completed"}),
+            ),
+        ],
+        vec![event(
+            "plan",
+            json!({"entries":vec![json!({"content":"x".repeat(16_000),"status":"pending","priority":"high"}); 100]}),
+        )],
+    ] {
+        let mut events = vec![prompt(0, "go")];
+        events.extend(records);
+        events.extend([prompt(1, "next"), chunk("done")]);
+        let page = run(&events);
+        let messages = page["messages"].as_array().unwrap();
+        assert_eq!(messages[0]["blocks"][0]["text"], "go");
+        assert_eq!(messages.last().unwrap()["blocks"][0]["text"], "done");
+        assert!(page["messages"].to_string().len() < 512 * 1024);
+        assert!(messages[1]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|block| {
+                let text = block["text"].as_str().unwrap();
+                text.len() <= 262_144 && text.ends_with("more bytes not shown]")
+            }));
+    }
+    // What the same message streams after a large record is still shown.
+    let page = run(&[
+        prompt(0, "go"),
+        of("agent_message_chunk"),
+        chunk("tail "),
+        chunk("end"),
+    ]);
+    assert_eq!(page["messages"][1]["blocks"][1]["text"], "tail end");
 }
