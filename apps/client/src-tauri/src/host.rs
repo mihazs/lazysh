@@ -568,9 +568,12 @@ impl Host {
         }
     }
     /// Whether commands run inside a WSL distribution, whose tools (not this device's PATH) are the ones present.
-    #[cfg(desktop)]
     pub(crate) fn in_wsl(&self) -> bool {
-        matches!(self, Self::Local(host) if host.wsl.is_some())
+        match self {
+            Self::Remote(_) => false,
+            #[cfg(desktop)]
+            Self::Local(host) => host.wsl.is_some(),
+        }
     }
     /// Uploads and previews act on this Windows device, so a WSL session refuses them: they would
     /// write to or reach a port of Windows while the terminal runs in the distribution.

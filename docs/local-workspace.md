@@ -186,14 +186,14 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Inbox and OS notifications | yes | yes | yes | #1132 |
 | Apple status | n/a: macOS hosts only (works on a macOS local target) | n/a | n/a | #1132 |
 | Agent view and confirmed input | yes (tmux, guarded Herdr; plain PTY and Zellij follow the remote rules; a macOS local target matches tmux reports the same way) | yes (guarded Herdr; others Stage in terminal) | yes, except that tmux reports are not matched yet ([#1746](https://github.com/mihazs/lazysh/issues/1746)) | #1133 |
-| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim starts with no arguments) | not yet (refused with a message), #1746 | #1133 |
+| Agent launcher (#1128): folder, new folder, worktree, no-multiplexer terminal | yes (tmux, Zellij and a new local terminal; Herdr through its workspace launcher) | yes (a new local terminal; a `.cmd` shim starts with no arguments) | yes (a new terminal of the distribution, started by a login `sh`; a tmux or Zellij launch finds only agents on the non-login `PATH`, [#5702](https://github.com/mihazs/lazysh/issues/5702)) | #1133 |
 | Attachments and paste of the local path | yes (private file in `/tmp`) | yes (private file in `%TEMP%`) | yes (`/tmp` in the distro) | #1134 |
 | Copy to host clipboard | n/a: the host is this device; uses the device clipboard | n/a, same | n/a, same | #1134 |
 | Previews | yes, direct to `127.0.0.1:<port>` through the picker proxy | yes | yes (WSL forwards localhost) | #1134 |
 | Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | yes for Android | #1134 |
 | Workspace restore, crash reattach, `--dir` with `--mux` | yes | yes | yes | #1134 |
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
-| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | not yet, #1746 | #1129 |
+| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | yes (tmux, Herdr; the figures are those of the Windows accounts, [#5701](https://github.com/mihazs/lazysh/issues/5701)) | #1129 |
 | Background usage collector status | yes | yes | yes | #1129 |
 | Managed Herdr install offer | yes on Linux (Sessions; [managed Herdr](herdr-managed-install.md#this-device-linux)); macOS not yet, #5556 | not yet, #5556; install Herdr with its own installer | not yet, #5556 | #1129 |
 | Uploading a file from the Files view | n/a: the file is already on this device | n/a, same | n/a, same (Windows drives are under `/mnt`) | — |
@@ -215,7 +215,8 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 - **Agents.** The Agents board, notifications and Agent view include local sessions,
   grouped under **This device**. The Agent view switch, **Both** layout, remembered
   choice and launcher behave as in the Agent view spec. The launcher's
-  **No multiplexer** choice opens a new local terminal in that directory with the agent.
+  **No multiplexer** choice opens a new local terminal in that directory with the agent; in a
+  WSL session that terminal runs in the distribution.
 - **Companion setup.** For local targets the companion panel shows the companion's source
   (**Bundled**, **Managed** or **PATH**) instead of an SSH install. A WSL session whose
   distribution has no companion shows **Install in WSL** under the session note: the

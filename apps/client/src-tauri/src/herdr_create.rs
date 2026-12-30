@@ -696,6 +696,22 @@ pub(crate) fn terminal_words(request: &CreateRequest) -> Result<Vec<String>> {
         .ok_or_else(|| invalid("Choose an agent to start"))
 }
 
+/// `argv` run by a login `sh`. `wsl.exe -e` has no login `PATH`, so without it a distribution's agent in
+/// `~/.local/bin` is neither found nor started.
+// shortcut: reads `/etc/profile` and `~/.profile` only; run the user's own shell if a PATH set just for bash or zsh matters.
+pub(crate) fn in_login_shell(argv: &[String]) -> Vec<String> {
+    let mut words = args(&["sh", "-lc", r#""$@""#, "sh"]);
+    words.extend_from_slice(argv);
+    words
+}
+/// A [`Remote`] whose steps see the login `PATH`, as a new agent terminal of a WSL distribution does.
+struct LoginShell<R>(R);
+impl<R: Remote> Remote for LoginShell<R> {
+    async fn run(&mut self, argv: &[String], timeout: Duration) -> Result<Output> {
+        self.0.run(&in_login_shell(argv), timeout).await
+    }
+}
+
 /// One completed step: combined output and exit status.
 pub(crate) struct Output {
     pub(crate) status: i32,
@@ -1383,7 +1399,15 @@ pub async fn terminal_launch_prepare(
             if host.uses_windows_paths() {
                 return prepare_windows_launch(&host, &local, &access, &request).await;
             }
-            run_plan(&host, &access, &Host::Terminal, &request).await
+            let mut remote = OnHost {
+                host: &host,
+                access: &access,
+            };
+            if host.in_wsl() {
+                execute(&mut LoginShell(remote), &Host::Terminal, &request).await
+            } else {
+                execute(&mut remote, &Host::Terminal, &request).await
+            }
         })
         .await
 }
@@ -1457,12 +1481,16 @@ pub async fn herdr_agent_kinds(
                     })
                     .collect());
             }
-            let _ = terminal_launch;
-            agent_kinds(&mut OnHost {
+            let mut remote = OnHost {
                 host: &host,
                 access: &access,
-            })
-            .await
+            };
+            // Only a new terminal starts in the login PATH; a multiplexer's panes keep their server's.
+            if terminal_launch == Some(true) && host.in_wsl() {
+                agent_kinds(&mut LoginShell(remote)).await
+            } else {
+                agent_kinds(&mut remote).await
+            }
         })
         .await
 }

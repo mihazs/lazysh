@@ -11,10 +11,10 @@ const accounts=[
 ];
 
 /** A connected host whose Herdr (or tmux) panes run Claude Code, Codex, Gemini and a plain shell; `primary` is the host's default account. */
-async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,primary='copilot',local=false) {
+async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,primary='copilot',local:boolean|'wsl'=false) {
   await installNativeBridge(page);
   await page.addInitScript(({attached,accounts,primary,tmuxSnapshot,local})=>{
-    if(attached)localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{...(local?{local:true}:{hostId:'fixture'}),attached}]));
+    if(attached)localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{...(local?{local:true,...(local==='wsl'?{target:'wsl:Ubuntu'}:{})}:{hostId:'fixture'}),attached}]));
     // These tests count `herdr_tree` reads to prove when the usage item reads the pane; the tab strip reads the same tree, so it is off here.
     if(!sessionStorage.getItem('strip-off')){sessionStorage.setItem('strip-off','1');localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,tabStrip:'off'}));}
     const fixture:Fixture=window.usageFixture={focus:'p1',accountReads:0,treeReads:0,paneReads:0,pane:'%3',state:'ready',old:false,reports:[]};
@@ -24,7 +24,7 @@ async function open(page:Page,attached:{kind:'herdr'|'tmux';name:string}|null,pr
     window.nativeFixtureInvoke=async(command,args)=>{
       switch(command) {
         case 'list_hosts':return [{id:'fixture',name:'Fixture',hostname:'fixture.invalid',username:'owner',port:22}];
-        case 'local_capability':return local?{available:true,reason:'Synthetic local tmux',targets:[{id:'default',label:'sh',tools:{tmux:true,companion:true}}]}:{available:false,reason:'Synthetic usage fixture.'};
+        case 'local_capability':return local?{available:true,reason:'Synthetic local tmux',targets:[{id:'default',label:'sh',tools:{tmux:true,companion:true}},...(local==='wsl'?[{id:'wsl:Ubuntu',label:'Ubuntu',kind:'wsl',tools:{tmux:true,herdr:true,companion:true}}]:[])]}:{available:false,reason:'Synthetic usage fixture.'};
         case 'local_connect':return {sessionId:'local:12345678-1234-4234-8234-123456789abc'};
         case 'usage_collector_status':return {state:'companion_required'};
         case 'transport_capabilities':return {mosh:false,et:false};
@@ -159,6 +159,23 @@ test('a local tmux terminal follows its pane, and the usage page shows the backg
   await expect(chip(page)).toHaveText('Codex 35% used',{timeout:15_000});
   await chip(page).click();
   await expect(page.getByRole('region',{name:'Background collection',exact:true})).toBeVisible();
+});
+
+test('a WSL tmux terminal follows its pane through the distribution companion report',async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  await open(page,{kind:'tmux',name:'work'},'copilot','wsl');
+  await setFixture(page,{reports:[{sessionId:'wsl-codex',agent:'Codex',project:'/work',state:'done',updatedAt:new Date().toISOString(),summary:'Turn finished',paneId:'%3',eventCount:2}]});
+  await expect(chip(page)).toHaveText('Codex 35% used',{timeout:15_000});
+  await setFixture(page,{pane:'%9'});
+  await expect(chip(page)).toHaveText('GitHub Copilot 7% used',{timeout:15_000});
+});
+
+test('a WSL Herdr terminal follows the focused pane of the distribution',async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  await open(page,{kind:'herdr',name:'main'},'copilot','wsl');
+  await expect(chip(page)).toHaveText('Claude 100% used',{timeout:15_000});
+  await setFixture(page,{focus:'p2'});
+  await expect(chip(page)).toHaveText('Codex 35% used',{timeout:15_000});
 });
 
 test('a plain connection has no pane to read, so the host default shows and nothing polls',async({page})=>{
