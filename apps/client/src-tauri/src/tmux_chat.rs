@@ -1508,7 +1508,10 @@ impl Input {
             return Err(invalid());
         }
         if matches!(self, Self::Clear { .. })
-            && !matches!(source.agent, Agent::Claude | Agent::Codex | Agent::Opencode)
+            && !matches!(
+                source.agent,
+                Agent::Claude | Agent::Codex | Agent::Opencode | Agent::Gemini
+            )
         {
             return Err(invalid());
         }
@@ -1755,6 +1758,17 @@ fn pasted<'a>(agent: &Agent, input: &'a Input) -> Option<&'a str> {
         Input::Send { text } if *agent == Agent::Codex => Some(text),
         _ => input.long_text(),
     }
+}
+
+/// Gemini CLI's Ctrl+U stops at the start of a line: Backspace joins that line to the one above, and Ctrl+K takes the rest of
+/// the caret's line and then joins the one below, so the box empties wherever the caret is.
+fn gemini_clear_keys(pane: &str, lines: u8) -> String {
+    let lines = usize::from(lines);
+    format!(
+        "send-keys -t {pane}{}{}",
+        " C-u BSpace".repeat(lines),
+        " C-k".repeat(2 * lines)
+    )
 }
 
 /// Every payload byte is decoded once by tmux from `\ooo`, never read as a shell/control-line token.
@@ -2357,8 +2371,11 @@ impl Control {
             {
                 Ok(true) if apart => {
                     tokio::time::sleep(GEMINI_ENTER_GAP).await;
+                    bound.owner.check()?;
                     let enter = format!("send-keys -t {} -H 0d", target.pane_id);
-                    self.marked_command(&guard, &enter, &marker, budget).await
+                    // The text is in the box by now, so a refused Enter is not "nothing was written".
+                    let entered = self.marked_command(&guard, &enter, &marker, budget).await?;
+                    entered.then_some(true).ok_or_else(protocol)
                 }
                 pasted => pasted,
             }
@@ -2368,7 +2385,12 @@ impl Control {
             // Partial/error/cancelled streams still retire; never resync to clean a buffer.
             self.marked_dispatch(&command, &marker, budget).await
         } else {
-            let keys = input.keys(&target.pane_id)?;
+            let keys = match input {
+                Input::Clear { lines, .. } if bound.source.agent == Agent::Gemini => {
+                    gemini_clear_keys(&target.pane_id, *lines)
+                }
+                _ => input.keys(&target.pane_id)?,
+            };
             if let Some(proof) = proof {
                 let action = guarded_command(&guard, &keys, &marker);
                 let command = proof.dispatch(&guard, &action, &report(&marker, "gone"))?;
@@ -5113,6 +5135,12 @@ mod tests {
         assert!(clear(1).validate_for(&source).is_ok());
         source.agent = Agent::Gemini;
         source.transcript_session_id = None;
+        assert!(clear(1).validate_for(&source).is_ok());
+        assert_eq!(
+            gemini_clear_keys("%12", 2),
+            "send-keys -t %12 C-u BSpace C-u BSpace C-k C-k C-k C-k"
+        );
+        source.agent = Agent::GrokAcp;
         assert!(clear(1).validate_for(&source).is_err());
     }
     #[test]

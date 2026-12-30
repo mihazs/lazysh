@@ -252,12 +252,17 @@ not read. OpenCode is also written over guarded tmux using the same clear and br
 the start screen and in a session; other versions, and a permission prompt drawn over the
 box, were not captured.
 
-Gemini CLI is read only (TUI to Agent view): nothing is written into its box, because its clear key
-is not checked yet, so a draft edited after it was taken from the box is sent from the terminal. It is
+Gemini CLI's box is read, and on tmux it is only ever emptied, never written: a paste into it can fold into a
+`[Pasted Text: N lines]` token or open the slash or `@` list, after which the box cannot be read back. **Send**
+on a draft taken from the box (the prompt a rewind returns, edited or not) empties the box while it still holds
+that text, then sends the draft; text typed in the terminal since holds the Send. Ctrl+U stops at the start of a
+line there, so each line takes Ctrl+U and Backspace, and Ctrl+K twice takes what is under the caret (checked on
+0.72.0, one line and several, with the caret at the end and in the middle). It is
 read in the normal, auto-accept and YOLO modes, between its `▄` and `▀` rows with the
 `workspace` footer directly below (a narrow pane drops some of its columns). The slash and `@` lists, shell mode, a
 `[Pasted Text: N lines]` token, a wrapped row filled to the last column and a hidden footer are not
-read. Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
+read. The box shows ten rows of a longer draft and scrolls, so ten rows are not read either and hold the Send.
+Captured from Gemini CLI 0.72.0 in a private tmux with a scratch `HOME` and a stand-in key and
 endpoint (#4108); other versions were not captured.
 
 Grok Build is read only too, for the same reason. Its box is the rounded frame with `❯` and the

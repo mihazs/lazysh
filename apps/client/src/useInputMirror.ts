@@ -9,6 +9,8 @@ const attempted = new Set<string>();
 export const mirrorMayContainDraft = (key: string) => attempted.has(key);
 export const markMirrorDraftRisk = (key:string) => {attempted.add(key);};
 /** Until the pane redraws, it can still show either the previous editor contents or what was sent. */
+/** The text the composer and the box last agreed on: what the box still holds if nothing was typed there since. */
+export const mirroredText = (key: string) => synced.get(key)?.text;
 export const settleMirror = (key: string, sent: string) => void synced.set(key, {text: synced.get(key)?.text ?? '', sent});
 
 /** How the composer text goes into the agent's own input box, without Enter: the text is pasted, after the box was emptied (guarded Ctrl+U, caret to the end of its line first when `end`) unless it only grows. */
