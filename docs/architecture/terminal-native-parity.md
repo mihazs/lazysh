@@ -10,7 +10,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 | Gap | Known not to work on native. |
 | N/A | No engine dependency, or xterm.js-only machinery. |
 
-**Summary: 54 features. Works 46, Partial 5, Unproven 0, Gap 0, N/A 3.**
+**Summary: 54 features. Works 48, Partial 4, Unproven 0, Gap 0, N/A 2.**
 
 
 ## Input
