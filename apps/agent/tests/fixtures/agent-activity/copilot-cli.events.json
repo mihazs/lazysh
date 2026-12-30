@@ -1,0 +1,7 @@
+[
+  {"kind": "unmapped", "text": "instruction.update"},
+  {"kind": "unmapped", "text": "session.warning"},
+  {"kind": "subAgentCompleted", "text": "Look later (explore)"},
+  {"kind": "unmapped", "text": "session.error"},
+  {"kind": "subAgentFailed", "text": "Doomed job (general-purpose)", "detail": "SUB fail"}
+]

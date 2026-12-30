@@ -73,3 +73,20 @@ it.each(['pi','droid','cursor','kimi'])('opens a %s records view that holds Not 
 it('refuses a records view line that no records reader writes',()=>{
   expect(()=>parseTranscript(page([goal],'droid','record_stream'))).toThrow();
 });
+
+it('keeps hook and skill lines in their turn, and puts one that follows the answer below it',()=>{
+  const line=(id:string,kind:string)=>({id,role:'event',blocks:[],event:{kind,text:'PostToolUse:Read'}});
+  const say=(id:string)=>({id,role:'assistant',blocks:[{type:'text',text:'Done'}]});
+  const command={id:'c',role:'assistant',blocks:[{type:'tool_use',id:'c',name:'command',text:'ls'},{type:'tool_result',id:'c',text:'ok'}]};
+  const turns=groupTurns(parseTranscript(page([
+    {id:'p',role:'user',blocks:[{type:'text',text:'Go'}]},line('s','hookMessage'),command,line('h','hookFailed'),say('z'),line('t','hookProblem'),
+  ])).messages);
+  expect(turns.map(turn=>[turn.prompt?.id,turn.event?.id,turn.activity.map(message=>message.id),turn.answer?.id])).toEqual([['p',undefined,['s','c','h'],'z'],[undefined,'t',[],undefined]]);
+  expect(foldWork(turns[0].activity).map(part=>Array.isArray(part)?part.map(message=>message.id):part.id)).toEqual(['s',['c'],'h']);
+});
+
+// The companion labels what a records view does not know; refusing the line lost the whole transcript.
+it.each(['copilot','droid','kimi','hermes'])('opens a %s records view that holds a Not shown natively line',agent=>{
+  const label={id:'u',role:'event',blocks:[],event:{kind:'unmapped',text:'session.warning'}};
+  expect(parseTranscript(page([label],agent,'record_stream')).messages).toHaveLength(1);
+});

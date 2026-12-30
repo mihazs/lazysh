@@ -1,8 +1,10 @@
 //! Compact event lines for harness records that change what the agent does or says.
 //!
 //! Chosen by recorded Claude Code shapes: a goal being set or reached, plan mode on and off, the away recap,
-//! a failed hook and an MCP server that failed or waits for sign-in. Everything else the harness writes (hook successes, skill and tool listings, environment
-//! and instruction wrappers, repeated goal checks) stays hidden because it outnumbers the conversation.
+//! an MCP server that failed or waits for sign-in, and what the screen draws for hooks, skills and loaded files
+//! (`docs/reference/agent-activity-records/`). What the screen does not draw (hook successes, the first skill and tool
+//! listings, environment and instruction wrappers, repeated goal checks) stays hidden because it outnumbers the
+//! conversation.
 //! A record of a type or `system` subtype that is neither mapped nor known housekeeping is shown as an `unmapped`
 //! event with the agent's own text, so a feature Claude Code ships before lazysh maps it is never silently dropped.
 use serde_json::{json, Value};
@@ -96,6 +98,106 @@ fn mcp_servers(attachment: &Value) -> Option<Value> {
     Some(event)
 }
 
+/// A list of names as one line.
+fn names<'a>(names: impl Iterator<Item = &'a Value>) -> Option<String> {
+    clip(&json!(names
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")))
+}
+
+/// What Claude Code draws for a hook. The `Stop` hooks are drawn once per turn from `stop_hook_summary`, so their
+/// own error records are not lines of their own.
+fn hook(kind: &str, attachment: &Value) -> Option<Value> {
+    let name = || clip(&attachment["hookName"]).unwrap_or_default();
+    let stop = attachment["hookEvent"] == "Stop";
+    let (kind, text, detail) = match kind {
+        "hook_system_message" => ("hookMessage", name(), clip(&attachment["content"])),
+        "hook_non_blocking_error" if !stop => (
+            "hookFailed",
+            name(),
+            clip(&attachment["stderr"]).or_else(|| clip(&attachment["command"])),
+        ),
+        "hook_blocking_error" if !stop => (
+            "hookProblem",
+            name(),
+            clip(&attachment["blockingError"]["blockingError"]),
+        ),
+        "hook_stopped_continuation" if !stop => {
+            ("hookStopped", name(), clip(&attachment["message"]))
+        }
+        // Only a timed-out prompt hook is drawn; other cancelled hooks leave nothing on the screen.
+        "hook_cancelled"
+            if attachment["hookEvent"] == "UserPromptSubmit" && attachment["timedOut"] == true =>
+        {
+            ("hookTimedOut", name(), clip(&attachment["command"]))
+        }
+        "hook_permission_decision" => (
+            match attachment["decision"].as_str()? {
+                "allow" => "hookAllowed",
+                "deny" => "hookDenied",
+                _ => return None,
+            },
+            clip(&attachment["hookEvent"]).unwrap_or_default(),
+            None,
+        ),
+        _ => return None,
+    };
+    Some(json!({"kind":kind,"text":text,"detail":detail}))
+}
+
+/// What Claude Code draws for skills and for files it loads into the conversation.
+fn loaded(kind: &str, attachment: &Value) -> Option<Value> {
+    let path = || clip(&attachment["displayPath"]);
+    let list = |key: &str| names(attachment[key].as_array().into_iter().flatten());
+    let (kind, text) = match kind {
+        "invoked_skills" => (
+            "skillsRestored",
+            names(
+                attachment["skills"]
+                    .as_array()?
+                    .iter()
+                    .map(|skill| &skill["name"]),
+            )?,
+        ),
+        "dynamic_skill" => {
+            return Some(json!({"kind":"skillsLoaded","text":path()?,"detail":list("skillNames")}))
+        }
+        // The first listing is the session's own and is not drawn; a later one announces new skills.
+        "skill_listing" if attachment["isInitial"] == false => ("skillsAvailable", list("names")?),
+        "nested_memory" => ("memoryLoaded", path()?),
+        "file" => ("fileRead", path()?),
+        "directory" => ("folderListed", path()?),
+        "compact_file_reference" => ("fileReferenced", path()?),
+        _ => return None,
+    };
+    Some(json!({"kind":kind,"text":text}))
+}
+
+/// The `Stop` hooks of one turn, as the one block the screen draws for those that complained or stopped the agent.
+fn stop_hooks(record: &Value) -> Option<Value> {
+    const FAILED: &str = "Failed with non-blocking status code: ";
+    let errors: Vec<&str> = record["hookErrors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let stopped = record["preventedContinuation"] == true;
+    let kind = if stopped {
+        "hookStopped"
+    } else if errors.is_empty() {
+        return None;
+    } else if errors.iter().all(|error| error.starts_with(FAILED)) {
+        "hookFailed"
+    } else {
+        "hookProblem"
+    };
+    let reason = record["stopReason"].as_str().filter(|_| stopped);
+    let detail = reason.into_iter().chain(errors).collect::<Vec<_>>();
+    Some(json!({"kind":kind,"text":"Stop","detail":clip(&json!(detail.join("\n")))}))
+}
+
 fn event(record: &Value) -> Option<Value> {
     let attachment = &record["attachment"];
     match (record["type"].as_str()?, record["subtype"].as_str()) {
@@ -113,12 +215,17 @@ fn event(record: &Value) -> Option<Value> {
             "plan_mode_reentry" => Some(json!({"kind":"planMode","text":""})),
             "plan_mode_exit" => Some(json!({"kind":"planModeExit","text":""})),
             "deferred_tools_delta" => mcp_servers(attachment),
-            "hook_non_blocking_error" => Some(json!({
-                "kind":"hookFailed","text":clip(&attachment["hookName"]).unwrap_or_default(),
-                "detail":clip(&attachment["stderr"]).or_else(|| clip(&attachment["command"])),
-            })),
-            _ => None,
+            kind => hook(kind, attachment).or_else(|| loaded(kind, attachment)),
         },
+        ("system", Some("stop_hook_summary")) => stop_hooks(record),
+        ("system", Some("informational")) => {
+            let blocked = record["content"]
+                .as_str()?
+                .strip_prefix("UserPromptSubmit operation blocked by hook:")?;
+            Some(
+                json!({"kind":"hookProblem","text":"UserPromptSubmit","detail":clip(&json!(blocked))}),
+            )
+        }
         ("system", Some("away_summary")) => {
             Some(json!({"kind":"recap","text":clip(&record["content"])?}))
         }
@@ -185,10 +292,10 @@ pub(super) fn compacted(id: &str, timestamp: &Value) -> Value {
     message(id, json!({"kind":"compacted","text":""}), timestamp)
 }
 
-/// One interaction with a Codex sub-agent (`kind` is a `subAgent*` kind): `agent` is its path or the name the call gave it, `detail`
+/// One interaction with a Codex or Copilot sub-agent (`kind` is a `subAgent*` kind): `agent` is its path or the name the call gave it, `detail`
 /// what it said or reported. `thread` is a transient `agentThread` the page reader swaps for the nickname and role of the
 /// sub-agent's own rollout, then removes.
-pub(super) fn codex_sub_agent(
+pub(super) fn sub_agent(
     id: &str,
     kind: &str,
     agent: Option<&str>,
@@ -223,7 +330,7 @@ pub(super) fn codex_goal(id: &str, goal: &Value, timestamp: &Value) -> Option<Va
 
 /// A record read through a provider session id keeps only the fields an event line needs.
 pub(super) fn trim(record: &mut Value) {
-    const KEPT: [&str; 11] = [
+    const KEPT: [&str; 20] = [
         "type",
         "met",
         "sentinel",
@@ -235,6 +342,15 @@ pub(super) fn trim(record: &mut Value) {
         "command",
         "failedMcpServers",
         "needsAuthMcpServers",
+        "hookEvent",
+        "message",
+        "blockingError",
+        "timedOut",
+        "decision",
+        "names",
+        "isInitial",
+        "skillNames",
+        "displayPath",
     ];
     if let Some(attachment) = record["attachment"].as_object_mut() {
         // The one `prompt` kept is a background task's notice, which ends its shell, monitor or agent.
@@ -245,7 +361,21 @@ pub(super) fn trim(record: &mut Value) {
                 .get("prompt")
                 .and_then(Value::as_str)
                 .is_some_and(|prompt| prompt.starts_with("<task-notification>"));
-        attachment.retain(|key, _| KEPT.contains(&key.as_str()) || (notice && key == "prompt"));
+        // A hook's message is its `content`; a restored skill keeps its name, not its text.
+        let message = attachment
+            .get("type")
+            .is_some_and(|kind| kind == "hook_system_message");
+        if let Some(skills) = attachment.get_mut("skills").and_then(Value::as_array_mut) {
+            for skill in skills {
+                *skill = json!({"name":skill["name"]});
+            }
+        }
+        attachment.retain(|key, _| {
+            KEPT.contains(&key.as_str())
+                || key == "skills"
+                || (notice && key == "prompt")
+                || (message && key == "content")
+        });
     }
     let shown = matches!(
         record["subtype"].as_str(),
