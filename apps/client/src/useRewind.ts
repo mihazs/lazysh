@@ -1,10 +1,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useAnswerScreen, useComposerControl, useRewindAnswerer} from './agentDialogAnswer';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
-import {dismissRewind, rewindClaude, rewindCodex, rewindGemini, rewindOpenCode, type Dependencies, type RewindFailure, type Rewound} from './agentRewind';
+import {dismissRewind, rewindClaude, rewindCodex, rewindGemini, rewindKimi, rewindOpenCode, type Dependencies, type RewindFailure, type Rewound} from './agentRewind';
 import type {DialogAnswer} from './ChatTerminalInput';
 
-/** Rewind through the guarded input: Codex returns the chosen prompt; Claude, Gemini and OpenCode open or highlight their native picker.
+/** Rewind through the guarded input: Codex returns the chosen prompt; Claude, Gemini, OpenCode and Kimi Code open or highlight their native picker.
  * A failure names why no more keys were sent. One rewind runs at a time per terminal. */
 const running = new Set<string>();
 /** The words for each reason a rewind stopped. */
@@ -16,7 +16,7 @@ export function useRewind(sessionId: string, agent?: string) {
   const mounted = useRef(true);
   const cancellationSpent=useRef(false);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
-  const supported = agent === 'codex' || agent === 'gemini' || agent === 'claude' && control?.claudeRewind===true || agent === 'opencode' && control?.opencodeRewind===true && !!screen?.readStyledRows;
+  const supported = agent === 'codex' || agent === 'kimi-code' || agent === 'gemini' || agent === 'claude' && control?.claudeRewind===true || agent === 'opencode' && control?.opencodeRewind===true && !!screen?.readStyledRows;
   const available = supported && !!answer && !!screen?.readRows;
   const perform=useCallback(async(task:(dependencies:Omit<Dependencies,'answer'>&{answer:(key:DialogAnswer)=>Promise<boolean>})=>Promise<Rewound>,stillCurrent?:()=>boolean|Promise<boolean>)=>{
     if (!screen?.readRows || running.has(sessionId)) return undefined;
@@ -30,6 +30,7 @@ export function useRewind(sessionId: string, agent?: string) {
   }, [answer, screen, sessionId]);
   const run=useCallback((steps?:number,expected?:string,stillCurrent?:()=>boolean|Promise<boolean>)=>{
     if(!supported||!answer)return Promise.resolve(undefined);
+    if(agent==='kimi-code')return perform(dependencies=>rewindKimi(dependencies,steps,expected),stillCurrent);
     if(agent!=='codex'){
       // The composer draft must be empty too: the prompt that comes back is mirrored into it.
       if(control?.draftEmpty!==true){setNote('draft');return Promise.resolve(undefined);}

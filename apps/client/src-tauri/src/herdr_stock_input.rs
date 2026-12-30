@@ -68,7 +68,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         // A rewind's keys belong to the one recorded agent's pane.
         Input::Rewind { key, .. } if !key.for_agent(&target.agent) => return None,
         Input::Rewind {
-            key: RewindKey::Cancel,
+            key: RewindKey::Cancel | RewindKey::KimiOpen,
             ..
         } => return None,
         Input::Send { text } if !gemini => {

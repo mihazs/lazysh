@@ -1,0 +1,13 @@
+ ────────────────────────────────────────
+  Select messages to undo
+  ↑↓ navigate · Enter select · Esc cancel
+
+   ❯ list the files
+     rename the config loader to setting…
+     add a test
+     third
+     fourth
+
+ ────────────────────────────────────────
+ mock-model  /tmp/proj
+                   context: 1% (162/125k)
