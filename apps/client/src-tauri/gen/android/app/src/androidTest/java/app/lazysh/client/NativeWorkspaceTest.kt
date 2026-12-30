@@ -4365,9 +4365,16 @@ class NativeWorkspaceTest {
                 "Boolean(document.querySelector(${JSONObject.quote("$view $work button.agent-status-toggle")})?.textContent.match(/1 (running|not confirmed)/))")
             sendFromView("subagent until next")
             val toggle = "$work button.agent-status-toggle"
-            awaitDocument(scenario, "the sub-agent work is listed", "Boolean(document.querySelector(${JSONObject.quote("$view $toggle")}))")
-            if (evaluate(scenario, "document.querySelector(${JSONObject.quote("$view $toggle")})?.getAttribute('aria-expanded')==='true'") != "true")
-                tapView(toggle, "open background work")
+            // The background command already lists the toggle, so wait for this turn's folded tool call; its records move the controls.
+            awaitDocument(scenario, "the sub-agent work is listed",
+                "Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).some(x=>x.textContent.includes('subagent until next') && x.querySelector('.agent-turn-activity')) && Boolean(document.querySelector(${JSONObject.quote("$view $toggle")}))",
+                observe = ::observeAgentView)
+            val expanded = "document.querySelector(${JSONObject.quote("$view $toggle")})?.getAttribute('aria-expanded')==='true'"
+            if (evaluate(scenario, expanded) != "true") {
+                println("lazysh owned agent session: open background work")
+                tapOwnedControl(scenario, "$view $toggle", withoutEspresso = true, stableUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(120))
+            }
+            awaitDocument(scenario, "the background work is open", expanded)
             val child = "div.agent-child"
             tapObserved("$work button.agent-status-open", "open the sub-agent conversation", child,
                 "the sub-agent's own conversation is visible",
