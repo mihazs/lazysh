@@ -180,6 +180,9 @@ fn read(path: &Path) -> Option<Journal> {
                     update(state, &record, at);
                 }
             }
+            // Completing a goal records `complete` and then clears it at once; the outcome stays shown, as the other agents'
+            // does. A `/goal cancel` only ever clears a goal that has not completed.
+            Some("goal.clear") if goal.as_ref().is_some_and(|g| g["status"] == "complete") => {}
             Some("goal.clear" | "forked") => goal = None,
             Some("permission.set_mode") => {
                 permission = super::session_info::label(&record["mode"]).map(str::to_owned);

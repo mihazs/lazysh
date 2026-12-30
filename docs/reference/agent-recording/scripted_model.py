@@ -49,9 +49,13 @@ class ScriptedModel(BaseHTTPRequestHandler):
     def chat(self, body, call, reply, call_id):
         delta = {"role": "assistant", "content": reply} if not call else {"role": "assistant", "tool_calls": [
             {"index": 0, "id": f"call_{call_id}", "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}]}
-        base = {"id": "mock", "object": "chat.completion.chunk", "created": int(time.time()), "model": body.get("model")}
+        self.chunk(body.get("model"), delta, "tool_calls" if call else "stop")
+
+    def chunk(self, model, delta, reason, **last):
+        """One streamed Chat Completions reply; `last` joins the closing chunk."""
+        base = {"id": "mock", "object": "chat.completion.chunk", "created": int(time.time()), "model": model}
         self.events(("", {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}),
-                    ("", {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}]}),
+                    ("", {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": reason}], **last}),
                     ("", "[DONE]"))
 
 
