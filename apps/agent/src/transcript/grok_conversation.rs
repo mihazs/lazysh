@@ -207,11 +207,18 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                 "plan_kept" => {
                     display_action(&record, position, Some(format!("record:{position}")))?
                 }
-                // Recorded display keeps the original transcript across model compaction.
-                // Checkpoint files/paths are deliberately never opened.
-                "compaction_checkpoint"
+                // Recorded display keeps the original transcript across model compaction and marks where it happened:
+                // one checkpoint is written per finished compaction, manual or automatic. Checkpoint files/paths are
+                // deliberately never opened.
+                "compaction_checkpoint" => Action::Chunk(
+                    super::events::compacted(
+                        &format!("grok-record-{position}"),
+                        &json!(timestamp),
+                    ),
+                    Some(format!("record:{position}")),
+                ),
                 // A retried or failed model request, a hook's note and a recap, as Grok Build 1.0.116 records them.
-                | "retry_state"
+                "retry_state"
                 | "hook_annotation"
                 | "session_recap"
                 | "auto_compact_started"
