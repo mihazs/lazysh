@@ -397,6 +397,47 @@ fn a_failed_connection_is_retried_a_bounded_number_of_times() {
     );
 }
 
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_refused_connection_keeps_its_os_error() {
+    use crate::http::{Config, Endpoint, Publisher, Which};
+
+    // Bound and dropped, so nothing listens on the port.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .unwrap()
+        .port();
+    let publisher = Publisher::with_endpoint(
+        Config {
+            user_agent: "test".into(),
+            env_proxy: false,
+            timeout: std::time::Duration::from_secs(5),
+            idle_timeout: None,
+            token: None,
+        },
+        Endpoint {
+            api: format!("https://127.0.0.1:{port}/repos/mihazs/lazysh/"),
+            ca_pem: rcgen::generate_simple_self_signed(["127.0.0.1".into()])
+                .unwrap()
+                .cert
+                .pem()
+                .into_bytes(),
+        },
+    )
+    .unwrap();
+    let error = publisher
+        .select("linux-agent-x64", Which::Stable)
+        .await
+        .expect_err("nothing listens");
+    assert_eq!(
+        (error.detail, error.io),
+        (
+            Some(Detail::Connect),
+            Some(std::io::ErrorKind::ConnectionRefused)
+        )
+    );
+}
+
 #[test]
 fn only_entity_tags_made_of_safe_characters_are_kept_and_sent() {
     for good in ["\"abc123\"", "W/\"9f2c.4-b_e:1+x=/\""] {

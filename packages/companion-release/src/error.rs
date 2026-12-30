@@ -59,6 +59,8 @@ pub struct Error {
     pub detail: Option<Detail>,
     pub retry_after_seconds: Option<u64>,
     pub lookup: Option<Lookup>,
+    /// The OS error behind a failed connection, for diagnostics only.
+    pub io: Option<std::io::ErrorKind>,
 }
 impl Error {
     pub(crate) fn at_lookup(mut self, lookup: Lookup) -> Self {
@@ -71,6 +73,7 @@ impl Error {
             detail: None,
             retry_after_seconds: None,
             lookup: None,
+            io: None,
         }
     }
     pub fn network(detail: Detail) -> Self {
@@ -79,6 +82,7 @@ impl Error {
             detail: Some(detail),
             retry_after_seconds: None,
             lookup: None,
+            io: None,
         }
     }
     pub fn verification(detail: Detail) -> Self {
@@ -87,6 +91,7 @@ impl Error {
             detail: Some(detail),
             retry_after_seconds: None,
             lookup: None,
+            io: None,
         }
     }
 }
@@ -116,10 +121,14 @@ impl StdError for Refused {}
 /// reqwest's own text carries the request URL and is never kept.
 pub(crate) fn transport(error: reqwest::Error) -> Error {
     let mut chain = Vec::new();
+    let mut io = None;
     let mut source: Option<&(dyn StdError + 'static)> = Some(&error);
     while let Some(link) = source {
         if let Some(Refused(detail)) = link.downcast_ref::<Refused>() {
             return Error::verification(*detail);
+        }
+        if let Some(cause) = link.downcast_ref::<std::io::Error>() {
+            io = Some(cause.kind());
         }
         chain.push(link.to_string().to_ascii_lowercase());
         source = link.source();
@@ -137,6 +146,9 @@ pub(crate) fn transport(error: reqwest::Error) -> Error {
     } else if marker("tls") || marker("handshake") {
         Error::network(Detail::Tls)
     } else {
-        Error::network(Detail::Connect)
+        Error {
+            io,
+            ..Error::network(Detail::Connect)
+        }
     }
 }
