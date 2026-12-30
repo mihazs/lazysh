@@ -9,6 +9,7 @@ mod antigravity_acp_forms;
 #[doc(hidden)]
 pub mod antigravity_acp_session;
 pub mod antigravity_acp_stream;
+mod approval_account;
 pub mod approvals;
 pub mod auto_update;
 pub mod background;

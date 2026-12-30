@@ -11,6 +11,8 @@ mod collector;
 pub use ai_usagebar_core::cline_settings_paths;
 #[cfg(feature = "collector")]
 pub use collect::{read, spawn_owned, worker_main, ProcessTree};
+#[cfg(feature = "collector")]
+pub use collector::entry_for_directory;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Response {
