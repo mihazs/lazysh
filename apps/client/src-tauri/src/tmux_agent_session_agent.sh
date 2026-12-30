@@ -199,13 +199,14 @@ take_queued() {
 }
 # After a `box` prompt the pane draws Claude Code's ruled input box around what is typed: Ctrl+E and Ctrl+U edit it as there, so the Agent view can read and write it.
 # As Claude Code, the rules span the pane and the caret is an inverse cell under a hidden terminal cursor, which the Agent view's guarded Send requires.
+# The caret goes back to the saved position after the draft: a counted column would land inside a wide character.
 input_box() {
-  local rule width last=${buf##*$'\n'} breaks=${buf//[!$'\n']/}
+  local rule width
   width=$(stty size); width=${width#* }
   printf -v rule '%*s' "$width" ''
   rule=${rule// /─}
-  printf '\033[?25l\033[2J\033[H\r\n%s\r\n❯ %s\r\n%s\r\n  ⏸ %s · ? for shortcuts' "$rule" "${buf//$'\n'/$'\r\n  '}" "$rule" "${modes[$mode]}"
-  printf '\033[%d;%dH\033[7m \033[0m\b' "$((3 + ${#breaks}))" "$((3 + ${#last}))"
+  printf '\033[?25l\033[2J\033[H\r\n%s\r\n❯ %s\0337\r\n%s\r\n  ⏸ %s · ? for shortcuts' "$rule" "${buf//$'\n'/$'\r\n  '}" "$rule" "${modes[$mode]}"
+  printf '\0338\033[7m \033[0m\b'
 }
 # Redrawn on a resize, as Claude Code does: rules left from a wider pane wrap into a box nobody can read.
 trap '((boxed)) && input_box' WINCH
