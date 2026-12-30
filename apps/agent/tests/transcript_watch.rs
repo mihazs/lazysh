@@ -1037,6 +1037,45 @@ fn a_reply_the_codex_daemon_streams_grows_in_place_until_the_rollout_records_it(
 
 #[cfg(unix)]
 #[test]
+fn a_command_a_reasoning_summary_and_a_plan_show_while_the_codex_daemon_runs_them() {
+    let (_home, daemon, path) = running_codex_turn();
+    let watch = watch_codex(&path);
+    let mut client = daemon.accept();
+    client.greet(&[ID]);
+    client.answer(
+        "thread/resume",
+        json!({"modelProvider":"mock","thread":{"status":{"type":"active"}},"initialTurnsPage":{"data":[{"id":"t1","items":[
+            {"type":"commandExecution","id":"c1","command":"/usr/bin/zsh -lc 'make test'","status":"inProgress",
+                "aggregatedOutput":"half","completedAtMs":null}]}]}}),
+    );
+    // A running command has no result, partial output included: a result would read as finished.
+    let delta = watch.next_of("delta");
+    let command = &delta["upserts"][0]["message"];
+    assert_eq!(command["id"], "2:t1c1");
+    assert_eq!(
+        command["blocks"],
+        json!([{"type":"tool_use","id":"c1","name":"command","text":"make test"}])
+    );
+    client.send(json!({"method":"item/completed","params":{"threadId":ID,"turnId":"t1","item":{
+        "type":"commandExecution","id":"c1","command":"/usr/bin/zsh -lc 'make test'","status":"failed","exitCode":2,"aggregatedOutput":"boom"}}}));
+    assert_eq!(
+        watch.next_of("delta")["upserts"][0]["message"]["blocks"][1],
+        json!({"type":"tool_result","id":"c1","text":"boom","isError":true})
+    );
+    client.send(json!({"method":"item/reasoning/summaryTextDelta","params":{"threadId":ID,"turnId":"t1","itemId":"r1","summaryIndex":0,"delta":"Thinking"}}));
+    assert_eq!(
+        watch.next_of("delta")["upserts"][0]["message"]["blocks"],
+        json!([{"type":"thinking","text":"Thinking"}])
+    );
+    client.send(json!({"method":"item/plan/delta","params":{"threadId":ID,"turnId":"t1","itemId":"p1","delta":"# Plan"}}));
+    assert_eq!(
+        watch.next_of("delta")["upserts"][0]["message"]["blocks"],
+        json!([{"type":"text","text":"# Plan","card":{"kind":"proposed_plan"}}])
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_thread_the_codex_daemon_does_not_run_is_never_resumed() {
     let (_home, daemon, path) = running_codex_turn();
     let watch = watch_codex(&path);
