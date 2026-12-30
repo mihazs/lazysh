@@ -192,6 +192,19 @@ function openHostTranscript(view?: string, agent="claude") {
   return rendered;
 }
 
+it("draws the Not shown natively and compaction lines of a records view", async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({
+    ...page,
+    agent: "droid",
+    view: "record_stream",
+    messages: [{ kind: "unmapped", text: "plugin_status" }, { kind: "compacted", text: "" }]
+      .map((event, index) => ({ id: `e${index}`, role: "event", blocks: [], event })),
+  });
+  const { container } = openHostTranscript(undefined, "droid");
+  await waitFor(() => expect([...container.querySelectorAll(".agent-event p")].map((line) => line.textContent))
+    .toEqual(["Not shown natively · plugin_status", "Conversation compacted"]));
+});
+
 it("reads selected host transcript, pages by returned cursor, and does not fetch embedded images", async () => {
   vi.mocked(invoke)
     .mockResolvedValueOnce({
