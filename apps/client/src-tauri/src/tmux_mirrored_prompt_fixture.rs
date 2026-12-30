@@ -148,19 +148,32 @@ async fn real_tmux_clipped_mirror_checks_hidden_rows_before_enter() {
         .join("\n");
     let mut scan = UP.repeat(9);
     scan.extend(DOWN.repeat(9));
-    let mut checked = scan.clone();
-    checked.extend(b"\x05\x01");
+    // From the end of the last line: its end and start, then the same for each line above.
+    let mut boundaries = b"\x05\x01".to_vec();
     for _ in 0..9 {
-        checked.extend(b"\x1b[A\x05\x01");
+        boundaries.extend(b"\x1b[A\x05\x01");
     }
-    checked.extend(DOWN.repeat(9));
-    checked.extend(b"\x05\r");
+    let mut proved = boundaries.clone();
+    proved.extend(DOWN.repeat(9));
+    proved.extend(b"\x05");
+    let mut checked = scan.clone();
+    checked.extend(&proved);
+    checked.extend(b"\r");
     timeout(
         Duration::from_secs(40),
         probe(&draft, &draft, &draft, &checked),
     )
     .await
     .unwrap();
+    // Reading first finds where each line starts, proves the draft, then walks the caret back to column 5 of the last line.
+    let mut read = scan.clone();
+    read.extend(&boundaries);
+    read.extend(DOWN.repeat(9));
+    read.extend(&proved);
+    read.extend(b"\x1b[D".repeat("owned line 9".len() - 5));
+    timeout(Duration::from_secs(40), read_probe(&draft, &read))
+        .await
+        .unwrap();
     let changed = draft.replacen("owned line 0", "changed line", 1);
     timeout(
         Duration::from_secs(40),
@@ -172,7 +185,7 @@ async fn real_tmux_clipped_mirror_checks_hidden_rows_before_enter() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-#[ignore = "requires owned OpenSSH, tmux, unshare and Claude Code 2.1.326"]
+#[ignore = "requires owned OpenSSH, tmux, unshare and Claude Code 2.1.326 (LAZYSH_CLAUDE_BIN)"]
 async fn real_tmux_clipped_mirror_submits_once_in_pinned_claude() {
     for (count, case) in [
         (12, PinnedCase::Exact),
@@ -180,9 +193,53 @@ async fn real_tmux_clipped_mirror_submits_once_in_pinned_claude() {
         (24, PinnedCase::Exact),
         (12, PinnedCase::CompetingEdit),
     ] {
-        timeout(Duration::from_secs(40), pinned_claude(count, case))
-            .await
-            .expect("bounded pinned Claude fixture");
+        let draft = (0..count)
+            .map(|row| format!("owned clipped line {row:02} evidence"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        timeout(
+            Duration::from_secs(40),
+            pinned_claude((80, 24), draft, case),
+        )
+        .await
+        .expect("bounded pinned Claude fixture");
+    }
+}
+
+/// Reads a clipped prose draft with hard lines back at a wide and a narrow pane, then sends what it read.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux, unshare and Claude Code 2.1.326 (LAZYSH_CLAUDE_BIN)"]
+async fn real_tmux_clipped_draft_is_read_whole_from_pinned_claude() {
+    let prose = |from: usize, words: usize| {
+        const WORDS: [&str; 9] = [
+            "owned",
+            "clipped",
+            "prose",
+            "keeps",
+            "every",
+            "authored",
+            "character",
+            "without",
+            "submission",
+        ];
+        (from..from + words)
+            .map(|at| WORDS[at * 7 % WORDS.len()])
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    for (size, words) in [((100, 50), 260), ((60, 24), 90), ((40, 24), 90)] {
+        let draft = format!(
+            "{}\nsecond hard line\n{}",
+            prose(0, words / 2),
+            prose(words, words / 2)
+        );
+        timeout(
+            Duration::from_secs(90),
+            pinned_claude(size, draft, PinnedCase::Read),
+        )
+        .await
+        .expect("bounded pinned Claude readback");
     }
 }
 
@@ -192,20 +249,26 @@ enum PinnedCase {
     Exact,
     HiddenChange,
     CompetingEdit,
+    Read,
 }
 
 #[cfg(target_os = "linux")]
-async fn pinned_claude(count: usize, case: PinnedCase) {
+async fn pinned_claude((columns, lines): (usize, usize), draft: String, case: PinnedCase) {
     let f = Fixture::new().await;
     let servers = NamedServers::chat_a(&f);
     let home = f.dir.path().join("claude-home");
     let project = f.dir.path().join("project");
     fs::create_dir(&home).unwrap();
     fs::create_dir(&project).unwrap();
+    let claude = std::env::var("LAZYSH_CLAUDE_BIN").unwrap_or_else(|_| "/usr/bin/claude".into());
+    // The pane reports the process by this name, whatever the file is called.
+    let bin = f.dir.path().join("claude");
+    std::os::unix::fs::symlink(&claude, &bin).unwrap();
+    let bin = bin.to_str().unwrap().to_owned();
     let version = std::process::Command::new("/usr/bin/unshare")
         .args(["--user", "--map-root-user", "--net", "/usr/bin/env", "-i"])
         .arg(format!("HOME={}", home.display()))
-        .args(["PATH=/usr/bin:/bin", "/usr/bin/claude", "--version"])
+        .args(["PATH=/usr/bin:/bin", &bin, "--version"])
         .output()
         .unwrap();
     assert!(version.status.success());
@@ -219,8 +282,9 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
             "projects":{(project.to_str().unwrap()):{"hasTrustDialogAccepted":true,"hasCompletedProjectOnboarding":true}}})).unwrap(),
     ).unwrap();
     let launch = format!(
-        "exec /usr/bin/unshare --user --map-root-user --net /usr/bin/env -i HOME={} PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 ANTHROPIC_AUTH_TOKEN=fixture-only ANTHROPIC_BASE_URL=http://127.0.0.1:9 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 /usr/bin/claude --permission-mode default",
-        quote(home.to_str().unwrap())
+        "exec /usr/bin/unshare --user --map-root-user --net /usr/bin/env -i HOME={} PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 ANTHROPIC_AUTH_TOKEN=fixture-only ANTHROPIC_BASE_URL=http://127.0.0.1:9 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 {} --permission-mode default",
+        quote(home.to_str().unwrap()),
+        quote(&bin)
     );
     assert_eq!(
         servers.direct(
@@ -229,9 +293,9 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
                 "new-session",
                 "-d",
                 "-x",
-                "80",
+                &columns.to_string(),
                 "-y",
-                "24",
+                &lines.to_string(),
                 "-s",
                 "recorded",
                 "-c",
@@ -244,6 +308,21 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
         ),
         "%0"
     );
+    // A manual window size keeps the attached display from resizing the pane under test.
+    if case == PinnedCase::Read {
+        servers.direct(
+            "chat-a",
+            &[
+                "resize-window",
+                "-t",
+                "recorded",
+                "-x",
+                &columns.to_string(),
+                "-y",
+                &lines.to_string(),
+            ],
+        );
+    }
     let capture = || servers.direct("chat-a", &["capture-pane", "-p", "-t", "%0"]);
     timeout(Duration::from_secs(8), async {
         loop {
@@ -267,26 +346,16 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
     .await
     .expect("owned Claude finished onboarding");
 
-    let rows = (0..count)
-        .map(|row| format!("owned clipped line {row:02} evidence"))
-        .collect::<Vec<_>>();
-    let draft = rows.join("\n");
     let actual = if case == PinnedCase::HiddenChange {
         draft.replacen("line 00", "line A0", 1)
     } else {
         draft.clone()
     };
-    let stride = rows[0].len() + 1;
-    let mut from = 0;
-    for end in (2..rows.len())
-        .step_by(2)
-        .map(|row| row * stride + 16)
-        .chain([actual.len()])
-    {
-        servers.direct(
-            "chat-a",
-            &["set-buffer", "-b", "fixture", "--", &actual[from..end]],
-        );
+    // Short pastes, so Claude shows the text instead of a pasted-text marker.
+    for chunk in actual.as_bytes().chunks(40) {
+        let before = capture();
+        let chunk = std::str::from_utf8(chunk).unwrap();
+        servers.direct("chat-a", &["set-buffer", "-b", "fixture", "--", chunk]);
         servers.direct(
             "chat-a",
             &[
@@ -300,15 +369,14 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
                 "%0",
             ],
         );
-        let tail = actual[..end].rsplit('\n').next().unwrap();
         timeout(Duration::from_secs(3), async {
-            while !capture().lines().any(|line| line.trim() == tail) {
+            while capture() == before {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
+            tokio::time::sleep(Duration::from_millis(60)).await;
         })
         .await
         .expect("owned Claude rendered each paste");
-        from = end;
     }
     let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("mirror-config"));
     let parent = f.neutral(&state, &lease).await;
@@ -333,7 +401,12 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
         }
     })
     .await
-    .expect("owned Claude redrew the attached clipped editor");
+    .unwrap_or_else(|_| {
+        panic!(
+            "owned Claude redrew the attached clipped editor:\n{}",
+            capture()
+        )
+    });
     let start = screen
         .lines()
         .position(|line| line.starts_with("─── ↑ "))
@@ -343,23 +416,44 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
         .skip(start)
         .take_while(|line| !line.trim().is_empty())
         .collect::<Vec<_>>();
-    let action = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":1,"input":{
+    let position = || caret_cell(&servers);
+    let mut operation = 1;
+    if case == PinnedCase::Read {
+        let caret = position();
+        let read = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":1,"input":{
+            "kind":"read_mirrored_prompt","seen":seen
+        }});
+        let started = std::time::Instant::now();
+        let reply = chat_fixture_call(&app, &lease, &child, read)
+            .await
+            .unwrap_or_else(|error| panic!("{columns}x{lines}: {error}\n{}", capture()));
+        eprintln!(
+            "read {} characters at {columns}x{lines} in {:?}",
+            draft.len(),
+            started.elapsed()
+        );
+        assert_eq!(reply["draft"], json!(draft));
+        assert_eq!(position(), caret);
+        operation = 2;
+    }
+    let seen = if case == PinnedCase::Read {
+        // The walk can leave the viewport scrolled differently with the caret on the same cell.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let current = capture();
+        current
+            .lines()
+            .skip_while(|line| !line.starts_with("───"))
+            .take_while(|line| !line.trim().is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    } else {
+        seen.into_iter().map(str::to_owned).collect()
+    };
+    let action = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":operation,"input":{
         "kind":"submit_mirrored_prompt","text":draft,"seen":seen
     }});
     let request = chat_fixture_call(&app, &lease, &child, action);
     let reply = if case == PinnedCase::CompetingEdit {
-        let position = || {
-            servers.direct(
-                "chat-a",
-                &[
-                    "display-message",
-                    "-p",
-                    "-t",
-                    "%0",
-                    "#{cursor_x}|#{cursor_y}",
-                ],
-            )
-        };
         let before = position();
         let edit = async {
             timeout(Duration::from_secs(2), async {
@@ -387,11 +481,12 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
     } else {
         request.await
     };
-    if case != PinnedCase::Exact {
+    let sends = matches!(case, PinnedCase::Exact | PinnedCase::Read);
+    if !sends {
         assert!(reply.unwrap_err().contains("tmux_chat_screen"));
         assert!(capture().lines().any(|line| line.starts_with("─── ↑ ")));
     } else {
-        assert_eq!(reply.unwrap()["nextOperation"], 2);
+        assert_eq!(reply.unwrap()["nextOperation"], operation + 1);
     }
     let submitted = || {
         let mut messages = Vec::new();
@@ -410,7 +505,7 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
         }
         messages
     };
-    if case == PinnedCase::Exact {
+    if sends {
         timeout(Duration::from_secs(5), async {
             while submitted().is_empty() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -420,12 +515,56 @@ async fn pinned_claude(count: usize, case: PinnedCase) {
         .expect("the isolated Claude recorded one user turn");
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let expected = if case == PinnedCase::Exact {
-        vec![json!(draft)]
-    } else {
-        vec![]
-    };
+    let expected = if sends { vec![json!(draft)] } else { vec![] };
     assert_eq!(submitted(), expected);
+}
+
+/// Exactly these bytes reach the editor, and no actor retry adds more after them.
+async fn only_bytes(log: &std::path::Path, expected: &[u8]) {
+    chat_fixture_bytes(log, expected).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fs::read(log).unwrap(), expected);
+}
+
+fn caret_cell(servers: &NamedServers<'_>) -> String {
+    servers.direct(
+        "chat-a",
+        &[
+            "display-message",
+            "-p",
+            "-t",
+            "%0",
+            "#{cursor_x}|#{cursor_y}",
+        ],
+    )
+}
+
+async fn read_probe(draft: &str, expected: &[u8]) {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let editor = start_editor(&f, &servers, draft, "claude", true).await;
+    let caret = || caret_cell(&servers);
+    let receipt = editor.bind().await;
+    let before = caret();
+    let pane = servers.direct("chat-a", &["capture-pane", "-p", "-t", "%0"]);
+    let seen = pane
+        .lines()
+        .map(str::trim_end)
+        .skip_while(|row| !row.starts_with("───"))
+        .take_while(|row| !row.is_empty())
+        .collect::<Vec<_>>();
+    let reply = editor
+        .call(
+            &receipt,
+            1,
+            json!({"kind":"read_mirrored_prompt","seen":seen}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply["draft"], draft);
+    assert_eq!(reply["nextOperation"], 2);
+    assert_eq!(caret(), before);
+    only_bytes(&editor.log, expected).await;
 }
 
 async fn probe(actual: &str, draft: &str, frame: &str, expected: &[u8]) {
@@ -476,10 +615,7 @@ async fn probe(actual: &str, draft: &str, frame: &str, expected: &[u8]) {
     } else {
         assert!(reply.unwrap_err().contains("tmux_chat_screen"));
     }
-    chat_fixture_bytes(&editor.log, expected).await;
-    // No actor retry can add more bytes after a refusal.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(fs::read(&editor.log).unwrap(), expected);
+    only_bytes(&editor.log, expected).await;
 }
 
 #[tokio::test]
@@ -534,9 +670,7 @@ async fn real_tmux_claude_discard_steps_never_send_or_clear_changed_editor() {
             operation += 1;
             assert_eq!(reply.unwrap()["nextOperation"], operation);
         }
-        chat_fixture_bytes(&editor.log, expected).await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(fs::read(&editor.log).unwrap(), expected);
+        only_bytes(&editor.log, expected).await;
     }
 }
 

@@ -163,12 +163,14 @@ export function mirrorStep(box: InputBox, draft: string, last: string, {typing =
 /** Takes the text of the agent's own input box into the composer while the Agent view is shown (TUI to Agent): read when the view appears,
  * which is the switch from the terminal, and again about 150 ms after output. `hold` (a dialog, a send in flight) and `paused` (an IME
  * composition) read nothing, and a pause that ends reads again. The caret lands where the terminal cursor was in the box, else at the end of the text taken. */
-export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, hold, paused, typing, adopt, writer, sent = false}: {
+export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, hold, paused, typing, adopt, writer, readClipped, sent = false}: {
   screen?: ScreenSource; agent?: string; active: boolean; mirrorKey: string; draft: string; hold: boolean; paused: boolean;
   /** The conversation took exactly this draft as a prompt since it was written: with the box empty, it was entered in the terminal. */
   sent?: boolean;
   /** Where the draft can be written into the box (Agent to TUI); absent when the draft is not exactly the text the agent would get, or no guarded write exists. */
   writer?: BoxWriter;
+  /** Reads the whole draft of a clipped Claude editor through the host; absent where it cannot. */
+  readClipped?: (seen: readonly string[]) => Promise<string | undefined>;
   /** Whether the person is in the composer now. */ typing?: () => boolean;
   /** Puts the text into the composer, caret where the terminal's caret was (else at its end). */ adopt: (text: string, caret?: number) => void;
 }): {note: MirrorNote; retry?: () => void; /** The view was left with a write still to make: the guarded input stays bound until it ends. */ leaving?: true} | undefined {
@@ -185,6 +187,8 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
   const latest = useRef({draft, hold, paused, typing, adopt, mirrorKey,screen,sent});
   latest.current = {draft, hold, paused, typing, adopt, mirrorKey,screen,sent};
   const read = useRef<(() => void) | undefined>(undefined);
+  const reader = useRef(readClipped);
+  reader.current = readClipped;
   // Leaving the view drops no write: one still settling runs at once, and one running is not cut off between its clear and its paste.
   const untried = tried.current?.key !== mirrorKey || tried.current.draft !== draft || again.current;
   const unwritten = !!writer && !hold && !paused && untried && synced.get(mirrorKey)?.sent === undefined && draft !== (synced.get(mirrorKey)?.text ?? '');
@@ -192,14 +196,25 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
   const active = shown || leaving;
   useEffect(() => {
     if (!screen?.readRows || !agent || !active) {read.current = undefined; return;}
-    let timer: ReturnType<typeof setTimeout> | undefined, gone = false, appeared = true;
+    let timer: ReturnType<typeof setTimeout> | undefined, gone = false, appeared = true, unread = true;
     read.current = () => {
       timer = undefined;
       const now = latest.current;
       if (gone || now.hold || now.paused || writing.current) return;
       const reading = readScreenBox(screen, agent), box = reading.box;
-      // A clipped Claude editor hides rows: the draft stays there untouched, and only a guarded Send reads it whole.
+      // A clipped Claude editor hides rows, and the host reads it whole by moving its caret: only for an empty composer, and only as the first
+      // thing this appearance reads, so the caret never moves later, under someone typing in the terminal. A refused read is not repeated.
       const clipped = !!reading.clipped;
+      if (unread && (reading.clipped ? !!reader.current : box.kind !== 'unknown')) {
+        unread = false;
+        if (reading.clipped && now.draft === '') void reader.current!(reading.clipped).then(text => {
+          const after = latest.current;
+          if (!text || gone || after.mirrorKey !== now.mirrorKey || after.draft !== '') return;
+          synced.set(now.mirrorKey, {text});
+          attempted.add(now.mirrorKey);
+          after.adopt(text);
+        });
+      }
       setState(previous => previous.key !== now.mirrorKey ? clipped ? {key: now.mirrorKey, problem: 'clipped'} : previous
         : (previous.problem === 'clipped') === clipped ? previous : {key: previous.key, taken: previous.taken, problem: clipped ? 'clipped' : undefined});
       if (reading.clipped) {wasClipped.current = true; return;}
@@ -290,8 +305,9 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
     }, delay);
     return () => clearTimeout(timer);
   }, [writable, draft, mirrorKey, written, screen, agent, leaving]);
-  // A composition or a dialog that ends reads the box again, and so does the conversation taking the draft.
-  useEffect(() => {if (!hold && !paused) read.current?.();}, [hold, paused, sent]);
+  // A composition or a dialog that ends reads the box again, as does the conversation taking the draft or a host that becomes able to read a clipped one.
+  const canReadClipped = !!readClipped;
+  useEffect(() => {if (!hold && !paused) read.current?.();}, [hold, paused, sent, canReadClipped]);
   if (leaving) return {note: 'syncing', leaving};
   if (state.key !== mirrorKey) return undefined;
   // Try the write again now, whatever the box holds then: the line goes with the next outcome.

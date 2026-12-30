@@ -162,3 +162,52 @@ it('writes a draft still settling at once when the view is left, and says it is 
   await settle(300);
   expect(view.result.current?.leaving).toBeUndefined();
 });
+
+it('reads a clipped draft whole into an empty composer once, when the host can, and writes nothing',async()=>{
+  const fake=setup();
+  fake.state.clipped=true;
+  const adopt=vi.fn(),readClipped=vi.fn(async()=>'the whole draft');
+  const view=renderHook(({reader,draft})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:'clipped-read',draft,hold:false,paused:false,adopt,writer:fake.writer,readClipped:reader}),
+    {initialProps:{reader:undefined as undefined|typeof readClipped,draft:''}});
+  await settle(200);
+  expect(adopt).not.toHaveBeenCalled();
+
+  view.rerender({reader:readClipped,draft:''});   // the input finished binding
+  await settle(200);
+  expect(readClipped).toHaveBeenCalledExactlyOnceWith(clippedPane.slice(1));
+  expect(adopt).toHaveBeenCalledExactlyOnceWith('the whole draft');
+  view.rerender({reader:readClipped,draft:'the whole draft'});
+  fake.clip(true);
+  await settle(writeDelayMs+500);
+  expect(readClipped).toHaveBeenCalledOnce();
+  expect(fake.state.inserts).toEqual([]);
+  expect(fake.state.clears).toBe(0);
+});
+
+it('does not move the caret of a clipped editor under a typed draft, or one that was clipped after the view appeared',async()=>{
+  const readClipped=vi.fn(async()=>'never');
+  const open=(fake:ReturnType<typeof setup>,draft:string)=>{const name=`unread${key++}`;return renderHook(()=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:name,draft,hold:false,paused:false,adopt:noop,writer:fake.writer,readClipped}));};
+  const typed=setup();
+  typed.state.clipped=true;
+  open(typed,'typed here');
+  await settle(200);
+  const later=setup({box:'short'});
+  open(later,'');
+  await settle(200);
+  later.clip(true);
+  await settle(500);
+  expect(readClipped).not.toHaveBeenCalled();
+});
+
+it('keeps what was typed while the clipped draft was being read',async()=>{
+  const fake=setup();
+  fake.state.clipped=true;
+  const adopt=vi.fn();
+  let finish:(text:string)=>void=noop;
+  const readClipped=()=>new Promise<string>(resolve=>{finish=resolve;});
+  const view=renderHook(({draft})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:'clipped-typed',draft,hold:false,paused:false,adopt,writer:fake.writer,readClipped}),{initialProps:{draft:''}});
+  await settle(200);
+  view.rerender({draft:'typed meanwhile'});
+  await act(async()=>finish('the whole draft'));
+  expect(adopt).not.toHaveBeenCalled();
+});

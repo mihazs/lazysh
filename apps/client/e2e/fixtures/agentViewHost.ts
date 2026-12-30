@@ -25,6 +25,8 @@ export type AgentViewOptions={
   terminal?:string;
   /** The agent's input box starts with this text, and the terminal then behaves as that box: `clear_input` empties it and `insert` pastes at its end, each redrawing the pane. */
   box?:string;
+  /** The whole draft the host proves in a clipped Claude editor (`terminal` draws it); without one the read is refused. */
+  clippedDraft?:string;
   /** The box draws this text back whenever it is emptied, as Claude Code draws its suggested next prompt (here plain text, as a screen with no faint cells reads it). */
   suggestion?:string;
   /** The pane redraws this many ms after a key (a slow link), not at once. */
@@ -75,7 +77,12 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           const action=args.action as {kind:string;operation?:number;input?:{kind:string;text?:string;start?:boolean;last?:boolean}};
           window.agentViewDesign.inputs.push(action);
           window.agentViewDesign.onAction?.(action);
-          if(action.kind==='input' && options.box!==undefined){
+          if(action.input?.kind==='read_mirrored_prompt'){
+            if(!options.clippedDraft)throw {kind:'tmux_chat_screen',message:'Owned fixture cannot prove the draft'};
+            design.box=options.clippedDraft;
+            return {kind:'delivered',nextOperation:action.operation!+1,draft:design.box};
+          }
+          if(action.kind==='input' && (options.box!==undefined||options.clippedDraft!==undefined)){
             const redraw=(text:string)=>options.slow?setTimeout(()=>design.typeInTerminal(text),options.slow):design.typeInTerminal(text);
             if(action.input?.kind==='clear_input')redraw(options.suggestion??'');
             // Text typed into the box replaces the suggestion it shows.

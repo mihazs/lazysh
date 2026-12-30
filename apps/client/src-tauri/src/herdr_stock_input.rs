@@ -145,6 +145,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::ToggleBlockingNotes { .. }
         | Input::TypeBlockingNotes { .. }
         | Input::SubmitMirroredPrompt { .. }
+        | Input::ReadMirroredPrompt { .. }
         | Input::StagePrompt { .. }
         | Input::CommitPrompt { .. }
         | Input::DiscardRejectedCodex { .. }

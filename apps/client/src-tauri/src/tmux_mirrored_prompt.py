@@ -146,6 +146,9 @@ with open(log, "wb", buffering=0) as delivered:
             line = min(max(line + (key == b"\x1b[B") - (key == b"\x1b[A"), 0), text.count("\n"))
             caret = 0 if key == b"\x01" else min(caret, len(text.split("\n")[line]))
             repaint()
+        if key in (b"\x1b[D", b"\x1b[C"):
+            caret = min(max(caret + (key == b"\x1b[C") - (key == b"\x1b[D"), 0), len(text.split("\n")[line]))
+            repaint()
         if b"\x05" in key:
             caret = len(text.split("\n")[line])
             if clear_behavior == "changed":
