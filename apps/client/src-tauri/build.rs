@@ -285,6 +285,7 @@ fn main() {
         "zellij_tabs",
         "zellij_panes",
         "zellij_jump_tabs",
+        "zellij_display_pane",
         "multiplexer_sessions",
         "attach_multiplexer",
         "agent_terminal",

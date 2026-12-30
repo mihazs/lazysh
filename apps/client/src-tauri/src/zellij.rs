@@ -7,10 +7,29 @@ use lazysh_multiplexer_protocol::zellij::ResizeDirection;
 use tauri::State;
 
 pub(crate) use lazysh_multiplexer_protocol::zellij::{
-    attached_clients, attached_clients_by_command, client_focus, command, history_command,
-    jump_snapshot, panes_command, parse_panes, parse_tabs, session_command, tabs_command,
-    JumpClients, ZellijAction, ZellijJumpTabs, ZellijPane, ZellijTab,
+    attached_clients, attached_clients_by_command, client_focus, command, display_pane,
+    display_pane_command, history_command, jump_snapshot, panes_command, parse_panes, parse_tabs,
+    session_command, tabs_command, DisplayPane, JumpClients, ZellijAction, ZellijJumpTabs,
+    ZellijPane, ZellijTab,
 };
+
+/// The pane the attached terminal shows, or none where it cannot be told apart (see `display_pane`).
+#[tauri::command]
+pub async fn zellij_display_pane(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    name: String,
+    access: AccessLease,
+) -> crate::ssh::AccessResult<Option<DisplayPane>> {
+    access
+        .run(async {
+            let command = display_pane_command(&name)?;
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            Ok(display_pane(&host.run(&access, &command).await?))
+        })
+        .await
+}
 
 #[tauri::command]
 pub async fn zellij_panes(
@@ -932,6 +951,26 @@ esac
         until("the next tab", state, || active(1, 2)).await;
         act(ZellijAction::PreviousTab).await;
         until("the previous tab", state, || active(0, 2)).await;
+        // The pane this terminal shows moves with a tab switch.
+        let shown = || {
+            let answer = Box::pin(zellij_display_pane(
+                app.state(),
+                app.state(),
+                id.clone(),
+                name.clone(),
+                lease(),
+            ));
+            async move { answer.await.ok().and_then(|pane| pane.into_inner().ok()?) }
+        };
+        let first = until("a named display pane", state, &shown).await;
+        act(ZellijAction::NextTab).await;
+        let second = until("the other tab's pane", state, || async {
+            shown().await.filter(|shown| shown.pane != first.pane)
+        })
+        .await;
+        assert_eq!(second.generation, first.generation);
+        act(ZellijAction::PreviousTab).await;
+        until("the first tab again", state, || active(0, 2)).await;
         // With a bundled companion (0.46.1 and 0.46.2) the structured snapshot settles this; otherwise the panes' commands do.
         let target = tabs_now[1].id.expect("the second tab has a stable id");
         let opened = zellij(&[
@@ -1008,6 +1047,28 @@ esac
         client.wait().unwrap();
         until("no display", state, || displays(0)).await;
         assert_eq!(refused().await, "zellij_client_unavailable");
+        // A session recreated under the same name starts its panes over.
+        // Exits nonzero after killing a running session on 0.46.1, so the new server below is the proof.
+        zellij(&["delete-session", "--force", &name]);
+        drop(attached);
+        // The server's start time has a one second resolution and its process id is new.
+        let created = command()
+            .args(["attach", "--create-background", &name])
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        let mut again = Attached {
+            home: home.path().to_path_buf(),
+            name: name.clone(),
+            client: None,
+            drain: None,
+        };
+        let (client, _, drain) = display();
+        again.client = Some(client);
+        again.drain = Some(drain);
+        let recreated = until("the recreated session's pane", state, &shown).await;
+        assert_eq!(recreated.pane, first.pane);
+        assert_ne!(recreated.generation, first.generation);
     }
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]

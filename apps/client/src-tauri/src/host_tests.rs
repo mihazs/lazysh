@@ -66,7 +66,8 @@ pub(crate) mod local {
             }
             fs::write(
                 home.path().join("zellij/config.kdl"),
-                "show_release_notes false\nshow_startup_tips false\n",
+                // Zellij 0.46 can float its setup wizard over a first run, which takes the client's focus.
+                "show_release_notes false\nshow_startup_tips false\nshow_setup_screen false\n",
             )
             .unwrap();
             fs::write(
