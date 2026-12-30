@@ -144,11 +144,13 @@ fn postponed(record: &Record, now: DateTime<Utc>) -> bool {
 /// to it (or one just finished updating it).
 pub fn trigger() -> Option<Update> {
     let app = std::env::var(ENV).ok()?;
+    let directory = crate::state_directory().ok()?;
     decide(
         &app,
         env!("CARGO_PKG_VERSION"),
-        &crate::state_directory().ok()?,
+        &directory,
         Utc::now(),
+        || private_json::lock(&directory, LOCK),
         spawn_runner,
     )
 }
@@ -158,6 +160,7 @@ fn decide(
     current: &str,
     directory: &Path,
     now: DateTime<Utc>,
+    probe: impl FnOnce() -> Result<Option<private_json::Lock>>,
     spawn: impl FnOnce(&str) -> io::Result<()>,
 ) -> Option<Update> {
     let report = |state, reason: Option<&str>| {
@@ -206,21 +209,25 @@ fn decide(
     if legacy_guarded(directory, app, now) {
         return report(State::Skipped, Some("legacyGuard"));
     }
-    let record = record.filter(|record| record.to == app);
-    if let Some(record) = &record {
-        if postponed(record, now) {
-            return Some(record.update(record.state));
-        }
+    let of_app = |record: &Record| record.to == app;
+    if let Some(record) = record.filter(of_app).filter(|r| postponed(r, now)) {
+        return Some(record.update(record.state));
     }
-    match private_json::lock(directory, LOCK) {
+    let record = match probe() {
         // Free: this is only a probe. The runner takes the lock itself, and `update` decides again.
-        Ok(Some(_probe)) => {}
+        // Read again while it is held: a runner may have saved its outcome since the read above.
+        Ok(Some(_probe)) => read_record(directory).filter(of_app),
         Ok(None) => return report(State::Running, None),
         Err(_) => return report(State::Failed, Some("internal")),
-    }
-    // A free lock with a running record means the prior outcome is unknown.
-    if record.is_some_and(|record| record.state == State::Running) {
-        return report(State::Failed, Some("interrupted"));
+    };
+    if let Some(record) = record {
+        if postponed(&record, now) {
+            return Some(record.update(record.state));
+        }
+        // A free lock with a running record means the prior outcome is unknown.
+        if record.state == State::Running {
+            return report(State::Failed, Some("interrupted"));
+        }
     }
     match spawn(app) {
         Ok(()) => report(State::Started, None),
@@ -691,6 +698,28 @@ mod tests {
         assert!(admit_update(&state, || panic!("off must not spawn"))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn a_runner_finishing_before_the_lock_probe_is_not_reported_as_interrupted() {
+        let home = tempfile::tempdir().unwrap();
+        let state = home.path().join("state");
+        super::super::set(&state, 0, super::super::tests::change(Policy::Install)).unwrap();
+        let running = Record::new("1.0.0", "2.0.0", State::Running);
+        save(&state, &running).unwrap();
+        let reply = decide(
+            "2.0.0",
+            "1.0.0",
+            &state,
+            Utc::now(),
+            || {
+                // The runner saves its outcome and releases the lock just before the probe.
+                save(&state, &settle(running, Some(0), Utc::now())).unwrap();
+                private_json::lock(&state, LOCK)
+            },
+            |_| panic!("a finished update must not spawn"),
+        );
+        assert_eq!(reply.unwrap().state, State::Done);
     }
 
     #[test]
