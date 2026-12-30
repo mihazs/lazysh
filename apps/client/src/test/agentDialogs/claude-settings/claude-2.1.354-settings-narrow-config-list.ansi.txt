@@ -1,0 +1,37 @@
+  [1mSettings[0m  Status  [1;7m Config [0m  Usage
+            Stats
+
+  [38;2;168;168;168m⌕ Search settings…
+
+[39m    Auto-compact
+      [38;2;168;168;168mon[39m
+    Auto-compact window
+      [38;2;168;168;168mauto (400k tokens) ›[39m
+  [38;2;177;185;249m❯[39m [38;2;177;185;249mIdle compaction[39m
+      [38;2;168;168;168mon[39m
+    Continue automatically at usage
+    limit
+      [38;2;168;168;168mon[39m
+    Switch models when a message is
+    flagged
+      [38;2;168;168;168mSwitch automatically ›[39m
+    Show tips
+      [38;2;168;168;168mon[39m
+    Reduce motion
+      [38;2;168;168;168moff[39m
+    [38;2;168;168;168mThinking mode[39m
+      [38;2;168;168;168mon[39m
+    Session recap
+      [38;2;168;168;168mon[39m
+    Rewind code (checkpoints)
+      [38;2;168;168;168mon[39m
+    Dynamic workflows
+      [38;2;168;168;168mon[39m
+    Ultracode keyword trigger
+      [38;2;168;168;168mon[39m
+    Dynamic workflow size
+      [38;2;168;168;168mmedium (default)[39m
+
+    [38;2;168;168;168m↓ 29 more[39m
+
+  [38;2;168;168;168mspace to toggle · / to search · esc [39m

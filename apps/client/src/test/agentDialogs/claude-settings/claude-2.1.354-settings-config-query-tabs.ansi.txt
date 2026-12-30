@@ -1,0 +1,7 @@
+  [1mSettings[0m  Status  [1m[38;2;0;0;0m[48;2;177;185;249m Config [0m  Usage   Stats
+
+  [38;2;168;168;168m⌕ theme[39m
+
+  [38;2;168;168;168m❯[39m Theme  [38;2;168;168;168mDark mode ›[39m
+
+  [38;2;168;168;168m↓ to navigate · ←/→ to switch · esc to close[39m

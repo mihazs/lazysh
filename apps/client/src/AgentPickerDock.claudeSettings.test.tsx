@@ -18,9 +18,9 @@ const clickWhenReady = async (name: string) => {
   fireEvent.click(button(name));
 };
 
-function bindSettings(answer: (action: DialogAnswer) => Promise<boolean>, supported = true) {
+function bindSettings(answer: (action: DialogAnswer) => Promise<boolean>, supported = true, secretText = false) {
   act(() => publishComposerControl('s', {
-    ready: true, busy: false, failed: false, claudeSettingsTabs: supported, claudePermissionTabs: supported,
+    ready: true, busy: false, failed: false, claudeSettingsTabs: supported, claudePermissionTabs: supported, secretText,
     send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: async () => undefined,
   }));
 }
@@ -167,6 +167,12 @@ it('says how many Config settings the pane leaves out of the card', async () => 
   expect(screen.getByText('Settings not shown here: 16')).toBeTruthy();
 });
 
+async function switchOffIdleCompaction() {
+  const idle = () => screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'});
+  await waitFor(() => expect(idle().disabled).toBe(false));
+  fireEvent.click(idle());
+  await waitFor(() => expect(idle().checked).toBe(false), {timeout: 4000});
+}
 const current = (name: string) => styledScreen(`claude-settings/claude-2.1.354-settings-${name}.ansi`, 100);
 const keys = (inputs: readonly DialogAnswer[]) => inputs.map(input => input.kind === 'pick' ? [input.rows, input.enter] : [input.kind]);
 
@@ -175,10 +181,7 @@ it('flips a switch on the Claude Code 2.1.354 pane as /config opens it, with the
   const show = mountRecorded(await current('config-search'));
   const inputs: DialogAnswer[] = [];
   bindSettings(async action => {inputs.push(action); show(screens[inputs.length - 1]); return true;});
-  const idle = () => screen.getByRole<HTMLInputElement>('switch', {name: 'Idle compaction'});
-  await waitFor(() => expect(idle().disabled).toBe(false));
-  fireEvent.click(idle());
-  await waitFor(() => expect(idle().checked).toBe(false), {timeout: 4000});
+  await switchOffIdleCompaction();
   expect(keys(inputs)).toEqual([[1, false], [2, false], [0, true], [-4, false]]);
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -249,4 +252,88 @@ it('offers the tabs of a cut card while its keyboard is on them, and only Close 
   await waitFor(() => expect(button('Status').disabled).toBe(true));
   await waitFor(() => expect(button('Close settings').disabled).toBe(false));
   expect(button('Status').disabled).toBe(true);
+});
+
+/** Shows `first`, then the next recorded screen after each key; answers with the keys that were sent. */
+async function drive(first: string, next: readonly string[], tmux = true, cols = 100) {
+  const load = (name: string) => name === 'input-empty' ? styledScreen('claude-input-empty') : styledScreen(`claude-settings/claude-2.1.354-settings-${name}.ansi`, cols);
+  const screens = await Promise.all(next.map(load));
+  const show = mountRecorded(await load(first));
+  const inputs: DialogAnswer[] = [];
+  bindSettings(async action => {inputs.push(action); show(screens[inputs.length - 1]); return true;}, true, tmux);
+  return {sent: () => inputs.map(input => input.kind === 'type_settings' ? input.text : input.kind === 'pick' ? [input.rows, input.enter, ...input.across ? ['across'] : []] : input.kind)};
+}
+const searchBox = () => screen.getByRole<HTMLInputElement>('searchbox', {name: 'Search Claude settings'});
+const searchFor = async (query: string) => {
+  await waitFor(() => expect(searchBox().disabled).toBe(false));
+  fireEvent.change(searchBox(), {target: {value: query}});
+  fireEvent.submit(searchBox().closest('form')!);
+};
+const settled = (name: string) => waitFor(() => expect(button(name).getAttribute('aria-pressed')).toBe('true'), {timeout: 4000});
+
+it('types a query into the search box of Claude, from the tabs, and shows what it finds', async () => {
+  const {sent} = await drive('config-query-tabs-empty', ['config-query-search-empty', 'config-query-search']);
+  await searchFor('theme');
+  await waitFor(() => expect(screen.queryByRole('switch', {name: 'Idle compaction'})).toBeNull(), {timeout: 4000});
+  expect(button('Theme: Dark mode ›')).toBeTruthy();
+  expect(searchBox().value).toBe('theme');
+  expect(sent()).toEqual([[1, false], 'theme']);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('clears a query with Esc before typing the next one', async () => {
+  const {sent} = await drive('config-query-search', ['config-query-search-empty']);
+  await searchFor('');
+  await waitFor(() => expect(screen.getByRole('switch', {name: 'Idle compaction'})).toBeTruthy(), {timeout: 4000});
+  expect(sent()).toEqual(['dismiss']);
+});
+
+it('opens the list behind a Config row and offers Back there', async () => {
+  const {sent} = await drive('config-query-search', ['config-query-list', 'config-submenu-theme']);
+  await clickWhenReady('Theme: Dark mode ›');
+  await gone();
+  expect(await screen.findByRole('button', {name: 'Back'})).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'Light mode'})).toBeTruthy();
+  expect(sent()).toEqual([[1, false], [0, true]]);
+});
+
+it('flips a switch on a narrow pane that wraps each value under its label', async () => {
+  const {sent} = await drive('narrow-config-search', ['narrow-config-list-first', 'narrow-config-list', 'narrow-config-list-off', 'narrow-config-tabs-off'], true, 40);
+  await switchOffIdleCompaction();
+  expect(sent()).toEqual([[1, false], [2, false], [0, true], [-4, false]]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('leaves a scrolled Config list by counting the rows above it, then closes', async () => {
+  const {sent} = await drive('clipped-config-list-scrolled', ['clipped-config-tabs', 'input-empty']);
+  await clickWhenReady('Close settings');
+  await gone();
+  expect(sent()).toEqual([[-8, false], 'dismiss']);
+});
+
+it('switches the Stats view and cycles to a date range, then goes up and closes', async () => {
+  const {sent} = await drive('stats-tabs-overview', ['stats-body-overview', 'stats-body-models-all', 'stats-body-models-week', 'stats-body-models-month', 'stats-tabs-models', 'input-empty']);
+  await clickWhenReady('Models');
+  await settled('Models');
+  await clickWhenReady('Last 30 days');
+  await settled('Last 30 days');
+  await clickWhenReady('Close settings');
+  await gone();
+  expect(sent()).toEqual([[1, false], [1, false, 'across'], 'r', 'r', [-1, false], 'dismiss']);
+});
+
+it('offers no date range from a clipped Stats pane that does not show the dates', async () => {
+  await drive('clipped-stats-tabs', []);
+  await waitFor(() => expect(button('Models').disabled).toBe(false));
+  expect(button('Last 7 days').disabled).toBe(true);
+});
+
+it('offers no typing where the host cannot type into the pane', async () => {
+  await drive('config-query-search', [], false);
+  await waitFor(() => expect(button('Theme: Dark mode ›').disabled).toBe(false));
+  expect(searchBox().disabled).toBe(true);
+  cleanup();
+  await drive('stats-body-overview', [], false);
+  await waitFor(() => expect(button('Models').disabled).toBe(false));
+  expect(button('Last 7 days').disabled).toBe(true);
 });

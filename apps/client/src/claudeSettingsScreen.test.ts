@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
 import {expect, it} from 'vitest';
+import {liftDialog} from './agentDialogLift';
 import {readClaudeSettings} from './claudeSettingsScreen';
 import {screenOf, styledScreen} from './test/openCodeScreens';
 
@@ -122,4 +123,59 @@ it.each([
   expect(readClaudeSettings([...rows, '❯ a new prompt'], styled)).toBeUndefined();
   // Without the card's top edge the same rows are only a quoted header.
   expect(readClaudeSettings(rows.filter(row => !row.startsWith('▔')))).toBeUndefined();
+});
+
+const recorded = async (name: string) => screenOf(await styledScreen(`claude-settings/claude-2.1.354-settings-${name}.ansi`, name.startsWith('narrow') ? 40 : 100));
+const read = async (name: string) => {
+  const {rows, styled} = await recorded(name);
+  return readClaudeSettings(rows, styled);
+};
+
+it.each([
+  ['config-query-tabs', 'tabs', 'theme', 'Theme', 0],
+  ['config-query-search', 'search', 'theme', 'Theme', 0],
+  ['config-query-list', 'list', 'theme', 'Theme', 0],
+  ['narrow-config-search', 'search', '', 'Auto-compact', 0],
+  ['narrow-config-tabs', 'tabs', '', 'Auto-compact', 0],
+  ['narrow-config-list', 'list', '', 'Idle compaction', 0],
+  ['clipped-config-list-scrolled', 'list', '', 'Reduce motion', 2],
+  ['clipped-config-list-adjust', 'list', '', 'Dynamic workflow size', 8],
+] as const)('reads where the keyboard is on %s', async (name, focus, query, label, above) => {
+  const config = (await read(name))?.config;
+  expect(config).toMatchObject({focus, query, above});
+  expect(config?.rows[config.current].label).toBe(label);
+});
+
+it('joins the wrapped labels and values of a narrow pane', async () => {
+  expect((await read('narrow-config-search'))?.config?.rows.slice(3, 5)).toMatchObject([
+    {label: 'Continue automatically at usage limit', value: 'on'},
+    {label: 'Switch models when a message is flagged', value: 'Switch automatically ›'},
+  ]);
+});
+
+it('reads the value of a highlighted setting without its arrows', async () => {
+  const config = (await read('clipped-config-list-adjust'))?.config;
+  expect(config?.rows[config.current].value).toBe('medium (default)');
+});
+
+it.each([
+  ['stats-tabs-overview', {focus: 'tabs', view: 'overview', range: 0}],
+  ['stats-body-overview', {focus: 'body', view: 'overview', range: 0}],
+  ['stats-body-models-all', {focus: 'body', view: 'models', range: 0}],
+  ['stats-body-models-week', {focus: 'body', view: 'models', range: 1}],
+  ['stats-body-models-month', {focus: 'body', view: 'models', range: 2}],
+  ['stats-tabs-models', {focus: 'tabs', view: 'models', range: 2}],
+  ['narrow-stats-tabs', {focus: 'tabs', view: 'overview', range: 0}],
+  ['narrow-stats-body', {focus: 'body', view: 'overview', range: 0}],
+  ['clipped-stats-tabs', {focus: 'tabs', view: 'overview'}],
+  ['clipped-stats-models', {focus: 'body', view: 'models'}],
+] as const)('reads the Stats view and dates of %s', async (name, stats) => {
+  expect((await read(name))?.stats).toEqual(stats);
+});
+
+it.each(['config-submenu-theme', 'narrow-config-submenu-theme'])('lifts the list a Config row opens on %s', async name => {
+  const {rows, styled} = await recorded(name);
+  const lifted = liftDialog(rows, styled);
+  expect(lifted).toMatchObject({kind: 'dialog', dialog: {title: 'Theme', highlighted: 1}});
+  expect(lifted.kind === 'dialog' && lifted.dialog.options.map(option => option.label).slice(0, 3)).toEqual(['Auto (match terminal)', 'Dark mode', 'Light mode']);
 });
