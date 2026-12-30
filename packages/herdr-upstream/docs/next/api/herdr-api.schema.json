@@ -2732,6 +2732,31 @@
                 "seen"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One line and Enter into Codex's first-run API key box. The line is the secret: no `Debug`, error or log holds it.",
+              "properties": {
+                "kind": {
+                  "const": "type_secret",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "seen"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -5764,6 +5789,22 @@
           "properties": {
             "method": {
               "const": "lazysh.guard.fresh_theme_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.fresh_codex_signin_capability",
               "type": "string"
             },
             "params": {
@@ -10717,6 +10758,22 @@
                 },
                 "type": {
                   "const": "guard_fresh_theme_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_fresh_codex_signin_capability",
                   "type": "string"
                 }
               },

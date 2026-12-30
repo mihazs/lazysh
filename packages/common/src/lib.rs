@@ -62,7 +62,7 @@ mod guarded_target;
 pub mod opencode_stream_prompt;
 pub mod terminal_ink;
 pub mod tmux_prompt_editor;
-pub use guarded_target::{valid_guarded_process, valid_guarded_target};
+pub use guarded_target::{secret_box_seen, valid_guarded_process, valid_guarded_target};
 
 mod windows_profile_path;
 pub use windows_profile_path::valid_windows_profile_path;

@@ -3002,6 +3002,8 @@ const translations = {
   agentCodexStatusClose: ["Fechar status da sessão", "Cerrar estado de la sesión"],
   agentCodexStatusCopy: ["Copiar tudo", "Copiar todo"],
   agentCodexStatusCopyMissing: ["O status não chegou a este dispositivo. No tmux, set-clipboard não pode estar desativado.", "El estado no llegó a este dispositivo. En tmux, set-clipboard no puede estar desactivado."],
+  agentCodexUsageSettings: ["Abrir configurações de uso", "Abrir la configuración de uso"],
+  agentCodexUsageSettingsFailed: ["Não foi possível abrir a página de configurações de uso.", "No se pudo abrir la página de configuración de uso."],
   agentPickerRememberTitle: ["Confirme uma escolha que fica guardada", "Confirma una elección que se guarda"],
   agentPickerRemember: ["Esta escolha fica guardada: o agente não vai perguntar de novo. Será escolhido:", "Esta elección se guarda: el agente no volverá a preguntar. Se elegirá:"],
   agentPickerRememberCancel: ["Voltar", "Volver"],
