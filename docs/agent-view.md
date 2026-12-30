@@ -122,7 +122,9 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
 - A mirrored draft entered in the terminal is cleared from the composer once the box is empty and the
   conversation shows that exact text as its newest prompt. A draft changed after the composer last
   held it is kept.
-- An IME composition pauses the mirror, and a dialog or a send in flight reads nothing.
+- An IME composition pauses the mirror, and a dialog or a send in flight reads nothing. A failed
+  write that the composition keeps from being tried again does not hold **Send** off; the write is
+  tried again when the composition ends ([#1840](https://github.com/mihazs/lazysh/issues/1840)).
 - While Codex shows one of its sub-agents (the box says `Viewing sub-agent`, or the status row
   ends in the sub-agent's `/root/…` path), the box is that thread's: nothing is read from it or
   written to it, **Send** and **Stop** are held, and the composer says why. Codex 0.180.0 takes no
