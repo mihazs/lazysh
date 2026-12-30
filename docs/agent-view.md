@@ -102,6 +102,16 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
   A draft unchanged since the last sync also takes other box text, but not while the composer
   is focused, not an empty box, and not a part of the draft (a partial reading) unless the
   Agent view just appeared.
+- **Clipped Claude drafts** (tmux only). When the Agent view appears with an empty composer and
+  the first box it reads has outgrown its rows, the host reads the whole draft: guarded caret
+  moves only (`Up`/`Down` over every row, `Ctrl+E`/`Ctrl+A` to find where each line starts and
+  again to prove it, `Left`/`Right` over each wrap), then the caret goes back to where it was.
+  Nothing is typed, cleared or submitted. It runs once per appearance, so the caret never moves
+  later under someone typing in the terminal, and a composer that already holds a draft is not
+  touched. Anything that cannot be proved (changed rows, non-ASCII text, blank lines, double
+  spaces at a wrap, a word broken across rows, more than 4 KiB, or a walk over 25 s on a slow
+  link) is left as it is: no text is guessed and no key is repeated. **Send** verifies the draft
+  again the same way; editing it in the composer does not write into the clipped box.
 - The caret lands where the terminal cursor is in the box (Claude Code, Codex and OpenCode
   park the cursor on their caret; measured on 2.1.326, 0.174.0 and 2.3.2, on OpenCode's
   start screen box and its session box) when the screen is the live
@@ -157,12 +167,9 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
 
 1. The box is read again. A box that cannot be lifted, that shows a recalled history entry
    (`History 2/2`), or that holds text typed in the terminal since the last sync, is left as
-   it is (the last case says "Not mirrored: the terminal's message box holds other text than
-   this draft", and text typed in the terminal while a write runs is never deleted). A Claude
-   Code box that has outgrown its rows (`─── ↑ 2 more ───`) is also left untouched, nothing is
-   written into it, and the line says it holds a long draft that is partly hidden; the whole draft
-   is read only by the guarded Send, which walks the box with adjacent moves and sends nothing it
-   could not prove.
+   it is, and text typed in the terminal while a write runs is never deleted. Nothing is written
+   into a Claude Code box that has outgrown its rows (`─── ↑ 2 more ───`); see
+   **Clipped Claude drafts** below.
 2. **Append fast path.** When the composer text is the box text plus more, and the box caret
    is at the end (or unknown), only the added text goes in as one guarded bracketed paste
    (`insert`), then the box is read back. A box that does not show the whole text after about

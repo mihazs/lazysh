@@ -19,7 +19,7 @@ use lazysh_common::codex_blocking_question::{
 use lazysh_common::codex_empty_prompt::RejectedCodexEditor;
 use lazysh_common::opencode_stream_prompt::{opencode_stream_editor, PasteMarker};
 use lazysh_common::tmux_prompt_editor::{
-    claude_discard_editor, mirrored_caret_checks, ClaudeClippedReadback, MirroredCaretCheck,
+    claude_discard_editor, mirrored_caret_checks, ClaudeClippedReadback,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -409,6 +409,17 @@ pub enum Action {
     },
 }
 impl Action {
+    /// The deadline and output budget of an action that may walk a clipped editor, instead of the usual ones.
+    pub(super) fn walk_bounds(&self) -> Option<(std::time::Duration, usize)> {
+        matches!(
+            self,
+            Self::Input {
+                input: Input::SubmitMirroredPrompt { .. } | Input::ReadMirroredPrompt { .. },
+                ..
+            }
+        )
+        .then_some((CLIPPED_DEADLINE, CLIPPED_BUDGET))
+    }
     pub(super) fn rmux_allowed(&self) -> bool {
         let conversation = |source: &Source| {
             source.view == View::Conversation && source.agent.pane_program().is_some()
@@ -479,6 +490,10 @@ pub enum Input {
     /// Submit an exact already-visible Claude prompt, after the native editor proof. Never type the text again.
     SubmitMirroredPrompt {
         text: String,
+        seen: Vec<String>,
+    },
+    /// Read the draft a clipped Claude editor holds: guarded caret moves only, and the caret goes back where it was.
+    ReadMirroredPrompt {
         seen: Vec<String>,
     },
     /// One bounded part of a long prompt. Nothing is written into the editor.
@@ -760,6 +775,10 @@ impl Input {
             .to_vec()
     }
 }
+/// A clipped editor is read through one guarded caret move at a time, each with two captures of the pane.
+const CLIPPED_WALK: std::time::Duration = std::time::Duration::from_secs(25);
+const CLIPPED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+const CLIPPED_BUDGET: usize = 32 * 1024 * 1024;
 /// What `Send` takes in one tmux command.
 pub(crate) const SEND_MAX: usize = 4096;
 /// What `SendLong` takes: bounded, never split into several messages. Only tmux has this kind.
@@ -1112,7 +1131,10 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if let Self::CommitPrompt { seen } | Self::DiscardClaudeInputStep { seen } = self {
+        if let Self::CommitPrompt { seen }
+        | Self::DiscardClaudeInputStep { seen }
+        | Self::ReadMirroredPrompt { seen } = self
+        {
             if !seen_valid(seen) {
                 return Err(invalid());
             }
@@ -1245,7 +1267,9 @@ impl Input {
         self.validate()?;
         if matches!(
             self,
-            Self::SubmitMirroredPrompt { .. } | Self::DiscardClaudeInputStep { .. }
+            Self::SubmitMirroredPrompt { .. }
+                | Self::ReadMirroredPrompt { .. }
+                | Self::DiscardClaudeInputStep { .. }
         ) && (source.agent != Agent::Claude || source.view != View::Conversation)
         {
             return Err(invalid());
@@ -1512,6 +1536,7 @@ impl Input {
             | Self::CommitPrompt { .. }
             | Self::DiscardRejectedCodex { .. }
             | Self::DiscardClaudeInputStep { .. }
+            | Self::ReadMirroredPrompt { .. }
             | Self::CancelPrompt {} => return Err(invalid()),
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
             Self::Clear { lines, end, .. } => format!(
@@ -1728,6 +1753,9 @@ pub enum Reply {
         /// A sealed complete stage's digest, before any editor mutation.
         #[serde(skip_serializing_if = "Option::is_none")]
         staged_sha256: Option<String>,
+        /// Only for `read_mirrored_prompt`: the proved draft of the clipped editor.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        draft: Option<String>,
     },
 }
 /// Claude Code's permission modes as its status line names them; `Unconfirmed` is any screen the profile does not recognise.
@@ -2464,7 +2492,8 @@ impl Control {
         bound: &Receipt,
         lease: &AccessLease,
         before: &(VirtualCaret, ClaudeEditorWindow),
-        expected: &MirroredCaretCheck,
+        key: &str,
+        landed: impl Fn(EditorCell) -> bool,
         budget: &mut usize,
     ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow)>> {
         bound.owner.check()?;
@@ -2473,18 +2502,18 @@ impl Control {
             &bound.destination,
             &bound.source.agent,
             before.0,
-            expected.key,
+            key,
             budget,
         )
         .await?;
         // Moving the caret can change the viewport. A delayed repaint permits another
         // observation of the same move, never another Up/Down or an unproved Enter.
-        for _ in 0..4 {
+        for _ in 0..20 {
             let result = self
                 .observe_claude_window(&bound.destination.pane_id, None, budget)
                 .await?;
             if let Some((_, frame)) = &result {
-                if frame.caret.y == expected.y && expected.x.is_none_or(|x| frame.caret.x == x) {
+                if landed(frame.caret) {
                     return Ok(result);
                 }
                 if frame != &before.1 {
@@ -2497,15 +2526,18 @@ impl Control {
     }
 
     /// Walk a clipped editor with adjacent Up/Down moves, collecting its rows, then prove the logical
-    /// boundaries and return the caret where it started. Any change or uncertainty returns `None`.
+    /// boundaries of the `expected` draft. Without one, prove the draft the rows most likely hold, return it
+    /// and put the caret back where it started. Any change or uncertainty returns `None`, with no retry.
     async fn verify_clipped_mirror(
         &mut self,
         bound: &Receipt,
         lease: &AccessLease,
         seen: &[String],
-        text: &str,
+        expected: Option<&str>,
         budget: &mut usize,
-    ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow)>> {
+    ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow, String)>> {
+        // Ends inside the action's own deadline, so a slow link refuses instead of losing the control stream.
+        let until = tokio::time::Instant::now() + CLIPPED_WALK;
         let pane = &bound.destination.pane_id;
         let Some(mut observation) = self.observe_claude_window(pane, Some(seen), budget).await?
         else {
@@ -2515,43 +2547,112 @@ impl Control {
             return Ok(None);
         };
         let last = observation.1.last_row();
-        let initial = observation.1.caret.y;
-        let movement = (0..initial)
+        let start = observation.1.caret;
+        let movement = (0..start.y)
             .rev()
             .map(|y| ("Up", y))
             .chain((1..=last).map(|y| ("Down", y)));
         for (key, y) in movement {
-            let check = MirroredCaretCheck { key, x: None, y };
-            let Some(next) = self
-                .move_clipped_mirror(bound, lease, &observation, &check, budget)
-                .await?
-            else {
+            let next = self
+                .walk_clipped_mirror(
+                    bound,
+                    lease,
+                    &observation,
+                    key,
+                    |caret| caret.y == y,
+                    until,
+                    budget,
+                )
+                .await?;
+            let Some(next) = next.filter(|next| readback.observe(&next.1).is_some()) else {
                 return Ok(None);
             };
-            if readback.observe(&next.1).is_none() {
-                return Ok(None);
-            }
             observation = next;
         }
+        // Every row is known now. Each logical end and start after it is one observed `C-e` and `C-a`,
+        // from the draft's end upwards, and every newly shown row must still match.
+        macro_rules! step {
+            ($key:expr, $landed:expr) => {{
+                let next = self
+                    .walk_clipped_mirror(bound, lease, &observation, $key, $landed, until, budget)
+                    .await?;
+                let Some(next) = next.filter(|next| readback.matches(&next.1)) else {
+                    return Ok(None);
+                };
+                observation = next;
+            }};
+        }
+        let text = match expected {
+            Some(text) => text.to_owned(),
+            None => {
+                let mut line_starts = Vec::new();
+                let mut row = last;
+                loop {
+                    let Some(end) = readback.end_of_row(row) else {
+                        return Ok(None);
+                    };
+                    step!("C-e", |caret| caret == end);
+                    step!("C-a", |caret| caret.x == 2 && caret.y <= row);
+                    let start = observation.1.caret.y;
+                    if start == 0 {
+                        break;
+                    }
+                    line_starts.push(start);
+                    row = start - 1;
+                    step!("Up", |caret| caret.y == row);
+                }
+                let Some(text) = readback.draft(&line_starts) else {
+                    return Ok(None);
+                };
+                text
+            }
+        };
         let Some(checks) = readback
-            .layout(text)
-            .and_then(|layout| mirrored_caret_checks(&layout, last))
+            .layout(&text)
+            .and_then(|layout| mirrored_caret_checks(&layout, observation.1.caret.y))
         else {
             return Ok(None);
         };
         for check in checks {
-            let Some(next) = self
-                .move_clipped_mirror(bound, lease, &observation, &check, budget)
-                .await?
-            else {
-                return Ok(None);
-            };
-            if !readback.matches(&next.1) {
+            step!(check.key, |caret| caret.y == check.y
+                && check.x.is_none_or(|x| caret.x == x));
+        }
+        // The checks end at the draft's end, never above the row the caret started on.
+        while expected.is_none() && observation.1.caret != start {
+            let at = observation.1.caret;
+            if at.y > start.y {
+                step!("Up", |caret| caret.y == at.y - 1);
+            } else if at.y == start.y {
+                let (key, x) = if at.x > start.x {
+                    ("Left", at.x - 1)
+                } else {
+                    ("Right", at.x + 1)
+                };
+                step!(key, |caret| caret == EditorCell { x, y: at.y });
+            } else {
                 return Ok(None);
             }
-            observation = next;
         }
-        Ok(Some(observation))
+        Ok(Some((observation.0, observation.1, text)))
+    }
+
+    /// One guarded move of the walk, unless its time is up.
+    #[allow(clippy::too_many_arguments)]
+    async fn walk_clipped_mirror(
+        &mut self,
+        bound: &Receipt,
+        lease: &AccessLease,
+        before: &(VirtualCaret, ClaudeEditorWindow),
+        key: &str,
+        landed: impl Fn(EditorCell) -> bool,
+        until: tokio::time::Instant,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, ClaudeEditorWindow)>> {
+        if tokio::time::Instant::now() >= until {
+            return Ok(None);
+        }
+        self.move_clipped_mirror(bound, lease, before, key, landed, budget)
+            .await
     }
 
     async fn mirrored_prompt_key(
@@ -3075,12 +3176,13 @@ impl Control {
             if *agent != Agent::Claude {
                 return Ok(false);
             }
-            let Some(proved) = self
-                .verify_clipped_mirror(bound, lease, seen, text, budget)
+            let Some((caret, window, _)) = self
+                .verify_clipped_mirror(bound, lease, seen, Some(text), budget)
                 .await?
             else {
                 return Ok(false);
             };
+            let proved = (caret, window);
             self.chat_ready(target, budget).await?;
             if self
                 .observe_claude_window(&target.pane_id, None, budget)
@@ -3410,6 +3512,7 @@ impl Control {
                 }
                 let mut prompt_sha256 = None;
                 let mut staged_sha256 = None;
+                let mut draft = None;
                 match &input {
                     Input::StagePrompt { text, start, last } => {
                         staged_sha256 = self
@@ -3462,6 +3565,17 @@ impl Control {
                             self.chat = Some(bound);
                             return Err(screen());
                         }
+                    }
+                    Input::ReadMirroredPrompt { seen } => {
+                        let Some((_, _, text)) = self
+                            .verify_clipped_mirror(&bound, lease, seen, None, budget)
+                            .await?
+                            .filter(|(_, _, text)| text.len() <= SEND_MAX)
+                        else {
+                            self.chat = Some(bound);
+                            return Err(screen());
+                        };
+                        draft = Some(text);
                     }
                     Input::CommitPrompt { seen } => {
                         // End is necessary even when the visible caret appears at the end: it can hide trailing blanks.
@@ -3548,6 +3662,7 @@ impl Control {
                     mode,
                     prompt_sha256,
                     staged_sha256,
+                    draft,
                 })
             }
         }

@@ -130,15 +130,29 @@ test('routes a clipped Claude draft through guarded Send without pasting it agai
   await expect(field).toHaveValue('');
 });
 
-test('silently keeps a clipped Claude editor as it is and writes nothing into it',async({page})=>{
-  const clipped=['','─── ↑ 2 more '.padEnd(rule.length,'─'),'  visible suffix',rule,'  ⏵⏵ auto mode on'];
-  const agent=await openAgentView(page,{messages:[],terminal:`\x1b[2J\x1b[H${clipped.join('\r\n')}`});
+const clippedBox=`\x1b[2J\x1b[H${['','─── ↑ 2 more '.padEnd(rule.length,'─'),'  visible suffix',rule,'  ⏵⏵ auto mode on'].join('\r\n')}`;
+
+test('takes a clipped Claude draft whole into the empty composer and sends it once',async({page})=>{
+  const text='first answer\nsecond answer\nvisible suffix';
+  const agent=await openAgentView(page,{messages:[],terminal:clippedBox,clippedDraft:text});
+  const field=composer(agent);
+  await expect(field).toHaveValue(text);
+  await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
+  await agent.getByRole('button',{name:'Send to the agent'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);
+  expect(await writes(page)).toEqual(['read_mirrored_prompt','submit_mirrored_prompt']);
+  await expect(field).toHaveValue('');
+});
+
+test('silently keeps a clipped Claude editor it cannot read and writes nothing into it',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],terminal:clippedBox});
   const field=composer(agent);
   await field.fill('my own draft');
   await page.waitForTimeout(1500);
   await expect(agent.locator('.agent-composer-note')).toHaveCount(0);
   await expect(field).toHaveValue('my own draft');
-  expect(await writes(page)).toEqual([]);
+  // At most the one read of the empty composer: no text, clear or key is written for the typed draft.
+  expect((await writes(page)).filter(kind=>kind!=='read_mirrored_prompt')).toEqual([]);
 });
 
 test('writes an edited OpenCode draft into the tmux box without Enter',async({page})=>{

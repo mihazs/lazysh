@@ -1093,8 +1093,8 @@ fn spawn_actor(
                 let _ = reply.send(Err(unavailable()));
                 continue;
             }
+            let (deadline, mut budget) = bounds(&action);
             let operation = async {
-                let mut budget = LIMIT;
                 let target = match action {
                     Action::Chat(action) => {
                         return control
@@ -1115,7 +1115,7 @@ fn spawn_actor(
             };
             // Any interruption may have left a partial write/read. Never reuse
             // that stream, even after unlock or a renderer starts another call.
-            let result = tokio::select! { biased; _=cancellation.changed()=>break, _=lease.cancelled()=>break, _=reply.closed()=>break, result=tokio::time::timeout(DEADLINE,operation)=>result.unwrap_or_else(|_|Err(unavailable())) };
+            let result = tokio::select! { biased; _=cancellation.changed()=>break, _=lease.cancelled()=>break, _=reply.closed()=>break, result=tokio::time::timeout(deadline,operation)=>result.unwrap_or_else(|_|Err(unavailable())) };
             let failed = result.as_ref().is_err_and(|error| {
                 // Known local/negative-marker rejections consumed no input and
                 // leave the framed stream synchronized. Preserve navigation.
@@ -1240,6 +1240,7 @@ impl Binding {
         permit: Option<chat::Permit>,
     ) -> Result<Reply> {
         let (reply, response) = oneshot::channel();
+        let (deadline, _) = bounds(&action);
         lease.with_current(|| {
             // Hold the watch read guard across synchronous queue admission;
             // local send_replace(true) cannot race past this check.
@@ -1256,8 +1257,15 @@ impl Binding {
                 })
                 .map_err(|_| unavailable())
         })??;
-        tokio::select! {biased; _=cancel.changed()=>Err(unavailable()), _=lease.cancelled()=>Err(unavailable()), result=tokio::time::timeout(DEADLINE,response)=>result.map_err(|_|unavailable())?.map_err(|_|unavailable())? }
+        tokio::select! {biased; _=cancel.changed()=>Err(unavailable()), _=lease.cancelled()=>Err(unavailable()), result=tokio::time::timeout(deadline,response)=>result.map_err(|_|unavailable())?.map_err(|_|unavailable())? }
     }
+}
+fn bounds(action: &Action) -> (Duration, usize) {
+    match action {
+        Action::Chat(action) => action.walk_bounds(),
+        Action::Navigation(_) => None,
+    }
+    .unwrap_or((DEADLINE, LIMIT))
 }
 #[cfg(test)]
 pub(crate) fn start_with_revoked_queue_fixture(
