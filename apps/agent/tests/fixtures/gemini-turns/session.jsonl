@@ -1,0 +1,13 @@
+{"sessionId":"7cc9a006-9eff-402f-bd62-d60581b21c29","projectHash":"f957b31478250b7f3b812ff48bcc691b8012ca6ddfc73b1b6562c2ef9e359a10","startTime":"2026-12-30T01:29:48.221Z","lastUpdated":"2026-12-30T01:29:48.221Z","kind":"main"}
+{"id":"d04923d38bb0f6017037e74183378ef4","timestamp":"2026-12-30T01:29:48.222Z","type":"user","content":[{"text":"<session_context>\n(folder listing removed)\n</session_context>"}]}
+{"$set":{"lastUpdated":"2026-12-30T01:29:48.223Z"}}
+{"id":"9000c157-685b-4651-95b6-7e6f889b3984","timestamp":"2026-12-30T01:29:59.947Z","type":"user","content":[{"text":"say hi"}]}
+{"$set":{"lastUpdated":"2026-12-30T01:29:59.948Z"}}
+{"id":"dff9cd31-6816-429d-9e0c-8019057b9013","timestamp":"2026-12-30T01:30:00.074Z","type":"gemini","content":"Fixture reply.","thoughts":[],"tokens":{"input":10,"output":5,"cached":0,"thoughts":0,"tool":0,"total":15},"model":"gemini-2.5-flash"}
+{"$set":{"lastUpdated":"2026-12-30T01:30:00.075Z"}}
+{"id":"e5a355bc-58c6-4e34-8c8b-2b3ac5498177","timestamp":"2026-12-30T01:30:06.937Z","type":"user","content":[{"text":"SLOW count"}]}
+{"$set":{"lastUpdated":"2026-12-30T01:30:06.937Z"}}
+{"id":"375a5dd5-9747-4992-8d0d-adc19b94e64a","timestamp":"2026-12-30T01:30:12.941Z","type":"info","content":"Request cancelled."}
+{"$set":{"lastUpdated":"2026-12-30T01:30:12.941Z"}}
+{"$patch":{"updates":[{"id":"dff9cd31-6816-429d-9e0c-8019057b9013","content":[{"text":"Fixture reply."}]}],"removeIds":["e5a355bc-58c6-4e34-8c8b-2b3ac5498177","375a5dd5-9747-4992-8d0d-adc19b94e64a"]}}
+{"$set":{"lastUpdated":"2026-12-30T01:30:12.944Z"}}
