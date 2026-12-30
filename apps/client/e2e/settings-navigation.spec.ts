@@ -22,7 +22,7 @@ test('Preferences opens a grouped list whose rows preview values and lead into s
   const rows=async(title:string)=>Promise.all((await section(title).getByRole('button').all()).map(name));
   expect(await rows('Terminal')).toEqual(['Appearance and fonts','Terminal and accessibility']);
   expect(await rows('Input')).toEqual(['Keyboard and gestures']);
-  expect(await rows('Agents and notifications')).toEqual(['AI account usage','Notifications','Notification inbox','Show image previews','Agents','Dictate','Cloud service','Dictation models']);
+  expect(await rows('Agents and notifications')).toEqual(['AI account usage','Notifications','Notification inbox','Show image previews','YOLO at agent start','Agents','Dictate','Cloud service','Dictation models']);
   expect(await rows('Security and sync')).toEqual(['Security and app lock','Encrypted sync']);
   expect(await rows('General')).toEqual(['Language and region','Shareable uploads']);
   // The gesture help page exists where the gestures do: on phones.
@@ -230,4 +230,18 @@ test('Notifications opens inside Preferences and unmounts when left',async({page
   else await page.keyboard.press('Escape');
   await expect(notifications.getByRole('region')).toHaveCount(0);
   await expect(index.getByRole('button',{name:'Notifications',exact:true})).toBeFocused();
+});
+
+test('the remembered YOLO choice is set and cleared in Preferences without a session on phone and desktop',async({page})=>{
+  await page.goto('/');
+  await (await workspaceControl(page,'Preferences')).click();
+  const dialog=page.getByRole('dialog',{name:'Preferences',exact:true});
+  await dialog.getByRole('button',{name:'YOLO at agent start',exact:true}).click();
+  const codex=dialog.getByRole('checkbox',{name:'Remember for Codex: start with YOLO ticked next time',exact:true});
+  const stored=()=>page.evaluate(()=>localStorage.getItem('lazysh.agentYolo'));
+  await codex.check();
+  expect(await stored()).toBe('["codex"]');
+  await expect(dialog.getByRole('note')).toContainText('--dangerously-bypass-approvals-and-sandbox');
+  await codex.uncheck();
+  expect(await stored()).toBeNull();
 });

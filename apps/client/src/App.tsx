@@ -124,6 +124,7 @@ import {gestureTourNotes, gestureTourUseful, useGestureTour} from "./gestureTour
 import { useClientAppearance } from "./appearance";
 import { getPreferences, usePreferences } from "./preferences";
 import {agentNames, saveAgentImages, storedImages} from "./agentImagePreferences";
+import {YoloDefaults} from "./AgentLaunchOptionsFields";
 import { usePrivateKeyboard } from "./privateKeyboard";
 import CredentialsPanel from "./CredentialsPanel";
 import { readWorkspace, saveWorkspace, sessionIntent, type SessionIntent } from "./workspace";
@@ -3174,6 +3175,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                 }}/>{agentNames[agent]}
               </label>)}
             </fieldset>},
+            {id:'agent-yolo',section:'agents',title:t('agentYoloDefaultsTitle'),content:<YoloDefaults/>},
             {id:'agents',section:'agents',title:t('appAgents'),disabled:!companionActive||pendingMuxRequest,value:companionActive?active?.name:t('settingsNeedsSession'),keywords:[t('keepAwakeLabel'),t('companionInstallTitle'),t('hooksTitle'),t('companionSettingsTitle'),t('companionTranscript'),t('companionUsage'),t('companionDevices'),t('companionAutoUpdate'),t('companionStreaming'),t('companionPortScan'),t('accountQuotaSwitch')],content:<div ref={setAgentSettingsTarget}/>},
             {id:'voice',section:'agents',title:t('appDictate'),disabled:!voiceReady,value:voiceReady?active?.name:active?t('settingsVoiceUnavailable'):t('settingsNeedsSession'),onSelect:()=>{setPreferences(false);visitView('voice');}},
             {id:'cloud-voice',section:'agents',title:t('cloudSettingsTitle'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<CloudVoicePreferences disabled={voiceBusy} onBusy={setCloudSettingsBusy}/>},
