@@ -739,6 +739,17 @@ describe('Cline pane (state only)',()=>{
     expect(calls('agent_models_set')).toEqual([]);
   });
 
+  it('lists the approval Cline has open on its pane, with no row to press and nothing sent',async()=>{
+    host('codex',[row('Cline CLI','%3','needs_attention')],'missing',[[]]);
+    render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminal={fakeTerminal(dialogScreen('cline-3.0.77-approval')).terminal} onShowTerminal={()=>{}}/>);
+    await advance(1000);
+    expect(screen.getByText('Approve tool call?')).toBeTruthy();
+    expect(screen.getByText('$ touch approved.txt')).toBeTruthy();
+    expect(screen.getByText('Native answering is not available for this request yet.')).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Approve'})).toBeNull();
+    expect(calls('tmux_chat').filter(call=>(call as {action?:{kind?:string}}).action?.kind==='input')).toEqual([]);
+  });
+
   it('says the model is not reported, not a made-up one, when Cline names none',async()=>{
     modelHost=()=>({...configured,current:undefined,reason:'ProviderSettingsMissing'});mount();await advance(0);
     expect(screen.getByRole('button',{name:/Cline can't change model from here\./}).textContent).toContain('—');

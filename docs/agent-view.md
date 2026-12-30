@@ -1584,10 +1584,14 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |
 | OpenCode 2.6.7 | Question (one choice; several questions and their review tab) | choice `question`, styled read | none | yes, tmux; multiple choice, typed answers and backends without styles stay in the terminal |
-| Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
+| Cline CLI 3.0.77 | folder trust, sign-in (**Welcome to Cline**), tool approval, question (`agentDialogLiftCline.ts`) | choice, read-only | caution on Yes, I trust this folder | no |
+| Gemini CLI, Grok Build | not recorded | none | none | terminal |
 
 Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (macOS only; its command comes from the source of 0.180.0), any
-permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI, Grok Build and Cline. The epic is
+permission dialog that needs a model call (the 401 of a throwaway key stops them), every screen of Gemini CLI and Grok Build, and Cline's update notice. Cline's
+screens were recorded from the real CLI offline against a local stand-in model with no account ([#4119](https://github.com/mihazs/lazysh/issues/4119)). They are listed on tmux, for a pane Cline's hooks
+have named, so a first run that has not reported yet shows no card (an npm install runs as `node`, which does not name the pane). Nothing is sent to Cline. Cline 3.0.77 draws a
+`run_commands` call with two commands over each other, and the card repeats what the screen shows. The epic is
 [#4111](https://github.com/mihazs/lazysh/issues/4111).
 
 ## Recorded Grok Build run
