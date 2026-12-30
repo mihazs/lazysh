@@ -10,6 +10,66 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.66.0] - 2026-12-30
+
+### New
+
+- **settings:** set each agent's remembered YOLO choice in Preferences without a session ([#5662](https://github.com/mihazs/lazysh/pull/5662))
+- **agents:** mark where a Grok Build conversation was compacted in the Agent view ([#5661](https://github.com/mihazs/lazysh/pull/5661))
+- **notifications:** show host restarts, lost multiplexers and failed turns as their own alerts ([#5439](https://github.com/mihazs/lazysh/pull/5439))
+- **hooks:** install Codex, Droid and Cursor CLI hooks on Windows hosts ([#5371](https://github.com/mihazs/lazysh/pull/5371))
+- **agents:** restore a Claude Code rewind natively in a managed Herdr pane ([#5512](https://github.com/mihazs/lazysh/pull/5512))
+- **agents:** show a part of a message that lazysh cannot read as a Not shown natively line ([#5574](https://github.com/mihazs/lazysh/pull/5574))
+- **agents:** follow a Gemini CLI conversation on a Herdr pane in the Agent view ([#5613](https://github.com/mihazs/lazysh/pull/5613))
+- **agents:** read Cline CLI conversations in the Agent view ([#5585](https://github.com/mihazs/lazysh/pull/5585))
+- **agents:** review and trust Codex hooks from the Agent view ([#5467](https://github.com/mihazs/lazysh/pull/5467))
+- **agents:** show text typed in the Grok Build input box in the Agent view ([#5474](https://github.com/mihazs/lazysh/pull/5474))
+- **multiplexers:** offer Jump To on Zellij 0.46.2 ([#5612](https://github.com/mihazs/lazysh/pull/5612))
+- **agents:** show a running Codex command, plan and reasoning summary in the Agent view ([#5656](https://github.com/mihazs/lazysh/pull/5656))
+- **approvals:** show the usage of the account that raised a request on its card ([#5470](https://github.com/mihazs/lazysh/pull/5470))
+- **rex:** list and attach Rex terminals from Sessions on an SSH host (experimental) ([#5647](https://github.com/mihazs/lazysh/pull/5647))
+- **agents:** answer Antigravity's structured questions in a form ([#5464](https://github.com/mihazs/lazysh/pull/5464))
+- **desktop:** offer Attach, Preview and Devices in a WSL terminal on Windows ([#5562](https://github.com/mihazs/lazysh/pull/5562))
+- **agents:** close Claude Code's Settings card from the Agent view when a small pane cuts it off ([#5601](https://github.com/mihazs/lazysh/pull/5601))
+
+### Fixed
+
+- **android:** stop native terminal memory growing each time sessions are opened and closed ([#5595](https://github.com/mihazs/lazysh/pull/5595))
+- **agents:** offer a new Codex follow-up question while Codex counts it down ([#5495](https://github.com/mihazs/lazysh/pull/5495))
+- **agents:** keep a Grok Build conversation readable when one record is over 256 KiB ([#5587](https://github.com/mihazs/lazysh/pull/5587))
+- **agents:** send a question card's keys only while the terminal shows its question ([#5637](https://github.com/mihazs/lazysh/pull/5637))
+- **workspaces:** finish a tools page turn that the WebView drops or cuts short ([#5693](https://github.com/mihazs/lazysh/pull/5693))
+- **agents:** show the diff card for Pi edits and GitHub Copilot CLI new files ([#5659](https://github.com/mihazs/lazysh/pull/5659))
+- **android:** say when the native terminal skips a keyboard edit ([#5694](https://github.com/mihazs/lazysh/pull/5694))
+- **agents:** clear the Agent view draft once you send it from the terminal ([#5630](https://github.com/mihazs/lazysh/pull/5630))
+- **hooks:** keep every character of a profile path typed quickly in Agent hook setup ([#5686](https://github.com/mihazs/lazysh/pull/5686))
+- **zellij:** stop Jump To and tab lists failing when Zellij drops one of its own replies ([#5448](https://github.com/mihazs/lazysh/pull/5448))
+- **agents:** keep the display awake on Windows when the app content holds keyboard focus ([#5625](https://github.com/mihazs/lazysh/pull/5625))
+- **terminal:** follow a pane switch made inside Herdr in the composer at once ([#5668](https://github.com/mihazs/lazysh/pull/5668))
+- **agents:** keep a draft typed before the first report when the app was closed ([#5608](https://github.com/mihazs/lazysh/pull/5608))
+- **terminal:** scroll at touchpad speed on the Native engine ([#5645](https://github.com/mihazs/lazysh/pull/5645))
+- **agents:** keep a long paste whole in the Conversation draft and terminal composer ([#5674](https://github.com/mihazs/lazysh/pull/5674))
+- **a11y:** read an open terminal as soon as a desktop screen reader is turned on ([#5363](https://github.com/mihazs/lazysh/pull/5363))
+- **agents:** show the model badge of Antigravity and read-only agents in Herdr and Zellij terminals ([#5624](https://github.com/mihazs/lazysh/pull/5624))
+- **terminal:** keep a held finger drag scrolling when the keyboard shortens the terminal ([#5695](https://github.com/mihazs/lazysh/pull/5695))
+- **terminal:** scroll less, man and vim by wheel or swipe on the Native engine ([#5623](https://github.com/mihazs/lazysh/pull/5623))
+- **agents:** read Claude Code 2.1.354's rewind screens ([#5512](https://github.com/mihazs/lazysh/pull/5512))
+- **agents:** show Claude Code's sign-in pages in the Agent view on a phone-width terminal ([#5472](https://github.com/mihazs/lazysh/pull/5472))
+- **agents:** keep a refused Codex prompt discardable on managed Herdr after a long transfer ([#5547](https://github.com/mihazs/lazysh/pull/5547))
+- **agents:** keep sub-agent and status buttons under your finger when a turn starts ([#5521](https://github.com/mihazs/lazysh/pull/5521))
+- **auth:** say why a tapped terminal link that needs two localhost ports cannot open ([#5605](https://github.com/mihazs/lazysh/pull/5605))
+- **agents:** show the Codex Session status card when Codex uses a custom model provider ([#5609](https://github.com/mihazs/lazysh/pull/5609))
+- **agents:** open a records view that holds a Not shown natively or compaction line ([#5607](https://github.com/mihazs/lazysh/pull/5607))
+- **macos:** draw Japanese, Chinese and Korean text in the native terminal ([#5363](https://github.com/mihazs/lazysh/pull/5363))
+- **agents:** show Claude Code 2.1.354's dialogs as cards in the Agent view again ([#5471](https://github.com/mihazs/lazysh/pull/5471))
+- **zellij:** a message to a pane closed just before it arrived now reads as unconfirmed and keeps the draft ([#5586](https://github.com/mihazs/lazysh/pull/5586))
+- **agents:** show Claude Code slash commands and their output in the Agent view ([#5663](https://github.com/mihazs/lazysh/pull/5663))
+- **companion:** keep the update result when Windows briefly holds the state file open ([#5689](https://github.com/mihazs/lazysh/pull/5689))
+- **companion:** finish a Windows companion update after the SSH command that started it ends ([#5655](https://github.com/mihazs/lazysh/pull/5655))
+- **agents:** settle a Gemini CLI session when you reject its permission dialog ([#5569](https://github.com/mihazs/lazysh/pull/5569))
+- **agents:** show Antigravity sessions and drop OpenCode's "default" effort ([#5440](https://github.com/mihazs/lazysh/pull/5440))
+- **notifications:** resend the enrollment challenge when a distributor misses the first copy ([#5309](https://github.com/mihazs/lazysh/pull/5309))
+
 ## [2.65.0] - 2026-12-29
 
 ### New

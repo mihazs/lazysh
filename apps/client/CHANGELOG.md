@@ -1,5 +1,356 @@
 # @lazysh/client
 
+## 2.66.0
+
+### Minor Changes
+
+- feat(settings): set each agent's remembered YOLO choice in Preferences without a session ([#5662](https://github.com/mihazs/lazysh/pull/5662))
+
+  <details><summary>Details</summary>
+
+  Preferences → YOLO at agent start shows and changes the same per-agent choice as **Remember for this agent** in the launch dialogs. It stays off by default.
+
+  </details>
+- feat(agents): mark where a Grok Build conversation was compacted in the Agent view ([#5661](https://github.com/mihazs/lazysh/pull/5661))
+
+  <details><summary>Details</summary>
+
+  A Grok Build conversation now shows the muted **Conversation compacted** line where its history was
+  summarized, manually or automatically, as Claude Code, Codex and OpenCode conversations already do.
+  Update the companion on the host to get it.
+
+  </details>
+- feat(notifications): show host restarts, lost multiplexers and failed turns as their own alerts ([#5439](https://github.com/mihazs/lazysh/pull/5439))
+
+  <details><summary>Details</summary>
+
+  The Android app now displays the relay's host-restart and multiplexer-failure pushes, which it silently dropped, and a tap opens a connection to that host. The Activity inbox lists both host events and labels a turn that ended in a provider error as failed instead of blocked. A lost tmux server is now also reported from a Mosh display, and after the tab that opened the connection is closed. Update the host companion to get the new inbox entries.
+
+  </details>
+- feat(hooks): install Codex, Droid and Cursor CLI hooks on Windows hosts ([#5371](https://github.com/mihazs/lazysh/pull/5371))
+
+  <details><summary>Details</summary>
+
+  `lazysh-agent hooks status`, `install` and `remove` now manage Codex, Droid and Cursor CLI on a Windows host, and
+  the Hooks panel offers them there. This changes a default: these three were print-only on Windows. Codex still
+  asks you to review and trust the new hooks.
+
+  </details>
+- feat(agents): restore a Claude Code rewind natively in a managed Herdr pane ([#5512](https://github.com/mihazs/lazysh/pull/5512))
+
+  <details><summary>Details</summary>
+
+  A managed Herdr pane whose guard advertises it now opens Claude Code's rewind and confirms a conversation, code or combined restore from the Agent view. Each key is written only while the pane still runs Claude and its screen and caret show the chosen row. Stock Herdr, older managed guards and Zellij show the same screens read-only.
+
+  </details>
+- feat(agents): show a part of a message that lazysh cannot read as a Not shown natively line ([#5574](https://github.com/mihazs/lazysh/pull/5574))
+
+  <details><summary>Details</summary>
+
+  A new kind of content inside a known message, such as a server-side tool use, was dropped without a trace. The line names the part's type only; its content stays on the host. Signatures, encrypted or redacted reasoning and Claude Code's loaded-tool references stay hidden.
+
+  </details>
+- feat(agents): follow a Gemini CLI conversation on a Herdr pane in the Agent view ([#5613](https://github.com/mihazs/lazysh/pull/5613))
+
+  <details><summary>Details</summary>
+
+  The pane is named by the companion's own Gemini CLI hook report, so the conversation appears from its first prompt and needs
+  the companion on the host. It takes a message, a draft, Stop and the screen read, on stock and managed Herdr. Before each
+  one the host checks that Gemini CLI still runs in that pane and that its report still stands. Gemini CLI reports nothing on
+  `/resume`, so until the next prompt the view still shows the session from before it.
+
+  </details>
+- feat(agents): read Cline CLI conversations in the Agent view ([#5585](https://github.com/mihazs/lazysh/pull/5585))
+
+  <details><summary>Details</summary>
+
+  A Cline CLI pane (3.0.77 or a compatible session file) opens its conversation, read only: there is no message box, and nothing is written to Cline. Also fixes the managed Cline hook, which reported nothing on Cline 3.0.77. Install the hook again from the Agents hook setup to get both.
+
+  </details>
+- feat(agents): review and trust Codex hooks from the Agent view ([#5467](https://github.com/mihazs/lazysh/pull/5467))
+
+  <details><summary>Details</summary>
+
+  The screens that **Review hooks** and `/hooks` open now show as cards: the hook events, then each hook with its command. You can trust one hook or all of them and turn a trusted hook on or off; trusting and turning off ask for a second tap. Typing the trust key works on tmux.
+
+  </details>
+- feat(agents): show text typed in the Grok Build input box in the Agent view ([#5474](https://github.com/mihazs/lazysh/pull/5474))
+
+  <details><summary>Details</summary>
+
+  A message started in the Grok Build terminal (1.0.116) now appears in the Agent view composer. It is read only: lazysh does not write into Grok's box, and Send stays held while that box holds text.
+
+  </details>
+- feat(multiplexers): offer Jump To on Zellij 0.46.2 ([#5612](https://github.com/mihazs/lazysh/pull/5612))
+
+  <details><summary>Details</summary>
+
+  A terminal attached to a session on stock Zellij 0.46.2 now offers Jump To with that session's tabs, as it already does on 0.46.1.
+
+  </details>
+- feat(agents): show a running Codex command, plan and reasoning summary in the Agent view ([#5656](https://github.com/mihazs/lazysh/pull/5656))
+
+  <details><summary>Details</summary>
+
+  When the Codex terminal uses the Codex app-server daemon, a command now appears as soon as it starts instead of after it ends, and a proposed plan and the reasoning summary grow while Codex writes them. It needs a host companion from this release on Linux or macOS. A running command's output is not shown until it ends, and without the daemon nothing changes.
+
+  </details>
+- feat(approvals): show the usage of the account that raised a request on its card ([#5470](https://github.com/mihazs/lazysh/pull/5470))
+
+  <details><summary>Details</summary>
+
+  An approval card from Claude Code or Codex now shows the quota of the account that agent is signed in to, with a label when
+  it is stale. When the host cannot tell which account that is (another provider, an API key, Copilot CLI, an older
+  companion), the card says the usage is unavailable. Update the companion on the host to get it.
+
+  </details>
+- feat(rex): list and attach Rex terminals from Sessions on an SSH host (experimental) ([#5647](https://github.com/mihazs/lazysh/pull/5647))
+
+  <details><summary>Details</summary>
+
+  On an SSH session, Sessions has a new "Rex (experimental)" section that lists the terminals of a running
+  Rex server and opens the chosen one in its own tab; reconnect and restore return to that same terminal.
+  It needs the host companion's `rex` command on a Linux or macOS host. There is no agent input, history or
+  multiplexer gesture for Rex, and the app has not been tested against a real Rex server. No default changes.
+
+  </details>
+- feat(agents): answer Antigravity's structured questions in a form ([#5464](https://github.com/mihazs/lazysh/pull/5464))
+
+  <details><summary>Details</summary>
+
+  In an Antigravity conversation, its multiple-choice questions now open as a form where you pick answers or type your own, instead of arriving as plain chat text. A form expires after 60 seconds. Update the host companion to get it; an older companion keeps asking in chat.
+
+  </details>
+- feat(desktop): offer Attach, Preview and Devices in a WSL terminal on Windows ([#5562](https://github.com/mihazs/lazysh/pull/5562))
+
+  <details><summary>Details</summary>
+
+  An attachment is a new private file under `/tmp` of the distribution and pastes its Linux path. A preview reaches a server on the distribution's loopback, and needs `bash` there. Devices lists what the distribution's Android SDK reports, through its companion (**Install in WSL**).
+
+  </details>
+
+### Patch Changes
+
+- fix(android): stop native terminal memory growing each time sessions are opened and closed ([#5595](https://github.com/mihazs/lazysh/pull/5595))
+
+  <details><summary>Details</summary>
+
+  Each session's renderer ran on a new thread, and the Android emulator's graphics driver kept about 4.5 MiB for every one after it ended. Renderer threads are now reused. Seen on the emulator's software GPU; physical GPUs were not measured.
+
+  </details>
+- fix(agents): offer a new Codex follow-up question while Codex counts it down ([#5495](https://github.com/mihazs/lazysh/pull/5495))
+
+  <details><summary>Details</summary>
+
+  For about 20 seconds after Codex asked, the Agent view said the question was not recognized and hid the message box. The **Answer questions** card now shows during the countdown.
+
+  </details>
+- fix(agents): keep a Grok Build conversation readable when one record is over 256 KiB ([#5587](https://github.com/mihazs/lazysh/pull/5587))
+
+  <details><summary>Details</summary>
+
+  A large reply, thought, tool call or tool result is shown shortened and the rest of the conversation stays readable. Update the host companion to get the fix.
+
+  </details>
+- fix(agents): send a question card's keys only while the terminal shows its question ([#5637](https://github.com/mihazs/lazysh/pull/5637))
+
+  <details><summary>Details</summary>
+
+  In the Agent view, tapping an answer sent the option's number even when the terminal showed something else: another dialog, a screen the card could not read, or a different Codex question with the same `Question n/m`. The card now sends nothing in those cases and says so. A question scrolled out of a short pane can no longer be answered from the card until it is on screen again.
+
+  </details>
+- fix(workspaces): finish a tools page turn that the WebView drops or cuts short ([#5693](https://github.com/mihazs/lazysh/pull/5693))
+
+  <details><summary>Details</summary>
+
+  Choosing a Workspace tools page now always ends on that page. A dropped or cancelled smooth scroll no longer leaves the page unresponsive or returns to the previous one.
+
+  </details>
+- fix(agents): show the diff card for Pi edits and GitHub Copilot CLI new files ([#5659](https://github.com/mihazs/lazysh/pull/5659))
+
+  <details><summary>Details</summary>
+
+  A Pi `edit` call and a GitHub Copilot CLI `create` call showed as plain tool cards, without the changed lines. Both now
+  show the file card with its added and removed lines.
+
+  </details>
+- fix(android): say when the native terminal skips a keyboard edit ([#5694](https://github.com/mihazs/lazysh/pull/5694))
+
+  <details><summary>Details</summary>
+
+  With the native terminal engine, an edit that cannot be sent safely, such as a keyboard erasing an accented letter, did nothing and gave no sign. The terminal now shows the same "Keyboard edit skipped" review notice as xterm.js.
+
+  </details>
+- fix(agents): clear the Agent view draft once you send it from the terminal ([#5630](https://github.com/mihazs/lazysh/pull/5630))
+
+  <details><summary>Details</summary>
+
+  A message carried over to the agent's input box and entered in the terminal no longer stays in the Agent view's composer, where Send would deliver it a second time. The composer is cleared once the box is empty and the conversation shows that exact text; a draft you changed since is kept.
+
+  </details>
+- fix(hooks): keep every character of a profile path typed quickly in Agent hook setup ([#5686](https://github.com/mihazs/lazysh/pull/5686))
+
+  <details><summary>Details</summary>
+
+  A long path typed by an input method, password manager or automation could lose a character, and inspection then failed on a folder that does not exist.
+
+  </details>
+- fix(zellij): stop Jump To and tab lists failing when Zellij drops one of its own replies ([#5448](https://github.com/mihazs/lazysh/pull/5448))
+
+  <details><summary>Details</summary>
+
+  Zellij 0.45.1 can cut off a command it just started, which showed up as "no attached client", "empty client list", "unreadable tab list" or "There is no active session!". lazysh now asks again, up to five times, when a read comes back empty or Zellij found no session to send to. A jump is still refused unless exactly one client is attached.
+
+  </details>
+- fix(agents): keep the display awake on Windows when the app content holds keyboard focus ([#5625](https://github.com/mihazs/lazysh/pull/5625))
+
+  <details><summary>Details</summary>
+
+  On Windows, **Keep display awake while this board is open** could be refused with "Keep awake requires a
+  visible, focused board." even though lazysh was in front, for example after minimizing and restoring the
+  window, and then stayed off until you turned it off and on. The check now asks Windows which window is in the
+  foreground. The setting is still off by default.
+
+  </details>
+- fix(terminal): follow a pane switch made inside Herdr in the composer at once ([#5668](https://github.com/mihazs/lazysh/pull/5668))
+
+  <details><summary>Details</summary>
+
+  The Terminal composer draft stayed on the previous pane until the next periodic read after a switch made with Herdr's own keys or commands. It now clears and re-reads when the host companion's Herdr event stream reports the change. Without that stream the periodic read applies as before. No default changes.
+
+  </details>
+- fix(agents): keep a draft typed before the first report when the app was closed ([#5608](https://github.com/mihazs/lazysh/pull/5608))
+
+  <details><summary>Details</summary>
+
+  If the agent reported while the app was closed, the text typed before that report now appears, unsent, in the
+  conversation's Agent composer the next time it is shown, so it can be edited, sent or deleted.
+
+  </details>
+- fix(terminal): scroll at touchpad speed on the Native engine ([#5645](https://github.com/mihazs/lazysh/pull/5645))
+
+  <details><summary>Details</summary>
+
+  Each small touchpad wheel event moved a whole history row, or sent a wheel report to a program that tracks the mouse, such as tmux. Pixels now add up to rows first, so it scrolls at the speed of your fingers.
+
+  </details>
+- fix(agents): keep a long paste whole in the Conversation draft and terminal composer ([#5674](https://github.com/mihazs/lazysh/pull/5674))
+
+  <details><summary>Details</summary>
+
+  Both boxes cut a paste at 65,536 characters without saying so, so the cut text could be staged or sent. The whole text now stays in the box, and Stage, Insert and Send stay off until you shorten it.
+
+  </details>
+- fix(a11y): read an open terminal as soon as a desktop screen reader is turned on ([#5363](https://github.com/mihazs/lazysh/pull/5363))
+
+  <details><summary>Details</summary>
+
+  Turning VoiceOver on with Cmd+F5 left an open terminal unreadable until you switched to another app and back. The same applied to screen readers started by a shortcut on Windows and Linux.
+
+  </details>
+- fix(agents): show the model badge of Antigravity and read-only agents in Herdr and Zellij terminals ([#5624](https://github.com/mihazs/lazysh/pull/5624))
+
+  <details><summary>Details</summary>
+
+  A Herdr terminal had no badge for these agents, and a Zellij terminal gave Antigravity's badge a reason the host never sent.
+
+  </details>
+- fix(terminal): keep a held finger drag scrolling when the keyboard shortens the terminal ([#5695](https://github.com/mihazs/lazysh/pull/5695))
+
+  <details><summary>Details</summary>
+
+  A drag that started low on the screen no longer sends its mouse reports to the new last row (the tmux status line, where
+  a wheel switches windows). In Herdr the rest of the drag is no longer dropped until you lift your finger.
+
+  </details>
+- fix(terminal): scroll less, man and vim by wheel or swipe on the Native engine ([#5623](https://github.com/mihazs/lazysh/pull/5623))
+
+  <details><summary>Details</summary>
+
+  Where the screen has no history, such as the alternate screen, and the program takes no mouse reports, the wheel and a finger swipe now send arrow keys, as under xterm.js. Alt makes them five times as fast and Shift sends nothing.
+
+  </details>
+- fix(agents): read Claude Code 2.1.354's rewind screens ([#5512](https://github.com/mihazs/lazysh/pull/5512))
+
+  <details><summary>Details</summary>
+
+  Claude Code 2.1.354 changed the footers of its rewind picker and restore chooser and shows all restore options at once. The Agent view reads them again, on tmux and managed Herdr.
+
+  </details>
+- fix(agents): show Claude Code's sign-in pages in the Agent view on a phone-width terminal ([#5472](https://github.com/mihazs/lazysh/pull/5472))
+
+  <details><summary>Details</summary>
+
+  On a narrow pane a freshly started Claude Code wraps the titles of its sign-in method and sign-in code pages. The method page showed no card, and the code page had no masked field.
+
+  </details>
+- fix(agents): keep a refused Codex prompt discardable on managed Herdr after a long transfer ([#5547](https://github.com/mihazs/lazysh/pull/5547))
+
+  <details><summary>Details</summary>
+
+  A prompt longer than Codex accepts takes a while to reach managed Herdr. Its recovery receipt expired 60 seconds after
+  the send started, so **Discard current agent input** could be missing or fail. The receipt now lasts from the delivery of
+  the prompt and stays valid while Agent view is watching the refused editor. Reinstall managed Herdr on the host to get this.
+
+  </details>
+- fix(agents): keep sub-agent and status buttons under your finger when a turn starts ([#5521](https://github.com/mihazs/lazysh/pull/5521))
+
+  <details><summary>Details</summary>
+
+  In the Agent view the Working line and the plan chip now show above the status chips, so they no longer push Open conversation away from a tap in progress.
+
+  </details>
+- fix(auth): say why a tapped terminal link that needs two localhost ports cannot open ([#5605](https://github.com/mihazs/lazysh/pull/5605))
+
+  <details><summary>Details</summary>
+
+  Tapping such a link asked you to allow a sign-in tunnel first, which could not make it open. The message now names both ports,
+  and nothing is opened or tunnelled.
+
+  </details>
+- fix(agents): show the Codex Session status card when Codex uses a custom model provider ([#5609](https://github.com/mihazs/lazysh/pull/5609))
+
+  <details><summary>Details</summary>
+
+  With a custom `model_provider`, `/status` showed no card in Agent view. It now opens, switches tabs and closes like with the built-in provider.
+
+  </details>
+- fix(agents): open a records view that holds a Not shown natively or compaction line ([#5607](https://github.com/mihazs/lazysh/pull/5607))
+
+  <details><summary>Details</summary>
+
+  Pi, Factory Droid, Cursor, Kimi and other records-only views were refused whole with "Invalid transcript message." when the session held one of these lines.
+
+  </details>
+- fix(macos): draw Japanese, Chinese and Korean text in the native terminal ([#5363](https://github.com/mihazs/lazysh/pull/5363))
+
+  <details><summary>Details</summary>
+
+  With the Native engine on macOS, this text showed as empty boxes. It is now drawn with a font that ships with macOS.
+
+  </details>
+- fix(agents): show Claude Code 2.1.354's dialogs as cards in the Agent view again ([#5471](https://github.com/mihazs/lazysh/pull/5471))
+
+  <details><summary>Details</summary>
+
+  Claude Code 2.1.354 writes its key names in lower case, so the folder trust, project MCP, API key and Bypass Permissions pages, `/model`, `/theme`, `/export`, `/memory` and `/hooks` were no longer answerable cards. They are again. A freshly started agent on managed Herdr also needs the updated Herdr build to answer the new folder trust page. `/add-dir` and `/release-notes` were redrawn and are not covered yet.
+
+  </details>
+- fix(zellij): a message to a pane closed just before it arrived now reads as unconfirmed and keeps the draft ([#5586](https://github.com/mihazs/lazysh/pull/5586))
+
+  <details><summary>Details</summary>
+
+  Zellij accepts a write to a closed pane without an error, so the Agent view reported it as sent and cleared the draft. Send, Stop, dialog answers and draft insert now check that the pane is still there after writing. A message that closes its own pane, such as /exit, can also read as unconfirmed.
+
+  </details>
+- feat(agents): close Claude Code's Settings card from the Agent view when a small pane cuts it off ([#5601](https://github.com/mihazs/lazysh/pull/5601))
+
+  <details><summary>Details</summary>
+
+  In a short, narrow pane (for example 40x40) Claude Code 2.1.354 draws Status and Config taller than the pane. The card now keeps Close settings on tmux and managed Herdr, and its tabs on tmux while the keyboard is on the tab strip. No default changes.
+
+  </details>
+
 ## 2.65.0
 
 ### Minor Changes

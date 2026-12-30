@@ -1,0 +1,7 @@
+- set each agent's remembered YOLO choice in Preferences without a session
+- mark where a Grok Build conversation was compacted in the Agent view
+- show host restarts, lost multiplexers and failed turns as their own alerts
+- install Codex, Droid and Cursor CLI hooks on Windows hosts
+- restore a Claude Code rewind natively in a managed Herdr pane
+- show a part of a message that lazysh cannot read as a Not shown natively line
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.66.0

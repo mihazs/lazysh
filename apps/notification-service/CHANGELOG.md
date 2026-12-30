@@ -1,5 +1,19 @@
 # @lazysh/notification-service
 
+## 2.66.0
+
+### Patch Changes
+
+- fix(notifications): resend the enrollment challenge when a distributor misses the first copy ([#5309](https://github.com/mihazs/lazysh/pull/5309))
+
+  <details><summary>Details</summary>
+
+  A UnifiedPush distributor can hand out an endpoint before it listens on it, which left the connection
+  unconfirmed. The relay now resends the same encrypted challenge twice while it stays unconfirmed. Update
+  the notification relay to get this.
+
+  </details>
+
 ## 2.65.0
 
 No changes in this release.
