@@ -1,0 +1,22 @@
+   Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+   Extra rules for auto mode. Rules are plain sentences; new rules are saved to your user
+   settings.
+
+   ╭─────────────────────────────────────────────────────────────────────────────────────────╮
+   │ ⌕ Search…                                                                               │
+   ╰─────────────────────────────────────────────────────────────────────────────────────────╯
+
+     Add a new rule…
+     Soft allow          ✔ Built-in rules · 16 · on
+     Soft deny           ✔ Built-in rules · 72 · on
+     Hard deny           ✔ Built-in rules · 1 · on
+     Environment         Built-in default document · enter to edit
+                         **Organization**: None configured
+                         **Primary use of Claude Code**: software development
+                         **Cloud provider(s)**: None configured
+                         **Repository visibility**: assume private unless the remote host and…
+                         **Internal sharing / snippet hosting**: None configured — treat publ…
+                         … (+16 more lines)
+
+   ←/→ to switch · ↓ to select · Esc to cancel

@@ -1,0 +1,12 @@
+  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+  Claude Code won't ask to use these tools. Rules off in auto mode are hidden.
+
+  ⌕ type to search
+
+    Add a new rule…
+  ❯ Bash(git status:*)
+    Bash(npm run build)
+    Read(~/notes/**)
+
+  ↑/↓ to navigate · ←/→ to switch · / to search · enter to select · esc to close

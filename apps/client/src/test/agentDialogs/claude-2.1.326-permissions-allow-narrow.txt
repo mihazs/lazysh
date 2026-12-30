@@ -1,0 +1,16 @@
+   Permissions  Recently blocked   Allow
+    Ask   Deny   Auto mode   Workspace
+
+   Claude Code won't ask before using
+   allowed tools.
+   ╭─────────────────────────────────╮
+   │ ⌕ Search…                       │
+   ╰─────────────────────────────────╯
+
+     Add a new rule…
+     Bash(git status:*)
+     Bash(npm run build)
+     Read(~/notes/**)
+
+   ←/→ to switch · ↓ to select · Esc to
+   cancel
