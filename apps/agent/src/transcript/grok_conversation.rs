@@ -1,8 +1,8 @@
 //! Clean-room recorded display reduction, not reconstruction of model context.
 use super::window::{fit, select, Window, MAX_TEXT};
 use super::{
-    grok_acp, open_transcript, read_record_line_bounded, Error, Result, TranscriptAgent,
-    TranscriptPage,
+    grok_acp, open_transcript, read_record_line, read_record_line_bounded, Error, Result,
+    TranscriptAgent, TranscriptPage,
 };
 use serde_json::{json, Value};
 use std::{
@@ -271,7 +271,8 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
     }
     // Parsed actions own their data; reject a changed source before publishing a view.
     super::unchanged_snapshot(path, &before)?;
-    let messages = reduce(actions)?;
+    let mut messages = reduce(actions)?;
+    mcp_lines(path, &mut messages);
     let selected = select(messages, window, limit)?;
     Ok(TranscriptPage {
         schema_version: 1,
@@ -335,6 +336,49 @@ fn goal_command(update: &Value, goal: Option<&Value>) -> Option<String> {
         .strip_prefix(objective)?
         .starts_with('\n')
         .then(|| format!("/goal {objective}"))
+}
+
+/// A line per MCP server that failed or waits for sign-in at a start of the session (1.0.122). `updates.jsonl` never
+/// records it; the sibling `events.jsonl` does. A line goes before the first reply of its second or later, so it sits
+/// in the turn that follows the start, between the prompt and the reply as Claude Code's does.
+/// shortcut: only the first `MAX_RECONSTRUCTION` bytes of `events.jsonl` are read; index it if sessions outgrow that.
+fn mcp_lines(path: &Path, messages: &mut Vec<Value>) {
+    let Ok(file) = open_transcript(&path.with_file_name("events.jsonl")) else {
+        return;
+    };
+    let mut reader = BufReader::new(file.take(MAX_RECONSTRUCTION as u64));
+    let mut offset = 0;
+    while let Ok(line) = read_record_line(&mut reader) {
+        if line.is_empty() {
+            break;
+        }
+        let position = offset;
+        offset += line.len();
+        let Ok(event) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        if event["type"] != "mcp_server_failed" {
+            continue;
+        }
+        let Some(failure) = super::events::mcp_server(
+            &format!("grok-mcp-{position}"),
+            &event["server_name"],
+            event["error_type"] == "auth_required",
+            &event["ts"],
+        ) else {
+            continue;
+        };
+        // Compared to the second, the precision of `updates.jsonl`.
+        let second = |value: &Value| value.as_str()?.get(..19).map(str::to_owned);
+        let at = messages
+            .iter()
+            .position(|message| {
+                !matches!(message["role"].as_str(), Some("user" | "event"))
+                    && second(&message["timestamp"]) >= second(&event["ts"])
+            })
+            .unwrap_or(messages.len());
+        messages.insert(at, failure);
+    }
 }
 
 /// shortcut: only the end of `events.jsonl` is read; every turn repeats the setting, so raise this only if one turn outgrows it.

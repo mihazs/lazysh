@@ -27,7 +27,7 @@ import RecordedImagePreview from './RecordedImagePreview';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {useTranscriptWatch,type WatchTarget} from './useTranscriptWatch';
 import {applyWatchOp} from './transcriptWatch';
-import {isPlainReceiptText,projectMessages,activityEventKinds,inlineEventKinds,recordedEventKinds,subAgentEventKinds,type InjectedEvent} from './chatInjected';
+import {isPlainReceiptText,projectMessages,activityEventKinds,inlineEventKinds,recordedEventKinds,subAgentEventKinds,mcpEventKinds,type InjectedEvent} from './chatInjected';
 import {ChatRich} from './ChatRich';
 import AgentQueued,{parseQueued,type Queued} from './AgentQueued';
 import {latestPromptDigests,noPromptDigests,promptSha256,receiptMessages,receiptQueue,type PromptDigests,type ReceiptWindow} from './agentPromptDigests';
@@ -149,7 +149,9 @@ export function parseTranscript(value: unknown): Page {
       !(["user", "assistant", "tool"].includes(message.role) || (page.agent === "antigravity-jsonl" && message.role === "record")
         || (message.role === "event" && ((page.view === "active_branch" && ["claude", "codex", "opencode", "gemini", "grok-acp"].includes(page.agent))
           // A records view carries only its "Not shown natively" and compaction lines and Copilot's sub-agent lines.
-          || (page.view === "record_stream" && ["unmapped", "compacted", ...subAgentEventKinds].includes(message.event?.kind as string))))) ||
+          || (page.view === "record_stream" && ["unmapped", "compacted", ...subAgentEventKinds].includes(message.event?.kind as string))
+          // The Grok Build conversation and Kimi Code records readers also write the MCP server lines.
+          || (["grok-acp", "kimi-code"].includes(page.agent) && (mcpEventKinds as readonly unknown[]).includes(message.event?.kind))))) ||
       !Array.isArray(message.blocks) ||
       message.blocks.length > 1000
     )
