@@ -1,13 +1,25 @@
 //! `lazysh-agent rex` against a scripted server (always) and against a real Rex server (ignored;
 //! `LAZYSH_REX_BIN=/path/to/rex cargo test -p lazysh-agent --test rex -- --ignored`).
 #![cfg(unix)]
+#[cfg(target_os = "linux")]
+#[path = "support/process.rs"]
+mod process;
+#[cfg(target_os = "linux")]
+#[path = "support/pty.rs"]
+mod pty;
+#[cfg(target_os = "linux")]
+#[path = "support/reports.rs"]
+mod reports;
 use futures_util::{SinkExt, StreamExt};
 use lazysh_agent::rex::{attach, list, End, Input};
 use serde_json::{json, Value};
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tokio::{net::UnixListener, sync::mpsc, task::JoinHandle};
@@ -85,13 +97,23 @@ const BLOCK: &str = "block:00000000-0000-7000-8000-000000000002";
 
 /// A server that speaks the documented shapes and records every request it was sent.
 fn scripted(socket: &Path, output: &'static [u8], close: u16) -> Arc<Mutex<Vec<Value>>> {
+    scripted_program(socket, output, close, Default::default())
+}
+
+/// `scripted`, whose block's program is the process in `program`.
+fn scripted_program(
+    socket: &Path,
+    output: &'static [u8],
+    close: u16,
+    program: Arc<AtomicU32>,
+) -> Arc<Mutex<Vec<Value>>> {
     let listener = UnixListener::bind(socket).unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = requests.clone();
     tokio::spawn(async move {
         loop {
             let (stream, _) = listener.accept().await.unwrap();
-            let seen = seen.clone();
+            let (seen, program) = (seen.clone(), program.clone());
             tokio::spawn(async move {
                 let mut route = String::new();
                 // The callback's large error type is the library's.
@@ -152,6 +174,8 @@ fn scripted(socket: &Path, output: &'static [u8], close: u16) -> Arc<Mutex<Vec<V
                                 "com.superlogical.terminal.format" => {
                                     json!({"content": "earlier output\r\n"})
                                 }
+                                "com.superlogical.terminal.process" => json!({"last_exit": null,
+                                    "child": {"pid": program.load(Ordering::SeqCst)}}),
                                 "data.connect" => json!({"ticket": "AAECAwQFBgcICQoLDA0ODw"}),
                                 _ => json!({}),
                             };
@@ -284,10 +308,16 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::start_from(&[])
+    }
+
+    /// A server whose own environment carries `inherited`, as one started from another terminal does.
+    fn start_from(inherited: &[(&str, &str)]) -> Self {
         let rex = PathBuf::from(std::env::var_os("LAZYSH_REX_BIN").expect("LAZYSH_REX_BIN"));
         // Unix socket paths are limited to 108 bytes, so not the usual long temporary directory.
         let directory = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
         let process = Self::command(&rex, directory.path())
+            .envs(inherited.iter().copied())
             .args(["server", "run", "--no-fs", "--restore=false", "--state-dir"])
             .arg(directory.path().join("state"))
             .stdout(std::process::Stdio::null())
@@ -436,4 +466,202 @@ async fn real_server_attach_resize_restore_history_and_cleanup() {
 
     // Every client this command made is gone again.
     assert!(!clients().contains("lazysh-agent"), "{}", clients());
+}
+
+/// Hooks name their block by the terminal they run on, which only Linux lets the companion read.
+#[cfg(target_os = "linux")]
+mod hooks {
+    use super::*;
+    use super::{pty, reports};
+    use std::process::{Child, Command, Stdio};
+
+    const TERMINAL: &str = "0123456789abcdef0123456789abcdef";
+
+    /// A shell that leads a new terminal and waits for a line before it runs `script`.
+    fn shell(script: &str, state: &Path) -> (Child, (i32, i32)) {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", &format!("read go; {script}")])
+            .env("AGENT", env!("CARGO_BIN_EXE_lazysh-agent"))
+            .env("LAZYSH_STATE_DIR", state)
+            .env("CLAUDE_CONFIG_DIR", state);
+        for name in [
+            "TMUX_PANE",
+            "ZELLIJ_SESSION_NAME",
+            "ZELLIJ_PANE_ID",
+            "HERDR_ENV",
+        ] {
+            command.env_remove(name);
+        }
+        let (master, slave, _) = pty::open();
+        pty::lead(&mut command, master, slave);
+        command.stdin(Stdio::piped()).stdout(Stdio::null());
+        command.stderr(Stdio::piped());
+        (command.spawn().unwrap(), (master, slave))
+    }
+
+    fn finish(mut child: Child, (master, slave): (i32, i32)) {
+        drop(child.stdin.take());
+        let output = child.wait_with_output().unwrap();
+        pty::close(master, slave);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    enum Server {
+        /// The block's program runs on the hook's own terminal.
+        SameTerminal,
+        /// The hook runs on a terminal other than the block's, as in a multiplexer started inside it.
+        OtherTerminal,
+        /// The server has no block with the id the environment names.
+        NoSuchBlock,
+        NotRunning,
+    }
+
+    /// The pane a lifecycle hook reports when it inherits `REX_BLOCK` and, from the server's own environment, the
+    /// identifier of a terminal lazysh launched.
+    async fn reported(server: Server) -> Value {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("server.sock");
+        let program = Arc::new(AtomicU32::new(0));
+        if !matches!(server, Server::NotRunning) {
+            scripted_program(&socket, b"", 0, program.clone());
+        }
+        let block = match server {
+            Server::NoSuchBlock => BLOCK.replace('2', "9"),
+            _ => BLOCK.to_owned(),
+        };
+        let payload = r#"{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/work"}"#;
+        let (mut hook, terminal) = shell(
+            &format!(
+                "printf '%s' '{payload}' | REX_BLOCK={block} REX_RUNTIME_DIR={} LAZYSH_TERMINAL={TERMINAL} \"$AGENT\" ingest --agent claude",
+                directory.path().display()
+            ),
+            directory.path(),
+        );
+        let other = matches!(server, Server::OtherTerminal).then(|| shell(":", directory.path()));
+        let leader = other.as_ref().map_or(hook.id(), |(child, _)| child.id());
+        program.store(leader, Ordering::SeqCst);
+        hook.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+        finish(hook, terminal);
+        if let Some((child, terminal)) = other {
+            finish(child, terminal);
+        }
+        reports::stored(directory.path())[0]["paneId"].clone()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_is_bound_to_a_block_only_on_that_blocks_terminal() {
+        assert_eq!(reported(Server::SameTerminal).await, format!("rex:{BLOCK}"));
+        let launched = json!(format!("lazysh:{TERMINAL}"));
+        assert_eq!(reported(Server::OtherTerminal).await, launched);
+        assert_eq!(reported(Server::NoSuchBlock).await, launched);
+        // Nothing can tell whether the inherited identifier is this terminal's, so no pane is named.
+        assert_eq!(reported(Server::NotRunning).await, Value::Null);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs LAZYSH_REX_BIN, the Rex 1.0.1 executable"]
+async fn real_server_hooks_and_approvals_are_bound_to_the_exact_block() {
+    let server = Server::start_from(&[
+        ("TMUX_PANE", "%99"),
+        ("ZELLIJ_SESSION_NAME", "outer"),
+        ("ZELLIJ_PANE_ID", "3"),
+        ("HERDR_ENV", "1"),
+        ("HERDR_PANE_ID", "w1:p1"),
+        ("LAZYSH_TERMINAL", "0123456789abcdef0123456789abcdef"),
+    ]);
+    let socket = server.socket();
+    // Where the account's shell is zsh, one without startup files asks a question that eats the first keys typed.
+    std::fs::write(server.directory.path().join(".zshrc"), "").unwrap();
+    server.rex(&["new", "work"]);
+    server.rex(&["new", "other"]);
+    let listed = blocks(&list(&socket).await.unwrap());
+    let (work, other) = (listed[0].1.clone(), listed[1].1.clone());
+    let state = server.directory.path().join("agent-state");
+    let agent = env!("CARGO_BIN_EXE_lazysh-agent");
+    let host = |args: &[&str]| {
+        std::process::Command::new(agent)
+            .args(args)
+            .env("LAZYSH_STATE_DIR", &state)
+            .env("CLAUDE_CONFIG_DIR", &state)
+            .output()
+            .unwrap()
+    };
+    let json_of = |args: &[&str]| -> Value { serde_json::from_slice(&host(args).stdout).unwrap() };
+
+    let typed = Attached::new(&socket, &work, Some((200, 50)));
+    let run = |payload: &str, command: &str| {
+        format!(
+            "printf '%s' '{payload}' | LAZYSH_STATE_DIR={state} CLAUDE_CONFIG_DIR={state} {agent} {command}\r",
+            state = state.display()
+        )
+    };
+    typed
+        .type_text(&run(
+            r#"{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/work"}"#,
+            "ingest --agent claude; echo IN-$((1+1))",
+        ))
+        .await;
+    typed.screen.wait_for("IN-2").await;
+    assert_eq!(reports::stored(&state)[0]["paneId"], format!("rex:{work}"));
+
+    let request = run(
+        r#"{"hook_event_name":"PermissionRequest","session_id":"s1","cwd":"/work","tool_name":"Bash","tool_input":{"command":"true"}}"#,
+        "approval-request --agent claude --timeout-seconds 120",
+    );
+    let pending = || async {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(request) = json_of(&["approval-list"])["requests"].get(0) {
+                return request.clone();
+            }
+            assert!(Instant::now() < until, "a request is listed");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let resolve = |request: &Value, pane: &str| {
+        host(&[
+            "approval-resolve",
+            "--id",
+            request["id"].as_str().unwrap(),
+            "--expected-hash",
+            request["expectedHash"].as_str().unwrap(),
+            "--session-id",
+            "s1",
+            "--decision",
+            "allow",
+            "--pane-id",
+            pane,
+        ])
+        .status
+        .success()
+    };
+    typed.type_text(&request).await;
+    let listed = pending().await;
+    assert_eq!(listed["paneId"], format!("rex:{work}"));
+    assert!(!resolve(&listed, &format!("rex:{other}")));
+    assert!(resolve(&listed, &format!("rex:{work}")));
+    typed.screen.wait_for(r#""behavior":"allow""#).await;
+
+    // The block ends while its request waits: the answer is refused.
+    typed.type_text(&request).await;
+    let stale = pending().await;
+    let session = list(&socket).await.unwrap()["sessions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    server.rex(&["kill", &session]);
+    assert_eq!(typed.end().await, Ok(End::Closed));
+    let until = Instant::now() + Duration::from_secs(20);
+    while json_of(&["approval-list"])["requests"].get(0).is_some() {
+        assert!(Instant::now() < until, "the request is withdrawn");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!resolve(&stale, &format!("rex:{work}")));
 }

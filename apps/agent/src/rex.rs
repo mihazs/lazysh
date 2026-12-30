@@ -1,5 +1,5 @@
-//! Experimental client for a running Rex server: list its terminals and attach one of them in the
-//! current terminal. It never starts, stops or changes a server, session or block, and it uses only
+//! Experimental client for a running Rex server: list its terminals, attach one of them in the
+//! current terminal, and tell an agent hook which block it runs in. It never starts, stops or changes a server, session or block, and it uses only
 //! the methods named here. Contract: `docs/reference/rex-server-api.md` (verified with Rex 1.0.1).
 mod filter;
 pub use filter::Filter;
@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::{
     io::{IsTerminal, Read, Write},
     path::{Path, PathBuf},
+    time::Duration,
 };
 use tokio::{net::UnixStream, sync::mpsc};
 use tokio_tungstenite::{
@@ -477,6 +478,80 @@ async fn show(
     end
 }
 
+/// The given terminal block over this connection, or nothing when the server has none with that id.
+async fn find(mut control: Control, block: &str) -> Result<Option<Attachment>> {
+    let Some(session) = sessions(&mut control, Some(block)).await?.1 else {
+        control.close().await;
+        return Ok(None);
+    };
+    Ok(Some(Attachment {
+        control,
+        session,
+        block: block.to_owned(),
+    }))
+}
+
+/// Where a hook runs, as far as Rex is concerned.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HookPane {
+    /// The hook's terminal is this block's own terminal: `rex:<block id>`.
+    Block(String),
+    /// No block is named, or the server shows that the hook runs on another terminal.
+    Elsewhere,
+    /// A block is named and nothing proves or disproves it.
+    Unknown,
+}
+
+/// `REX_BLOCK` only says where a process tree started: a multiplexer or a detached program started in a block inherits it,
+/// and a closed block leaves it behind. So the block is named only when the server still runs it and its program is on the
+/// hook's own terminal.
+pub(crate) fn hook_pane() -> HookPane {
+    let Some(block) = std::env::var("REX_BLOCK")
+        .ok()
+        .filter(|block| is_id(block, "block"))
+    else {
+        return HookPane::Elsewhere;
+    };
+    let ask = || -> Result<Option<Value>> {
+        let socket = socket_path(None)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        // A hook holds up the agent, so a silent server is not waited for.
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(2), process(&socket, &block))
+                .await
+                .map_err(|_| failure("RexUnavailable"))?
+        })
+    };
+    let (Some(own), Ok(process)) = (crate::pane_tty(), ask()) else {
+        return HookPane::Unknown;
+    };
+    // No such block: the variable is left over.
+    let Some(process) = process else {
+        return HookPane::Elsewhere;
+    };
+    let terminal = process["child"]["pid"]
+        .as_u64()
+        .filter(|_| process["last_exit"].is_null())
+        .and_then(|pid| crate::pane_tty::of(u32::try_from(pid).ok()?));
+    match terminal {
+        Some(terminal) if terminal.device == own.device => HookPane::Block(format!("rex:{block}")),
+        Some(_) => HookPane::Elsewhere,
+        None => HookPane::Unknown,
+    }
+}
+
+/// What the server reports about the program of one block, if it has that block.
+async fn process(socket: &Path, block: &str) -> Result<Option<Value>> {
+    let Some(mut attachment) = find(Control::connect(socket).await?, block).await? else {
+        return Ok(None);
+    };
+    let process = attachment.terminal("process", json!({})).await;
+    attachment.control.close().await;
+    process.map(Some)
+}
+
 /// Attaches one block. With a `size`, this client takes the block's size until it leaves, and Rex
 /// then gives it back to the previous owner.
 pub async fn attach(
@@ -489,15 +564,8 @@ pub async fn attach(
     if !is_id(block, "block") {
         return Err(Error::InvalidArgument);
     }
-    let mut control = Control::connect(socket).await?;
-    let Some(session) = sessions(&mut control, Some(block)).await?.1 else {
-        control.close().await;
+    let Some(mut attachment) = find(Control::connect(socket).await?, block).await? else {
         return Err(failure("RexNotFound"));
-    };
-    let mut attachment = Attachment {
-        control,
-        session,
-        block: block.to_owned(),
     };
     let end = show(&mut attachment, socket, size, &mut input, out).await;
     attachment.control.close().await;

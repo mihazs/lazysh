@@ -2,7 +2,7 @@ import {t} from './i18n/core';
 import { useSyncExternalStore } from 'react';
 import { parseSnapshot } from './agentReports';
 import { localHostLabel } from './localHost';
-import { attachedPaneServer, herdrPaneOf, zellijPane } from './agentPaneIdentity';
+import { attachedPaneServer, herdrPaneOf, rexBlockOf, zellijPane } from './agentPaneIdentity';
 
 export type InboxSession = { id: string; hostId: string; name: string; connected: boolean; local?: boolean; target?: string; attached?: { kind: string; name?: string } };
 /** Why a host's event journal recorded an entry: a question is a follow-up, approval, plan, menu and attention are blockers,
@@ -103,6 +103,8 @@ type PaneSession = { id: string; attached?: { kind: string; name?: string; tmuxS
 function holdsPane(attached: PaneSession['attached'], paneId: string | null | undefined, paneServer: string | undefined, strict: boolean): boolean {
   const zellij = zellijPane(paneId);
   const herdr = herdrPaneOf(paneId);
+  const block = rexBlockOf(paneId);
+  if (block) return attached?.kind === 'rex' && attached.name === block;
   if (herdr) return attached?.kind === 'herdr' && attached.name === herdr.session;
   if (zellij) return attached?.kind === 'zellij' && attached.name === zellij.session;
   return !!paneId && /^%\d{1,10}$/.test(paneId) && (attached?.kind === 'tmux' || attached?.kind === 'rmux') && ((!strict && paneServer === undefined) || paneServer === attachedPaneServer(attached));
@@ -119,6 +121,8 @@ export async function focusInboxPane(invoke: (command: string, args: Record<stri
   const attached = session.attached!;
   const zellij = zellijPane(paneId);
   const herdr = herdrPaneOf(paneId);
+  // A Rex tab is one block: the tab that holds it already shows it.
+  if (rexBlockOf(paneId)) return strict ? true : undefined;
   try {
     if (herdr) {
       const tree = await invoke('herdr_tree', { sessionId: session.id, name: herdr.session }) as { panes: { pane_id: string }[] };
@@ -145,5 +149,5 @@ export function openInboxEvent(eventId: string, sessions: InboxSession[], expect
 
 /** Asks the app to open a reported agent's connection: the session, and for a waiting agent its pending card. `section` picks what the Agents drawer shows. */
 export function dispatchInboxOpen(row: Pick<InboxRow, 'sessionId' | 'paneId' | 'paneServer' | 'state' | 'agent'>, section?: 'activity') {
-  window.dispatchEvent(new CustomEvent('lazysh-inbox-open', { detail: { sessionId: row.sessionId, paneId: row.paneId, ...(row.paneServer === undefined ? {} : { paneServer: row.paneServer }), waiting: row.state === 'needs_attention' && !!row.paneId && ['Claude Code', 'Codex'].includes(row.agent), ...(section ? { section } : {}) } }));
+  window.dispatchEvent(new CustomEvent('lazysh-inbox-open', { detail: { sessionId: row.sessionId, paneId: row.paneId, ...(row.paneServer === undefined ? {} : { paneServer: row.paneServer }), waiting: row.state === 'needs_attention' && !!row.paneId && !rexBlockOf(row.paneId) && ['Claude Code', 'Codex'].includes(row.agent), ...(section ? { section } : {}) } }));
 }

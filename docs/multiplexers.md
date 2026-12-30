@@ -477,6 +477,26 @@ These actions show only where the capability record allows them: on a Zellij oth
 
 The [public Zellij commands](https://zellij.dev/documentation/commands) were verified against **0.45.1**. Session names beginning with a dash are rejected: Zellij's attach CLI uses `--` for an initial command rather than to disambiguate that positional name.
 
+## Rex (experimental)
+
+On an SSH session, Sessions lists the terminal blocks of a [Rex](https://www.superlogical.com/rex) server that already runs on the host, and **Attach** opens one of them by its exact block id. Reconnect and workspace restore return to the same block. The commands and the server contract are in the [Rex server API reference](reference/rex-server-api.md).
+
+### Agent reports and approvals
+
+An agent hook run by an agent on a block's own terminal names `rex:block:<uuid>`, so its report and permission requests belong to that block, and a notification tap goes to the tab attached to it. The companion names a block only when the server still runs it and the block's program is on the same terminal as the hook. The `REX_BLOCK` variable alone is not trusted: a multiplexer or a detached program started in a block inherits it. An answer for another block is refused, as is one for a request whose block has closed.
+
+If `REX_BLOCK` is set and the companion cannot ask the server (it is stopped, listens on a socket the companion does not look at, or does not answer within 2 seconds), the report names no pane, unless tmux or Zellij runs inside the block. Rex passes the Herdr and launched-terminal variables of its own environment into every block, so neither is used in that case.
+
+### Experimental and platform limits
+
+- Verified with Rex 1.0.1 (API revision 31) on Linux x64 only. An older server is refused. A newer one is not verified.
+- Binding hooks to a block needs Linux. On macOS, a hook in a block names no pane. Windows hosts have no Rex command.
+- It needs a companion with the `rex` command and a server that is already running. lazysh never starts or stops a server, and never creates, closes or rearranges its sessions or blocks.
+- SSH sessions only: not This device, a host default, the connect sheet or starting agents.
+- A Rex tab has no tab strip, multiplexer gestures, history reader, Jump To or agent input, and the Agent view does not follow the agent in it. Approvals are answered from the Agents panel.
+- Update the app and the companion together: an app that predates `rex:block:` identities rejects the whole approval list while a Rex request waits.
+- Not run from an Android or desktop client against a real Rex server.
+
 ## Launch an agent in a tmux or rmux window or a Zellij pane
 
 `multiplexer_launch_plan` and `multiplexer_launch` (the commands behind the Agent view's
