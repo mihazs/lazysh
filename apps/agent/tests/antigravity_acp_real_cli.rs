@@ -7,7 +7,12 @@
 mod loopback_model;
 
 use serde_json::{json, Value};
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -19,8 +24,8 @@ const BUDGET: Duration = Duration::from_secs(60);
 const OUTPUT: &str = "ran-42";
 
 /// Asks for one command when the newest request says to run it, and otherwise ends the turn.
-fn gateway() -> String {
-    loopback_model::serve(|request, body| {
+fn gateway(received: Arc<Mutex<Vec<Value>>>) -> String {
+    loopback_model::serve(move |request, body| {
         if request.starts_with("GET ") {
             let models = json!({"object":"list","data":[{"id":"stand-in","object":"model"}]});
             return ("application/json", models.to_string());
@@ -29,6 +34,7 @@ fn gateway() -> String {
             return ("application/json", r#"{"totalTokens":1}"#.into());
         }
         let asked: Value = serde_json::from_str(body).unwrap();
+        received.lock().unwrap().push(asked.clone());
         // The newest request or command result decides; a restored conversation adds notices of its own.
         let latest = asked["contents"].as_array().and_then(|all| {
             all.iter()
@@ -48,6 +54,18 @@ fn gateway() -> String {
         let reply = json!({"candidates":[{"content":{"role":"model","parts":[part]},"finishReason":"STOP","index":0}],"modelVersion":"stand-in"});
         ("text/event-stream", format!("data: {reply}\n\n"))
     })
+}
+
+/// An empty home and project whose `agy` is the release CI names.
+fn owned_root() -> (tempfile::TempDir, PathBuf) {
+    let cli = std::env::var_os("LAZYSH_TEST_ANTIGRAVITY_CLI").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for name in ["bin", "home", "project"] {
+        std::fs::create_dir(root.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(cli, root.join("bin/agy")).unwrap();
+    (dir, root)
 }
 
 /// One client channel: a companion process and the conversation it opened.
@@ -115,6 +133,18 @@ impl Channel {
         self.write(frame).await;
     }
 
+    /// Sends `text` in slices of at most 8 KiB, as the app does, and waits for the turn to end.
+    async fn prompt_in_parts(&mut self, mut text: &str) {
+        while text.len() > 8 * 1024 {
+            let (part, rest) = text.split_at(text.floor_char_boundary(8 * 1024));
+            self.ask(json!({"type":"promptPart","text":part})).await;
+            text = rest;
+        }
+        self.ask(json!({"type":"prompt","text":text})).await;
+        let (finished, before) = self.until("finished").await;
+        assert_eq!(finished["result"]["stopReason"], "end_turn", "{before}");
+    }
+
     /// The next frame of `kind`, and the text of every frame before it.
     async fn until(&mut self, kind: &str) -> (Value, String) {
         let mut before = String::new();
@@ -177,14 +207,8 @@ impl Channel {
 #[tokio::test]
 #[ignore = "needs a real Antigravity CLI"]
 async fn the_real_antigravity_cli_keeps_a_conversation_over_the_companion_stream() {
-    let cli = std::env::var_os("LAZYSH_TEST_ANTIGRAVITY_CLI").unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    for name in ["bin", "home", "project"] {
-        std::fs::create_dir(root.join(name)).unwrap();
-    }
-    std::os::unix::fs::symlink(cli, root.join("bin/agy")).unwrap();
-    let gateway = gateway();
+    let (_dir, root) = owned_root();
+    let gateway = gateway(Arc::default());
     let mut first = Channel::open(&root, &gateway, None).await;
 
     // A refused command does not run; an allowed one does.
@@ -244,4 +268,60 @@ async fn the_real_antigravity_cli_keeps_a_conversation_over_the_companion_stream
     let allowed = restored.decide(token, "allow").await;
     assert!(allowed.contains(OUTPUT), "{allowed}");
     restored.shut_down().await;
+}
+
+/// Exactly `bytes` of numbered multiline Unicode that starts and ends with text.
+fn long_message(name: &str, bytes: usize) -> String {
+    let mut text = String::new();
+    for line in 0.. {
+        if text.len() >= bytes {
+            break;
+        }
+        text.push_str(&format!(
+            "{name} {line}: caf\u{e9} \u{6f22} \u{1f600} \"q\" \\ $HOME\n"
+        ));
+    }
+    text.truncate(text.floor_char_boundary(bytes - 4));
+    let padding = ".".repeat(bytes - text.len());
+    text + &padding
+}
+
+/// The app sends a message over one frame as `promptPart` slices and then `prompt` (#5494). This pins
+/// how much of it the model receives: the app holds Send above 191,000 bytes because of this cut.
+#[tokio::test]
+#[ignore = "needs a real Antigravity CLI"]
+async fn the_real_antigravity_cli_reads_a_prompt_sent_in_parts_whole_up_to_its_cut() {
+    let (_dir, root) = owned_root();
+    let received: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let mut channel = Channel::open(&root, &gateway(received.clone()), None).await;
+    let fits = long_message("fits", 191_000);
+    let over = long_message("over", 200_000);
+    let holds = |text: &str| {
+        received.lock().unwrap().iter().any(|asked| {
+            asked["contents"].as_array().is_some_and(|all| {
+                all.iter()
+                    .filter_map(|content| content["parts"].as_array())
+                    .flatten()
+                    .any(|part| {
+                        part["text"]
+                            .as_str()
+                            .is_some_and(|said| said.contains(text))
+                    })
+            })
+        })
+    };
+    // The second turn carries the first one only as the conversation's history.
+    for (prompt, expected) in [(fits.as_str(), &fits), ("and then this", &fits)] {
+        received.lock().unwrap().clear();
+        channel.prompt_in_parts(prompt).await;
+        assert!(
+            holds(expected),
+            "the model did not receive the whole message"
+        );
+    }
+    received.lock().unwrap().clear();
+    channel.prompt_in_parts(&over).await;
+    assert!(!holds(&over), "the CLI no longer cuts a long message");
+    assert!(holds(&over[..over.floor_char_boundary(191_000)]));
+    channel.shut_down().await;
 }

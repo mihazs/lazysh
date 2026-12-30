@@ -2870,6 +2870,7 @@ export const english = {
   agentAcpAgent: "Antigravity",
   agentAcpMessage: "Message",
   agentAcpCompanionOutdated: "The companion on this host is too old to send a message over 32 KB. Update it, then send again; nothing was sent or cut.",
+  agentAcpTooLong: "Antigravity cuts off a message over 191 KB without saying so. Shorten it to send; nothing was cut.",
   agentAcpSend: "Send",
   agentAcpCancel: "Cancel turn",
   agentViewTitle: "Agent view",
