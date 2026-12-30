@@ -888,3 +888,28 @@ fn the_effort_is_the_variant_the_newest_reply_ran_with_and_never_an_older_replys
     assert_eq!(session["model"], "gpt-5");
     assert!(session.get("effort").is_none());
 }
+
+#[test]
+fn a_recorded_session_shows_each_replys_variant_and_none_for_a_default_run() {
+    // OpenCode 2.6.7 against a loopback stand-in model: a default run, `#high`, then another model without a variant.
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/model-change/opencode-2.6.7.json")).unwrap();
+    let f = Fixture::new(true);
+    let mut shown = Vec::new();
+    for (seq, row) in (1..).zip(&rows) {
+        let kind = row["type"].as_str().unwrap();
+        f.message(&format!("msg_{seq}"), seq, kind, row["data"].clone());
+        if kind == "assistant" {
+            let session = f.page(50)["session"].clone();
+            shown.push((session["model"].clone(), session["effort"].clone()));
+        }
+    }
+    assert_eq!(
+        shown,
+        [
+            (json!("stand-in-a"), Value::Null),
+            (json!("stand-in-a"), json!("high")),
+            (json!("stand-in-b"), Value::Null),
+        ]
+    );
+}
