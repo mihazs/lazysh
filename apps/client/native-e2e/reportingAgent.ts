@@ -213,7 +213,7 @@ export class TmuxReportingAgent extends ReportingAgent {
     return {pane,clients,count:await tmuxClients(this.ssh)};
   }
 
-  static async start(fixture:Fixture,flavour:Flavour='claude') {
+  static async start(fixture:Fixture,flavour:Flavour='claude',launch=()=>NativeGui.start()) {
     fixture.captureSafe=false;
     const {ssh,companion}=await ownedCompanionSsh(fixture,undefined,{tmux:process.env.LAZYSH_TEST_TMUX??true});
     const script=await this.install(ssh.directory);
@@ -221,7 +221,7 @@ export class TmuxReportingAgent extends ReportingAgent {
     const {transcript,report}=flavours[flavour];
     await writeFile(join(ssh.directory,'launch.sh'),`d=$(dirname "$0")\n${earlierOutput}\nexec bash '${script}' "$d/${transcript}" "$d/agent.log" '${companion}' "$d/state" ${report}\n`,{mode:0o700,flag:'wx'});
     await chmod(join(ssh.directory,'launch.sh'),0o700);
-    const gui=fixture.gui=await NativeGui.start();
+    const gui=fixture.gui=await launch();
     const name=`agent-${ssh.nonce.slice(0,12)}`;
     const {browser,terminal}=await openOwnedSsh(gui,ssh,'ssh',ssh.port,{kind:'tmux',name});
     const agent=new TmuxReportingAgent(gui,ssh,browser,terminal,name,flavour);
