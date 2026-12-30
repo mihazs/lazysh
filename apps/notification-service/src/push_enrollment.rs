@@ -14,7 +14,7 @@ use axum::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -336,6 +336,37 @@ impl Store {
         }
     }
 }
+/// A distributor can give the app its endpoint before its own stream is open and never
+/// replay what it missed (ntfy Android subscribes with `since=none`), so the same
+/// ciphertext goes out again while the challenge is still unconfirmed.
+const REDELIVERY_AFTER_SECONDS: [u64; 2] = [2, 5];
+async fn redeliver(service: Service, config: Arc<PushConfig>, wire: EncryptedPush, id: String) {
+    // Weak while waiting: a pending redelivery must not keep a closed relay's store open.
+    let inner = Arc::downgrade(&service.0);
+    drop(service);
+    for seconds in REDELIVERY_AFTER_SECONDS {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        let Some(service) = inner.upgrade().map(Service) else {
+            return;
+        };
+        let challenge = id.clone();
+        let pending = service
+            .db(move |store| {
+                Ok(store.connection.query_row(
+                    "SELECT count(*) FROM push_device WHERE id=1 AND revoked=0 AND challenge=?1 AND expires>?2",
+                    params![challenge, now()],
+                    |r| r.get::<_, i64>(0),
+                )? == 1)
+            })
+            .await;
+        if !matches!(pending, Ok(true)) {
+            return;
+        }
+        if let Ok(request) = config.request(&wire, &service.0.client) {
+            let _ = request.send().await;
+        }
+    }
+}
 async fn subscribe(
     State(service): State<Service>,
     headers: HeaderMap,
@@ -359,7 +390,7 @@ async fn subscribe(
     let candidate =
         Zeroizing::new(serde_json::to_string(&subscription).map_err(|_| ApiError::storage())?);
     let config_for_db = config.clone();
-    let (challenge,wire)=service.db(move |store|{
+    let (challenge,wire,fresh)=service.db(move |store|{
         let device=store.device(&credential,false)?;
         let tx=store.connection.transaction()?;
         let slot=slot_id(&config_for_db,device.id,device.slot.as_deref())?;
@@ -377,7 +408,7 @@ async fn subscribe(
         let saved:PendingRow=tx.query_row("SELECT request,candidate,challenge,expires,wire,active FROM push_device WHERE id=?1",[device.id],|r|Ok(PendingRow{request:r.get(0)?,candidate:r.get(1)?,challenge:r.get(2)?,expires:r.get(3)?,wire:r.get(4)?,active:r.get(5)?}))?;
         if saved.request.as_deref()==Some(body.request_id.to_string().as_str()) {
             if saved.candidate.as_deref()!=Some(candidate.as_str()) || saved.expires.unwrap_or(0)<=now() { return Err(conflict()); }
-            return Ok((saved.challenge.ok_or_else(ApiError::storage)?,serde_json::from_str::<EncryptedPush>(&saved.wire.ok_or_else(ApiError::storage)?).map_err(|_|ApiError::storage())?));
+            return Ok((saved.challenge.ok_or_else(ApiError::storage)?,serde_json::from_str::<EncryptedPush>(&saved.wire.ok_or_else(ApiError::storage)?).map_err(|_|ApiError::storage())?,false));
         }
         if let Some(active)=saved.active {
             let active:crate::push::Subscription=serde_json::from_str(&active).map_err(|_|ApiError::storage())?;
@@ -390,7 +421,7 @@ async fn subscribe(
         let encoded=Zeroizing::new(serde_json::to_string(&wire).map_err(|_|ApiError::storage())?);
         tx.execute("UPDATE push_device SET request=?1,candidate=?2,challenge=?3,proof=?4,expires=?5,wire=?6 WHERE id=?7",params![body.request_id.to_string(),candidate.as_str(),challenge,digest(&nonce).to_vec(),now()+300,encoded.as_str(),device.id])?;
         tx.commit()?;
-        Ok((challenge,wire))
+        Ok((challenge,wire,true))
     }).await?;
     // Admission has committed. Revoke can stop future work, not recall this POST.
     let accepted = config
@@ -401,6 +432,9 @@ async fn subscribe(
         .is_ok_and(|response| response.status().is_success());
     #[cfg(test)]
     service.0.challenge_push_accepted.finish(accepted);
+    if accepted && fresh {
+        tokio::spawn(redeliver(service, config, wire, challenge.clone()));
+    }
     Ok(Json(
         serde_json::json!({"challengeId":challenge,"pushServiceAccepted":accepted,"confirmed":false}),
     ))
