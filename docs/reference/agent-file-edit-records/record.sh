@@ -1,9 +1,9 @@
 #!/bin/sh
 # Record one agent's session of file changes, or Claude Code's rewind restore screens, in the recorders' sandbox.
-# Usage: record.sh <claude-code|claude-rewind|codex|codex-shell|opencode|gemini|kimi-code> <output directory>
+# Usage: record.sh <claude-code|claude-rewind|codex|codex-shell|opencode|gemini|kimi-code|grok-build> <output directory>
 #        record.sh <opencode-goal|kimi-code-goal|grok-goal> <output directory>    (the goal states goals.py records, not file changes;
 #        for kimi-code-goal set KIMI_DIR to a directory holding `npm install @moonshot-ai/kimi-code`,
-#        for grok-goal set GROK_DIR to a directory holding the `grok` binary of npm `@xai-official/grok-linux-x64`)
+#        for grok-build and grok-goal set GROK_DIR to a directory holding the `grok` binary of npm `@xai-official/grok-linux-x64`)
 # Uses the installed claude, codex and opencode. For gemini set GEMINI_DIR to a directory holding
 # `npm install @google/gemini-cli`; for kimi-code set KIMI_DIR to the unpacked release archive.
 set -eu

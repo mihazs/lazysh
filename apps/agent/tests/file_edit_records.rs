@@ -62,6 +62,7 @@ fn recorded_file_changes_reach_the_agent_view_as_tool_blocks() {
         ("pi", TranscriptAgent::Pi),
         ("copilot-cli", TranscriptAgent::Copilot),
         ("kimi-cli", TranscriptAgent::Kimi),
+        ("grok-build", TranscriptAgent::GrokAcp),
     ]
     .into_iter()
     .map(|(name, agent)| (name.to_owned(), tool_blocks(name, agent)))
