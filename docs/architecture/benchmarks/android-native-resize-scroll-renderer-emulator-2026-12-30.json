@@ -1,0 +1,146 @@
+{
+ "schema": 1,
+ "date": "2026-12-30",
+ "metric": "app renderer thread wall time per presented frame, microseconds, as in android-native-resize-scroll-renderer-emulator-2026-12-23.json",
+ "notMeasured": "GPU execution time, compositor latency, a physical phone or its GPU",
+ "gesture": "one injected pointer with TOOL_TYPE_FINGER (the 2026-12-23 receipts used an unknown tool type, which the page also handled as a mouse drag)",
+ "device": {
+  "avd": "owned AOSP Android 16 (API 36) x86_64 emulator, 1080x1920 density 420",
+  "fingerprint": "Android/sdk_phone64_x86_64/emu64x:16/BE2A.250530.026.D1/13818094:userdebug/test-keys",
+  "emulator": "37.2.12.0",
+  "gpu": "SwiftShader (-gpu swiftshader_indirect), lazyshSoftwareGpu=true",
+  "keyboard": "AOSP LatinIME"
+ },
+ "build": {
+  "base": "main 6be36d282",
+  "profile": "debug APK with CARGO_PROFILE_DEV_OPT_LEVEL=3",
+  "appApkSha256": "c5677588ed31485d5fd03524d87fc3d24f24ec886c7032ad8326574fcb77fbe8"
+ },
+ "host": "24 logical CPUs shared with other work, one-minute load average about 14-23",
+ "guestKeyboardResize": {
+  "case": "touchDragCrossesTheGuestKeyboardResize",
+  "allRuns": {
+   "samples": 54,
+   "p50Us": 4124,
+   "p95Us": 11897,
+   "p99Us": 218765,
+   "maxUs": 218765
+  },
+  "runs": [
+   {
+    "runId": "i1792-b-20261230T071926Z",
+    "rows": [32, 14],
+    "viewportTops": [971, 966, 966, 962],
+    "framesUs": [2853, 3010, 3056, 3108, 3171, 3178, 3666, 3746, 3800, 4290, 6228]
+   },
+   {
+    "runId": "i1792-b-20261230T072004Z",
+    "rows": [32, 14],
+    "viewportTops": [971, 966, 966, 962],
+    "framesUs": [3767, 4124, 4407, 5224, 5309, 5615, 5726, 5789, 80690, 218765]
+   },
+   {
+    "runId": "i1792-b-20261230T072043Z",
+    "rows": [32, 14],
+    "viewportTops": [971, 966, 966, 962],
+    "framesUs": [3432, 3515, 3519, 3532, 3959, 4579, 4615, 4652, 5862, 6259, 9939]
+   },
+   {
+    "runId": "i1792-b-20261230T072120Z",
+    "rows": [32, 14],
+    "viewportTops": [971, 966, 966, 962],
+    "framesUs": [2855, 3065, 3097, 3226, 3381, 3398, 3674, 4283, 5564, 5794, 5823]
+   },
+   {
+    "runId": "i1792-b-20261230T072204Z",
+    "rows": [32, 14],
+    "viewportTops": [971, 966, 966, 962],
+    "framesUs": [2944, 3087, 3102, 3542, 4933, 5132, 5500, 7522, 8132, 11708, 11897]
+   }
+  ]
+ },
+ "paneShrunkByCss": {
+  "case": "touchDragCrossesAResizeWhileCompositorFramesAreMeasured",
+  "allRuns": {
+   "samples": 91,
+   "p50Us": 4272,
+   "p95Us": 11335,
+   "p99Us": 16590,
+   "maxUs": 16590
+  },
+  "runs": [
+   {
+    "runId": "i1792-b-20261230T071949Z",
+    "rows": [32, 24],
+    "viewportTops": [971, 963, 963, 955],
+    "framesUs": [3465, 3625, 3700, 3796, 3842, 4298, 4346, 4364, 4537, 4604, 4928, 4973, 5082, 5214, 5778, 9304, 9564, 15039]
+   },
+   {
+    "runId": "i1792-b-20261230T072028Z",
+    "rows": [32, 24],
+    "viewportTops": [971, 963, 963, 955],
+    "framesUs": [2850, 3272, 3378, 3602, 3765, 3779, 4070, 4089, 4377, 4417, 4421, 4454, 4948, 5011, 5048, 5485, 5861, 6139]
+   },
+   {
+    "runId": "i1792-b-20261230T072106Z",
+    "rows": [32, 24],
+    "viewportTops": [971, 963, 963, 955],
+    "framesUs": [2786, 3106, 3234, 3314, 3427, 3431, 3441, 3479, 3513, 3625, 3647, 3768, 3783, 3818, 3861, 3869, 4143, 4557, 5406]
+   },
+   {
+    "runId": "i1792-b-20261230T072143Z",
+    "rows": [32, 24],
+    "viewportTops": [971, 963, 963, 955],
+    "framesUs": [5053, 5077, 5854, 6413, 6735, 6836, 7241, 8014, 8270, 8464, 8478, 9528, 10288, 10843, 11335, 12275, 16505, 16590]
+   },
+   {
+    "runId": "i1792-b-20261230T072236Z",
+    "rows": [32, 24],
+    "viewportTops": [971, 963, 963, 955],
+    "framesUs": [2469, 3379, 3512, 3640, 3723, 3743, 3760, 3825, 3828, 3836, 3845, 3887, 3908, 4000, 4120, 4272, 4391, 5012]
+   }
+  ]
+ },
+ "tmuxAcrossGuestKeyboard": {
+  "case": "heldDragKeepsScrollingTmuxWhileTheGuestKeyboardOpensAndCloses",
+  "unit": "lines tmux's copy mode is scrolled up",
+  "runs": [
+   {
+    "keyboard": "com.android.inputmethod.latin",
+    "beforeRows": 32,
+    "offsetBefore": 0,
+    "offset before the keyboard": 5,
+    "keyboardRows": 14,
+    "offsetAfterOpening": 0,
+    "offset with the keyboard open": 15,
+    "offsetAfterClosing": 0,
+    "offset after the keyboard": 10,
+    "runId": "i1792-b-20261230T071715Z"
+   },
+   {
+    "keyboard": "com.android.inputmethod.latin",
+    "beforeRows": 32,
+    "offsetBefore": 0,
+    "offset before the keyboard": 5,
+    "keyboardRows": 14,
+    "offsetAfterOpening": 0,
+    "offset with the keyboard open": 15,
+    "offsetAfterClosing": 0,
+    "offset after the keyboard": 10,
+    "runId": "i1792-b-20261230T071805Z"
+   },
+   {
+    "keyboard": "com.android.inputmethod.latin",
+    "beforeRows": 32,
+    "offsetBefore": 0,
+    "offset before the keyboard": 5,
+    "keyboardRows": 14,
+    "offsetAfterOpening": 0,
+    "offset with the keyboard open": 15,
+    "offsetAfterClosing": 0,
+    "offset after the keyboard": 10,
+    "runId": "i1792-b-20261230T071847Z"
+   }
+  ]
+ }
+}
