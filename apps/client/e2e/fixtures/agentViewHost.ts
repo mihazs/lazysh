@@ -33,8 +33,8 @@ export type AgentViewOptions={
   echoStream?:boolean;
   /** Hold the host's final acknowledgement while the browser reloads. */
   commitDelay?:number;
-  /** The pane is the agent's own process (`freshPid`) and reports nothing until `reportFresh` is called. */
-  fresh?:{pid:number};
+  /** The pane is the agent's own process (`freshPid`) and reports nothing until `reportFresh` is called, unless it already has (`reported`). */
+  fresh?:{pid:number;reported?:boolean};
 };
 declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** Quick-command calls. The run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;submitted:string[];watchReady:boolean;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void;/** The fresh pane's agent reports its conversation, as its hook would. */reportFresh:()=>void;failReports:(failing:boolean)=>void;/** The pane's process is replaced by another one. */replaceFreshProcess:(pid:number)=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
@@ -48,7 +48,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
     const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','  ┃',...(text?text.split('\n').map(line=>`  ┃  ${line}`):['  ┃']),'  ┃','  ┃  Build · Big Pickle OpenCode',`  ╹${'▀'.repeat(29)}`,'  /owned   ctrl+p commands']:agent==='codex'?['',rule,`› ${text||'\x1b[2mAsk Codex to do anything\x1b[0m'}`,rule,'  gpt-5.4 default · /owned','  ← for agents · ? for shortcuts']:['',rule,...text.split('\n').map((line,index)=>`${index===0?'❯ ':'  '}${line}`),rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
     const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',submitted:[],watchReady:false,screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');},reportFresh:()=>{reported=true;},failReports:failing=>{offline=failing;},replaceFreshProcess:pid=>{freshPid=pid;}};
-    let reported=!options.fresh,freshPid=options.fresh?.pid,offline=false;
+    let reported=!options.fresh||!!options.fresh.reported,freshPid=options.fresh?.pid,offline=false;
     let connections=0,pageReads=0,staged:string|undefined,watchSequence=0,stagedSealed=false;
     const digestOf=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),byte=>byte.toString(16).padStart(2,'0')).join('');
     // Keep the top bar so the same header shows on a phone and on the desktop project.

@@ -563,6 +563,19 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     expect(kinds().length).toBeGreaterThan(2);
   });
 
+  it('takes the draft typed before a report that came while the view was closed into that conversation, unsent (#5591)',async()=>{
+    const host=fresh();
+    await mount();await advance(3400);
+    await fill();
+    cleanup();flushDrafts();
+    host.waiting=false;host.session=SESSION;host.messages=[{id:'a',role:'assistant',blocks:[{type:'text',text:'First answer'}]}];
+    await mount();await advance(3400);await advance(3400);
+    expect(field().value).toBe(draft);
+    expect(readDraft(stored())).toBeUndefined();
+    expect(readDraft(draftKey('ssh','claude',SESSION))?.text).toBe(draft);
+    expect(kinds()).toEqual([]);
+  });
+
   it('keeps the proof while the one-owner guard answers busy to a background read during a staged send',async()=>{
     const host=fresh();
     await mount();await advance(3400);
