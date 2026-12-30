@@ -10,6 +10,33 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.68.0] - 2026-12-30
+
+### New
+
+- **agents:** show hook, skill, loaded-file and sub-agent lines in the Agent view ([#5575](https://github.com/mihazs/lazysh/pull/5575))
+- **agents:** suggest /undo and /redo for OpenCode in the composer ([#5251](https://github.com/mihazs/lazysh/pull/5251))
+- **agents:** switch Antigravity's model and effort from the Agent view's model badge ([#5468](https://github.com/mihazs/lazysh/pull/5468))
+- **agents:** answer Codex follow-up questions on Zellij in the Agent view ([#5493](https://github.com/mihazs/lazysh/pull/5493))
+- **agents:** show a reported Antigravity session's step records in the Agent view ([#5445](https://github.com/mihazs/lazysh/pull/5445))
+- **agents:** answer Claude Code's /install-github-app wizard in the Agent view ([#5676](https://github.com/mihazs/lazysh/pull/5676))
+- **agents:** bring a long, partly hidden Claude draft into the Agent view ([#5496](https://github.com/mihazs/lazysh/pull/5496))
+- **agents:** show Gemini CLI trust, sign-in and model dialogs in the Agent view ([#5250](https://github.com/mihazs/lazysh/pull/5250))
+- **agents:** name the updater that runs before confirming an agent update ([#5477](https://github.com/mihazs/lazysh/pull/5477))
+
+### Improved
+
+- **terminal:** identify the focused Zellij and RMUX pane without the Agent view ([#5441](https://github.com/mihazs/lazysh/pull/5441))
+
+### Fixed
+
+- **agents:** show a Gemini CLI model switch before the next reply ([#5629](https://github.com/mihazs/lazysh/pull/5629))
+- **agents:** keep Codex's sub-agent view out of your message box in the Agent view ([#5503](https://github.com/mihazs/lazysh/pull/5503))
+- **terminal:** return a hidden or closed native terminal pane's memory to the system ([#5593](https://github.com/mihazs/lazysh/pull/5593))
+- **agents:** never send a second first prompt to the same new tmux agent ([#5504](https://github.com/mihazs/lazysh/pull/5504))
+- **companion:** keep a Windows update from holding the SSH command that started it ([#5718](https://github.com/mihazs/lazysh/pull/5718))
+- **agents:** recognize agents that run as node or bun scripts on macOS, Windows and behind package shims ([#5664](https://github.com/mihazs/lazysh/pull/5664))
+
 ## [2.67.0] - 2026-12-30
 
 ### New

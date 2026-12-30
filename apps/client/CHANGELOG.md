@@ -1,5 +1,116 @@
 # @lazysh/client
 
+## 2.68.0
+
+### Minor Changes
+
+- feat(agents): show hook, skill, loaded-file and sub-agent lines in the Agent view ([#5575](https://github.com/mihazs/lazysh/pull/5575))
+
+  <details><summary>Details</summary>
+
+  A Claude Code conversation now shows what its screen draws for hooks (a message, a failure, a problem, a stop, a timeout, a permission decision), for skills (loaded, available, restored) and for files it loads (read, listed, referenced, instructions loaded). A GitHub Copilot CLI session shows when a background sub-agent finishes or fails. What Claude Code says after its last answer now shows at once instead of at the next prompt.
+
+  Update the app and the host companion together: an app without this change refuses a conversation that holds one of the new lines.
+
+  </details>
+- feat(agents): suggest /undo and /redo for OpenCode in the composer ([#5251](https://github.com/mihazs/lazysh/pull/5251))
+
+  <details><summary>Details</summary>
+
+  Picking `/undo` or `/redo` sends it with no space after it, so OpenCode runs it instead of sending it to the model. The composer says that `/undo` also restores the files changed since that prompt.
+
+  </details>
+- feat(agents): switch Antigravity's model and effort from the Agent view's model badge ([#5468](https://github.com/mihazs/lazysh/pull/5468))
+
+  <details><summary>Details</summary>
+
+  In a tmux, Zellij or Herdr terminal, the badge of an `agy` 1.6.4 or later session lists `agy models`, one row per model with its effort
+  levels, and applies the choice with `/model`. `agy` saves that choice as its default for new sessions.
+
+  </details>
+- feat(agents): answer Codex follow-up questions on Zellij in the Agent view ([#5493](https://github.com/mihazs/lazysh/pull/5493))
+
+  <details><summary>Details</summary>
+
+  The queued questions of a Codex followed in a Zellij pane can now be opened and answered in the Agent view: choices, free text, a custom or edited Other, next and previous question, skip and back to the main prompt. Before each key the pane is read again, and nothing is sent unless it still runs Codex and shows the question the card was read from.
+
+  </details>
+- feat(agents): show a reported Antigravity session's step records in the Agent view ([#5445](https://github.com/mihazs/lazysh/pull/5445))
+
+  <details><summary>Details</summary>
+
+  Opt in by merging the block from `lazysh-agent antigravity-config --reported-history` (`agy` 1.6 or later). Sub-agent reports no longer add their own session rows or take over the pane. Update the host companion to get it.
+
+  </details>
+- feat(agents): answer Claude Code's /install-github-app wizard in the Agent view ([#5676](https://github.com/mihazs/lazysh/pull/5676))
+
+  <details><summary>Details</summary>
+
+  Its notice pages, lists, repository field and workflow check list are native cards in Claude Code 2.1.326 and 2.1.354; the step that writes to the repository asks once more. Pages that need a signed-in GitHub CLI and were not recorded stay as read-only terminal text.
+
+  </details>
+- feat(agents): bring a long, partly hidden Claude draft into the Agent view ([#5496](https://github.com/mihazs/lazysh/pull/5496))
+
+  <details><summary>Details</summary>
+
+  When the Agent view opens with an empty composer and Claude Code's own editor holds more rows than it shows, lazysh now reads the whole draft over tmux by moving only the caret, puts the caret back and fills the composer. Nothing is typed or sent. A draft it cannot prove stays in the terminal as before. Sending a clipped draft also works on slower links and with lines that exactly fill a row.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): show a Gemini CLI model switch before the next reply ([#5629](https://github.com/mihazs/lazysh/pull/5629))
+
+  <details><summary>Details</summary>
+
+  A model picked with `/model` in the Gemini CLI terminal showed in the Agent view only after the next reply. On tmux the
+  model chip and header now follow Gemini CLI's footer. Changed default: while Gemini CLI is on automatic selection they
+  read `Auto`, as its footer does, instead of the model that wrote the last reply.
+
+  </details>
+- fix(agents): keep Codex's sub-agent view out of your message box in the Agent view ([#5503](https://github.com/mihazs/lazysh/pull/5503))
+
+  <details><summary>Details</summary>
+
+  While Codex showed one of its sub-agents in the terminal, the Agent view took "Viewing sub-agent — direct input is disabled" into the message box as your draft. It now says that Codex is showing a sub-agent, keeps your draft, hides Stop, and sends nothing until Codex shows the main agent again.
+
+  </details>
+- fix(terminal): return a hidden or closed native terminal pane's memory to the system ([#5593](https://github.com/mihazs/lazysh/pull/5593))
+
+  <details><summary>Details</summary>
+
+  With the Native engine on Linux, the memory a pane's renderer freed stayed with the allocator. It now goes back to the system when the renderer stops.
+
+  </details>
+- fix(agents): never send a second first prompt to the same new tmux agent ([#5504](https://github.com/mihazs/lazysh/pull/5504))
+
+  <details><summary>Details</summary>
+
+  A tmux pane's new Claude Code or Codex process now takes one first prompt from any display or device. The unconfirmed prompt also follows the conversation when the agent reported while the app was closed. On tmux 3.4, reconnecting after the one-line refusal works again.
+
+  </details>
+- feat(agents): show Gemini CLI trust, sign-in and model dialogs in the Agent view ([#5250](https://github.com/mihazs/lazysh/pull/5250))
+
+  <details><summary>Details</summary>
+
+  These Gemini CLI 0.72.0 dialogs were invisible in the Agent view. They are now listed with their rows and the highlighted one. The card is read-only: nothing is sent to Gemini CLI from it.
+
+  </details>
+- refactor(terminal): identify the focused Zellij and RMUX pane without the Agent view ([#5441](https://github.com/mihazs/lazysh/pull/5441))
+
+  <details><summary>Details</summary>
+
+  Adds the `zellij_display_pane` command, which names the focused pane only while one client is attached. No default changes.
+
+  </details>
+- feat(agents): name the updater that runs before confirming an agent update ([#5477](https://github.com/mihazs/lazysh/pull/5477))
+
+  <details><summary>Details</summary>
+
+  The confirmation of an update prompt in the Agent view now says which agent's updater runs (Codex or OpenCode), also when the terminal prompt shows no command.
+
+  </details>
+
 ## 2.67.0
 
 ### Minor Changes
