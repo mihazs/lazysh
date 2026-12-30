@@ -75,9 +75,12 @@ export async function zellijFailureClientReceipt(start:()=>OwnedProcess|Promise<
   try{return {state:'count',clients:zellijClientCount(output)};}
   catch{return {state:'unreadable'};}
 }
-/** Attach, numbered Tab 2, tab-close detach, reattach on the remembered tab, numbered Tab 1, Jump To tab 2 and the final detach. */
-export function zellijTabHistoryVerified(history:readonly ActiveTab[]) {
-  const expected:ActiveTab[]=[null,0,1,null,1,0,1,null];
+/**
+ * Attach, numbered Tab 2, tab-close detach, reattach on the remembered tab, numbered Tab 1, Jump To tab 2 and the final detach.
+ * With `gestures`, a short header pull and then a two-finger swipe select the next tab before that detach.
+ */
+export function zellijTabHistoryVerified(history:readonly ActiveTab[],gestures=false) {
+  const expected:ActiveTab[]=[null,0,1,null,1,0,1,...(gestures?[0,1] as const:[]),null];
   return history.length===expected.length && expected.every((tab,index)=>history[index]===tab);
 }
 
@@ -214,14 +217,14 @@ export class ZellijFixture {
     return {schemaVersion:1,scope:'post-instrumentation-failure',fixture,ssh};
   }
   async failureDiagnostic() {return {...this.diagnostic(),schemaVersion:2,log:await ownedZellijLog(this.ssh.directory)};}
-  async verifyDetachedAndReattached() {
+  async verifyDetachedAndReattached(gestures=false) {
     const deadline=performance.now()+5000;
     while(true) {
       await this.observe();
       if(this.history.at(-1)===null || performance.now()>=deadline)break;
       await delay(25);
     }
-    if(!zellijTabHistoryVerified(this.history))throw new Error('Owned Zellij attach, numbered tabs and detach were not observed');
+    if(!zellijTabHistoryVerified(this.history,gestures))throw new Error(`Owned Zellij attach, numbered tabs${gestures?', header pull, two-finger swipe':''} and detach were not observed`);
     // The original command panes ran exactly once: no detach, reattach or tab switch restarted them.
     await this.checkOriginal();
   }

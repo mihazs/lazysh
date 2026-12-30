@@ -847,7 +847,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       }
     }
     if(zellij) {
-      await zellij.verifyDetachedAndReattached();
+      // The native engine case has its own touch handling and runs no gesture.
+      await zellij.verifyDetachedAndReattached(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ!=='1');
       // The native-engine case does not pinch.
       if(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ!=='1')zellij.verifyPinchZoom();
       console.log('Owned packaged Zellij: discovery, list, attach, numbered tabs, detach and reattach verified against the original session and command panes');
