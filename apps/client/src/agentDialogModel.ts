@@ -2,6 +2,7 @@ import {clip, lastWhere, liftDialog, type Lift, type LiftedDialog, type MemoryFo
 import {liftClineDialog} from './agentDialogLiftCline';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftGeminiDialog} from './agentDialogLiftGemini';
+import {liftGrokDialog} from './agentDialogLiftGrok';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {githubAppTitle, readGithubApp} from './agentDialogLiftGithubApp';
 import {liftGrokDialog} from './agentDialogLiftGrok';
@@ -93,6 +94,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Cline CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Yes, I trust/, 'caution']]},
   {agent: 'Cline CLI', id: 'sign-in', when: /^Welcome to Cline$/},
   {agent: 'Cline CLI', id: 'approval', when: /^Approve tool call\?$/},
+  {agent: 'Grok Build', id: 'rewind', when: /^Rewind to which turn\?$/},
+  {agent: 'Grok Build', id: 'rewind-confirm', when: /^Rewind conversation to /},
   {agent: 'OpenCode', id: 'permission', when: /^Permission required$/},
   {agent: 'OpenCode', id: 'question', when: /^Questions$/},
   {agent: 'Gemini CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Trust /, 'caution']]},
