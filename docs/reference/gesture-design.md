@@ -20,6 +20,10 @@ preferences and the typing guards are described in
 - **Single taps:** **Show the action bar on phones**, off by default. It comes
   back by itself with **Screen reader** on or an edge swipe switched off.
 - **Reduced motion:** the tour shows still pictures with an arrow.
+- **Home strip:** the bar is the window's last row, so under gesture navigation
+  its lower part lies in the strip the system keeps for Home. It stays there: a
+  tap in that strip reaches the app (checked on an API 36 emulator), and padding
+  the bar out of it would take another 24 dp from the terminal.
 
 ## Before and after
 
