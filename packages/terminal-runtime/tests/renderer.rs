@@ -12,7 +12,7 @@ mod support;
 use lazysh_terminal_runtime::layout::{row_draws, Draw};
 use lazysh_terminal_runtime::{
     Appearance, BoldText, CellMetrics, CursorDefault, CursorVisualStyle, Frame, Image, Overlay,
-    ReferenceRenderer, RenderError, RendererCore, Resume, RgbColor, Screen, SelectionKind,
+    ReferenceRenderer, RenderError, RendererCore, Resume, RgbColor, Screen, SelectionKind, Size,
     TerminalRenderer, TerminalRuntime, Theme,
 };
 use support::*;
@@ -909,4 +909,18 @@ fn a_blink_timer_is_wanted_only_for_a_visible_blinking_cursor() {
     assert!(r.wants_blink_timer());
     r.suspend();
     assert!(!r.wants_blink_timer());
+}
+
+#[test]
+fn a_grid_that_shrinks_on_the_same_surface_leaves_nothing_of_the_larger_one() {
+    let (mut rt, mut r) = start(8, 4, b"111111\r\n222222\r\n333333\r\n444444");
+    rt.apply_transport_size(Size::new(5, 2)).unwrap();
+    let frame = rt.snapshot().unwrap();
+    show(&mut r, &frame);
+    let mut fresh = renderer(8, 4);
+    show(&mut fresh, &frame);
+    assert!(
+        r.surface() == fresh.surface(),
+        "pixels of the larger grid stay below or beside the smaller one"
+    );
 }
