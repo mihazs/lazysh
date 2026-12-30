@@ -73,6 +73,22 @@ export function herdrSplitZoom(snapshot:{workspaces?:Record<string,unknown>[];pa
   const layout=snapshot.layouts?.find(value=>id!==undefined && value.workspace_id===id && snapshot.panes?.filter(pane=>pane.tab_id===value.tab_id).length===2);
   return layout && layout.zoomed===true;
 }
+/** `tab/pane` of the focus while it is in the workspace labelled `label`; undefined while it is elsewhere. */
+export function herdrFocusIn(snapshot:{workspaces?:Record<string,unknown>[];panes?:Record<string,unknown>[];focused_pane_id?:unknown},label:string) {
+  const id=snapshot.workspaces?.find(value=>value.label===label)?.workspace_id;
+  const pane=snapshot.panes?.find(value=>value.pane_id===snapshot.focused_pane_id);
+  return id!==undefined && pane?.workspace_id===id?`${pane.tab_id}/${pane.pane_id}`:undefined;
+}
+/**
+ * From the split's first pane: a swipe to the other pane and one back, a swipe to the other tab and one back, a header
+ * pull to that tab again and a swipe back.
+ */
+export function herdrGestureFocusVerified(history:readonly string[]) {
+  const [first,second,,tab]=history;
+  if(history.length!==7 || new Set([first,second,tab]).size!==3)return false;
+  const tabOf=(focus:string)=>focus.split('/')[0];
+  return tabOf(first!)===tabOf(second!) && tabOf(first!)!==tabOf(tab!) && history.join()===[first,second,first,tab,first,tab,first].join();
+}
 export function herdrHistoryFailureStage(error:unknown) {
   try {
     if(!(error instanceof Error))return 'unknown';
@@ -541,9 +557,16 @@ export class HerdrFixture {
       throw new Error('Owned remote history did not scroll and restore');
   }
   private zooms:boolean[]=[];
-  /** One host sample of the panel-made split's zoom flag while the app runs; only changes are kept. */
+  private focuses:string[]=[];
+  /** One host sample of the panel-made split's zoom flag and the focus in its workspace while the app runs; only changes are kept. */
   async observeZoom(label:string) {
-    const zoomed=herdrSplitZoom(JSON.parse(await this.run(['api','snapshot'])).result.snapshot,label);
+    const snapshot=JSON.parse(await this.run(['api','snapshot'])).result.snapshot;
+    const focus=herdrFocusIn(snapshot,label);
+    if(focus!==undefined && focus!==this.focuses.at(-1)) {
+      if(this.focuses.length>=16)throw new Error('Owned Herdr focus history exceeded');
+      this.focuses.push(focus);
+    }
+    const zoomed=herdrSplitZoom(snapshot,label);
     if(zoomed===undefined || zoomed===this.zooms.at(-1))return;
     if(this.zooms.length>=8)throw new Error('Owned Herdr zoom history exceeded');
     this.zooms.push(zoomed);
@@ -552,8 +575,12 @@ export class HerdrFixture {
   verifyPinchZoom() {
     if(!this.zooms.join().endsWith('true,false,true'))throw new Error('Owned Herdr pinch unzoom and zoom were not observed');
   }
+  /** The two-finger swipes and the short header pull moved Herdr's own focus between the split's panes and the two tabs. */
+  verifyGestures() {
+    if(!herdrGestureFocusVerified(this.focuses))throw new Error(`Owned Herdr pane swipes, tab swipes and header pull were not observed: ${this.focuses.join(' ')}`);
+  }
   /**
-   * The Android Herdr panel created a workspace in the fixture directory, renamed it, split its pane down, zoomed it and created a tab in it.
+   * The Android Herdr panel created a workspace in the fixture directory, renamed it, split its pane, zoomed it and created a tab in it.
    * Herdr itself is read back: the labels, directories, pane and tab counts and zoom flag, with the three navigation workspaces and panes kept.
    */
   async verifyPanelActions(created:string,renamed:string,tab:string) {

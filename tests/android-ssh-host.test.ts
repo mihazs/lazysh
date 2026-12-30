@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {userInfo} from 'node:os';
 import {SshFixture,listening,androidSshAcceptance,androidSshCleanup,OwnedProcess,checkRawReceiverIdentity,recordedCompanionBytes,prepareRecordedConversation,IME_TRANSACTION_WIRE,IME_CHAT_WIRE} from './support/androidSsh';
-import {HerdrFixture,agentsFixture,herdrPanelRows,herdrTools} from './support/androidHerdr';
+import {HerdrFixture,agentsFixture,herdrFocusIn,herdrGestureFocusVerified,herdrPanelRows,herdrTools} from './support/androidHerdr';
 import {agentBoardDecisions,agentBoardMultiplexers,prepareAgentBoardHooks,zellijSession} from './support/androidAgentBoard';
 import {TmuxFixture} from './support/androidTmux';
 import {ZellijFixture} from './support/androidZellij';
@@ -756,6 +756,18 @@ test('Herdr panel readback admits one renamed workspace with a split, zoomed tab
     ['Owned Herdr panel topology changed',{panes:[...snapshot().panes,{workspace_id:'w3',tab_id:'w3:t2',cwd:'/b'}]}],
   ];
   for(const [message,over] of bad)expect(()=>herdrPanelRows(snapshot(over),'RENAMED','TAB')).toThrow(message);
+});
+
+test('Herdr gesture readback requires both pane swipes, both tab swipes and the header pull in the labelled workspace',()=>{
+  const snapshot={workspaces:[{workspace_id:'w3',label:'RENAMED'}],panes:[{workspace_id:'w3',tab_id:'w3:t1',pane_id:'w3:p1'},{workspace_id:'w1',tab_id:'w1:t1',pane_id:'w1:p1'}]};
+  expect(herdrFocusIn({...snapshot,focused_pane_id:'w3:p1'},'RENAMED')).toBe('w3:t1/w3:p1');
+  expect(herdrFocusIn({...snapshot,focused_pane_id:'w1:p1'},'RENAMED')).toBeUndefined();
+  expect(herdrFocusIn({...snapshot,focused_pane_id:'w3:p1'},'MISSING')).toBeUndefined();
+  const a='w3:t1/w3:p1',b='w3:t1/w3:p2',c='w3:t2/w3:p3';
+  expect(herdrGestureFocusVerified([a,b,a,c,a,c,a])).toBe(true);
+  // No pane movement, no tab swipes, no header pull, a long pull that also switched tabs, and panes that are really tabs.
+  for(const history of [[],[a,c,a,c,a],[a,b,a,c,a],[a,b,a,c,a,c],[a,b,a,c,a,c,a,c],[a,c,a,b,a,b,a]])
+    expect(herdrGestureFocusVerified(history)).toBe(false);
 });
 
 test.skipIf(!process.env.LAZYSH_TEST_HERDR || !process.env.LAZYSH_TEST_AGENT_BIN || !process.env.LAZYSH_TEST_RECEIVER_BIN)('owned Herdr host readback requires the panel create, rename, split down, zoom and new tab on the real server',async()=>{
