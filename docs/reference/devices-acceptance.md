@@ -71,7 +71,7 @@ sent before the stopped emulator released its AVD is refused by the emulator, so
 when nothing is listed after 60 seconds.
 
 Both passed, with the inventory, video and gesture cases, on a local API 36 `default` x86_64 emulator
-(pixel_2, 2026-12-23). Physical devices, the app's own Boot, Reboot and Shutdown buttons against a
+(pixel_2, 2026-12-23), and on a hosted runner on `main` (commit `25206f0e`, 2026-12-29, [run 52493791720](https://github.com/mihazs/lazysh/actions/runs/52493791720/job/162398720443)). Physical devices, the app's own Boot, Reboot and Shutdown buttons against a
 real emulator, and Windows hosts were not exercised.
 
 ## Device panel on the owned emulator
