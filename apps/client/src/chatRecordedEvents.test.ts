@@ -70,8 +70,8 @@ it.each(['pi','droid','cursor','kimi'])('opens a %s records view that holds Not 
   expect(parseTranscript(page(lines,agent,'record_stream')).messages).toHaveLength(2);
 });
 
-it('refuses a records view line that no records reader writes',()=>{
-  expect(()=>parseTranscript(page([goal],'droid','record_stream'))).toThrow();
+it.each(['droid','kimi-code'])('refuses a %s records view line that no records reader writes',agent=>{
+  expect(()=>parseTranscript(page([goal],agent,'record_stream'))).toThrow();
 });
 
 it('keeps hook and skill lines in their turn, and puts one that follows the answer below it',()=>{
@@ -95,4 +95,9 @@ it.each(['copilot','droid','kimi','hermes'])('opens a %s records view that holds
 it('opens a Grok Build conversation that holds a Not shown natively line',()=>{
   const line={id:'g',role:'event',blocks:[],event:{kind:'unmapped',text:'plugin_status'}};
   expect(parseTranscript(page([line],'grok-acp')).messages).toHaveLength(1);
+});
+
+it.each([['grok-acp','active_branch'],['kimi-code','record_stream']])('shows the MCP server lines of a %s page',(agent,view)=>{
+  const lines=[{id:'f',role:'event',blocks:[],event:{kind:'mcpFailed',text:'broken'}},{id:'s',role:'event',blocks:[],event:{kind:'mcpSignIn',text:'signin'}}];
+  expect(parseTranscript(page(lines,agent,view)).messages.map(message=>message.id)).toEqual(['f','s']);
 });

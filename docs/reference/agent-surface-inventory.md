@@ -41,19 +41,19 @@ What each reader does today with what the agent records. A **label** is a muted 
 | Codex | Label; an unknown completed item too | Unknown items and events labelled | Unknown hook events labelled; skill listings hidden | MCP calls as tool cards; no MCP server state recorded; background terminals [#1285](https://github.com/mihazs/lazysh/issues/1285) | Unknown notice events labelled |
 | OpenCode | Label for an unknown part or role | Unknown parts labelled; synthetic parts hidden | Unknown parts labelled | Tool cards; running tasks in the work list | Compaction shown |
 | Gemini CLI | Label with the text marked for display | Unknown message types labelled | Not mapped | Background shell work listed | `info`, `warning`, `error` shown |
-| Grok Build | Label in the conversation; an unknown `_x.ai` update refuses the read; the records view omits it | Unknown updates labelled | Not mapped | Background tasks listed | Not mapped |
+| Grok Build | Label in the conversation; an unknown `_x.ai` update refuses the read; the records view omits it | Unknown updates labelled | Not mapped | Background tasks listed; a failed or sign-in MCP server shown in the conversation ([fixtures](../../apps/agent/tests/grok_conversation.rs)) | Not mapped |
 | GitHub Copilot CLI | Label | Unknown types labelled | Background sub-agent results shown; `hook.*`, `skill.*`, `subagent.*` are [bookkeeping](#hook-skill-and-sub-agent-bookkeeping) | Tool cards | `session.info`, `session.warning`, `session.error` labelled |
 | Pi, OMP, OmO, Senpi | Label | Messages marked `display` shown with their text; `!` commands, compaction and branch summaries shown; `custom` state hidden | Unknown types labelled | Not mapped | Unknown types labelled |
 | Droid, Cursor IDE, Kimi CLI, Qoder IDE, Hermes, jcode | Label | Unknown types or roles labelled | Unknown types or roles labelled | Recorded tool calls only | Unknown types or roles labelled; Droid compaction shown |
 | Amp export | Label for an unknown role; a `system` message refuses the export | Unknown roles labelled | Not mapped | Recorded tool calls only | `info` messages hidden |
-| Kimi Code | A conversation loop event or part the reader does not know is labelled; the journal's other record types are its own bookkeeping | Not mapped | Not mapped | Recorded tool calls only | Not mapped |
+| Kimi Code | A conversation loop event or part the reader does not know is labelled; the journal's other record types are its own bookkeeping | Not mapped | Not mapped | Recorded tool calls; a failed MCP server shown ([fixtures](../../apps/agent/tests/additional_adapters.rs)) | Not mapped |
 | Antigravity | Every record is listed with its source, type and status | Listed as recorded | Listed as recorded | Listed as recorded | Listed as recorded |
 | Devin ATIF export | The schema version is checked; an unknown step source refuses the export | Not in the schema | Not in the schema | Recorded tool calls | System steps hidden |
 | Cline | No transcript reader | Not mapped | Not mapped | Not mapped | Not mapped |
 
 ### MCP server state
 
-Which agents save a failed or sign-in MCP server in the history lazysh reads ([#5392](https://github.com/mihazs/lazysh/issues/5392)). "Checked" means a real CLI ran against a local stand-in model with one healthy server, one that exits at start and one that answers 401, and its saved session was searched. It does not cover other versions or signed-in vendor accounts.
+Which agents save a failed or sign-in MCP server in the history lazysh reads ([#5392](https://github.com/mihazs/lazysh/issues/5392)). "Checked" means a real CLI ran against a local stand-in model with one healthy server, one that exits at start and one that answers 401, and its saved session was searched. "None" means the history lazysh reads (for Crush and OpenClaw, which have no reader, the saved session) holds no server state. It does not cover other versions or signed-in vendor accounts.
 
 | Agent | Server state in the saved session | Basis |
 | --- | --- | --- |
@@ -63,7 +63,19 @@ Which agents save a failed or sign-in MCP server in the history lazysh reads ([#
 | Gemini CLI | None; the screen shows it, the chat file does not | Checked: 0.74.1, `-p` and the TUI |
 | Qwen Code | None; the screen shows it, the chat file does not | Checked: 0.33.1, `-p` and the TUI |
 | OpenCode | None; the session tables do not name the failing servers | Checked: 2.6.7, `run` |
-| Grok Build, Droid, Cursor IDE, Kimi CLI, Kimi Code, Qoder IDE, Hermes, jcode, Pi, OMP, OmO, Senpi, Amp, Antigravity, Devin, Crush, OpenClaw | Unknown; no reader maps one | Not checked |
+| Grok Build | Recorded (`events.jsonl`: `mcp_server_failed`, `error_type` `auth_required` for sign-in) and shown | Checked: 1.0.122, `-p` and the TUI, with a custom model and API key |
+| Kimi Code | Recorded (`wire.jsonl`: `mcp.server_failed`) and shown in its records; a first start that only needs sign-in records none | Checked: 2.11.1, `-p` |
+| Kimi CLI | None in `context.jsonl`; its UI log `wire.jsonl`, which lazysh does not read, holds the status. The CLI is retired: 1.52.0 only points to Kimi Code | Checked: 1.50.0, `--print` |
+| Pi | None; a warning on screen. The saved `mcp_servers` prompt section names servers without a state | Checked: 1.12.0, `-p` and RPC mode |
+| Oh My Pi | None; screen and log only | Checked: 19.8.16, `-p` |
+| Senpi | None; `logs/mcp/` only | Checked: 2026.12.29-3, RPC mode |
+| OmO | None; `logs/mcp/` only | Checked: 5.1.164, RPC mode |
+| Crush | None; log only | Checked: 1.2.1, `run` |
+| Droid | None; log only | Checked: 1.42.0, `exec` with a custom model (the TUI needs a Factory account) |
+| Hermes | None; logs only | Checked: 0.19.0, `chat -q` |
+| jcode | None; log only | Checked: 1.12.0, `run` |
+| OpenClaw | None; screen and log only | Checked: 2026.12.23, `agent --local` |
+| Cursor IDE, Qoder IDE, Amp, Antigravity, Devin | Unknown; no reader maps one | Not checked: each needs a vendor account or its IDE |
 
 A content part of an unknown type inside a known message shows as the same label inside that message, without its payload, in Claude Code, Codex, the Pi family, Droid, Cursor IDE, Amp, jcode, Kimi CLI, Hermes and Qoder IDE ([`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs)). Signatures, encrypted or redacted reasoning and `tool_reference` stay hidden. Kimi Code, Gemini CLI, Grok Build, Qwen Code and Devin ATIF read their parts with their own code and are not covered. Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
 
