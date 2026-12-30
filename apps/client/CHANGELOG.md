@@ -1,5 +1,43 @@
 # @lazysh/client
 
+## 2.70.0
+
+### Minor Changes
+
+- feat(agents): read Claude Code's permission rules and switch its tabs in the Agent view ([#5479](https://github.com/mihazs/lazysh/pull/5479))
+
+  <details><summary>Details</summary>
+
+  `/permissions` now opens as a card with the Recently blocked, Allow, Ask, Deny, Auto mode and Workspace tabs, instead of terminal text. Switching tabs and closing work in tmux sessions; elsewhere the card is read-only. Adding and removing rules is not available in the card yet.
+
+  </details>
+- feat(agents): answer Grok Build's question from the Agent view ([#5380](https://github.com/mihazs/lazysh/pull/5380))
+
+  <details><summary>Details</summary>
+
+  A question Grok Build asks stayed in the terminal. On tmux the Agent view now shows it as a dialog card: the choice is made with arrows, the highlight read back from the cell colors, then Enter. Several questions are answered one by one. Check boxes, previews, typed answers, a list taller than its window and backends without cell styles stay read-only, and Grok Build's permission prompt stays in the terminal.
+
+  </details>
+
+### Patch Changes
+
+- fix(desktop): find agents on the login PATH in WSL tmux, Zellij and Herdr sessions ([#5737](https://github.com/mihazs/lazysh/pull/5737))
+
+  <details><summary>Details</summary>
+
+  **New agent** in a multiplexer session of a WSL target now lists and starts an agent installed in `~/.local/bin`, such
+  as Claude Code from its native installer. Changed default: these sessions' agent panes, and every Herdr workspace or
+  tab lazysh creates in a distribution, now start with the `PATH` of the login shell (`/etc/profile` and `~/.profile`).
+
+  </details>
+- fix(desktop): show the account usage of the distribution in a WSL terminal ([#5728](https://github.com/mihazs/lazysh/pull/5728))
+
+  <details><summary>Details</summary>
+
+  A WSL terminal showed the accounts signed in on Windows. Its usage is now read by the lazysh companion inside the distribution, so it needs a companion there; without one the app asks you to install it.
+
+  </details>
+
 ## 2.69.0
 
 ### Minor Changes

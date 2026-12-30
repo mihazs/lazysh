@@ -1,0 +1,5 @@
+- read Claude Code's permission rules and switch its tabs in the Agent view
+- answer Grok Build's question from the Agent view
+- find agents on the login PATH in WSL tmux, Zellij and Herdr sessions
+- show the account usage of the distribution in a WSL terminal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.70.0

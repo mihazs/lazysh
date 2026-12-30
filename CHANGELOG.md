@@ -10,6 +10,18 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.70.0] - 2026-12-30
+
+### New
+
+- **agents:** read Claude Code's permission rules and switch its tabs in the Agent view ([#5479](https://github.com/mihazs/lazysh/pull/5479))
+- **agents:** answer Grok Build's question from the Agent view ([#5380](https://github.com/mihazs/lazysh/pull/5380))
+
+### Fixed
+
+- **desktop:** find agents on the login PATH in WSL tmux, Zellij and Herdr sessions ([#5737](https://github.com/mihazs/lazysh/pull/5737))
+- **desktop:** show the account usage of the distribution in a WSL terminal ([#5728](https://github.com/mihazs/lazysh/pull/5728))
+
 ## [2.69.0] - 2026-12-30
 
 ### New
