@@ -1164,6 +1164,60 @@ mod runtime {
             .await
             .unwrap();
         assert_eq!(reports["sessions"], json!([row(&bound)]));
+        // Stop sends the agent's own key, and Grok Build's only to a recorded screen that one Ctrl+C cancels.
+        if mux == "tmux" {
+            let tmux = |args: &[&str]| text(home.command(mux).args(["-L", &server]).args(args));
+            // The recorded screens are wider than the attached client.
+            tmux(&["resize-window", "-t", "work", "-x", "120", "-y", "40"]);
+            let drawn = home.temp.path().join("screen");
+            for (agent, screen, key) in [
+                ("gemini", "esc to cancel", Some(0x1b)),
+                (
+                    "grok-acp",
+                    include_str!("../../../agent/tests/fixtures/grok-stop/running.txt"),
+                    Some(0x03),
+                ),
+                (
+                    "grok-acp",
+                    include_str!("../../../agent/tests/fixtures/grok-stop/running-draft.txt"),
+                    None,
+                ),
+                (
+                    "grok-acp",
+                    include_str!("../../../agent/tests/fixtures/grok-stop/cancelled.txt"),
+                    None,
+                ),
+            ] {
+                std::fs::write(&drawn, screen).unwrap();
+                std::fs::remove_file(&output).unwrap();
+                let pane = format!(
+                    "cat {}; stty raw -echo; exec cat > {}",
+                    crate::ssh::quote(drawn.to_str().unwrap()),
+                    crate::ssh::quote(output.to_str().unwrap())
+                );
+                tmux(&["respawn-pane", "-k", "-t", "work", &pane]);
+                eventually("the pane is ready for input", || {
+                    output.exists().then_some(())
+                })
+                .await;
+                let source = json!({"agent":agent,"path":"/owned/transcript","view":"conversation","inlineImages":false});
+                let held = serde_json::to_value(
+                    call(json!({"kind":"bind","source":source,"destination":snapshot["destination"]}))
+                        .await
+                        .unwrap(),
+                )
+                .unwrap();
+                let stop = call(json!({"kind":"input","receipt":held["receipt"],"source":source,"operation":1,"input":{"kind":"request_stop"}})).await;
+                assert_eq!(stop.is_ok(), key.is_some(), "{agent}: {screen}");
+                match key {
+                    Some(key) => captured(&output, &[key]).await,
+                    None => assert!(std::fs::read(&output).unwrap().is_empty()),
+                }
+                call(json!({"kind":"release","receipt":held["receipt"]}))
+                    .await
+                    .unwrap();
+            }
+        }
         desktop::disconnect(&state, &id);
         assert!(call(json!({"kind":"snapshot"})).await.is_err());
         home.quiet(mux, &["-L", &server, "kill-server"]);

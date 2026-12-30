@@ -1903,6 +1903,33 @@ pub enum Reply {
         draft: Option<String>,
     },
 }
+fn grok_stop(agent: &Agent, input: &Input) -> bool {
+    *agent == Agent::GrokAcp && matches!(input, Input::RequestStop)
+}
+/// Whether one Ctrl+C cancels Grok Build's turn: its footer offers it and the prompt box is empty. With text in the box the
+/// key only clears the text, and on an idle screen a second one quits Grok Build (recorded on 1.0.122).
+fn grok_cancellable(rows: &[String]) -> bool {
+    let Some(bottom) = rows
+        .iter()
+        .rposition(|row| row.trim_start().starts_with('╰'))
+    else {
+        return false;
+    };
+    let Some(top) = rows[..bottom]
+        .iter()
+        .rposition(|row| row.trim_start().starts_with('╭'))
+    else {
+        return false;
+    };
+    let mut inner = rows[top + 1..bottom]
+        .iter()
+        .map(|row| row.trim().trim_matches('│').trim());
+    inner.next() == Some("❯")
+        && inner.all(str::is_empty)
+        && rows[bottom..]
+            .iter()
+            .any(|row| row.contains("Ctrl+c:cancel"))
+}
 /// Claude Code's permission modes as its status line names them; `Unconfirmed` is any screen the profile does not recognise.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2450,6 +2477,10 @@ impl Control {
             let keys = match input {
                 Input::Clear { lines, .. } if bound.source.agent == Agent::Gemini => {
                     gemini_clear_keys(&target.pane_id, *lines)
+                }
+                // Grok Build ignores Escape while a turn runs; Ctrl+C cancels it.
+                _ if grok_stop(&bound.source.agent, input) => {
+                    format!("send-keys -t {} C-c", target.pane_id)
                 }
                 _ => input.keys(&target.pane_id)?,
             };
@@ -3841,6 +3872,18 @@ impl Control {
                             self.chat = Some(bound);
                             return Err(screen());
                         }
+                    }
+                }
+                if grok_stop(&bound.source.agent, &input) {
+                    let rows = self
+                        .command(
+                            &format!("capture-pane -p -t {}", bound.destination.pane_id),
+                            budget,
+                        )
+                        .await?;
+                    if !grok_cancellable(&rows) {
+                        self.chat = Some(bound);
+                        return Err(screen());
                     }
                 }
                 bound.owner.check().map_err(|_| stale())?;
@@ -5266,6 +5309,31 @@ mod tests {
             mode_on_screen(&screen(&["  ⏸ plan mode on", "  ⏵⏵ auto mode on"])),
             Mode::Unconfirmed
         );
+    }
+    #[test]
+    fn grok_build_is_stopped_only_on_a_recorded_running_turn_with_an_empty_box() {
+        for (screen, cancellable) in [
+            (
+                include_str!("../../../agent/tests/fixtures/grok-stop/running.txt"),
+                true,
+            ),
+            (
+                include_str!("../../../agent/tests/fixtures/grok-stop/running-narrow.txt"),
+                true,
+            ),
+            (
+                include_str!("../../../agent/tests/fixtures/grok-stop/running-draft.txt"),
+                false,
+            ),
+            (
+                include_str!("../../../agent/tests/fixtures/grok-stop/cancelled.txt"),
+                false,
+            ),
+            ("Esc:back", false),
+        ] {
+            let rows: Vec<String> = screen.lines().map(str::to_owned).collect();
+            assert_eq!(grok_cancellable(&rows), cancellable, "{screen}");
+        }
     }
     #[test]
     fn single_line_input_is_literal_and_terminal_keys_are_fixed() {

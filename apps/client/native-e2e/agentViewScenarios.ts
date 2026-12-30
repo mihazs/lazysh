@@ -229,7 +229,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       expect((await terminal.getText()).split('> then run the tests')).toHaveLength(2);
     },180_000);
 
-    // The view offers Grok Build no Stop: nothing shows that Escape interrupts it.
+    // Grok Build's Stop reads the pane's screen first, which this stand-in does not draw; a host test covers it (`local_attach_tests.rs`).
     it.skipIf(flavour==='grok')('stops the running turn with one confirmed Stop from the Agent view, shows the stopped agent in the pane, and does not resend it when the views switch',async()=>{
       const agent=await start(),{browser}=agent;
       await agent.typePrompt('hold the build');

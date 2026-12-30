@@ -50,11 +50,20 @@ it('binds to the proven pane without a confirmation step and delivers a message 
   expect(screen.getByText(t('agentReceiptSubmitted'))).toBeTruthy();
 });
 
-it('sends a Grok Build prompt through the same guarded input and offers no key beyond it',async()=>{
-  mount({conversation:{agent:'grok-acp',path:'/home/owner/.grok/sessions/work/s1/updates.jsonl',report:{sessionId:'g1',agent:'Grok Build',paneId:'%3'}},cwd:'/home/owner/work'});
+const grok={agent:'grok-acp' as const,path:'/home/owner/.grok/sessions/work/s1/updates.jsonl',report:{sessionId:'g1',agent:'Grok Build',paneId:'%3'}};
+it('stops a Grok Build turn on tmux, and says so when the host refuses to',async()=>{
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='input'?Promise.reject({kind:'tmux_chat_screen',message:'Native detail'}):tmuxChatReply(command,args));
+  mount({conversation:grok});
+  fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalStop')}));
+  fireEvent.click(await screen.findByRole('button',{name:t('agentComposerStopConfirm')}));
+  expect((await screen.findByRole('alert')).textContent).toContain(t('agentNoticeStopRefused'));
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'request_stop'}]);
+});
+
+it('sends a Grok Build prompt through the same guarded input and suggests nothing for it',async()=>{
+  mount({conversation:grok,cwd:'/home/owner/work',running:false});
   await waitFor(()=>expect(actions().map(action=>action.kind)).toContain('bind'));await waitFor(()=>expect(screen.queryByText(t('chatTerminalPending'))).toBeNull());
-  // Escape, the Stop key, is not known to interrupt Grok Build, and an @ or / is typed as text: nothing is suggested.
-  expect(screen.queryByRole('button',{name:t('chatTerminalStop')})).toBeNull();
+  // An @ or / is typed as text for Grok Build: nothing is suggested.
   type('@src and /clear');
   expect(screen.queryByRole('listbox')).toBeNull();
   type('Fix the parser');
