@@ -876,29 +876,6 @@ fn hook_trust_seen(seen: &[String]) -> bool {
         )
     })
 }
-/// A text box (`╭──╮`, `│ text │`, `╰──╯`) under a heading that names a key, token, secret, password or pasted code, or the sign-in code prompt: the only fields
-/// `TypeSecret` types into.
-fn secret_box_seen(seen: &[String]) -> bool {
-    let top = seen
-        .iter()
-        .position(|row| row.trim_start().starts_with('╭'));
-    let boxed = top.is_some_and(|top| {
-        let field = |at: usize| seen.get(at).map(|row| row.trim());
-        field(top + 1).is_some_and(|row| row.starts_with('│') && row.ends_with('│'))
-            && field(top + 2).is_some_and(|row| row.starts_with('╰'))
-    });
-    // The sign-in code page has no box: its prompt over an empty `>`.
-    let code = seen
-        .windows(2)
-        .any(|rows| rows[0].trim() == "Paste code here if prompted" && rows[1].trim() == ">");
-    (boxed || code)
-        && seen.iter().any(|row| {
-            let row = row.to_lowercase();
-            ["api key", "token", "secret", "password", "paste code"]
-                .iter()
-                .any(|word| row.contains(word))
-        })
-}
 /// Codex's Session status panel: its title row (the version, or the last copy's result) and a footer that offers `c`.
 fn status_panel_seen(seen: &[String]) -> bool {
     const COPIED: &str = "  Sent Whole status · try pasting";
@@ -1280,7 +1257,9 @@ impl Input {
             Self::TrustHook { seen } if !seen_valid(seen) || !hook_trust_seen(seen) => {
                 return Err(invalid())
             }
-            Self::TypeSecret { seen, .. } if !seen_valid(seen) || !secret_box_seen(seen) => {
+            Self::TypeSecret { seen, .. }
+                if !seen_valid(seen) || !lazysh_common::secret_box_seen(seen) =>
+            {
                 return Err(invalid())
             }
             Self::TypeSettings { text, seen }

@@ -231,6 +231,9 @@ enum WireResult {
     GuardClaudeRewindCapability {
         supported: bool,
     },
+    GuardFreshCodexSigninCapability {
+        supported: bool,
+    },
     GuardBlockingQuestionCapability {
         supported: bool,
     },
@@ -983,6 +986,7 @@ pub enum Action {
     AsyncOtherCapability,
     FreshCodexUpdateSkipCapability,
     FreshThemeCapability,
+    FreshCodexSigninCapability,
     ClaudeSettingsTabsCapability,
     ClaudeRewindCapability,
     PromptStreamCapability,
@@ -1053,6 +1057,8 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::DiscardRejectedCodex { .. }
         | Input::ClaudeRewind { .. }
         | Input::Dismiss { .. } => {}
+        // Only Codex's first-run dialog binding types a secret through the guard.
+        Input::TypeSecret { .. } if source.dialog_agent() == Some("codex") => {}
         _ if input.is_blocking_question()
             || input.prompt_stage() && source.prompt_agent().is_some() => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
@@ -1071,6 +1077,7 @@ impl Action {
             | Self::AsyncOtherCapability
             | Self::FreshCodexUpdateSkipCapability
             | Self::FreshThemeCapability
+            | Self::FreshCodexSigninCapability
             | Self::ClaudeSettingsTabsCapability
             | Self::ClaudeRewindCapability
             | Self::PromptStreamCapability
@@ -1164,6 +1171,9 @@ pub enum Reply {
     FreshThemeCapability {
         supported: bool,
     },
+    FreshCodexSigninCapability {
+        supported: bool,
+    },
     ClaudeSettingsTabsCapability {
         supported: bool,
     },
@@ -1219,6 +1229,7 @@ struct Control {
     blocking_notes: bool,
     blocking_pages: bool,
     async_other: bool,
+    fresh_codex_signin: bool,
     prompt_stream: bool,
     discard_rejected_codex: bool,
     claude_rewind: bool,
@@ -1507,6 +1518,10 @@ impl Control {
         {
             return self.async_other && self.capabilities.advanced_async_questions;
         }
+        // A guard without this proof would refuse the line; the secret is not sent to it at all.
+        if matches!(input, Input::TypeSecret { .. }) {
+            return self.fresh_codex_signin;
+        }
         self.capabilities.supports(input)
             && (self.blocking_notes || !input.is_blocking_question())
             && (self.blocking_pages || !input.requires_blocking_pages())
@@ -1530,6 +1545,7 @@ impl Control {
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
             | Action::FreshThemeCapability
+            | Action::FreshCodexSigninCapability
             | Action::ClaudeSettingsTabsCapability
             | Action::ClaudeRewindCapability
             | Action::PromptStreamCapability
@@ -1673,6 +1689,7 @@ impl Control {
             | Action::AsyncOtherCapability
             | Action::FreshCodexUpdateSkipCapability
             | Action::FreshThemeCapability
+            | Action::FreshCodexSigninCapability
             | Action::ClaudeSettingsTabsCapability
             | Action::ClaudeRewindCapability
             | Action::PromptStreamCapability => {
@@ -1688,6 +1705,9 @@ impl Control {
                         "lazysh.guard.fresh_codex_update_skip_capability"
                     }
                     Action::FreshThemeCapability => "lazysh.guard.fresh_theme_capability",
+                    Action::FreshCodexSigninCapability => {
+                        "lazysh.guard.fresh_codex_signin_capability"
+                    }
                     Action::ClaudeSettingsTabsCapability => {
                         "lazysh.guard.claude_settings_tabs_capability"
                     }
@@ -1728,6 +1748,15 @@ impl Control {
                             result,
                             Ok(WireResult::GuardFreshThemeCapability { supported: true })
                         ),
+                    });
+                }
+                if matches!(action, Action::FreshCodexSigninCapability) {
+                    self.fresh_codex_signin = matches!(
+                        result,
+                        Ok(WireResult::GuardFreshCodexSigninCapability { supported: true })
+                    );
+                    return Ok(Reply::FreshCodexSigninCapability {
+                        supported: self.fresh_codex_signin,
                     });
                 }
                 if matches!(action, Action::ClaudeSettingsTabsCapability) {
@@ -2197,6 +2226,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             blocking_notes: false,
             blocking_pages: false,
             async_other: false,
+            fresh_codex_signin: false,
             prompt_stream: false,
             discard_rejected_codex: false,
             claude_rewind: false,
