@@ -26,7 +26,7 @@ import java.util.WeakHashMap
 internal class SurfaceHost(activity: Activity, val web: View, private val frame: FrameLayout, private val lifecycle: SurfaceLifecycle<Surface>, anchor: SurfaceAnchor, relay: InputRelay) {
     val view = SurfaceView(activity)
     /** The keyboard's editor for this session (#1328): a one-pixel invisible view that takes focus and the `InputConnection`; the page never types into a DOM editor here. */
-    val input = TerminalInputView(activity, relay, onComposing = relay::preedit).apply { alpha = 0f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+    val input = TerminalInputView(activity, relay, onComposing = relay::preedit, pageTookFocus = { web.isFocused }).apply { alpha = 0f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
     private var detached = false
     private var pendingInputFocus: Runnable? = null
 
