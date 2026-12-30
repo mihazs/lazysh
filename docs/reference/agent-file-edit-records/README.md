@@ -29,3 +29,8 @@ Recorded with Claude Code 2.1.354, Codex 0.180.0 (`gpt-6.3-astra` for `codex`, `
 OpenCode 2.6.7, Gemini CLI 0.74.1, Kimi Code 2.6.3, Pi 1.12.0, GitHub Copilot CLI 1.0.129 and Kimi CLI 1.51.0 (the
 last release before it was retired) on Linux x64. Not recorded: Cursor CLI, Amp and Droid (each needs a signed-in
 account), Antigravity (a Google sign-in), Grok Build, jcode, OMP, Hermes, Qoder, Omo, Senpi and Devin.
+
+## Grok Build prompts
+
+For [#5666](https://github.com/mihazs/lazysh/issues/5666): `GROK_DIR=~/tmp/grok ./grok_prompts.py ../../../apps/agent/tests/fixtures/grok-prompts`
+records cancelled, failed, multi-block and `/goal` prompts from Grok Build 1.0.122 in its own sandbox.
