@@ -390,6 +390,13 @@ export class NativeGui {
     owner.child.stdin!.end(text);
     await until('owned X clipboard seed',async()=>await this.readClipboard(target)===text?true:undefined,5000);
   }
+  /** Makes a separate X client own CLIPBOARD with a PNG, as a screenshot tool does. */
+  async seedClipboardImage(png:Buffer) {
+    const owner=await this.xclip(['-quiet','-in'],'image/png');
+    this.clipboardOwners.push(owner);
+    owner.child.stdin!.end(png);
+    await until('owned X clipboard image seed',async()=>(await this.readClipboard('TARGETS'))?.includes('image/png')||undefined,5000);
+  }
   /** Puts a recording `xdg-open` first on the application's PATH; returns the URLs it was asked to open so far. */
   async stubUrlOpener() {
     const directory=join(this.directory,'bin'),log=join(directory,'opened');
