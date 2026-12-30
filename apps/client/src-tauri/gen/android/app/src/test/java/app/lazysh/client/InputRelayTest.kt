@@ -72,6 +72,20 @@ class InputRelayTest {
         assertEquals(listOf(SurfaceInput.Text("a"), SurfaceInput.Barrier(12), SurfaceInput.Text("b")), got.flatten())
     }
 
+    /** Backspace over an accented letter is refused, so the page has to hear of it, or the key just does nothing (#2489). */
+    @Test fun anEditTheEditorRefusesReachesThePageBetweenWhatWasTypedAroundIt() {
+        val relay = InputRelay()
+        val editor = TerminalImeEditor(relay)
+        editor.commitText("café", 1)
+        editor.deleteSurroundingText(1, 0)
+        // Nothing waiting is not an event: a focus move onto the page's notice must not dismiss it.
+        editor.revoke()
+        editor.commitText("a", 1)
+        val got = ArrayList<List<SurfaceInput>>()
+        relay.take { got += it }
+        assertEquals(listOf(SurfaceInput.Text("café"), SurfaceInput.Unapplied(UnappliedEdit("caf", false)), SurfaceInput.Text("a")), got.single())
+    }
+
     @Test fun aPasteKeepsItsPlaceBetweenTypedText() {
         val relay = InputRelay()
         relay.text("a"); relay.paste("b\nc"); relay.text("d")
