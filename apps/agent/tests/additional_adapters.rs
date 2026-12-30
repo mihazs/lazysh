@@ -691,6 +691,11 @@ fn discovery_names_the_session_only_where_the_path_carries_its_id() {
         ),
         (TranscriptAgent::Droid, droid_file.as_str(), Some(droid_id)),
         (
+            TranscriptAgent::QwenCode,
+            "project/chats/session1.jsonl",
+            Some("session1"),
+        ),
+        (
             TranscriptAgent::QoderIde,
             "project/transcript/session1.jsonl",
             None,

@@ -182,11 +182,11 @@ Model and effort: an idle Kimi Code or Pi pane in tmux, Zellij or Herdr switches
 ### Records-only adapters
 
 The agents that have no conversation view here show one of two things for a pane that reports a session, and neither has a composer. GitHub Copilot CLI,
-Kimi CLI and Droid have records whose path names the session the hook reports (the session directory, or the UUID file name), so the view reads those
+Kimi CLI, Droid and Qwen Code have records whose path names the session the hook reports (the session directory, or the UUID file name), so the view reads those
 records, read-only, under a partial label ([#1658](https://github.com/mihazs/lazysh/issues/1658)). It shows the turns the adapter's reader keeps (text, tool calls and
 results; Kimi and Droid omit what their own formats do not record, see [the companion](../companion.md)), the hook state in the header and **Show terminal**, and reads on
 from the cursor every 5 seconds. For Kimi Code and GitHub Copilot CLI the header also shows the mode their records last reported ([#2086](https://github.com/mihazs/lazysh/issues/2086)). Pi, OMP and Hermes have no hook setup, Cursor's records are the IDE's export, Amp's an explicit JSON export, and Grok Build reports
-nothing, so none has a session the records could be tied to: the view shows the last reported state, labelled as state only, with **Show terminal**. Not run against a real Copilot CLI, Kimi CLI or Droid.
+nothing, so none has a session the records could be tied to: the view shows the last reported state, labelled as state only, with **Show terminal**. Not run against a real Copilot CLI, Kimi CLI or Droid. Qwen Code 0.31.0 was run offline against a local scripted model, where its hooks reported the id its session file is named by.
 
 ### OpenCode input
 

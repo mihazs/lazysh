@@ -11,7 +11,7 @@ import {dialogScreen,claudeSignInMethodNarrow,wrappedScreen} from '../src/test/a
 import {persistedAgentDraft} from './fixtures/agentViewHost';
 import {preview} from './fixtures/recorded-images/browser';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '../src/test/opencodeRecorded';
-import {copilotRecords,droidRecords,kimiRecords} from '../src/test/recordsOnlyRecorded';
+import {copilotRecords,droidRecords,kimiRecords,qwenRecords} from '../src/test/recordsOnlyRecorded';
 
 type Fixture={earlier:number;holdEarlier?:Promise<void>;uploads:string[];watchTargets:{kind?:string;path?:string;reference?:string;inlineImages?:boolean;transcriptSessionId?:string}[];/** Every command the page sent, with its arguments as JSON. */ipc:{command:string;args:string}[];listed:string[];queued?:{text:string;timestamp?:string}[];turns:{prompt:string;answer:string}[];typed:string;stdin:string[];inputs:Record<string,unknown>[];attachments:number;state:string;summary?:string;session?:unknown;
   channels:Record<string,{onmessage:(event:unknown)=>void}>;/** Called with every input the guarded terminal accepts, so a test can play the TUI's reaction. */onKeys?:(input:Record<string,unknown>)=>void;polls:number;watchMode:'off'|'stream'|'old';/** What the companion answers to the model list; unset is a companion too old to know the command. */models?:unknown;watch?:{onmessage:(event:unknown)=>void};watchStops:number;
@@ -2752,7 +2752,7 @@ async function expectNativeReadOnly(page:Page,agent:Locator) {
   await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
 }
-for(const records of [copilotRecords,kimiRecords,droidRecords]) {
+for(const records of [copilotRecords,kimiRecords,droidRecords,qwenRecords]) {
   test(`${records.agent}: the records of the pane's session show read-only under the partial label, with native state and no composer`,async({page})=>{
     await page.addInitScript(fixture=>{(window as unknown as {recordsFixture:unknown}).recordsFixture=fixture;},records);
     await open(page);
