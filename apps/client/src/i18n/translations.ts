@@ -3181,6 +3181,8 @@ const translations = {
   agentNoticeInvalid: ["A mensagem está vazia, excede o limite de entrada ou tem caracteres de controle. Edite o rascunho aqui.", "El mensaje está vacío, excede el límite de entrada o tiene caracteres de control. Edita el borrador aquí."],
   agentNoticeUnconfirmed: ["A mensagem pode ter chegado ao agente. Mantenha o rascunho e confira a conversa; reconectar não o reenvia.", "El mensaje puede haber llegado al agente. Conserva el borrador y revisa la conversación; reconectar no lo reenvía."],
   agentNoticeOther: ["Algo inesperado interrompeu a mensagem. Não se sabe se algo foi enviado.", "Algo inesperado detuvo el mensaje. No se sabe si se envió algo."],
+  agentNoticeStopRefusedTitle: ["Parada não enviada", "Detención no enviada"],
+  agentNoticeStopRefused: ["O terminal não mostra um turno em execução, ou a caixa de prompt tem texto. Nada foi enviado; confira no terminal.", "El terminal no muestra un turno en curso, o el cuadro de entrada tiene texto. No se envió nada; revísalo en el terminal."],
   agentComposerStopConfirm: ["Toque de novo para parar o agente", "Toca de nuevo para detener al agente"],
   agentImagesShow: ["Mostrar prévias de imagens", "Mostrar vistas previas de imágenes"],
   agentImageView: ["Imagem {{width}} × {{height}} · Ver", "Imagen {{width}} × {{height}} · Ver"],

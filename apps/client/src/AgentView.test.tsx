@@ -2765,8 +2765,8 @@ describe('session header',()=>{
 });
 
 describe('working row',()=>{
-  const mount=async(state:string,activity:string|undefined,messages:unknown[],updatedAt=new Date().toISOString(),summary='Working',extra:object={})=>{
-    host('claude',[{...row('Claude Code','%3',state),updatedAt,summary,...extra}],'available',[messages]);
+  const mount=async(state:string,activity:string|undefined,messages:unknown[],updatedAt=new Date().toISOString(),summary='Working',extra:object={},[agent,name]=['claude','Claude Code'])=>{
+    host(agent,[{...row(name,'%3',state),updatedAt,summary,...extra}],'available',[messages]);
     const base=vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation(async(command,args)=>{const reply=await base(command,args);return command==='agent_reported_conversation'?{...(reply as object),activity}:reply;});
     await mountTmux();
@@ -2794,6 +2794,16 @@ describe('working row',()=>{
     expect(working()).toEqual(['Working · 1:12 · 1.2K tokens · Bash']);
     // The running turn is marked; its prompt is not pinned, so it never covers the reply scrolling beneath it.
     expect(screen.getAllByRole('region',{name:'Turn'}).map(turn=>turn.hasAttribute('data-running'))).toEqual([true]);
+  });
+
+  it('times a Gemini CLI turn from its recorded prompt, and draws no row once it finished',async()=>{
+    const prompt={id:'p',role:'user',timestamp:new Date(Date.now()-42_000).toISOString(),blocks:[{type:'text',text:'Count'}]};
+    const gemini:[string,string]=['gemini','Gemini CLI'];
+    await mount('working','working',[prompt],new Date().toISOString(),'Working on your prompt',{},gemini);
+    expect(working()).toEqual(['Working · 0:42']);
+    cleanup();
+    await mount('done','idle',[prompt,{id:'a',role:'assistant',blocks:[{type:'text',text:'Done'}]}],new Date().toISOString(),'Turn finished',{},gemini);
+    expect(working()).toEqual([]);
   });
 
   it('says what still runs after the turn ended, in the row and the header, and goes back when it is gone',async()=>{

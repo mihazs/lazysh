@@ -102,7 +102,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   onModeRead?:(mode:PermissionMode)=>void;
   /** The agent has a dialog open (an approval, a question, a plan or a menu): Enter would answer it, so nothing is typed into it. */
   holdSend?:boolean;
-  /** The agent is running a turn that Escape can interrupt (not idle, waiting, blocked, or only holding background work). Stop shows only then. */
+  /** The agent is running a turn that Stop can interrupt (not idle, waiting, blocked, or only holding background work). Stop shows only then. */
   running?:boolean;
   /** The host folder the agent works in: the root of `@` file mentions. Without it there is no file picker. */
   cwd?:string;
@@ -311,8 +311,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&tmuxRefusals[conversation.agent]&&!tmuxStreamText(conversation.agent,text)?t(tmuxRefusals[conversation.agent]!):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
-  // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
-  const stoppable=ready && backend!=='rmux' && backend!=='pty' && !first && agent!=='grok-acp';
+  // Grok Build ignores Escape; its Ctrl+C is sent by the tmux host only, after reading the pane (#5660).
+  const stoppable=ready && backend!=='rmux' && backend!=='pty' && !first && (agent!=='grok-acp' || backend==='tmux');
   // Stop shows on positive evidence of a running turn only; it hands focus to the message box when it goes while it has focus.
   // The grace never outlives the terminal binding or a dialog: those hide it at once.
   const showStop=useStopVisible(stopWanted({stoppable,running,dialog:holdSend})) && stoppable && !holdSend;

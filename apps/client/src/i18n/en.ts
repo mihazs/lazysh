@@ -3183,6 +3183,8 @@ export const english = {
   agentNoticeInvalid: "The message is empty, over the input limit or has control characters. Edit the draft here.",
   agentNoticeUnconfirmed: "The message may have reached the agent. Keep the draft and review the conversation; reconnecting does not resend it.",
   agentNoticeOther: "Something unexpected stopped the message. Nothing is known to have been sent.",
+  agentNoticeStopRefusedTitle: "Stop not sent",
+  agentNoticeStopRefused: "The terminal shows no running turn, or its prompt box holds text. Nothing was sent; check it in the terminal.",
   agentComposerStopConfirm: "Tap again to stop the agent",
   agentImagesShow: "Show image previews",
   agentImageView: "Image {{width}} × {{height}} · View",
