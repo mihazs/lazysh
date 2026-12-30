@@ -617,7 +617,7 @@ fn assert_working(fixture: &Fixture, state: &Path, session: &str) {
     assert_eq!(report["sessions"][0]["state"], "working");
 }
 
-/// The launcher is a fixture (the real Claude Code needs an account): it spawns the installed handler's
+/// The launcher is a fixture (the real Claude Code has its own ignored case below): it spawns the installed handler's
 /// `command` with its `args` and no shell, which is what the documented exec form does on every platform. The
 /// companion path has spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and characters outside the ANSI code page.
 #[test]
@@ -637,7 +637,7 @@ fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launche
     assert_working(&fixture, &state, "owned-exec");
 }
 
-/// The launcher is a fixture (the real Gemini CLI needs an account): it runs the installed command the way
+/// The launcher is a fixture (the real Gemini CLI has its own ignored case below): it runs the installed command the way
 /// Gemini CLI's hook runner does on Windows, `powershell -NoProfile -NonInteractive -Command` with the exit
 /// code check it appends, so the real PowerShell parses the quoted companion path.
 #[test]
@@ -814,6 +814,66 @@ fn the_real_droid_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward_p
             .env_remove("FACTORY_API_KEY"),
     );
     assert_reported(&fixture, &state, "done");
+}
+
+/// The real Claude Code, without an account: CI installs the pinned release and names it in
+/// `LAZYSH_TEST_CLAUDE_CLI`. It spawns the installed `command` and `args` itself, under the awkward path.
+#[test]
+#[ignore = "needs a real Claude Code"]
+fn the_real_claude_code_runs_the_installed_hooks_of_a_companion_under_an_awkward_path() {
+    let cli = std::env::var_os("LAZYSH_TEST_CLAUDE_CLI").unwrap();
+    let (fixture, state, project) = installed_for_a_turn(JSON_AGENT, "claude config é");
+    finish_turn(
+        Command::new(cli)
+            .args(["-p", "say ok"])
+            .current_dir(&project)
+            .env("CLAUDE_CONFIG_DIR", &fixture.target.profile)
+            .env("ANTHROPIC_BASE_URL", scripted_model::serve_root())
+            .env("ANTHROPIC_API_KEY", "sk-ant-synthetic")
+            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .env("DISABLE_AUTOUPDATER", "1")
+            .env("LAZYSH_STATE_DIR", &state),
+    );
+    assert_reported(&fixture, &state, "done");
+    // The title is the prompt, so the prompt hook arrived too, not only the end of the session.
+    assert_eq!(
+        snapshot(&fixture.companion, &state)["sessions"][0]["title"],
+        "say ok"
+    );
+}
+
+/// The real Gemini CLI, without an account: CI installs the pinned release and names its `bundle/gemini.js` in
+/// `LAZYSH_TEST_GEMINI_CLI`. Its own hook runner starts PowerShell with the installed command line.
+#[test]
+#[ignore = "needs a real Gemini CLI"]
+fn the_real_gemini_cli_runs_the_installed_hooks_of_a_companion_under_an_awkward_path() {
+    let cli = std::env::var_os("LAZYSH_TEST_GEMINI_CLI").unwrap();
+    let (fixture, state, project) = installed_for_a_turn(record::Agent::Gemini, ".gemini");
+    let mut chosen = settings(&fixture);
+    chosen["security"] = serde_json::json!({"auth":{"selectedType":"gemini-api-key"}});
+    chosen["privacy"] = serde_json::json!({"usageStatisticsEnabled":false});
+    chosen["general"] = serde_json::json!({"enableAutoUpdate":false});
+    fs::write(fixture.provider(), chosen.to_string()).unwrap();
+    finish_turn(
+        Command::new("node")
+            .arg(cli)
+            .args(["-m", "gemini-2.5-flash", "--skip-trust", "-p", "say ok"])
+            .current_dir(&project)
+            .env("GEMINI_CLI_HOME", fixture.root.path())
+            .env("GEMINI_API_KEY", "synthetic")
+            .env("GOOGLE_GEMINI_BASE_URL", scripted_model::serve_root())
+            .env("GEMINI_CLI_NO_RELAUNCH", "true")
+            // On a GitHub runner Gemini CLI withholds unlisted variables, the state directory among them,
+            // from its hooks.
+            .env_remove("GITHUB_SHA")
+            .env_remove("SURFACE")
+            .env("LAZYSH_STATE_DIR", &state),
+    );
+    assert_reported(&fixture, &state, "done");
+    assert_eq!(
+        snapshot(&fixture.companion, &state)["sessions"][0]["title"],
+        "say ok"
+    );
 }
 
 /// The launcher is a fixture (the real Cursor CLI needs an account) that repeats what its 2026.12.23-045d656
