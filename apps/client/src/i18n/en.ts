@@ -2975,6 +2975,8 @@ export const english = {
   agentPickerThemeBelow: "More themes below",
   agentPickerVersionAbove: "More versions above",
   agentPickerVersionBelow: "More versions below",
+  agentPickerNotesAbove: "More notes above",
+  agentPickerNotesBelow: "More notes below",
   agentPickerMore: "Only the visible options can be selected here.",
   agentPickerMemoryOn: "Turn Auto-memory on",
   agentPickerMemoryOff: "Turn Auto-memory off",

@@ -1,0 +1,17 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+@rows claude-2.1.354-release-notes-version 2-9
+    ● Added a long sample feature that
+      describes a setting in enough
+      words that a terminal has to wrap
+      the line more than once
+@rows claude-2.1.354-release-notes-version 12-16
+    ● Fixed sample problem 0 in the
+      sample area
+    ● Fixed sample problem 1 in the
+      sample area
+    ● Fixed sample problem 2 in the
+      sample area
+
+    ↓ 47 more
+
+  ↑/↓ to navigate · esc to go back

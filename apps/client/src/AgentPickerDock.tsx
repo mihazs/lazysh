@@ -115,6 +115,7 @@ const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' 
   if (id === 'bypass-permissions') return 'agentPickerDangerBypass';
   if (id?.startsWith('codex-hook') && danger === 'dangerous') return 'agentPickerDangerHookTrust';
   if (id === 'mcp-approval' && /all future/.test(label)) return 'agentPickerDangerMcpFuture';
+  if (id === 'add-directory-trust') return 'agentPickerDangerTrustFolder';
   if (id === 'folder-trust') return danger === 'dangerous' ? 'agentPickerDangerTrustHooks' : 'agentPickerDangerTrustFolder';
   return danger === 'dangerous' ? 'agentPickerDangerDangerous' : 'agentPickerDangerCaution';
 };
@@ -666,6 +667,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const [listAbove, listBelow] = hookEvents ? ['agentPickerHookEventsAbove', 'agentPickerHookEventsBelow'] as const
     : dialog?.id === 'codex-hook-list' ? ['agentCodexHooksAbove', 'agentCodexHooksBelow'] as const
     : dialog?.id === 'release-notes' ? ['agentPickerVersionAbove', 'agentPickerVersionBelow'] as const
+    : dialog?.id === 'claude-release-notes-version' ? ['agentPickerNotesAbove', 'agentPickerNotesBelow'] as const
     : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
     : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
   const actions = [
@@ -673,7 +675,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog?.listScroll?.next ? [{id: 'list-next', label: t(listBelow), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
-    ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'||dialog.id==='claude-release-notes-version'?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
   if(claudeRewind&&terminal)return <ClaudeRewindDock rows={screenRows} screen={terminal} sessionId={sessionId} guard={guard} control={control} answerable={answerable} onResult={(source,note)=>setRewindResult(note?{source,note}:undefined)}/>;

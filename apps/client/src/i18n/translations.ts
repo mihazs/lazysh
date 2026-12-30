@@ -2973,6 +2973,8 @@ const translations = {
   agentPickerThemeBelow: ["Mais temas abaixo", "Más temas abajo"],
   agentPickerVersionAbove: ["Mais versões acima", "Más versiones arriba"],
   agentPickerVersionBelow: ["Mais versões abaixo", "Más versiones abajo"],
+  agentPickerNotesAbove: ["Mais notas acima", "Más notas arriba"],
+  agentPickerNotesBelow: ["Mais notas abaixo", "Más notas abajo"],
   agentPickerMore: ["Somente as opções visíveis podem ser selecionadas aqui.", "Solo se pueden seleccionar aquí las opciones visibles."],
   agentPickerMemoryOn: ["Ativar memória automática", "Activar memoria automática"],
   agentPickerMemoryOff: ["Desativar memória automática", "Desactivar memoria automática"],

@@ -1,0 +1,7 @@
+@rows claude-2.1.354-add-dir 1-7
+  > ../oth
+  ✘ Path /home/user/oth was not found.
+  ❯ other-project/   directory
+    other-things/    directory
+
+  ↑/↓ to navigate · tab to complete · enter to add · esc to cancel

@@ -66,8 +66,10 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'claude-hook-events', when: /^Hook events$/},
   {agent: 'Claude Code', id: 'claude-hook-matchers', when: /^[A-Z][A-Za-z]+ - Matchers$/},
   {agent: 'Claude Code', id: 'release-notes', when: /^Release notes$/},
+  {agent: 'Claude Code', id: 'claude-release-notes-version', when: /^Changelog \d+\.\d+\.\d+$/},
   {agent: 'Claude Code', id: 'memory', when: /^Memory$/},
   {agent: 'Claude Code', id: 'add-directory', when: /^Add directory to workspace$/},
+  {agent: 'Claude Code', id: 'add-directory-trust', when: /^Adding a new directory:$/, danger: [[/^Yes, add it/, 'dangerous']]},
   {agent: 'Codex', id: 'folder-trust', when: /^Trust this folder\?|^Folder access$/, danger: [[/^Trust and continue/, 'caution']]},
   {agent: 'Codex', id: 'sign-in', when: /^Choose how you want to use Codex|^Sign in another way$/},
   {agent: 'Codex', id: 'permissions', when: /^Update Model Permissions$/, danger: [[/^Full Access/, 'dangerous'], [/^Approve for me/, 'caution']]},
@@ -175,6 +177,27 @@ function codeOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | un
     cancel: true, danger: 'none', hint: [lines[hintRow].trim()], text: textOf(agent, screen), rows: Object.freeze(lines.slice(from, hintRow + 1)), signature: JSON.stringify([title, body, label])};
 }
 
+/** Claude Code 2.1.354's /add-dir draws a `>` field with no box. Its placeholder reads like typed text in plain rows, so a line is offered only while the field holds it: a line sent after
+ * anything else would be appended to it, and the card then shows those rows (suggestions, a path that was not found) and only closes the dialog. */
+const directoryFooter = /^(?:↑\/↓ to navigate · )?(?:tab to complete · )?enter to add · esc to cancel$/;
+function directoryOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
+  const lines = trimmed(screen);
+  const field = lastWhere(lines, line => line === '  Directory path');
+  if (agent !== 'Claude Code' || field < 0) return undefined;
+  const top = lastWhere(lines, (line, index) => index < field && frameRow.test(line.trim()));
+  // A narrow pane wraps the footer.
+  const end = lastWhere(lines, (line, index) => index > field && (directoryFooter.test(line.trim()) || directoryFooter.test(`${lines[index - 1].trim()} ${line.trim()}`)));
+  const footer = end >= 0 && !directoryFooter.test(lines[end].trim()) ? end - 1 : end;
+  const [title, ...intro] = lines.slice(top + 1, field).map(line => line.trim()).filter(Boolean);
+  if (top < 0 || title !== 'Add directory to workspace' || !lines[field + 1]?.startsWith('  > ') || footer < field + 2 || lines.slice(end + 1).filter(Boolean).length > 2) return undefined;
+  const entered = lines.slice(field + 1, footer).map(line => line.trim()).filter(Boolean);
+  const hint = [lines.slice(footer, end + 1).map(line => line.trim()).join(' ')];
+  const empty = entered.join('\n') === '> ../other-project' && hint[0] === 'enter to add · esc to cancel';
+  const body = (empty ? intro : [...intro, ...entered]).map(clip);
+  return {agent, kind: 'input', id: 'add-directory', title, body, options: [], selected: -1, ...(empty ? {input: {label: 'Directory path', secret: false}} : {}),
+    cancel: true, danger: 'none', hint, text: textOf(agent, screen), rows: Object.freeze(lines.slice(top + 1, end + 1)), signature: JSON.stringify([title, body])};
+}
+
 /** The dialog the agent has open on this screen, or `undefined` when none is. A dialog no reader takes exactly (tabs, a search box, a table, a footer not recorded) is `unknown`
  * with the terminal's own rows, never dropped; nothing is sent for it. */
 export function readDialog(agent: DialogAgent, screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): AgentDialog | undefined {
@@ -182,7 +205,7 @@ export function readDialog(agent: DialogAgent, screen: readonly string[], styled
   if (lifted.kind === 'none') return undefined;
   if (lifted.kind === 'dialog') return choiceOf(agent, lifted.dialog, screen);
   const text = textOf(agent, screen);
-  return multiOf(agent, screen) ?? inputOf(agent, screen) ?? codeOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
+  return multiOf(agent, screen) ?? directoryOf(agent, screen) ?? inputOf(agent, screen) ?? codeOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
 }
 
 const moves = (from: number, to: number, across?: true) => Array<string>(Math.abs(to - from)).fill(to > from ? across ? 'Right' : 'Down' : across ? 'Left' : 'Up');

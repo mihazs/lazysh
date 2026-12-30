@@ -1,0 +1,7 @@
+@rows claude-2.1.354-add-dir-narrow 1-8
+  > ../oth
+  ❯ other-project/   directory
+    other-things/    directory
+
+  tab to complete · enter to add · esc to
+  cancel
