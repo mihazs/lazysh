@@ -81,6 +81,7 @@ fn observe(payload: &Value, pane: Option<&str>) -> Result<Option<Observation>> {
             model: None,
             waiting: Some(Waiting::Approval),
             process: None,
+            child_id: None,
         }),
         request,
     }))

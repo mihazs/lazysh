@@ -80,6 +80,20 @@ pub fn grok_config() -> Value {
     )
 }
 
+/// The sub-agent a Claude Code or Codex report is about: the one whose hook it is, or the one whose result Claude Code's
+/// `Agent` tool hands back, which is its last word when its rejected dialog sent no hook. A background launch is not that.
+pub(crate) fn child_id<'a>(payload: &'a Value, kind: &str) -> Option<&'a str> {
+    let id = payload["agent_id"].as_str().or_else(|| {
+        let response = &payload["tool_response"];
+        (matches!(kind, "PostToolUse" | "PostToolUseFailure")
+            && matches!(payload["tool_name"].as_str(), Some("Agent" | "Task"))
+            && response["status"] != "async_launched")
+            .then(|| response["agentId"].as_str())
+            .flatten()
+    });
+    id.filter(|id| crate::text(id, 256).is_ok())
+}
+
 /// Grok Build also runs the hooks of `~/.claude/settings.json`, so its report can arrive under `--agent claude`.
 /// Only Grok sends the camelCase `hookEventName`; such a report belongs to Grok Build, never to a Claude Code session.
 pub(crate) fn reporting_agent(agent: Agent, payload: &Value) -> Agent {
@@ -202,6 +216,7 @@ pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<O
         title: None,
         model: crate::session_model::from_payload(payload),
         process: None,
+        child_id: None,
     }))
 }
 
@@ -363,6 +378,7 @@ fn report(
         title: None,
         model: None,
         process: None,
+        child_id: None,
     }
 }
 

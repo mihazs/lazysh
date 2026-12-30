@@ -204,6 +204,7 @@ mod tests {
             title: None,
             model: None,
             process: None,
+            child_id: None,
         };
         let transaction = connection.unchecked_transaction().unwrap();
         write(

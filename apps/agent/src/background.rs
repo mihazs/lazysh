@@ -306,6 +306,7 @@ fn discovered_row(entry: Entry) -> Option<SessionSummary> {
             title: entry.name.as_deref().and_then(Title::vendor),
             model: None,
             process: None,
+            child_id: None,
         },
         waiting_since: waiting.map(|_| updated_at.clone()),
         updated_at,

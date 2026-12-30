@@ -179,6 +179,7 @@ mod tests {
             title: None,
             model: None,
             process: None,
+            child_id: None,
         }
     }
     fn ingest_done(state: &Path) {

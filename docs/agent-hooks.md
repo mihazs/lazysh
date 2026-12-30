@@ -436,6 +436,12 @@ SubagentStart and SubagentStop are deliberately ignored so child completion
 cannot finish the parent's row. A Stop report is an observation; another hook can
 continue the turn and subsequent activity updates its state again.
 
+A sub-agent's permission dialog keeps the Claude Code or Codex row at `needs_attention` while the parent's turn ends or
+its tools run: the sub-agent's hooks carry `agent_id` and the parent's carry none. It is released by that sub-agent's next
+tool report, by the result of Claude Code's `Agent` tool, or by a prompt, `Interrupt` or `SessionEnd`. Codex sends no hook
+when the dialog is rejected, so `lazysh-agent snapshot` reads the end of the sub-agent's own rollout. A sub-agent's tool
+never reopens a finished turn; [background work](reference/agent-background-work.md) shows it while it still runs.
+
 Answering a Codex permission request from the app is a separate, opt-in hook,
 `lazysh-agent approval-config --agent codex`; see [Remote decisions](approvals.md#codex).
 The `ingest` hook above only observes the request.
