@@ -31,7 +31,7 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). Rows were re-checke
 | 12 | Private keyboard preference (Android) | Works | `privateKeyboard.test.tsx` (the preference and what the pane reports to the shell); `NativeTerminalInputTest.privateKeyboardAsksForAVisiblePasswordWithNoSuggestionsAndNoLearning` (the native editor flags) ([#2679](https://github.com/mihazs/lazysh/issues/2679)). |
 | 13 | Hide keyboard when scrolling; Herdr switch tap does not raise the keyboard | Works | `NativeTerminalSessionTest` verifies that a real upward swipe dismisses the keyboard when the setting is enabled; `TerminalImeEditorTest` covers the composition guard; `NativeWorkspaceTest.ownedSharedHerdrNavigationWithNativeEngine` fails when a Herdr switch tap opens the keyboard ([#2503](https://github.com/mihazs/lazysh/issues/2503)). |
 | 14 | Keyboard show and hide toolbar key | Works | `TerminalPane.test.tsx` 'shows and hides the Android keyboard from the toolbar key of a native session'. Vendor keyboards on a device: [#2489](https://github.com/mihazs/lazysh/issues/2489). |
-| 15 | Unapplied-edit review notice for rewritten keyboard text | N/A | xterm.js heuristics for a DOM editor; the native keyboard commits through an InputConnection and never produces the notice. |
+| 15 | Unapplied-edit review notice for rewritten keyboard text | Works | The native editor refuses the same edits (erasing committed non-ASCII text, or text before what it owns) and raises the same notice: `InputRelayTest`, `nativeSurfaceInput.test.ts` and `TerminalPane.test.tsx`. Not run on an emulator or device. |
 
 ## Display and preferences
 

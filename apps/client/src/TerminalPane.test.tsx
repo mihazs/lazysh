@@ -251,6 +251,32 @@ describe('toolbar keys on a native session (#2493)',()=>{
     expect(screen.queryByRole('textbox',{name:'Compose text'})).toBeNull();
   });
 });
+describe('a skipped keyboard edit on a native session (#2489)',()=>{
+  const spies:{mockRestore():void}[]=[];
+  async function skipped() {
+    mocks.invoke.mockResolvedValue(undefined);
+    spies.push(vi.spyOn(document,'hasFocus').mockReturnValue(true));
+    const adapter=await openNativeTerminalAdapter(createHeadlessCore({rows:4,columns:20,feed:true}));
+    const session={id:'native',name:'Host',connected:true,adapter} as unknown as LiveSession;
+    const view=render(<TerminalPane session={session} active reportError={vi.fn()} />);
+    await act(async()=>{adapter.editRefused({text:'caf',truncated:false});});
+    expect(screen.getByText('Keyboard edit skipped · Review').closest('details')!.querySelector('pre')!.textContent).toBe('caf');
+    return {view,session};
+  }
+  afterEach(()=>{spies.splice(0).forEach(spy=>spy.mockRestore());});
+  it('is offered for review and leaves when dismissed',async()=>{
+    await skipped();
+    fireEvent.click(screen.getByText('Dismiss'));
+    expect(screen.queryByText('Keyboard edit skipped · Review')).toBeNull();
+  });
+  it.each(['hidden','inactive','disconnect','lock'] as const)('drops the local text at the %s boundary',async boundary=>{
+    const {view,session}=await skipped();
+    if(boundary==='hidden'){spies.push(vi.spyOn(document,'hidden','get').mockReturnValue(true));fireEvent(document,new Event('visibilitychange'));}
+    else if(boundary==='lock')act(()=>access(true));
+    else view.rerender(<TerminalPane session={boundary==='disconnect'?{...session,connected:false}:session} active={boundary!=='inactive'} reportError={vi.fn()} />);
+    expect(screen.queryByText('Keyboard edit skipped · Review')).toBeNull();
+  });
+});
 describe('selection on a native session',()=>{
   async function nativePane(output:string) {
     mocks.invoke.mockResolvedValue({});

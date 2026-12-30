@@ -108,6 +108,8 @@ export type TerminalEvent =
   | {type: 'bell'}
   /** A paste was larger than the backend takes in one write; nothing of it was sent. */
   | {type: 'pasteRefused'}
+  /** A native keyboard edit that was not sent (the terminal is unchanged); the UI offers the editor's text for review. */
+  | ({type: 'unappliedEdit'} & UnappliedTerminalEdit)
   /** The shell reported its working directory (OSC 7 `file://host/path`); `path` is the decoded path. */
   | {type: 'cwd'; path: string}
   /** The program asked to write `text` to the clipboard (OSC 52); the UI decides whether to allow it. */

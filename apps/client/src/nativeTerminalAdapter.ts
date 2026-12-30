@@ -11,7 +11,7 @@ import {anchorSelection, reflowedSelection, type EndAnchor} from './nativeSelect
 import type {
   CanonicalResize, Disposable, RuntimeTransport, TerminalAdapter, TerminalBounds, TerminalCapabilities, TerminalCell, TerminalEvent, TerminalInputOrigin,
   TerminalMountTarget, TerminalPreferences, TerminalRange, TerminalScrollAction, TerminalSearchHit, TerminalSelection, TerminalSize, TerminalTheme,
-  TerminalViewport,
+  TerminalViewport, UnappliedTerminalEdit,
 } from './terminalAdapter';
 import {TerminalEvents} from './terminalEvents';
 import type {CoreKeyInput} from './terminalPlatformKeys';
@@ -246,6 +246,9 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     const typed = this.modifier && (origin === 'ime' || origin === 'keyboard') && typeof data === 'string' ? this.modifier(data) : data;
     this.send(() => this.bridge.input(typed, origin));
   }
+
+  /** The native keyboard editor refused an edit: the terminal got nothing, so the person is told. */
+  editRefused(edit: UnappliedTerminalEdit) { this.emit({type: 'unappliedEdit', ...edit}); }
 
   private modifier: ((typed: string) => string) | undefined;
   setInputModifier(modifier: ((typed: string) => string) | undefined) { this.modifier = modifier; }

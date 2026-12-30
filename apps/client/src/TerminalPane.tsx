@@ -472,12 +472,12 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const multiTap = customTouch && (preferences.bodyGestures.doubleTap !== "none" || preferences.bodyGestures.tripleTap !== "none");
 
   useEffect(() => {
-    const visibility = () => {if (document.hidden) {setPaletteOpen(false); imeInput.current?.reset(); clearModifiers(); repeated.current = true;}};
+    const visibility = () => {if (document.hidden) {setPaletteOpen(false); setUnappliedEdit(null); imeInput.current?.reset(); clearModifiers(); repeated.current = true;}};
     document.addEventListener("visibilitychange", visibility);
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  useEffect(() => subscribeAccess(() => {if (!access.current()) {setPaletteOpen(false); imeInput.current?.reset(); clearModifiers();}}), []);
-  useEffect(() => {if (!active || !session.connected) imeInput.current?.reset();}, [active, session.connected, session.id]);
+  useEffect(() => subscribeAccess(() => {if (!access.current()) {setPaletteOpen(false); setUnappliedEdit(null); imeInput.current?.reset(); clearModifiers();}}), []);
+  useEffect(() => {if (!active || !session.connected) {setUnappliedEdit(null); imeInput.current?.reset();}}, [active, session.connected, session.id]);
   useEffect(() => {if (!active || !session.connected || !toolbarVisible) clearModifiers(); return () => {stopRepeat(); releaseHold(); held.current = null;};}, [active, session.connected, toolbarVisible, session.id]);
   useEffect(() => {pointers.current.clear(); gesture.current = null; press.current = null; cancelTaps();}, [customTouch]);
   useEffect(() => {if (!active) cancelTaps(); return cancelTaps;}, [active, session.id, preferences.bodyGestures]);
@@ -867,6 +867,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       },
     });
     const refusedPaste = adapter.subscribe(() => reportError(new LocalUiError('terminalPasteLimit')), ['pasteRefused']);
+    // A native keyboard reports a skipped edit as an event; xterm.js' editor reports it to `observeInput`.
+    const refusedEdit = adapter.subscribe(event => { if (event.type === 'unappliedEdit' && acceptsInput()) setUnappliedEdit({text: event.text, truncated: event.truncated}); }, ['unappliedEdit']);
     const keys = adapter.interceptKeys(event => {
       if (event.type === "keydown" && !event.isComposing && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         setSearching(true);
@@ -995,7 +997,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       lanes.forEach(name => element.removeEventListener(name, keyboardLane, true));
       element.removeEventListener("paste", literalLane, true);
       pointerEvents.forEach(name => document.removeEventListener(name, pointerLane, true));
-      resize.disconnect(); imeInput.current = null; adapter.setInputModifier?.(undefined); output?.dispose(); size.dispose(); reports.dispose(); links.dispose(); keys.dispose(); refusedPaste.dispose();
+      resize.disconnect(); imeInput.current = null; adapter.setInputModifier?.(undefined); output?.dispose(); size.dispose(); reports.dispose(); links.dispose(); keys.dispose(); refusedPaste.dispose(); refusedEdit.dispose();
       void adapter.detach();
       fit.current = null;
     };
@@ -1492,7 +1494,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       <button type="button" disabled={unappliedEdit.truncated} onClick={() => {
         if (activeRef.current && session.connected && !document.hidden && document.hasFocus()) void copy(unappliedEdit.text);
       }}>{t('terminalEditCopy')}</button>
-      <button type="button" onClick={() => {imeInput.current?.dismiss(); focusTerminal();}}>{t('terminalEditDismiss')}</button>
+      <button type="button" onClick={() => {setUnappliedEdit(null); imeInput.current?.dismiss(); focusTerminal();}}>{t('terminalEditDismiss')}</button>
     </details>}
     {clipboard !== null && <div className="terminal-consent" role="region" aria-label={t('terminalClipboardRegion')}>
       <p>{t("terminalClipboardPrompt",{count:clipboard.length,characters:formatNumber(clipboard.length)})}</p>

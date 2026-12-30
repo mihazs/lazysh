@@ -53,6 +53,17 @@ describe('Android surface input', () => {
     input.dispose();
   });
 
+  it('tells the pane of an edit the keyboard editor skipped, and sends the core nothing for it', async () => {
+    const {core, adapter, push, input} = await setup();
+    const events: unknown[] = [];
+    adapter.subscribe(event => events.push(event), ['unappliedEdit']);
+    push([{type: 'unapplied', text: 'caf', truncated: false}]);
+    await settle();
+    expect(events).toEqual([{type: 'unappliedEdit', text: 'caf', truncated: false}]);
+    expect(core.inputs).toEqual([]);
+    input.dispose();
+  });
+
   it('raises a hardware chord to the app first, as a key pressed in xterm.js would, and sends the core only what nobody took', async () => {
     const {core, adapter, push, input} = await setup();
     const scroll = vi.spyOn(adapter, 'scroll'), captured: string[] = [], bubbled: string[] = [];
