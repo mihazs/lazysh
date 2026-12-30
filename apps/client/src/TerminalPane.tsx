@@ -515,8 +515,10 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     if (!element || preferences.screenReader) return;
     let alive = true;
     let historyQueue: Promise<void> = Promise.resolve();
-    let historyGesture: {target?: Awaited<ReturnType<typeof observeHerdrHistory>>; failed: boolean; cancelled?: boolean} = {failed:false};
+    let historyGesture: {target?: Awaited<ReturnType<typeof observeHerdrHistory>>; grid?: string; pane?: string; failed: boolean; cancelled?: boolean} = {failed:false};
     let historyTail: {gesture: typeof historyGesture; x:number; y:number; lines:number; started:boolean} | null = null;
+    // The proposed size moves with the container; under Mosh the grid itself waits for the server.
+    const grid = () => JSON.stringify([session.adapter.size(), session.adapter.proposeSize()]);
     const historyScroll = (x: number, y: number, lines: number) => {
       const rect = session.adapter.screenBounds(), {columns, rows} = session.adapter.size();
       if (!rect || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0 || !columns || !rows) return;
@@ -532,11 +534,16 @@ export default function TerminalPane({ session, active, swiping = false, typingA
         if (historyTail === batch) historyTail = null;
         if (!alive || !activeRef.current || !session.connected || !access.current() || gesture.failed || gesture.cancelled) return;
         if (!gesture.target) {
-          gesture.target = await observeHerdrHistory(invoke, session.id);
+          const target = await observeHerdrHistory(invoke, session.id);
+          // A drag never follows the focus to another pane.
+          if (gesture.pane && gesture.pane !== target.terminal) {gesture.failed = true; reportError(new LocalUiError('unavailable')); return;}
+          gesture.target = target; gesture.pane = target.terminal;
         }
         if (!alive || !activeRef.current || !session.connected || !access.current() || gesture.cancelled) return;
         await scrollHerdrHistory(invoke, session.id, gesture.target, batch.x, batch.y, batch.lines);
       }).catch((error: {kind?: string} | undefined) => {
+        // A resize (the keyboard) moves the pane's viewport, which the guard refuses without scrolling: observe it again.
+        if (gesture.target && gesture.grid !== grid() && (error?.kind === 'herdr_chat_stale' || error?.kind === 'herdr_chat_invalid')) {gesture.target = undefined; return;}
         const first = !gesture.failed;
         gesture.failed = true;
         if (!first || gesture.cancelled || !alive || !activeRef.current || !access.current()) return;
@@ -546,7 +553,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       });
     };
     let remainder: {mode: string; height: number; pending: number; direction: number} | null = null;
-    let scroll: {x: number; y: number; lastY: number; pending: number; direction: number; mode: string | null; height: number; active: boolean; dismiss:InputOwner|null} | null = null;
+    let scroll: {x: number; y: number; box: ReturnType<typeof session.adapter.screenBounds>; lastY: number; pending: number; direction: number; mode: string | null; height: number; active: boolean; dismiss:InputOwner|null} | null = null;
     // Edge swipes wait while this terminal's own finger scroll runs.
     const scrolling = registerTextInteraction('scroll', () => !!scroll?.active);
     const safeDismiss=(owner:InputOwner|null)=>{
@@ -565,13 +572,20 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     // long-press elsewhere extends that selection. Moving first always scrolls.
     let hold: {x: number; y: number; timer?: ReturnType<typeof setTimeout>; ready?: true; url?: string; editor?: HTMLTextAreaElement} | null = null;
     let touched: TouchSelection | null = null;
+    // A keyboard can shorten the screen under a held finger: keep the drag on the same part of it.
+    const aim = ({x, y, box}: NonNullable<typeof scroll>) => {
+      const now = session.adapter.screenBounds();
+      return box?.width && box.height && now
+        ? {x: now.left + (x - box.left) * (now.width / box.width), y: now.top + (y - box.top) * (now.height / box.height)}
+        : {x, y};
+    };
     const release = () => {if (hold?.timer) clearTimeout(hold.timer); hold = null;};
     const cancel = () => {historyGesture.cancelled = true; scroll = null; remainder = null; release();};
     const start = (event: TouchEvent) => {
       const point = event.touches.length === 1 ? event.touches[0] : undefined;
       if (!point) {cancel(); return;}
-      historyGesture = {failed:false};
-      scroll = {x: point.clientX, y: point.clientY, lastY: point.clientY, pending: 0, direction: 0, mode: null, height: 0, active: false, dismiss:preferences.dismissKeyboardOnOverscroll&&Number.isFinite(point.clientX)&&Number.isFinite(point.clientY)&&safeDismiss(inputOwner.current)?inputOwner.current:null};
+      historyGesture = {grid: grid(), failed:false};
+      scroll = {x: point.clientX, y: point.clientY, box: session.adapter.screenBounds(), lastY: point.clientY, pending: 0, direction: 0, mode: null, height: 0, active: false, dismiss:preferences.dismissKeyboardOnOverscroll&&Number.isFinite(point.clientX)&&Number.isFinite(point.clientY)&&safeDismiss(inputOwner.current)?inputOwner.current:null};
       release();
       const editor = session.adapter.inputElement();
       const pending: NonNullable<typeof hold> = {x: point.clientX, y: point.clientY,
@@ -647,6 +661,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
             const route = `${herdrHistory}:${tracking}:${viewportScroll}:${screenType}:${scrollbackLines === 0}`;
             let count = 1, amount = deltaY, lines = 0;
             let unit: 'pixel' | 'line' = 'pixel';
+            const at = aim(scroll);
             if (Number.isFinite(height) && height > 0) {
               // xterm rounds visible rows and retains partial wheel travel between events.
               // Keep the same debt across admitted drags, fenced by mode and cell geometry.
@@ -670,7 +685,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
               // History scrolls synchronously: a wheel lands on the next scroll
               // event, after which streaming output could already have moved
               // a reader who was following the bottom row.
-              if (herdrHistory) {if (count) historyScroll(scroll.x, scroll.y, amount * count); count = 0;}
+              if (herdrHistory) {if (count) historyScroll(at.x, at.y, amount * count); count = 0;}
               else if (viewportScroll) {lines = amount * count; count = 0;}
               else if (pixelWheel) {
                 amount *= count * height; count = count ? 1 : 0; unit = 'pixel';
@@ -678,7 +693,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
             } else {scroll.pending = 0; remainder = null; scroll.mode = null; scroll.height = 0;}
             if (herdrHistory) count = 0;
             // Keep the whole drag in its original pane, as with a stationary mouse wheel.
-            for (let notch = 0; notch < count; notch++) session.adapter.wheel({clientX: scroll.x, clientY: scroll.y, deltaY: amount, unit});
+            for (let notch = 0; notch < count; notch++) session.adapter.wheel({clientX: at.x, clientY: at.y, deltaY: amount, unit});
             if (lines) session.adapter.scroll({kind: 'lines', delta: lines});
             event.stopPropagation();
             if (event.cancelable) event.preventDefault();
