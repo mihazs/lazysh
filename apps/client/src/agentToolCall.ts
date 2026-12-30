@@ -14,7 +14,7 @@ export const unavailableToolOutput = (output: string | undefined, status: ToolSt
   || status === 'error' && (output === unavailableRecordedToolError || output === legacyRecordedToolError);
 
 const kinds: Record<string, ToolKind> = {
-  bash: 'execute', command: 'execute', shell: 'execute', exec_command: 'execute', local_shell: 'execute', run_terminal_cmd: 'execute', run_shell_command: 'execute', run_commands: 'execute',
+  bash: 'execute', command: 'execute', shell: 'execute', exec_command: 'execute', local_shell: 'execute', run_terminal_cmd: 'execute', run_terminal_command: 'execute', run_shell_command: 'execute', run_commands: 'execute',
   read: 'read', read_file: 'read', view: 'read', notebookread: 'read', read_many_files: 'read', read_files: 'read',
   grep: 'search', glob: 'search', ls: 'search', search: 'search', find: 'search', grep_search: 'search', list_directory: 'search', search_codebase: 'search',
   webfetch: 'fetch', websearch: 'fetch', web_fetch: 'fetch', google_web_search: 'fetch', fetch_web_content: 'fetch',
