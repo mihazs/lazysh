@@ -695,6 +695,23 @@ describe('native wheel and finger scrolling', () => {
     expect(core.calls).not.toContain('scroll');
   });
 
+  it.each([
+    ['the alternate screen', '\x1b[?1049h', '\x1b['],
+    ['application cursor keys', '\x1b[?1049h\x1b[?1h', '\x1bO'],
+    ['an x10 tracker, which takes no wheel', '\x1b[?1049h\x1b[?9h', '\x1b['],
+  ])('turns the wheel into arrow keys on %s, as xterm.js does', async (_case, output, prefix) => {
+    const {core, adapter} = await open(output);
+    adapter.wheel({clientX: 0, clientY: 0, deltaY: -2, unit: 'line'});
+    adapter.wheel({clientX: 0, clientY: 0, deltaY: 1, unit: 'line'}, {altKey: true} as WheelEvent);
+    adapter.wheel({clientX: 0, clientY: 0, deltaY: 1, unit: 'line'}, {shiftKey: true} as WheelEvent);
+    // Pixels add up to whole rows (the unmeasured cell counts as 16).
+    for (let i = 0; i < 3; i++) adapter.wheel({clientX: 0, clientY: 0, deltaY: -8, unit: 'pixel'});
+    await sleep(10);
+    expect(core.inputs.map(input => input.data).join('')).toBe(`${prefix}A`.repeat(2) + `${prefix}B`.repeat(5) + `${prefix}A`);
+    expect(core.mice).toEqual([]);
+    expect(core.calls).not.toContain('scroll');
+  });
+
   it('scrolls the history by lines when the program does not track the mouse', async () => {
     const {core, adapter} = await open(Array.from({length: 60}, (_, i) => `row ${i}\r\n`).join(''));
     const bottom = adapter.viewport().top;
