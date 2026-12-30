@@ -191,6 +191,7 @@ export const fixtures: readonly Fixture[] = [
   choice('codex-0.175.0-async-other-typed', 'Codex', '0.175.0', 'list', 'none', 3, 2),
   unknown('codex-0.175.0-async-next-unanswered', 'Codex', '0.175.0'),
   unknown('codex-0.175.0-async-text-draft', 'Codex', '0.175.0'),
+  unknown('codex-0.175.0-async-text-wrapped', 'Codex', '0.175.0'),
   choice('codex-0.175.0-blocking-choices', 'Codex', '0.175.0', 'list', 'none', 3, 0),
   unknown('codex-0.175.0-blocking-empty', 'Codex', '0.175.0'),
   unknown('codex-0.175.0-blocking-confirm', 'Codex', '0.175.0'),
