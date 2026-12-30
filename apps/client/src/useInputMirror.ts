@@ -290,6 +290,10 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
     }, delay);
     return () => clearTimeout(timer);
   }, [writable, draft, mirrorKey, written, screen, agent, leaving]);
+  // A composition holds a failed write's retry back, so nothing is running and Send must not wait for it (#1840).
+  useEffect(() => {
+    if (paused && !writing.current) setState(previous => previous.syncing ? {key: previous.key, taken: previous.taken} : previous);
+  }, [paused, state.syncing]);
   // A composition or a dialog that ends reads the box again, and so does the conversation taking the draft.
   useEffect(() => {if (!hold && !paused) read.current?.();}, [hold, paused, sent]);
   if (leaving) return {note: 'syncing', leaving};

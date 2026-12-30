@@ -27,7 +27,7 @@ const setup=(options:{box?:string;clear?:(box:string)=>string;insert?:(box:strin
 };
 let key=0;
 const mount=(fake:ReturnType<typeof setup>,draft:string,name=`k${key++}`)=>{
-  return renderHook(({draft})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:name,draft,hold:false,paused:false,adopt:noop,writer:fake.writer}),{initialProps:{draft}});
+  return renderHook(({draft,paused=false}:{draft:string;paused?:boolean})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:name,draft,hold:false,paused,adopt:noop,writer:fake.writer}),{initialProps:{draft} as {draft:string;paused?:boolean}});
 };
 // Effects run when an act ends, so time passes in small steps: each write and retry is armed by the render that follows the one before.
 const settle=async(ms:number)=>{for(let spent=0;spent<ms;spent+=100)await act(()=>vi.advanceTimersByTimeAsync(100));};
@@ -77,16 +77,45 @@ it('keeps up with typing while a write is running: the draft typed meanwhile fol
   expect(fake.state.overlapped).toBe(false);
 });
 
-it('tries a write the host failed again before it says anything, and says nothing once it takes',async()=>{
+/** 'hello' typed and its first write failed: the retry is waiting. */
+const failedOnce=async()=>{
   let failures=1;
   const fake=setup({insert:(box,text)=>failures-->0?undefined:box+text});
   const view=mount(fake,'');
   view.rerender({draft:'hello'});
   await settle(writeDelayMs+500);
+  return {fake,view};
+};
+
+it('tries a write the host failed again before it says anything, and says nothing once it takes',async()=>{
+  const {fake,view}=await failedOnce();
   expect(view.result.current?.note).toBe('syncing');
   await settle(retryDelayMs+500);
   expect(fake.state.box).toBe('hello');
   expect(view.result.current).toBeUndefined();
+});
+
+it('says no write is running while a composition holds its retry back, and retries once the composition ends (#1840)',async()=>{
+  const {fake,view}=await failedOnce();
+  view.rerender({draft:'hello',paused:true});
+  await settle(retryDelayMs*3);
+  // Send stays off while the note says syncing, and only a tap on Send or elsewhere ends the composition.
+  expect(view.result.current?.note).not.toBe('syncing');
+  expect(fake.state.box).toBe('');
+  view.rerender({draft:'hello',paused:false});
+  await settle(retryDelayMs+500);
+  expect(fake.state.box).toBe('hello');
+  expect(view.result.current).toBeUndefined();
+});
+
+it('keeps saying a write is running when a composition starts during it',async()=>{
+  const fake=setup();
+  const view=mount(fake,'');
+  view.rerender({draft:'hello'});
+  await settle(writeDelayMs);
+  expect(fake.state.running).toBeGreaterThan(0);
+  view.rerender({draft:'hello',paused:true});
+  expect(view.result.current?.note).toBe('syncing');
 });
 
 it('says "did not take the text" after the retries, and a draft typed on after it is written and clears the note', async()=>{
