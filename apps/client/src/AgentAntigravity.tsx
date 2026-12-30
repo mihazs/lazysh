@@ -11,6 +11,9 @@ type Permission = {token:string;title:string;toolCallId:string;input:unknown;opt
 const LIMIT = 200_000;
 // One ACP frame carries this much (UTF-8 bytes); the native side sends a longer prompt in parts.
 const FRAME_PROMPT_BYTES = 32 * 1024;
+// `agy` 1.6.4 cuts a user request at 192,000 bytes, its own wrapper (about 400) included, and answers as
+// if it had read it all. `antigravity_acp_real_cli.rs` measures that cut.
+const PROVIDER_PROMPT_BYTES = 191_000;
 type RestoreReceipt = {id:string;expires:number};
 const remembered = new Map<string,Promise<RestoreReceipt|undefined>>();
 
@@ -140,6 +143,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     } catch {if(alive.current && access.current())setState('error');}
     finally {opening.current=false;}
   }
+  const tooLong=new TextEncoder().encode(draft.trim()).length>PROVIDER_PROMPT_BYTES;
   async function submit() {
     const current=handle.current, text=draft.trim();
     if(!current || !owns(current.id) || flight.current || !text)return;
@@ -218,7 +222,8 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     {form && <AgentAcpForm key={form.token} request={form} busy={formBusy} submitError={formError} onAnswer={(action,content)=>void answerForm(action,content)}/>}
     {(state==='ready'||state==='busy'||state==='cancelling') && <div className="button-row">
       <label>{t('agentAcpMessage')}<textarea value={draft} onChange={event=>setDraft(event.target.value)} disabled={state!=='ready'}/></label>
-      <button type="button" disabled={state!=='ready'||!draft.trim()} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
+      <button type="button" disabled={state!=='ready'||!draft.trim()||tooLong} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
+      {tooLong && <p role="alert">{t('agentAcpTooLong')}</p>}
       {state==='ready' && <>
         <button type="button" onClick={()=>void reconnect()}>{t('agentAcpReconnect')}</button>
         {!longSent && <button type="button" onClick={()=>void reconnect(true)}>{t('agentAcpReloadHistory')}</button>}
