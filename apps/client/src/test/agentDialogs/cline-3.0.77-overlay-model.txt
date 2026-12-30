@@ -1,0 +1,5 @@
+                        fixture-beta
+                        Create custom model ID manual entry
+
+                     Type to search, ↑/↓ navigate, Enter to select, Tab to
+                     change provider, Esc to close

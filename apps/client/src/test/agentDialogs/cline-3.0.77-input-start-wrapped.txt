@@ -1,0 +1,8 @@
+                ────────────────────────────────────────────────────────────────────
+                ❯ a narrow start screen draft that has to wrap over more than one
+                  row of the centered box here
+                ────────────────────────────────────────────────────────────────────
+
+                 fixture-alpha (0) $0.00                         ○ Plan ● Act (Tab)
+                 work
+                 ▶▶ Auto-approve all enabled (Shift+Tab)

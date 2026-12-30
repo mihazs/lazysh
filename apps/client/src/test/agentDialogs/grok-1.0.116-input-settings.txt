@@ -1,0 +1,3 @@
+  ╭────────────│    ↑/↓/j/k nav  |  g/G top/btm  |  Space toggle  |  Enter edit     │────────────╮
+  │ ❯ Fixture r│         → expand  |  / search  |  d reset  |  F2/Esc close         │            │
+  ╰────────────└────────────────────────────────────────────────────────────────────┘uto-review ─╯

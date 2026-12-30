@@ -1,0 +1,6 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ [pasted line one pasted line two pasted line thre... Pasted +6 lines]hello world
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ fixture-alpha (10) $0.00                                                        ○ Plan ● Act (Tab)
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)

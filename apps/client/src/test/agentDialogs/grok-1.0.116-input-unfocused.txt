@@ -1,0 +1,5 @@
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ Build anything                                                                             │
+  ╰───────────────────────────────────────────────────────────────── Fixture Beta · auto-review ─╯
+
+  Ctrl+e:collapse thinking  │  Space:prompt  │  Ctrl+l:add to chat  │  Ctrl+x:shortcuts

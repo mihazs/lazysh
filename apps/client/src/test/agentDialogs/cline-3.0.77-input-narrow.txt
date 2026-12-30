@@ -1,0 +1,8 @@
+────────────────────────────────────────────
+❯ a narrow pane draft that wraps over two
+  rows of the box
+────────────────────────────────────────────
+ fixture-alpha           ○ Plan ● Act (Tab)
+ (10) $0.00
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)

@@ -1,0 +1,14 @@
+ Cline needs permission
+
+ Approve tool call?
+
+ run_commands
+
+   $ touch marker
+
+  [y] Approve   [n] Deny
+
+
+ fixture-alpha (10) $0.00                                                        ○ Plan ● Act (Tab)
+ work
+ Auto-approve all disabled (Shift+Tab)
