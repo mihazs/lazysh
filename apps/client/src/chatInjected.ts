@@ -8,7 +8,7 @@ export const recordedEventKinds = ['goal', 'goalMet', 'planMode', 'planModeExit'
 /** Lines that stay in the turn they were recorded in. Claude Code records MCP startup between a prompt and its reply. */
 export const inlineEventKinds: readonly string[] = [...mcpEventKinds, ...subAgentEventKinds];
 export type InjectedEvent = {kind: 'task' | 'output' | 'interrupted' | 'answer' | typeof recordedEventKinds[number]; text: string; detail?: string; signIn?: string};
-type Block = {type: string; text?: string; card?: unknown; pasted?: boolean};
+type Block = {type: string; text?: string; card?: unknown; pasted?: boolean; unmapped?: string};
 type Shape = {role: string; blocks: Block[]};
 
 /** Context the harness adds for the model. It is never shown. */
@@ -85,7 +85,7 @@ export function projectMessages<M extends Shape>(messages: M[]): (M & {event?: I
     if (message.role !== 'user') return [message];
     let event: InjectedEvent | undefined, kept = false;
     const blocks = message.blocks.flatMap(block => {
-      if (block.type !== 'text' || block.card !== undefined || block.text === undefined) {kept ||= block.type !== 'text' || block.card !== undefined; return [block];}
+      if (block.type !== 'text' || block.unmapped !== undefined || block.card !== undefined || block.text === undefined) {kept ||= block.type !== 'text' || block.card !== undefined; return [block];}
       const verdict = classify(block.text);
       if ('hide' in verdict) return [];
       if ('event' in verdict) {event ??= verdict.event; return [block];}

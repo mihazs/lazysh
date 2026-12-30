@@ -393,16 +393,11 @@ pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
         blocks = content(raw);
     }
     if role == "tool" {
-        blocks = vec![block(
-            "tool_result",
-            blocks
-                .iter()
-                .filter_map(|block| block["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n"),
+        blocks = super::tool_result(
+            blocks,
             string(record, "tool_call_id"),
             string(record, "name"),
-        )];
+        );
     }
     for call in record["tool_calls"].as_array().into_iter().flatten() {
         blocks.push(block(

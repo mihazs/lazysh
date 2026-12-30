@@ -163,7 +163,7 @@ Tracked by [#2089](https://github.com/mihazs/lazysh/issues/2089). A record the a
 **Not shown natively** line (the `unmapped` event kind, see [the companion](../companion.md)) whose label is the record's own type, or `system/<subtype>`, and
 that opens to the agent's own text. Known housekeeping stays hidden: `queue-operation`, `permission-mode`, `cost-state`, `worktree-state`,
 `file-history-snapshot`, `summary`, titles and tags, and the `system` subtypes `turn_duration`, `compact_boundary`, `stop_hook_summary`, `local_command` and `api_error`.
-A `system` record needs text to show; a record without a `uuid` cannot sit on the active branch and is not shown. The table is the checklist for the
+A `system` record needs text to show; a record without a `uuid` cannot sit on the active branch and is not shown. A part of an unknown type inside a known message is the same label, drawn inside that message: the companion sends it as an empty text block with an `unmapped` field, so an older app draws nothing for it. The table is the checklist for the
 remaining parity work: a row turns into mapped elements, issue by issue, and an adapter without a fallback is a gap.
 
 | Agent | Elements the TUI shows that leave a trace | Unmapped records today |

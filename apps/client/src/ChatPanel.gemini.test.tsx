@@ -59,6 +59,17 @@ describe('a Gemini CLI conversation in the Agent view',()=>{
     expect(document.querySelector('.agent-event pre')?.textContent).toBe('build: 3 jobs running');
   });
 
+  it('shows a part of an unknown type as a Not shown natively line inside its message',async()=>{
+    reply=page({messages:[
+      {id:'u',role:'user',blocks:[{type:'text',text:'',unmapped:'document'}]},
+      {id:'a',role:'assistant',blocks:[{type:'text',text:'Searching'},{type:'text',text:'',unmapped:'server_tool_use'}]},
+    ]});
+    await open();
+    expect([...document.querySelectorAll('[data-message-id="u"] .agent-event')].map(line=>line.textContent)).toEqual(['Not shown natively · document']);
+    expect(document.querySelector('[data-message-id="a"]')?.textContent).toContain('Searching');
+    expect(document.querySelector('[data-message-id="a"] .agent-event')?.textContent).toBe('Not shown natively · server_tool_use');
+  });
+
   it('reads the session file through the companion with the Gemini adapter and its conversation view',async()=>{
     await open();
     const [, args] = vi.mocked(invoke).mock.calls.find(([command])=>command==='agent_transcript')!;

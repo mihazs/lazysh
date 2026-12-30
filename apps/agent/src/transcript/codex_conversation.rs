@@ -416,10 +416,12 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
                             return Some(image_block(url));
                         }
                     }
-                    matches!(part["type"].as_str(), Some("text" | "Text"))
-                        .then(|| part["text"].as_str())
-                        .flatten()
-                        .map(|s| text("text", s))
+                    match part["type"].as_str()? {
+                        "text" | "Text" => part["text"].as_str().map(|s| text("text", s)),
+                        // Known inputs with nothing of their own to draw.
+                        "image" | "local_image" | "localImage" | "skill" | "mention" => None,
+                        kind => super::unmapped_part(kind),
+                    }
                 })
                 .collect();
             if blocks.len() == 1 {

@@ -582,6 +582,45 @@ fn block(kind: &str, text: String, id: Option<String>, name: Option<String>) -> 
     }
     value
 }
+/// Part types that stay hidden: signatures, encrypted or redacted reasoning, and Claude Code's loaded-tool references.
+const QUIET_PARTS: [&str; 10] = [
+    "signature",
+    "thought_signature",
+    "redacted_thinking",
+    "redacted_reasoning",
+    "encrypted_reasoning",
+    "encrypted_content",
+    "reasoning.encrypted",
+    "openai_reasoning",
+    "openai_compaction",
+    "tool_reference",
+];
+
+/// A part of a type no reader maps, as its label alone. It is an empty text block, so an older app draws nothing for it.
+fn unmapped_part(kind: &str) -> Option<Value> {
+    let label: String = kind.chars().filter(|c| !c.is_control()).take(120).collect();
+    if label.trim().is_empty() || QUIET_PARTS.contains(&kind) {
+        return None;
+    }
+    let mut marker = block("text", String::new(), None, None);
+    marker["unmapped"] = json!(label);
+    Some(marker)
+}
+
+/// One `tool_result` block with the text of `parts`, then the labels of the parts it cannot show.
+fn tool_result(parts: Vec<Value>, id: Option<String>, name: Option<String>) -> Vec<Value> {
+    let (labels, shown): (Vec<_>, Vec<_>) = parts
+        .into_iter()
+        .partition(|part| part["unmapped"].is_string());
+    let text = shown
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut blocks = vec![block("tool_result", text, id, name)];
+    blocks.extend(labels);
+    blocks
+}
 fn content(value: &Value) -> Vec<Value> {
     content_with_errors(value, false, None)
 }
@@ -599,7 +638,7 @@ fn content_with_errors(
         .flatten()
         .filter_map(|part| {
             let kind = part.get("type")?.as_str()?;
-            Some(match kind {
+            Some(vec![match kind {
                 "text" | "input_text" | "output_text" => {
                     block("text", string(part, "text")?, None, None)
                 }
@@ -643,26 +682,19 @@ fn content_with_errors(
                     } else {
                         part.get("content")?
                     };
-                    let mut result = block(
-                        "tool_result",
-                        content(result_content)
-                            .iter()
-                            .filter_map(|p| p["text"].as_str())
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                        string(part, "tool_use_id"),
-                        None,
-                    );
+                    let mut result =
+                        tool_result(content(result_content), string(part, "tool_use_id"), None);
                     if claude_errors {
                         if let Some(is_error) = part["is_error"].as_bool() {
-                            result["isError"] = json!(is_error);
+                            result[0]["isError"] = json!(is_error);
                         }
                     }
-                    result
+                    return Some(result);
                 }
-                _ => return None,
-            })
+                kind => unmapped_part(kind)?,
+            }])
         })
+        .flatten()
         .collect()
 }
 fn normalize(record: &Value, agent: TranscriptAgent, offset: u64) -> Option<Value> {
@@ -716,16 +748,11 @@ fn normalize_options(
             let role = message["role"].as_str()?;
             let mut blocks = content(message.get("content")?);
             if role == "toolResult" {
-                blocks = vec![block(
-                    "tool_result",
-                    blocks
-                        .iter()
-                        .filter_map(|part| part["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                blocks = tool_result(
+                    blocks,
                     string(message, "toolCallId"),
                     string(message, "toolName"),
-                )];
+                );
                 if matches!(agent, TranscriptAgent::Pi | TranscriptAgent::Senpi) {
                     if let Some(is_error) = message["isError"].as_bool() {
                         blocks[0]["isError"] = json!(is_error);
@@ -820,16 +847,11 @@ fn normalize_options(
                 ),
                 "function_call_output" | "custom_tool_call_output" => (
                     "tool",
-                    vec![block(
-                        "tool_result",
-                        content(payload.get("output")?)
-                            .iter()
-                            .filter_map(|p| p["text"].as_str())
-                            .collect::<Vec<_>>()
-                            .join("\n"),
+                    tool_result(
+                        content(payload.get("output")?),
                         string(payload, "call_id"),
                         string(payload, "name"),
-                    )],
+                    ),
                 ),
                 "reasoning" => (
                     "assistant",
