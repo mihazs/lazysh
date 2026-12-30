@@ -140,6 +140,8 @@ export function hydrateDrafts() {
       db=await openDatabase();
       memory=await updateDatabase(db,(saved,staged)=>merged(saved===undefined?legacy(localStorage.getItem(storageKey)):validated(saved),staged));
       database=db;hydration='ready';
+      // A held source that has since been sent, emptied or expired holds no editor after a reload.
+      for(const [to,from] of moves)if(!current(from))place(to);
       // Keep the legacy copy until the migrated contents are durable.
       try {localStorage.removeItem(storageKey);} catch {/* Further reads use the database. */}
       if(pending.size)flushDrafts();
@@ -223,8 +225,20 @@ export function saveDraft(key:string,patch:Partial<Draft>&{heldFor?:string}) {
   if(database&&existing)void flushDrafts();
 }
 
-/** Moves still running or refused, by destination: that conversation's editor stays on the source. */
-const moves=new Map<string,string>(),running=new Set<string>();
+/** Moves still running or refused, by destination: that conversation's editor stays on the source. Kept per tab, so a reload shows the same text. */
+const movesKey='lazysh.agentDraftMoves.v1';
+function savedMoves():[string,string][] {
+  try {
+    const saved:unknown=JSON.parse(sessionStorage.getItem(movesKey)??'[]');
+    return Array.isArray(saved)?saved.filter((pair):pair is [string,string]=>Array.isArray(pair)&&pair.length===2&&pair.every(str)):[];
+  }catch {return [];}
+}
+const moves=new Map(savedMoves()),running=new Set<string>();
+/** The editor of `to` stays on `from`; without `from` it shows its own draft. */
+function place(to:string,from?:string) {
+  if(from===undefined)moves.delete(to);else moves.set(to,from);
+  try {sessionStorage.setItem(movesKey,JSON.stringify([...moves]));} catch {/* This page still holds the place. */}
+}
 /** Where the editor of `key` reads and writes now, and whether a move into `key` is still running. */
 export function useDraftPlace(key:string) {
   const stored=useSyncExternalStore(subscribe,()=>moves.get(key)??key,()=>key);
@@ -233,11 +247,10 @@ export function useDraftPlace(key:string) {
 
 const content=(row:Stored|null|undefined)=>JSON.stringify(row&&[row.text,row.attachments,row.streamReceipt]);
 
-/** One transaction moves the saved source, only while it is what this display last saw and the destination is still empty.
- * shortcut: a refused move keeps this page's editor on the source until reload, which shows the destination; list the source when it needs recovering after a reload. */
+/** One transaction moves the saved source, only while it is what this display last saw and the destination is still empty. */
 function move(db:IDBDatabase,from:string,to:string,change:(row:Stored)=>Stored) {
   if(moves.has(to))return;
-  moves.set(to,from);running.add(to);
+  place(to,from);running.add(to);
   writing=writing.then(async()=>{
     let used:Stored|null|undefined,moved=false;
     try {
@@ -256,9 +269,9 @@ function move(db:IDBDatabase,from:string,to:string,change:(row:Stored)=>Stored) 
       // What was typed while the transaction committed follows the draft.
       const later=pending.get(from);
       if(later!==undefined&&later!==used)pending.set(to,later&&change(later));
-      pending.delete(from);moves.delete(to);
+      pending.delete(from);place(to);
       if(pending.has(to))void flushDrafts();
-    }else if(!current(from))moves.delete(to);
+    }else if(!current(from))place(to);
     listeners.forEach(listener=>listener());
     return !storageFailed;
   });
@@ -292,10 +305,16 @@ export function useOtherDraft(to:string,shown:string) {
 }
 /** Puts the editor of `to` on `key`. The entry stays when that is `to` itself, so a refused move is not tried again. */
 export function showDraft(to:string,key:string) {
-  moves.set(to,key);listeners.forEach(listener=>listener());
+  place(to,key);listeners.forEach(listener=>listener());
 }
 export function discardDraft(key:string) {
   clearDraft(key);listeners.forEach(listener=>listener());
+}
+
+/** A conversation that already has a draft cannot take the reporting editor's unsent one: that editor stays on its own text instead of showing the other. */
+export function holdDraft(from:string,to:string) {
+  const held=readDraft(from);
+  if(database&&held&&!held.streamReceipt&&readDraft(to))place(to,from);
 }
 
 /** A fresh runtime names its draft by its pane and process: a tmux pane by its process id, a managed Herdr runtime by the terminal Herdr reported for it. */
