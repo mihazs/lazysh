@@ -181,16 +181,7 @@ fn hermes_message(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let mut blocks =
         content(&decoded.unwrap_or_else(|| raw.map(Value::String).unwrap_or(Value::Null)));
     if role == "tool" {
-        blocks = vec![block(
-            "tool_result",
-            blocks
-                .iter()
-                .filter_map(|part| part["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            row.get(3)?,
-            row.get(5)?,
-        )];
+        blocks = super::tool_result(blocks, row.get(3)?, row.get(5)?);
     }
     if let Some(raw) = row.get::<_, Option<String>>(4)? {
         let calls: Value = serde_json::from_str(&raw).map_err(|_| Error::InvalidEvent)?;

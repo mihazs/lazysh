@@ -64,7 +64,7 @@ Which agents save a failed or sign-in MCP server in the history lazysh reads ([#
 | OpenCode | None; the session tables do not name the failing servers | Checked: 2.6.7, `run` |
 | Grok Build, Droid, Cursor IDE, Kimi CLI, Kimi Code, Qoder IDE, Hermes, jcode, Pi, OMP, OmO, Senpi, Amp, Antigravity, Devin, Crush, OpenClaw | Unknown; no reader maps one | Not checked |
 
-A new content part inside a known message is still dropped by most readers ([#5393](https://github.com/mihazs/lazysh/issues/5393)). Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
+A content part of an unknown type inside a known message shows as the same label inside that message, without its payload, in Claude Code, Codex, the Pi family, Droid, Cursor IDE, Amp, jcode, Kimi CLI, Hermes and Qoder IDE ([`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs)). Signatures, encrypted or redacted reasoning and `tool_reference` stay hidden. Kimi Code, Gemini CLI, Grok Build, Qwen Code and Devin ATIF read their parts with their own code and are not covered. Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
 
 ## Remaining inventory work
 

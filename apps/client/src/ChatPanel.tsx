@@ -56,13 +56,15 @@ import DialogDock from './AgentDialogDock';
 import {draftIsEmpty} from './agentDrafts';
 import {cachedConversation,conversationKey,rememberConversation} from './agentConversationCache';
 
-const plainPrompt=(message:Message)=>message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n');
+const plainPrompt=(message:Message)=>message.blocks.filter(block => block.type === 'text' && !block.card && !block.unmapped).map(block => block.text ?? '').join('\n');
 
 type Block = {
   type: "text" | "thinking" | "tool_use" | "tool_result" | "image";
   text?: string;
   id?: string;
   name?: string;
+  /** The type of a part the companion does not map, on an empty text block: drawn as a label-only line. */
+  unmapped?: string;
   status?: 'pending' | 'in_progress' | 'completed' | 'failed';
   isError?: boolean;
   responseFailure?: 'authentication'|'provider'|'unknown';
@@ -184,7 +186,7 @@ export function parseTranscript(value: unknown): Page {
           ? parseRecordedAsyncQuestions(block.recordedAsyncQuestions) : undefined;
         if(recorded)block.recordedAsyncQuestions=recorded;else delete block.recordedAsyncQuestions;
       }
-      for (const field of ["text", "id", "name"] as const)
+      for (const field of ["text", "id", "name", "unmapped"] as const)
         if (
           block[field] !== undefined &&
           (typeof block[field] !== "string" || block[field].length > 262144)
@@ -238,7 +240,7 @@ export function groupTurns(messages: Message[]): Turn[] {
   const turns: Turn[] = [];
   for (const message of messages) {
     // A harness event starts the next turn without being the person's prompt.
-    const prompt = message.role === 'user' && !message.event && message.blocks.some(block => block.type === 'text' && !block.card);
+    const prompt = message.role === 'user' && !message.event && message.blocks.some(block => block.type === 'text' && !block.card && !block.unmapped);
     // A sub-agent's or MCP server's line belongs to the turn it happened in.
     const harness = !!message.event && !isInlineEvent(message);
     if (prompt || harness || !turns.length) turns.push({key: message.id, prompt: prompt ? message : undefined, event: harness ? message : undefined, activity: []});
@@ -261,7 +263,8 @@ export function foldWork(activity: Message[]): (Message | Message[])[] {
     const run = parts.at(-1);
     const question = message.blocks.some(block => block.card?.kind === 'question');
     // What a sub-agent said or did, and an MCP server that failed, stay between the folds, where they can be read without opening one.
-    if (said || question || isInlineEvent(message)) parts.push(message); else if (Array.isArray(run)) run.push(message); else parts.push([message]);
+    // A message that is only unknown parts stays visible instead of hiding in a fold.
+    if (said || question || isInlineEvent(message) || message.blocks.every(block => block.unmapped)) parts.push(message); else if (Array.isArray(run)) run.push(message); else parts.push([message]);
   }
   return parts;
 }
@@ -1037,6 +1040,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {message.blocks.map((block, index) => {
         if (timeline && (isPlanBlock(block) || isThinking(block))) return null;
         if (paired(block)) return null;
+        if (block.unmapped) return <p key={index} className="agent-event">{eventLabel({kind:'unmapped',text:block.unmapped})}</p>;
         if (timeline && block.id && block.type === 'tool_use' && !block.card) return <AgentToolCard key={index} use={block} result={toolResults.get(block.id)} live={liveCalls.has(block.id)} resultMessage={resultAnchors.get(block.id)} folder={folder} />;
         const nativeQuestion=!!block.id && block.id===pendingQuestion && (bound?.agent==='claude' || bound?.agent==='codex');
         const card = block.card && <ChatCard card={block.card} body={block.text} answered={!!block.id && (answered.has(block.id) || toolResults.has(block.id))} inline={timeline} result={block.id ? toolResults.get(block.id)?.text : undefined} onOpenTerminal={onOpenTerminal} nativeQuestion={nativeQuestion} closedLocally={!!block.id&&closedLocally?.has(block.id)} onQuestionClosed={nativeQuestion&&block.id?()=>closeQuestion(block.id!):undefined} blockingAnswerer={nativeQuestion ? blockingAnswerer : undefined} answerer={nativeQuestion ? answerer : undefined} keys={bound?.agent==='codex' ? 'codex' : 'claude'} screen={nativeInput?answerScreen:undefined} dock={dock} />;
