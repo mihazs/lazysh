@@ -1,5 +1,89 @@
 # @lazysh/client
 
+## 2.69.0
+
+### Minor Changes
+
+- feat(approvals): the host also records the OpenCode requests you answered from lazysh ([#5754](https://github.com/mihazs/lazysh/pull/5754))
+
+  <details><summary>Details</summary>
+
+  `lazysh-agent approval-history` now lists the permission and question replies the OpenCode service accepted (allow, deny or answer), without the resources, the reason or your answers.
+
+  </details>
+- feat(agents): show a running Codex command's output and pending file changes in the Agent view ([#5741](https://github.com/mihazs/lazysh/pull/5741))
+
+  <details><summary>Details</summary>
+
+  When the Codex terminal uses the Codex app-server daemon, a command's card now shows its output while it runs, and a file change shows its diff as soon as Codex proposes it, also while it waits for approval in the terminal. It needs a host companion from this release on Linux or macOS. Without the daemon nothing changes.
+
+  </details>
+- feat(agents): show the text typed in the Cline CLI box in the Agent view ([#5730](https://github.com/mihazs/lazysh/pull/5730))
+
+  <details><summary>Details</summary>
+
+  A followed Cline CLI conversation now has a message box that takes what you typed in the terminal. It is read only: it cannot send, and nothing is written into Cline's box.
+
+  </details>
+- feat(agents): list running Codex sessions that have no hook reports ([#5672](https://github.com/mihazs/lazysh/pull/5672))
+
+  <details><summary>Details</summary>
+
+  On Linux hosts, a Codex session started in a terminal now appears on the Agents page without hooks, and goes away when
+  its process exits. Claude Code sessions started with another `CLAUDE_CONFIG_DIR` are now listed too. These rows are
+  listed unless Transcript discovery is off and offer no terminal input.
+
+  </details>
+- feat(herdr): install the managed Herdr in a WSL distribution from Sessions ([#5682](https://github.com/mihazs/lazysh/pull/5682))
+
+  <details><summary>Details</summary>
+
+  A WSL session now offers **Managed Herdr on this device** in Sessions, with install and removal inside the distribution.
+  Changed default: in a WSL session `herdr` is also found in the distribution's `~/.local/bin`, and the managed Herdr
+  answers when the distribution has none. macOS and native Windows shells have no managed Herdr to install.
+
+  </details>
+
+### Patch Changes
+
+- fix(onboarding): say which setting brings back the session action buttons ([#5382](https://github.com/mihazs/lazysh/pull/5382))
+
+  <details><summary>Details</summary>
+
+  The gesture tour and the gesture style hint referred to visible action buttons that are off by default. Both now name Show the action bar on phones.
+
+  </details>
+- fix(android): keep the word being typed when a toolbar key or touch takes focus on the native terminal ([#5710](https://github.com/mihazs/lazysh/pull/5710))
+
+  <details><summary>Details</summary>
+
+  With the native terminal engine, a word the keyboard was still composing was lost when you tapped a toolbar key or
+  scrolled. It is now typed first, then the key is sent.
+
+  </details>
+- fix(terminal): keep input typed just before switching to xterm.js ([#5742](https://github.com/mihazs/lazysh/pull/5742))
+
+  <details><summary>Details</summary>
+
+  Input still on its way to the native terminal now reaches the program before the session switches, and the switch no longer shows "The session has no native core to draw". If the native terminal has stopped answering, the switch goes ahead after 5 seconds.
+
+  </details>
+- fix(agents): stop Antigravity from silently cutting a very long message ([#5732](https://github.com/mihazs/lazysh/pull/5732))
+
+  <details><summary>Details</summary>
+
+  Antigravity cuts off a user message near 192,000 bytes and answers as if it had read all of it. The Antigravity
+  conversation in the Agent view now holds Send off above 191 KB and keeps the whole message in the box.
+
+  </details>
+- fix(agents): ask for a second tap on risky first-run choices in a phone-width pane ([#5675](https://github.com/mihazs/lazysh/pull/5675))
+
+  <details><summary>Details</summary>
+
+  A pane narrow enough to wrap Claude Code's warning sent "Yes" on the API key approval, and "Enable selected" on the project MCP list, with one tap. The Bypass Permissions warning, wrapped the same way, was read-only text; it is a card with its confirm row again.
+
+  </details>
+
 ## 2.68.0
 
 ### Minor Changes

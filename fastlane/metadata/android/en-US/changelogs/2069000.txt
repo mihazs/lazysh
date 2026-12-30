@@ -1,0 +1,7 @@
+- the host also records the OpenCode requests you answered from lazysh
+- show a running Codex command's output and pending file changes in the Agent view
+- show the text typed in the Cline CLI box in the Agent view
+- list running Codex sessions that have no hook reports
+- install the managed Herdr in a WSL distribution from Sessions
+- say which setting brings back the session action buttons
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.69.0
