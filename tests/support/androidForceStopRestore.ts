@@ -23,12 +23,12 @@ const runner='androidx.test.runner.AndroidJUnitRunner';
  * cleanly, and nothing else ran. `am` exits 0 whatever the tests did, so the output is the only evidence. A failure keeps a
  * bounded excerpt of the case's own assertion text (synthetic fixture data only) so the job log says which stage failed.
  */
-export function validateInstrumentationRun(output:string,name:string) {
+export function validateInstrumentationRun(output:string,name:string,className:string=nativeClass) {
   const blocks=[...output.matchAll(/((?:INSTRUMENTATION_STATUS: [^\n]*\n(?:(?!INSTRUMENTATION_)[^\n]*\n)*)+)INSTRUMENTATION_STATUS_CODE: (-?[0-9]+)/g)]
     .map(([,text,code])=>({code:Number(code),test:/INSTRUMENTATION_STATUS: test=(\S+)/.exec(text)?.[1],cls:/INSTRUMENTATION_STATUS: class=(\S+)/.exec(text)?.[1],text}));
   const codes=blocks.map(block=>block.code);
   const finished=/^INSTRUMENTATION_CODE: -1$/m.test(output) && !/^INSTRUMENTATION_(?:RESULT: (?:shortMsg|longMsg)=|FAILED)/m.test(output);
-  if(finished && codes.length===2 && codes[0]===1 && codes[1]===0 && blocks.every(block=>block.test===name && block.cls===nativeClass))return;
+  if(finished && codes.length===2 && codes[0]===1 && codes[1]===0 && blocks.every(block=>block.test===name && block.cls===className))return;
   const stack=blocks.find(block=>block.code<0)?.text.match(/INSTRUMENTATION_STATUS: stack=([\s\S]*)/)?.[1]??'';
   throw new Error(`Owned Android ${name} did not pass exactly once; status codes [${codes.join(',')}], finished=${finished}${stack?`\n${stack.slice(0,2000)}`:''}`);
 }
