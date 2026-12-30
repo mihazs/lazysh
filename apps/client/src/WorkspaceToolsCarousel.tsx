@@ -9,7 +9,7 @@ export type WorkspaceToolPage = {id: string; title: string; content: ReactNode};
 const MOUSE_SWIPE = 48;
 /** Scrolling that stops for this long has settled, where `scrollend` is unavailable. */
 const SETTLE_MS = 120;
-/** The longest a page turn may animate before its scroll position decides the page again. */
+/** The longest a page turn may animate before it jumps to its page. */
 const TURN_MS = 1000;
 
 const motion = (): ScrollBehavior => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -58,7 +58,7 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
    * earlier turn must not mistake for a swipe. Only arriving, its deadline or the user
    * taking over the scroll ends it.
    */
-  const turning = useRef<{index: number; until: number} | null>(null);
+  const turning = useRef<{index: number} | null>(null);
 
   function select(next: number, focus = false) {
     const list = pagesRef.current;
@@ -79,9 +79,16 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
     if (atTarget && (!turning.current || turning.current.index === index)) return;
     // A newer selection can still need to cancel an earlier scroll when the offset has not moved.
     const scrollBehavior = atTarget ? 'auto' : behavior;
-    turning.current = scrollBehavior === 'smooth' ? {index, until: performance.now() + TURN_MS} : null;
+    const turn = scrollBehavior === 'smooth' ? {index} : null;
+    turning.current = turn;
     if (node.scrollTo) node.scrollTo({left, behavior: scrollBehavior});
     else node.scrollLeft = left;
+    // A WebView can drop a smooth scroll without one scroll event, or stop it short of its page.
+    if (turn) window.setTimeout(() => {
+      if (turning.current !== turn) return;
+      turning.current = null;
+      align('auto');
+    }, TURN_MS);
   }
 
   /** Size the track to the page in view, blending two pages' heights while a turn passes between them. */
@@ -119,13 +126,8 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
       const index = Math.round(node.scrollLeft / node.clientWidth);
       const turn = turning.current;
       if (turn) {
-        const arrived = index === turn.index && Math.abs(node.scrollLeft - index * node.clientWidth) < 1;
-        const remaining = turn.until - performance.now();
-        if (!arrived && remaining > 0) {
-          // A stalled animation may send no more scroll events.
-          timer = window.setTimeout(settle, Math.ceil(remaining));
-          return;
-        }
+        // Until the turn arrives or its deadline lands it, the scroll position does not name the page.
+        if (index !== turn.index || Math.abs(node.scrollLeft - index * node.clientWidth) >= 1) return;
         turning.current = null;
       }
       if (index !== currentRef.current) select(index);

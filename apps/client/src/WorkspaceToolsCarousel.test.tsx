@@ -141,3 +141,27 @@ it('keeps the latest page when it cancels a smooth turn before any movement', ()
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  {title: 'drops without one scroll event', cancelled: false},
+  {title: 'stops back where it started', cancelled: true},
+])('lands a smooth turn that the browser $title', ({cancelled}) => {
+  vi.stubGlobal('matchMedia', () => ({matches: false}));
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'performance']});
+  try {
+    const {container} = render(<WorkspaceToolsCarousel pages={['session', 'application'].map(page)} />);
+    const track = container.querySelector<HTMLElement>('.workspace-tools-track')!;
+    Object.defineProperties(track, {
+      clientWidth: {value: 300},
+      scrollTo: {value: ({left, behavior}: ScrollToOptions) => { if (behavior !== 'smooth') track.scrollLeft = left ?? 0; }},
+    });
+    fireEvent.click(screen.getByRole('tab', {name: 'application'}));
+    if (cancelled) fireEvent(track, new Event('scrollend'));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(track.scrollLeft).toBe(300);
+    expect(shown()).toBe('application, 2 of 2');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
