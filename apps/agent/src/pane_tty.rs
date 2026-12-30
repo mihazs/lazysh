@@ -77,15 +77,26 @@ fn walk(start: u32, stat_of: impl Fn(u32) -> Option<String>) -> Option<PaneTty> 
     None
 }
 
+/// The terminal of `pid` or of its nearest ancestor that has one.
+#[cfg(target_os = "linux")]
+pub(crate) fn of(pid: u32) -> Option<PaneTty> {
+    walk(pid, |pid| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()
+    })
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+pub(crate) fn of(_: u32) -> Option<PaneTty> {
+    None
+}
+
 /// The terminal this hook's parent chain is attached to: absent off Linux, and where the chain has no terminal.
 pub fn pane_tty() -> Option<PaneTty> {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: getppid takes no arguments and cannot fail.
         let parent = unsafe { libc::getppid() } as u32;
-        walk(parent, |pid| {
-            std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()
-        })
+        of(parent)
     }
     #[cfg(not(target_os = "linux"))]
     None

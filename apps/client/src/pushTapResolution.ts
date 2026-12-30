@@ -1,5 +1,5 @@
 import {parseReports} from './agentReports';
-import {attachedPaneServer,herdrPaneOf,validPaneIdentity,zellijPane} from './agentPaneIdentity';
+import {attachedPaneServer,herdrPaneOf,rexBlockOf,validPaneIdentity,zellijPane} from './agentPaneIdentity';
 
 const hostKinds = ['host_restarted','multiplexer_failed'] as const;
 const tapKinds = ['needs_attention','done',...hostKinds] as const;
@@ -32,6 +32,8 @@ function matchesPane(session:PushTapSession,record:Owner):boolean {
   if(/^%\d{1,10}$/.test(record.paneId))return record.paneServer===attachedPaneServer(attached);
   const zellij=zellijPane(record.paneId);
   if(zellij)return attached.kind==='zellij' && attached.name===zellij.session;
+  const block=rexBlockOf(record.paneId);
+  if(block)return attached.kind==='rex' && attached.name===block;
   const herdr=herdrPaneOf(record.paneId);
   return !!herdr && attached.kind==='herdr' && attached.name===herdr.session;
 }
@@ -68,5 +70,5 @@ export async function resolvePushTap(tap:PushTap,sessions:readonly PushTapSessio
     && (row.paneServer ?? null)===record.paneServer && row.summary!=='Session ended');
   if(matches.length!==1)return fallback();
   return {sessionId:session.id,paneId:record.paneId,paneServer:record.paneServer,
-    waiting:tap.kind==='needs_attention' && matches[0].state==='needs_attention',openTerminal:true};
+    waiting:tap.kind==='needs_attention' && matches[0].state==='needs_attention' && !rexBlockOf(record.paneId),openTerminal:true};
 }
