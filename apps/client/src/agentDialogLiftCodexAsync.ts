@@ -12,7 +12,7 @@ const choice = /^ {2}([› ]) (\d{1,2})\. (\S.*)$/;
 type Rows = Readonly<{rows: readonly string[]; signature: string}>;
 export type CodexAsyncScreen = Readonly<
   | ({kind: 'queue'; count: number} & Rows)
-  | ({kind: 'text'; questionId: string; title: string; body: readonly string[]; value?: string} & Rows)
+  | ({kind: 'text'; questionId: string; title: string; body: readonly string[]; value?: string; wrapped?: boolean} & Rows)
   | {kind: 'choice'; dialog: LiftedDialog}
   | {kind: 'unknown'; rows: readonly string[]}
 >;
@@ -49,16 +49,20 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
   const body = rows.slice(1, foot);
   const firstChoice = body.findIndex(row => choice.test(row));
   if (firstChoice < 0) {
-    // A blank row separates the question and the one visible input line. A wrapped or ambiguous answer stays in the terminal.
-    let field = body.length - 1;
-    while (field >= 0 && !body[field]) field--;
-    if (field < 2 || body[field - 1] || !/^ {2}\S/.test(body[field])) return unknown;
+    // A blank row separates the question from the input. A draft over several rows cannot be read back exactly (a wrap and a
+    // typed newline look alike), so it is never submitted or cleared, only shown with the form's own navigation.
+    let last = body.length - 1;
+    while (last >= 0 && !body[last]) last--;
+    let field = last;
+    while (field > 0 && body[field - 1]) field--;
+    const draft = body.slice(field, last + 1);
+    if (field < 2 || !draft.every(row => /^ {2}\S/.test(row))) return unknown;
     const question = body.slice(0, field).map(row => row.trim()).filter(Boolean);
     const progress = /^\d+ of \d+$/.test(question[0] ?? '') ? question.shift() : undefined;
     if (!question.length) return unknown;
     const prompt = question.join(' '), details = progress ? [progress] : [];
-    const value = body[field].slice(2);
-    return {kind: 'text', questionId: JSON.stringify([prompt, progress]), title: clip(prompt), body: details, ...(value === codexAsyncTextPlaceholder ? {} : {value}), rows,
+    const value = draft.map(row => row.slice(2)).join('\n');
+    return {kind: 'text', questionId: JSON.stringify([prompt, progress]), title: clip(prompt), body: details, ...(value === codexAsyncTextPlaceholder ? {} : {value}), ...(draft.length > 1 ? {wrapped: true} : {}), rows,
       signature: JSON.stringify([question, details, rows.slice(foot)])};
   }
   const prompt = body.slice(0, firstChoice).map(row => row.trim()).filter(Boolean);

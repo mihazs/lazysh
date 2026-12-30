@@ -804,8 +804,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     return <DialogDock key={asyncForm.questionId} sessionId={sessionId} dialog={{
       id: 'codex-async-text', title: asyncForm.title, body: [...asyncForm.body, ...(asyncForm.value !== undefined ? [asyncForm.value] : [])], label: t('agentAsyncQuestions'),
       other: asyncForm.value === undefined ? {label: t('agentAsyncQuestionText'), submit: t('agentAsyncQuestionSubmit'), disabled: busy, onSubmit: text => void asyncAnswer(text)} : undefined,
-      status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [
-        ...asyncForm.value!==undefined?[
+      status: asyncStatus, note: asyncForm.wrapped ? t('agentAsyncQuestionWrappedText') : asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [
+        ...asyncForm.value!==undefined&&!asyncForm.wrapped?[
           {id:'submit-existing',label:t('agentAsyncQuestionSubmit'),disabled:busy,onClick:()=>void navigateAsync('submit')},
           {id:'clear-existing',label:t('agentAsyncQuestionClear'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('clear')},
         ]:[],...navigation,...reconnect],
