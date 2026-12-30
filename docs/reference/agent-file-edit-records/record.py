@@ -51,6 +51,10 @@ STEPS = {
         "sed -i 's/beta/delta/' edit.txt", "printf 'new file\\n' > create.txt", "rm delete.txt", "mv rename.txt renamed.txt")],
 }
 STEPS |= {
+    "grok-build": [("read_file", {"target_file": EDIT}),
+                   ("search_replace", {"file_path": EDIT, "old_string": "beta", "new_string": "delta"}),
+                   ("write", {"file_path": CREATE, "content": "new file\n"}),
+                   *[("run_terminal_command", {"command": c, "description": c}) for c, in SHELL]],
     "pi": [("read", {"path": EDIT}), ("edit", {"path": EDIT, "edits": [{"oldText": "beta", "newText": "delta"}]}),
            ("write", {"path": CREATE, "content": "new file\n"}), *[("bash", {"command": c}) for c, in SHELL]],
     "copilot-cli": [("view", {"path": EDIT}), ("edit", {"path": EDIT, "old_str": "beta", "new_str": "delta"}),
@@ -171,6 +175,11 @@ def run(agent):
               "privacy": {"usageStatisticsEnabled": False}, "general": {"enableAutoUpdate": False}}))
         env.update(GEMINI_API_KEY="synthetic", GOOGLE_GEMINI_BASE_URL=URL, GEMINI_CLI_NO_RELAUNCH="true")
         return env, ["node", "/opt/gemini/node_modules/.bin/gemini", "-m", "gemini-2.5-flash", "--approval-mode", "yolo", "--skip-trust", "-p", PROMPT]
+    if agent == "grok-build":
+        write(f"{HOME}/.grok/config.toml", '[cli]\nauto_update = false\n\n[marketplace]\ndefault_skills_installs_purged = true\n\n'
+              '[models]\ndefault = "mock"\nweb_search = "mock"\n\n[model.mock]\nmodel = "mock-model"\nname = "mock"\n'
+              f'base_url = "{URL}/v1"\napi_key = "synthetic"\ncontext_window = 128000\n\n[endpoints]\nmodels_base_url = "{URL}/v1"\n')
+        return env, ["/opt/grok/grok", "--always-approve", "-p", PROMPT]
     if agent == "pi":
         write(f"{HOME}/.pi/agent/models.json", json.dumps({"providers": {"mock": {"baseUrl": f"{URL}/v1",
               "api": "openai-completions", "apiKey": "synthetic", "models": [{"id": "mock-model"}]}}}))
@@ -217,6 +226,8 @@ def session(agent):
             kept.append(r)
         # The reader refuses a gap in the ordinals, so the records that stay are numbered again.
         return [{**r, "ordinal": n} for n, r in enumerate(kept)]
+    if agent == "grok-build":
+        return records(".grok/sessions/*/*/updates.jsonl")
     if agent == "gemini":
         return records(".gemini/tmp/*/chats/*.jsonl")
     if agent == "pi":
