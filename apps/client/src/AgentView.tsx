@@ -539,7 +539,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if (zellijAgent) return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  const rewindable = !childOpen && ((kept?.agent === 'codex' || kept?.agent === 'claude') && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && ((kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();

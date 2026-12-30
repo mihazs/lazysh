@@ -1,9 +1,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useAnswerScreen, useComposerControl, useRewindAnswerer} from './agentDialogAnswer';
-import {dismissRewind, rewindClaude, rewindCodex, rewindGemini, type Dependencies, type RewindFailure, type Rewound} from './agentRewind';
+import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
+import {dismissRewind, rewindClaude, rewindCodex, rewindGemini, rewindOpenCode, type Dependencies, type RewindFailure, type Rewound} from './agentRewind';
 import type {DialogAnswer} from './ChatTerminalInput';
 
-/** Rewind through the guarded input: Codex returns the chosen prompt; Claude and Gemini open or highlight their native picker.
+/** Rewind through the guarded input: Codex returns the chosen prompt; Claude, Gemini and OpenCode open or highlight their native picker.
  * A failure names why no more keys were sent. One rewind runs at a time per terminal. */
 const running = new Set<string>();
 /** The words for each reason a rewind stopped. */
@@ -15,22 +16,27 @@ export function useRewind(sessionId: string, agent?: string) {
   const mounted = useRef(true);
   const cancellationSpent=useRef(false);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
-  const supported = agent === 'codex' || agent === 'gemini' || agent === 'claude' && control?.claudeRewind===true;
+  const supported = agent === 'codex' || agent === 'gemini' || agent === 'claude' && control?.claudeRewind===true || agent === 'opencode' && control?.opencodeRewind===true && !!screen?.readStyledRows;
   const available = supported && !!answer && !!screen?.readRows;
-  const perform=useCallback(async(task:(dependencies:Readonly<{read:Dependencies['read'];answer:(input:DialogAnswer)=>Promise<boolean>}>)=>Promise<Rewound>,stillCurrent?:()=>boolean|Promise<boolean>)=>{
+  const perform=useCallback(async(task:(dependencies:Omit<Dependencies,'answer'>&{answer:(key:DialogAnswer)=>Promise<boolean>})=>Promise<Rewound>,stillCurrent?:()=>boolean|Promise<boolean>)=>{
     if (!screen?.readRows || running.has(sessionId)) return undefined;
     running.add(sessionId); setBusy(true); setNote(undefined);
     try {
       const read = async () => {await screen.readAgain?.(); const {length, rows} = screen.viewport(); return screen.readRows!(length - rows, rows);};
-      const result=await task({read,answer:async key=>!!answer&&mounted.current&&(!stillCurrent||await stillCurrent())&&answer(key)});
+      const result=await task({read,answer:async (key:DialogAnswer)=>!!answer&&mounted.current&&(!stillCurrent||await stillCurrent())&&answer(key)});
       if (mounted.current) setNote(result.ok ? result.same === false ? 'different' : undefined : result.reason);
       return result;
     } finally {running.delete(sessionId); if (mounted.current) setBusy(false);}
   }, [answer, screen, sessionId]);
   const run=useCallback((steps?:number,expected?:string,stillCurrent?:()=>boolean|Promise<boolean>)=>{
     if(!supported||!answer)return Promise.resolve(undefined);
-    if(agent==='claude'||agent==='gemini'){
+    if(agent!=='codex'){
+      // The composer draft must be empty too: the prompt that comes back is mirrored into it.
       if(control?.draftEmpty!==true){setNote('draft');return Promise.resolve(undefined);}
+      if(agent==='opencode')return perform(dependencies=>rewindOpenCode({answer:dependencies.answer,read:async()=>{
+        const rows=await dependencies.read(),view=screen!.viewport();
+        return {rows,lift:liftOpenCodeDialog(rows,screen!.readStyledRows!(view.length-view.rows,view.rows))};
+      }},steps,expected),stillCurrent);
       return perform(dependencies=>agent==='claude'?rewindClaude(dependencies,steps,expected):rewindGemini(dependencies,expected),stillCurrent);
     }
     return perform(dependencies=>rewindCodex({...dependencies,answer:async key=>{
@@ -38,7 +44,7 @@ export function useRewind(sessionId: string, agent?: string) {
       if(accepted&&key.key==='open')cancellationSpent.current=false;
       return accepted;
     }},steps,expected),stillCurrent);
-  },[agent,answer,control?.draftEmpty,perform,supported]);
+  },[agent,answer,control?.draftEmpty,perform,screen,supported]);
   const cancel=useCallback((allowed:boolean,stillCurrent?:()=>boolean|Promise<boolean>)=>perform(dependencies=>dismissRewind({...dependencies,answer:async key=>{
     cancellationSpent.current=true;return dependencies.answer(key);
   }},allowed&&!cancellationSpent.current),stillCurrent),[perform]);
