@@ -701,15 +701,34 @@ pub(crate) fn terminal_words(request: &CreateRequest) -> Result<Vec<String>> {
 /// `~/.local/bin` is neither found nor started.
 // shortcut: reads `/etc/profile` and `~/.profile` only; run the user's own shell if a PATH set just for bash or zsh matters.
 pub(crate) fn in_login_shell(argv: &[String]) -> Vec<String> {
-    let mut words = args(&["sh", "-lc", r#""$@""#, "sh"]);
+    login_sh(r#""$@""#, argv)
+}
+/// `script` run by a login `sh` with `argv` as its positional parameters.
+fn login_sh(script: &str, argv: &[String]) -> Vec<String> {
+    let mut words = args(&["sh", "-lc", script, "sh"]);
     words.extend_from_slice(argv);
     words
 }
-/// A [`Remote`] whose steps see the login `PATH`, as a new agent terminal of a WSL distribution does.
+/// A [`Remote`] whose steps see the login `PATH`, and so does the agent in a pane they create: a tmux window takes its
+/// client's `PATH`, while a Herdr or Zellij pane starts with its server's and has to be given the login one.
 struct LoginShell<R>(R);
 impl<R: Remote> Remote for LoginShell<R> {
     async fn run(&mut self, argv: &[String], timeout: Duration) -> Result<Output> {
-        self.0.run(&in_login_shell(argv), timeout).await
+        let mut argv = argv.to_vec();
+        let mut script = r#""$@""#;
+        match argv.first().map(String::as_str) {
+            // `herdr --session <name> workspace|tab create`
+            Some("herdr") if argv.get(4).is_some_and(|word| word == "create") => {
+                script = r#""$@" --env "PATH=$PATH""#;
+            }
+            Some("zellij") => {
+                if let Some(end) = argv.iter().position(|word| word == "--") {
+                    argv.splice(end + 1..end + 1, login_sh(r#"exec "$@""#, &[]));
+                }
+            }
+            _ => {}
+        }
+        self.0.run(&login_sh(script, &argv), timeout).await
     }
 }
 
@@ -1316,15 +1335,16 @@ async fn run_plan(
     host: &Host<'_>,
     request: &CreateRequest,
 ) -> Result<Outcome> {
-    execute(
-        &mut OnHost {
-            host: device,
-            access,
-        },
-        host,
-        request,
-    )
-    .await
+    let mut remote = OnHost {
+        host: device,
+        access,
+    };
+    // `wsl.exe -e` has no login `PATH`.
+    if device.in_wsl() {
+        execute(&mut LoginShell(remote), host, request).await
+    } else {
+        execute(&mut remote, host, request).await
+    }
 }
 /// Runs `request` as a plan on the host of a session, SSH or local, as the `host` that `plan` picks for it.
 async fn run_on_session<'p>(
@@ -1400,15 +1420,7 @@ pub async fn terminal_launch_prepare(
             if host.uses_windows_paths() {
                 return prepare_windows_launch(&host, &local, &access, &request).await;
             }
-            let mut remote = OnHost {
-                host: &host,
-                access: &access,
-            };
-            if host.in_wsl() {
-                execute(&mut LoginShell(remote), &Host::Terminal, &request).await
-            } else {
-                execute(&mut remote, &Host::Terminal, &request).await
-            }
+            run_plan(&host, &access, &Host::Terminal, &request).await
         })
         .await
 }
@@ -1486,8 +1498,9 @@ pub async fn herdr_agent_kinds(
                 host: &host,
                 access: &access,
             };
-            // Only a new terminal starts in the login PATH; a multiplexer's panes keep their server's.
-            if terminal_launch == Some(true) && host.in_wsl() {
+            #[cfg(not(windows))]
+            let _ = terminal_launch;
+            if host.in_wsl() {
                 agent_kinds(&mut LoginShell(remote)).await
             } else {
                 agent_kinds(&mut remote).await

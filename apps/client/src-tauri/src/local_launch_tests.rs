@@ -8,6 +8,8 @@ use crate::{
     host::tests::local::{lease, ok, Isolated},
     local::local_agent_terminal,
 };
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 use tauri::{test::MockRuntime, App, Manager};
 
@@ -21,21 +23,22 @@ fn install_recording_agent(root: &Path, executable: &str, ready: &str) -> String
     let (bin, records) = (root.join("bin"), root.join("records"));
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&records).unwrap();
-    let stub = bin.join(executable);
-    fs::write(
-        &stub,
-        format!(
+    write_program(
+        &bin.join(executable),
+        &format!(
             "#!/bin/sh\nprintf 'AGENT<%s>' \"$(pwd -P)\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END ID<%s>\\n' \"${{LAZYSH_TERMINAL-unset}}\"\nf=$(mktemp '{}/XXXXXX') || exit\nprintf '%s\\0' \"$(pwd -P)\" \"$@\" > \"$f\"\n{ready}\n",
             records.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     format!(
         "{}:{}",
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     )
+}
+fn write_program(path: &Path, script: &str) {
+    fs::write(path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 /// The folder and arguments of every launch the stub saw so far.
 fn recorded(root: &Path) -> Vec<Vec<String>> {
@@ -257,14 +260,9 @@ async fn a_local_launch_in_a_new_worktree_starts_the_agent_in_it_and_keeps_the_r
 }
 
 /// There is no WSL here: the distribution is a fake `wsl.exe` that checks the argument shape and runs the
-/// command with its own home and a bare `PATH`, so the agent is found only through that home's `.profile`.
+/// command with its own home and a bare `PATH`, so `root/bin` is found only through that home's `.profile`.
 #[cfg(target_os = "linux")]
-#[tokio::test]
-async fn a_wsl_launch_without_a_multiplexer_runs_the_agent_in_a_new_terminal_of_the_distribution() {
-    use crate::local::{LocalState, Wsl};
-    let home = Isolated::new();
-    let root = fs::canonicalize(home.path()).unwrap();
-    install_agent(&root);
+async fn wsl_session(home: &Isolated, root: &Path) -> (App<MockRuntime>, String, PathBuf) {
     let distro_home = root.join("distro-home");
     fs::create_dir(&distro_home).unwrap();
     fs::write(
@@ -273,25 +271,29 @@ async fn a_wsl_launch_without_a_multiplexer_runs_the_agent_in_a_new_terminal_of_
     )
     .unwrap();
     let program = root.join("wsl.exe");
-    fs::write(
+    write_program(
         &program,
-        format!(
+        &format!(
             "#!/bin/sh\n[ \"$1 $2 $3 $4 $5\" = '-d Ubuntu --cd ~ -e' ] || exit 2\nshift 5\nexport HOME='{}' PATH=/usr/bin:/bin\ncd \"$HOME\" && exec \"$@\"\n",
             distro_home.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let (app, id) = home.session_with(&[]).await;
-    app.state::<LocalState>()
-        .bind_wsl(&id, Wsl::with_root(program, "Ubuntu", "/".into()));
+    app.state::<crate::local::LocalState>().bind_wsl(
+        &id,
+        crate::local::Wsl::with_root(program.clone(), "Ubuntu", "/".into()),
+    );
+    (app, id, program)
+}
 
-    // The launcher's list and its checks look where the new terminal will.
+/// Whether the launcher's list of agents on the host of `id` has `kind` installed.
+#[cfg(target_os = "linux")]
+async fn listed(app: &App<MockRuntime>, id: &str, terminal: Option<bool>, kind: &str) {
     let kinds = ok(crate::herdr_create::herdr_agent_kinds(
         app.state(),
         app.state(),
-        id.clone(),
-        Some(true),
+        id.to_owned(),
+        terminal,
         lease(),
     ))
     .await;
@@ -301,9 +303,22 @@ async fn a_wsl_launch_without_a_multiplexer_runs_the_agent_in_a_new_terminal_of_
             .as_array()
             .unwrap()
             .iter()
-            .any(|row| row["kind"] == "claude" && row["installed"] == true),
+            .any(|row| row["kind"] == kind && row["installed"] == true),
         "{kinds}"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_wsl_launch_without_a_multiplexer_runs_the_agent_in_a_new_terminal_of_the_distribution() {
+    use crate::local::LocalState;
+    let home = Isolated::new();
+    let root = fs::canonicalize(home.path()).unwrap();
+    install_agent(&root);
+    let (app, id, _) = wsl_session(&home, &root).await;
+
+    // The launcher's list and its checks look where the new terminal will.
+    listed(&app, &id, Some(true), "claude").await;
     let folder = root.join("it's $(touch INJECTED1) here");
     let terminal = prepare_and_start(&app, &id, &folder).await;
     // The new terminal belongs to the distribution too, so its host tools run there.
@@ -315,6 +330,82 @@ async fn a_wsl_launch_without_a_multiplexer_runs_the_agent_in_a_new_terminal_of_
     for name in ["INJECTED1", "INJECTED2"] {
         assert!(!root.join(name).exists() && !folder.join(name).exists());
     }
+}
+
+/// Herdr and Zellij panes start with their server's `PATH`, not their client's. The stand-ins here do the same.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_wsl_launch_in_herdr_or_zellij_starts_an_agent_on_the_login_path_only() {
+    let home = Isolated::new();
+    let root = fs::canonicalize(home.path()).unwrap();
+    install_recording_agent(&root, "amp", "exit 0");
+    write_program(
+        &root.join("bin/zellij"),
+        "#!/bin/sh\ncwd=${3#--cwd=}\nshift 5\ncd \"$cwd\" && env PATH=/usr/bin:/bin \"$@\" >/dev/null || exit\necho terminal_1\n",
+    );
+    write_program(
+        &root.join("bin/herdr"),
+        r#"#!/bin/sh
+case "$3 $4" in
+'workspace create')
+  path=/usr/bin:/bin
+  while [ $# -gt 0 ]; do case $1 in --env) path=${2#PATH=};; --cwd) cwd=$2;; esac; shift; done
+  printf '%s\n%s\n' "$path" "$cwd" > "$HOME/pane"
+  echo '{"result":{"type":"workspace_created","workspace":{"workspace_id":"w1"},"root_pane":{"pane_id":"w1:p1"}}}';;
+'agent start')
+  { read -r path; read -r cwd; } < "$HOME/pane"
+  cd "$cwd" && env PATH="$path" amp >/dev/null || exit
+  printf '{"result":{"type":"agent_started","agent":{"name":"%s"}}}\n' "$5";;
+*) exit 2;;
+esac
+"#,
+    );
+    let (app, id, _) = wsl_session(&home, &root).await;
+    listed(&app, &id, None, "amp").await;
+    for kind in ["herdr", "zellij"] {
+        launch_amp(
+            &app,
+            &id,
+            &root,
+            serde_json::json!({"kind":kind,"name":"lz"}),
+        )
+        .await;
+    }
+}
+
+/// Starts `amp` in the multiplexer session `entry` names, in a new folder of its own, and waits for it.
+#[cfg(target_os = "linux")]
+async fn launch_amp(app: &App<MockRuntime>, id: &str, root: &Path, entry: serde_json::Value) {
+    let folder = root.join(entry["kind"].as_str().unwrap());
+    let value = serde_json::json!({
+        "target":{"type":"directory","label":"x","directory":folder.to_str().unwrap(),"create":true},
+        "agent":{"kind":"amp","name":"amp-1a2b"},
+    });
+    let entry: crate::multiplexer::Entry = serde_json::from_value(entry).unwrap();
+    assert_outcome(&launch_in_session(app, id, &entry, value).await);
+    assert!(launched(root, &folder).await.is_empty());
+}
+
+/// lazysh's own tmux session has a server with the bare `PATH` of `wsl.exe -e`.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires tmux on PATH; runs an isolated tmux server"]
+async fn real_local_launch_in_a_wsl_tmux_session_starts_an_agent_on_the_login_path_only() {
+    let home = Isolated::new();
+    let root = fs::canonicalize(home.path()).unwrap();
+    install_recording_agent(&root, "amp", "exec sleep 3600");
+    let (app, id, program) = wsl_session(&home, &root).await;
+    let label = format!("lz{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let tmux = |args: &[&str]| {
+        let mut command = home.command(program.to_str().unwrap());
+        command.args(["-d", "Ubuntu", "--cd", "~", "-e", "tmux", "-L", &label]);
+        assert!(command.args(args).status().unwrap().success(), "{args:?}");
+    };
+    tmux(&["new-session", "-d", "-s", "work", "sleep 3600"]);
+    let _stop = Stop(&|| tmux(&["kill-server"]));
+    listed(&app, &id, None, "amp").await;
+    let entry = serde_json::json!({"kind":"tmux","name":"work","tmuxServer":label});
+    launch_amp(&app, &id, &root, entry).await;
 }
 
 #[tokio::test]
