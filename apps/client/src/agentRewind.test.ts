@@ -184,6 +184,10 @@ describe('rewindClaude on real Claude Code 2.1.326 picker rows', () => {
     expect(found).toMatchObject({kind:'list',dialog:{highlighted:2,options:[{label:earlier[0]},{label:earlier[1]},{label:earlier[2]}]}});
     expect(readClaudeRewind(dialogScreen('rewind-confirm')).kind).not.toBe('list');
   });
+  it('reads the 2.1.354 picker under its lower-case footer, wide and narrow',()=>{
+    for(const name of ['picker','narrow-picker'])
+      expect(readClaudeRewind(dialogScreen('claude-2.1.354-rewind-restore-'+name)),name).toMatchObject({kind:'list',dialog:{highlighted:1,options:[{label:'first owned marker'},{label:'owned write marker'},{label:'(current)'}]}});
+  });
   it('opens without a visible first-Esc hint, then highlights the exact earlier prompt without any Enter', async () => {
     const claude = fakeClaude();
     expect(await rewindClaude(claude, 1, earlier[0])).toEqual({ok:true, picker:true});

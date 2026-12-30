@@ -162,8 +162,9 @@ function liftList(screen: readonly string[]): Lift {
     return {label: clip(label), ...(detail ? {detail: clip(detail)} : {})};
   });
   const hint = lines.slice(footer, esc + 1).map(line => line.trim()).filter(Boolean);
+  // The extra footer is Claude Code 2.1.354's lower-case /rewind picker.
   if (options.length < 2 || options.length > limits.options || options.some(option => checkbox.test(option.label)) || body.length > limits.body
-    || hint.length > limits.hint || !enterTakesRow.some(pattern => pattern.test(hint.join(' '))) || isQuestion(lines.slice(top, esc))) return unliftable;
+    || hint.length > limits.hint || ![...enterTakesRow, /\benter to continue · esc to cancel$/].some(pattern => pattern.test(hint.join(' '))) || isQuestion(lines.slice(top, esc))) return unliftable;
   const title = clip(lines[titleRow].trim());
   return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint: hint.map(clip),
     signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, esc + 1))})};

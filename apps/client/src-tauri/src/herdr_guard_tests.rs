@@ -486,6 +486,7 @@ fn fixture_codex_recovery(source: Source, local: Local, next: u32) -> Control {
         async_other: false,
         prompt_stream: true,
         discard_rejected_codex: true,
+        claude_rewind: false,
         bound: Some(Bound {
             token: uuid::Uuid::new_v4().to_string(),
             remote: secret,
@@ -526,6 +527,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         async_other: false,
         prompt_stream: false,
         discard_rejected_codex: false,
+        claude_rewind: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -1732,6 +1734,33 @@ fn claude_settings_tabs_capability_is_an_independent_exact_wire_result() {
     let mut extra = result;
     extra["result"]["unexpected"] = json!(true);
     assert!(response(Some(0), &serde_json::to_vec(&extra).unwrap(), b"").is_err());
+}
+
+#[test]
+fn the_managed_guard_takes_a_rewind_key_only_on_its_own_claude_screen() {
+    let result =
+        json!({"id":"guard","result":{"type":"guard_claude_rewind_capability","supported":true}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&result).unwrap(), b""),
+        Ok(WireResult::GuardClaudeRewindCapability { supported: true })
+    ));
+    let seen = crate::claude_rewind_fixture_data::capture("code")
+        .lines()
+        .skip(1)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let restore = Input::ClaudeRewind {
+        key: crate::tmux_jump::chat::ClaudeRewindAction::RestoreBoth,
+        seen,
+    };
+    let conversation: Source = serde_json::from_value(json!({"agent":"claude","path":"/owned/a.jsonl","view":"conversation","inlineImages":false})).unwrap();
+    assert!(guarded_input(&restore, &conversation).is_ok());
+    assert!(guarded_input(&restore, &source("records")).is_err());
+    assert_eq!(
+        serde_json::to_value(GuardInput::from_source(&restore, &conversation).unwrap()).unwrap()
+            ["key"],
+        "restore_both"
+    );
 }
 
 #[test]

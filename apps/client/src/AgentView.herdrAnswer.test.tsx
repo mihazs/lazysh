@@ -16,7 +16,7 @@ const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string};
+type Host={freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;claudeRewind?:boolean;pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[]|{rows:string[];ink:string[]};summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;/** The running guard streams a first prompt; `busy` is its one owner answering `herdr_chat_busy`; `gate` holds the last staged chunk. */stream?:boolean;busy?:boolean;terminal?:string;gate?:Promise<void>;staged?:string};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={terminal:'term-one',pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
@@ -39,6 +39,10 @@ function herdr(host:Partial<Host>={}) {
       }
       if(kind==='claude_settings_tabs_capability'&&state.guard){
         if(!state.claudeSettingsTabs)throw {kind:'herdr_chat_unavailable',message:'older guard'};
+        return {kind,supported:true};
+      }
+      if(kind==='claude_rewind_capability'&&state.guard){
+        if(!state.claudeRewind)throw {kind:'herdr_chat_unavailable',message:'older guard'};
         return {kind,supported:true};
       }
       if(kind==='fresh_theme_capability'&&state.guard){
@@ -465,6 +469,29 @@ describe('Claude Settings tabs of the agent followed in a Herdr pane',()=>{
     herdr({...host,screen:tabs.status});
     await mount();await advance(3400);await advance(400);
     expect(within(settings()).getByRole<HTMLButtonElement>('button',{name:'Config'}).disabled).toBe(true);
+    expect(sent()).toEqual([]);expect(calls('herdr_agent_input')).toEqual([]);
+  });
+});
+
+describe('Claude rewind of the agent followed in a Herdr pane',()=>{
+  const restore=dialogScreen('claude-2.1.354-rewind-restore-conversation');
+  const sent=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:{kind:string;key?:string;seen?:string[]}}}).action).filter(action=>action.kind==='input').map(action=>action.input!);
+  const card=()=>within(screen.getByRole('region',{name:'Choose how to restore'}));
+  const press=async(name:string)=>act(async()=>{fireEvent.click(card().getByRole('button',{name}));await vi.advanceTimersByTimeAsync(3400);});
+  it('confirms a restore through a guard that proves the screen, never through Herdr\'s agent input',async()=>{
+    const host=herdr({guard:true,claudeRewind:true,screen:restore});
+    host.press=input=>{if(input.kind==='claude_rewind')host.screen=dialogScreen('claude-input-empty').map(row=>row.trim()==='❯'?'❯ owned write marker':row);};
+    await mount();await advance(3400);await advance(400);
+    await press('Restore conversation');
+    expect(sent()).toEqual([]);
+    await press('Confirm restore conversation');
+    expect(sent()).toEqual([{kind:'claude_rewind',key:'restore_conversation',seen:restore.map(row=>row.trimEnd()).slice(1)}]);
+    expect(calls('herdr_agent_input')).toEqual([]);
+  });
+  it.each([['an older guard',{guard:true}],['a stock host',{guard:false}]])('keeps the chooser read-only on %s',async(_name,host)=>{
+    herdr({...host,screen:restore});
+    await mount();await advance(3400);await advance(400);
+    expect(card().getByRole<HTMLButtonElement>('button',{name:'Restore conversation'}).disabled).toBe(true);
     expect(sent()).toEqual([]);expect(calls('herdr_agent_input')).toEqual([]);
   });
 });

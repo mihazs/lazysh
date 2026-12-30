@@ -30,6 +30,17 @@ it('reads only the captured visible Claude restore semantics',()=>{
   expect(readClaudeRestore(narrow)).toMatchObject({code:false,selected:0,prompt:'plain owned marker'});
   for(const rows of [full.map(row=>row.replace('Restore code and conversation','Restore code')),full.map(row=>row.replace('owned write marker','owned write marker…')),full.map(row=>row.replace('The code will be restored -1 in owned-note.txt.','The code will be unchanged.'))])expect(readClaudeRestore(rows)).toBeUndefined();
 });
+it('reads the 2.1.354 chooser with its own footer inside the guarded block, at both widths',()=>{
+  for(const [name,selected] of [['both',0],['conversation',1],['code',2],['from',3],['cancel',5],['narrow',1],['narrow-code',2]] as const){
+    const rows=dialogScreen('claude-2.1.354-rewind-restore-'+name);
+    const found=readClaudeRestore(rows);
+    expect(found,name).toMatchObject({kind:'restore',selected,code:true,fullWarning:true,prompt:'owned write marker'});
+    expect(found?.rows.at(-1),name).toBe('  enter to confirm · esc to go back');
+  }
+  expect(readClaudeRestore(dialogScreen('claude-2.1.354-rewind-restore-clipped'))).toBeUndefined();
+  const other=dialogScreen('claude-2.1.354-rewind-restore-both').map(row=>row.replace('enter to confirm','enter to submit'));
+  expect(readClaudeRestore(other)).toBeUndefined();
+});
 it('a default highlighted code restore requires a separate explicit native confirmation',async()=>{
   const {sent}=mount(full);
   await ready('Restore code and conversation');

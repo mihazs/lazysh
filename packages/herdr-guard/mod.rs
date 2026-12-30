@@ -1,6 +1,8 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0
 #[path = "../common/src/claude_mirrored_prompt.rs"]
 mod claude_mirrored_prompt;
+#[path = "../common/src/claude_rewind.rs"]
+pub(crate) mod claude_rewind;
 #[path = "../common/src/codex_async_question.rs"]
 mod codex_async_question;
 #[path = "../common/src/codex_blocking_question.rs"]
