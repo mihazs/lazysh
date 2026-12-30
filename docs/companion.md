@@ -322,13 +322,19 @@ verified window separate from cached or older display pages.
 On Linux and macOS a Codex stream also shows what the running turn is doing, when the terminal that
 runs the thread uses the Codex app-server daemon (the terminal UI does when the daemon is already
 running and it was not started with `--no-daemon`): the reply, a proposed plan and the reasoning
-summary as they grow, and a command from the moment it starts, without a result until it ends. While
+summary as they grow, a command from the moment it starts, without a result until it ends, and a file
+change with its diff, also while Codex waits for its approval. A running command's `tool_use` block
+carries `output`, the newest 32 KiB of what the daemon has sent since the stream joined it; an app
+that does not know the field shows the command without it. The `tool_result` of the ended command
+holds what Codex reports for all of it. A file change is the `apply_patch` block the rollout records,
+its diffs cut at 32 KiB together. `turn/diff/updated` is not read: it repeats the changes of these
+blocks as one diff that the rollout never records. While
 the rollout records a running turn, the companion connects to
 `app-server-control/app-server-control.sock` in the Codex home that holds the rollout, only when this
 user owns that socket, and adds these items as the last entries, each under the id the rollout later
 records it with, so the record takes its place. A preview is at most the four newest items, each text
 at most 32 KiB; a longer one stops growing there until Codex records it. An item that Codex does not
-record leaves with a new snapshot. A command's output is not shown while it runs.
+record leaves with a new snapshot.
 
 The connection only reads. It never answers an approval or a question, and it leaves when the turn
 ends. It joins a thread only when `thread/loaded/list` names it, and resumes it with a model provider
@@ -338,6 +344,7 @@ load, so no thread is ever started from disk. It identifies itself as
 requests. Without a daemon, with a thread the daemon does not run, with a rollout that is not in
 `paginated` history mode or with any answer it does not expect, the stream is the one the rollout
 gives. Checked with Codex 0.180.0 (terminal UI, daemon and a local mock model provider).
+Command output and file changes were checked against a 0.180.0 app server without a terminal UI.
 
 Every 250 ms (`--interval-ms`) it opens the file and compares identity, length and
 modification time. Only a change re-projects the conversation with the same bounded readers

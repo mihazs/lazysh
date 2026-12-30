@@ -977,6 +977,16 @@ fn running_codex_turn() -> (tempfile::TempDir, codex_daemon::Daemon, std::path::
     (home, daemon, path)
 }
 
+/// Let the watcher join a running thread whose turn holds `items`, and return what it asked with.
+#[cfg(unix)]
+fn resume(client: &mut codex_daemon::Client, items: Value) -> Value {
+    client.answer(
+        "thread/resume",
+        json!({"modelProvider":"mock","thread":{"status":{"type":"active"}},
+            "initialTurnsPage":{"data":[{"id":"t1","items":items}]}}),
+    )
+}
+
 #[cfg(unix)]
 fn watch_codex(path: &Path) -> Watch {
     let watch = Watch::start(&["--agent", "codex", "--path", path.to_str().unwrap()], &[]);
@@ -984,6 +994,24 @@ fn watch_codex(path: &Path) -> Watch {
     let snapshot = watch.next_of("snapshot");
     assert_eq!(snapshot["entries"].as_array().unwrap().len(), 1);
     watch
+}
+
+/// A watch that has joined the running turn, its daemon holding `items`.
+#[cfg(unix)]
+fn joined_codex_turn(
+    items: Value,
+) -> (
+    tempfile::TempDir,
+    Watch,
+    codex_daemon::Client,
+    std::path::PathBuf,
+) {
+    let (home, daemon, path) = running_codex_turn();
+    let watch = watch_codex(&path);
+    let mut client = daemon.accept();
+    client.greet(&[ID]);
+    resume(&mut client, items);
+    (home, watch, client, path)
 }
 
 #[cfg(unix)]
@@ -1003,15 +1031,15 @@ fn a_reply_the_codex_daemon_streams_grows_in_place_until_the_rollout_records_it(
     let watch = watch_codex(&path);
     let mut client = daemon.accept();
     client.greet(&["other", ID]);
-    let resume = client.answer(
-        "thread/resume",
-        json!({"modelProvider":"mock","thread":{"status":{"type":"active"}},"initialTurnsPage":{"data":[{"id":"t1","items":[
+    let asked = resume(
+        &mut client,
+        json!([
             {"type":"agentMessage","id":"done","text":"an earlier reply","completedAtMs":1},
-            {"type":"agentMessage","id":"m1","text":"Hel","completedAtMs":null}]}]}}),
+            {"type":"agentMessage","id":"m1","text":"Hel","completedAtMs":null}]),
     );
     // The guard that keeps a thread nobody runs from being started from disk.
-    assert_eq!(resume["modelProvider"], "lazysh-existing-only");
-    assert_eq!(resume["threadId"], ID);
+    assert_eq!(asked["modelProvider"], "lazysh-existing-only");
+    assert_eq!(asked["threadId"], ID);
     let delta = watch.next_of("delta");
     assert_eq!(entry(&delta), ("2:t1m1", 1, "Hel"));
     // An approval asked of the terminal reaches every client of the thread.
@@ -1038,23 +1066,21 @@ fn a_reply_the_codex_daemon_streams_grows_in_place_until_the_rollout_records_it(
 #[cfg(unix)]
 #[test]
 fn a_command_a_reasoning_summary_and_a_plan_show_while_the_codex_daemon_runs_them() {
-    let (_home, daemon, path) = running_codex_turn();
-    let watch = watch_codex(&path);
-    let mut client = daemon.accept();
-    client.greet(&[ID]);
-    client.answer(
-        "thread/resume",
-        json!({"modelProvider":"mock","thread":{"status":{"type":"active"}},"initialTurnsPage":{"data":[{"id":"t1","items":[
-            {"type":"commandExecution","id":"c1","command":"/usr/bin/zsh -lc 'make test'","status":"inProgress",
-                "aggregatedOutput":"half","completedAtMs":null}]}]}}),
-    );
-    // A running command has no result, partial output included: a result would read as finished.
+    let (_home, watch, mut client, _path) = joined_codex_turn(json!([
+        {"type":"commandExecution","id":"c1","command":"/usr/bin/zsh -lc 'make test'","status":"inProgress",
+            "aggregatedOutput":"half","completedAtMs":null}]));
+    // A running command has no result: its output so far is beside the call, which reads as running.
     let delta = watch.next_of("delta");
     let command = &delta["upserts"][0]["message"];
     assert_eq!(command["id"], "2:t1c1");
     assert_eq!(
         command["blocks"],
-        json!([{"type":"tool_use","id":"c1","name":"command","text":"make test"}])
+        json!([{"type":"tool_use","id":"c1","name":"command","text":"make test","output":"half"}])
+    );
+    client.send(json!({"method":"item/commandExecution/outputDelta","params":{"threadId":ID,"turnId":"t1","itemId":"c1","delta":" done"}}));
+    assert_eq!(
+        watch.next_of("delta")["upserts"][0]["message"]["blocks"][0]["output"],
+        "half done"
     );
     client.send(json!({"method":"item/completed","params":{"threadId":ID,"turnId":"t1","item":{
         "type":"commandExecution","id":"c1","command":"/usr/bin/zsh -lc 'make test'","status":"failed","exitCode":2,"aggregatedOutput":"boom"}}}));
@@ -1072,6 +1098,40 @@ fn a_command_a_reasoning_summary_and_a_plan_show_while_the_codex_daemon_runs_the
         watch.next_of("delta")["upserts"][0]["message"]["blocks"],
         json!([{"type":"text","text":"# Plan","card":{"kind":"proposed_plan"}}])
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_change_the_codex_daemon_holds_for_approval_shows_its_diff_as_the_rollout_will() {
+    let (_home, watch, mut client, path) = joined_codex_turn(json!([]));
+    // As Codex 0.180.0 sends it: an added file's text as its diff, a move named after the diff.
+    let item = |status: &str| {
+        json!({"type":"fileChange","id":"f1","status":status,"changes":[
+            {"path":"/w/new.txt","kind":{"type":"add"},"diff":"hello\n"},
+            {"path":"/w/old.txt","kind":{"type":"update","move_path":"/w/moved.txt"},
+                "diff":"@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /w/moved.txt"}]})
+    };
+    client.send(json!({"method":"item/started","params":{"threadId":ID,"turnId":"t1","item":item("inProgress")}}));
+    let running = watch.next_of("delta")["upserts"][0]["message"].clone();
+    let patch = "*** Begin Patch\n*** Add File: /w/new.txt\n+hello\n*** Update File: /w/old.txt\n\
+        *** Move to: /w/moved.txt\n@@ -1 +1 @@\n-a\n+b\n*** End Patch";
+    assert_eq!(
+        running["blocks"],
+        json!([{"type":"tool_use","id":"f1","name":"apply_patch","text":patch}])
+    );
+    append(
+        &path,
+        &json!({"ordinal":3,"type":"event_msg","payload":{"type":"item_completed","thread_id":ID,"turn_id":"t1",
+            "item":{"type":"FileChange","id":"f1","status":"declined","changes":{
+                "/w/new.txt":{"type":"add","content":"hello\n"},
+                "/w/old.txt":{"type":"update","unified_diff":"@@ -1 +1 @@\n-a\n+b\n","move_path":"/w/moved.txt"}}}}}),
+    );
+    let recorded = watch.next_of("delta");
+    let upserts = recorded["upserts"].as_array().unwrap();
+    assert_eq!(upserts.len(), 1);
+    assert_eq!(upserts[0]["id"], running["id"]);
+    assert_eq!(upserts[0]["message"]["blocks"][0], running["blocks"][0]);
+    assert_eq!(upserts[0]["message"]["blocks"][1]["isError"], true);
 }
 
 #[cfg(unix)]
