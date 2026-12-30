@@ -36,6 +36,7 @@ else
   cases+=(
     host::tests::local::a_filesystem_that_ignores_chmod_never_receives_a_private_attachment
     host::tests::local::acp_duplex_runs_real_companion_with_synthetic_provider
+    host::tests::local::acp_open_drops_question_forms_for_an_older_companion
     host::tests::local::acp_form_real_companion_negotiates_validates_and_expires
     host::tests::local::local_run_status_returns_a_failing_exit_as_data_where_run_refuses_it
     host::tests::local::wsl::a_long_acp_prompt_is_sent_in_parts_only_to_a_companion_that_takes_them

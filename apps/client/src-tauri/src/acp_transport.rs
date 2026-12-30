@@ -13,15 +13,12 @@ use tokio::{
 const MAX_FRAME: usize = 64 * 1024;
 const BUDGET: Duration = Duration::from_secs(10);
 
-// Both native admission and companion negotiation use this single compile-time gate.
-pub(crate) const FORM_FIXTURE: bool = cfg!(feature = "acp-form-test-fixtures");
-
-fn companion_command(permissions: bool) -> &'static str {
-    match (permissions, FORM_FIXTURE) {
+fn companion_command(permissions: bool, forms: bool) -> &'static str {
+    match (permissions, forms) {
         (false, false) => "lazysh-agent antigravity-acp-stream",
         (true, false) => "lazysh-agent antigravity-acp-stream --permissions",
-        (false, true) => "lazysh-agent antigravity-acp-stream --test-forms",
-        (true, true) => "lazysh-agent antigravity-acp-stream --permissions --test-forms",
+        (false, true) => "lazysh-agent antigravity-acp-stream --forms",
+        (true, true) => "lazysh-agent antigravity-acp-stream --permissions --forms",
     }
 }
 
@@ -39,12 +36,17 @@ pub(crate) struct AcpTransport {
 
 impl AcpTransport {
     /// The host is already resolved from the user's guarded host session.
-    pub(crate) async fn open(host: &Host, lease: &AccessLease, permissions: bool) -> Result<Self> {
+    pub(crate) async fn open(
+        host: &Host,
+        lease: &AccessLease,
+        permissions: bool,
+        forms: bool,
+    ) -> Result<Self> {
         let closed = host.closed();
         let stream = ssh::until_closed(
             lease,
             closed.clone(),
-            host.companion_stream(lease, companion_command(permissions).into()),
+            host.companion_stream(lease, companion_command(permissions, forms).into()),
         )
         .await?;
         Ok(Self::own(stream, lease.clone(), closed))
@@ -146,12 +148,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fixture_negotiation_requires_explicit_build_feature() {
-        assert_eq!(FORM_FIXTURE, cfg!(feature = "acp-form-test-fixtures"));
-        for permissions in [false, true] {
-            let command = companion_command(permissions);
-            assert_eq!(command.contains("--test-forms"), FORM_FIXTURE);
+    fn companion_command_asks_only_for_the_requested_capabilities() {
+        for (permissions, forms) in [(false, false), (false, true), (true, false), (true, true)] {
+            let command = companion_command(permissions, forms);
             assert_eq!(command.contains("--permissions"), permissions);
+            assert_eq!(command.contains("--forms"), forms);
         }
     }
 }

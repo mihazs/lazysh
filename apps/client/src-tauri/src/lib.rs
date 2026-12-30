@@ -1,6 +1,3 @@
-#[cfg(all(feature = "acp-form-test-fixtures", not(debug_assertions)))]
-compile_error!("ACP form test fixtures require debug assertions");
-
 mod account_usage;
 mod acp_sessions;
 mod acp_transport;
