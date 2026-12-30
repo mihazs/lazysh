@@ -216,10 +216,11 @@ pub fn tool(kind: MultiplexerKind, line: &str) -> Tool {
     let missing: &'static [&'static str] = match kind {
         MultiplexerKind::Rmux | MultiplexerKind::Rex => unreachable!("not discovered this way"),
         MultiplexerKind::Tmux => &["jump", "confirmedInput"],
+        // Input to one named pane (`--pane-id`) and the JSON pane list are verified on 0.45.1, 0.46.1 and 0.46.2.
+        // 0.46.0 resolves an ended session name to a running longer one, so it stays refused.
         MultiplexerKind::Zellij if matches!(version, Some("0.46.1" | "0.46.2")) => {
-            &["rename", "close", "resize", "launch", "confirmedInput"]
+            &["rename", "close", "resize", "launch"]
         }
-        // Input to one named pane (`--pane-id`) and the JSON pane list are verified only on the tested 0.45.1.
         // `dump-screen --path` (stdout when omitted) exists from 0.45; older Zellij takes a positional path.
         MultiplexerKind::Zellij
             if version
@@ -866,11 +867,17 @@ mod tests {
         for jumps in ["zellij 0.46.1", "zellij 0.46.2"] {
             assert_eq!(
                 tool(Zellij, jumps).missing,
-                ["rename", "close", "resize", "launch", "confirmedInput"],
+                ["rename", "close", "resize", "launch"],
                 "{jumps}"
             );
         }
         assert!(tool(Zellij, "zellij 0.46.3").missing.contains(&"tree"));
+        for untested in ["zellij 0.45.2", "zellij 0.46.0", "zellij 0.46.3"] {
+            assert!(
+                tool(Zellij, untested).missing.contains(&"confirmedInput"),
+                "{untested}"
+            );
+        }
         let tree = parse_tree("tmux\t1\ttmux 3.2a\nherdr\t0\nzellij\t1\tzellij 0.45.1\nrmux\t0\n")
             .unwrap();
         assert_eq!(

@@ -832,7 +832,7 @@ export const english = {
   muxLimited: "Limited",
   muxVersionUnknown: "Some multiplexer actions are unavailable until the version is checked. Open Sessions to retry.",
   muxLimitedTmux: "Jump To and Chat input need tmux 3.4 or newer.",
-  muxLimitedZellij: "Zellij 0.45.1 has full support. Jump To is also available on 0.46.1 and 0.46.2.",
+  muxLimitedZellij: "Zellij 0.45.1 has full support. Jump To and Agent view input also work on 0.46.1 and 0.46.2.",
   muxLimitedHerdr: "Only navigation is available. Full support needs Herdr 0.9.3 to 0.9.5.",
   muxLimitedRmux: "rmux sessions open as a terminal with window and pane actions. Jump To and native Agent messages need an rmux 0.11.0 session attached over SSH, over Mosh or on this Linux device.",
   muxLimitedRmuxBound: "Jump To and ordinary native Agent messages are available on this verified rmux display. Advanced Agent controls remain limited.",
