@@ -58,7 +58,9 @@ it.skipIf(!process.env.LAZYSH_NTFY_SERVER)('enrolls the encrypted receiver into 
     expect(shown(notifications)[0]).toMatchObject({summary:'lazysh · Needs you',body:'An agent needs your attention.'});
     expect(await addDevice()).toBe(409);
 
-    await (await panel.$('button=Remove from this computer')).click();await (await panel.$('button=Connect')).waitForDisplayed({timeout:20_000});
+    // Centred first: with its middle on the dialog's clip edge, WebKit does not scroll and the click finds only the dialog.
+    const remove=await panel.$('button=Remove from this computer');await remove.scrollIntoView({block:'center'});
+    await remove.click();await (await panel.$('button=Connect')).waitForDisplayed({timeout:20_000});
     await gui.assertDisposableCredential('empty');
     expect(await (await panel.$('[role="alert"]')).isExisting()).toBe(false);
     expect(await addDevice()).toBe(200);
