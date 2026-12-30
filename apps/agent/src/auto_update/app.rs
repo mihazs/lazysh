@@ -242,12 +242,31 @@ pub(super) fn spawn_detached(args: &[&str]) -> io::Result<()> {
         .stderr(Stdio::null());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0000_0008 | 0x0000_0200);
-    #[cfg(windows)]
-    crate::windows_handles::keep_standard_handles();
+    return spawn_outside_the_job(command);
+    #[cfg(unix)]
     command.spawn().map(drop)
+}
+
+/// Windows OpenSSH puts each command in a job that kills its processes when the channel ends, and
+/// lets them break away: the runner does, or it dies with the reply that announced it. A job that
+/// refuses the flag denies the spawn, so the runner then stays in it.
+#[cfg(windows)]
+fn spawn_outside_the_job(mut command: Command) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
+    };
+    crate::windows_handles::keep_standard_handles();
+    let detached = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    command.creation_flags(detached | CREATE_BREAKAWAY_FROM_JOB);
+    match command.spawn() {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            command.creation_flags(detached).spawn()
+        }
+        spawned => spawned,
+    }
+    .map(drop)
 }
 
 /// The user rolled back from this very version: it is not installed again behind their back.
