@@ -1257,9 +1257,9 @@ reconstruction limits above apply: a session past 100,000 records or 16 MiB show
 ([#1844](https://github.com/mihazs/lazysh/issues/1844)). An ordinary turn wrote about 8 KB, so 16 MiB is about two
 thousand turns.
 
-The binding, states and conversation were checked on a real Grok Build 1.0.116 without an account
-([recorded run](agent-view.md#recorded-grok-build-run)). Not covered: a signed-in account and xAI's service and models, the
-managed hook setup loaded by Grok Build, and Zellij's pane identity ([#1842](https://github.com/mihazs/lazysh/issues/1842)).
+The binding, states and conversation were checked on a real Grok Build 1.0.116 without an account, and so were the managed
+hook setup and Zellij's pane identity ([recorded run](agent-view.md#recorded-grok-build-run)). Not covered: a signed-in account
+and xAI's service and models ([#1842](https://github.com/mihazs/lazysh/issues/1842)).
 
 Run the native Rust unit and CLI integration tests with `cargo test --package lazysh-agent --locked`, or `bunx moon run agent:test-rust agent:test-hooks`. Tests spawn the compiled executable with isolated state directories; there is no Python runtime or test script dependency.
 
