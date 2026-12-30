@@ -1,0 +1,20 @@
+
+Only showing models from configured
+providers. Use /login to add providers.
+
+>
+
+→ ✓ mock-model-a (Standin Alpha) [mock]
+· default
+    mock-model-b (Standin Beta) [mock]
+    mock-model-c (Standin Gamma) [mock]
+
+  Model Name: Standin Alpha
+
+  Model catalogs refreshed.
+
+  Enter to select · Ctrl+S to set as
+default · Escape/Ctrl+C to cancel
+────────────────────────────────────────
+~/proj
+0.0%/128k (auto)   mock-model-a • medium

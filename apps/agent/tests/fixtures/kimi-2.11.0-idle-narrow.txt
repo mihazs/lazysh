@@ -1,0 +1,12 @@
+   available model before then
+
+   No session yet — one will be created
+ on your first message.
+
+
+
+ ╭────────────────────────────────────╮
+ │ >                                  │
+ ╰────────────────────────────────────╯
+ Standin Alpha thinking: medium  ~/proj
+                   context: 0% (0/125k)

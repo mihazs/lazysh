@@ -1,0 +1,17 @@
+
+Thinking Level
+
+Shift+Tab cycles thinking levels in-session
+
+>
+
+    off       No reasoning
+    minimal   Very brief reasoning
+    low       Light reasoning
+→ ✓ medium    Moderate reasoning · default
+    high      Deep reasoning
+
+  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────
+~/proj
+0.0%/128k (auto)                                                               mock-model-a • medium

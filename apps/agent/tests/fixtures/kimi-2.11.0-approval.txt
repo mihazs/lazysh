@@ -1,0 +1,18 @@
+ ❯ approve-me now
+
+   Running commands
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+   ▶ Run this command?
+
+   cwd: /home/dev/proj
+   Dangerous: recursive delete
+   $ rm -rf build
+
+   ▶ 1. Approve once
+     2. Approve for this session
+     3. Reject
+     4. Reject with feedback
+
+   ↑/↓ select · 1/2/3/4 choose · ↵ confirm
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
