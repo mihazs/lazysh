@@ -3046,6 +3046,7 @@ export const english = {
   agentComposerCommands: "Slash commands",
   agentComposerFiles: "Files and folders",
   agentComposerAnswerFirst: "The agent is waiting for your answer. Answer it first: a message sent now would go into its dialog.",
+  agentComposerSubagentShown: "Codex is showing a sub-agent in its terminal, which takes no messages from here. Your draft stays until Codex shows the main agent again (/subagents).",
   agentComposerInvalidDraft: "The draft contains unsupported characters. Your draft is kept here.",
   agentHeldDraft: "Another unsent draft for this conversation",
   agentHeldDraftOpen: "Open",
