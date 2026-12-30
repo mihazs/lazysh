@@ -100,6 +100,26 @@ impl Namespace {
 }
 impl Drop for Namespace {
     fn drop(&mut self) {
+        // A failing case can leave the detached updater running, and Windows keeps a running image's directory.
+        let ended = tool(
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    "Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{}\\', 'OrdinalIgnoreCase') }} | ForEach-Object {{ $_.Kill(); [void]$_.WaitForExit(10000) }}",
+                    self.0.display().to_string().replace('\'', "''")
+                ),
+            ],
+        );
+        if !ended.status.success() {
+            eprintln!(
+                "the processes under {} were not all ended: {}",
+                self.0.display(),
+                String::from_utf8_lossy(&ended.stderr)
+            );
+        }
         if let Err(error) = fs::remove_dir_all(&self.0) {
             report(format!("{} was not removed: {error}", self.0.display()));
         }
