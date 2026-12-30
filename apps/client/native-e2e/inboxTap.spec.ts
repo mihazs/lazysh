@@ -35,7 +35,8 @@ it('a tap on an inbox row focuses the tmux pane its companion hook ran in',async
       ()=>browser.execute(()=>JSON.parse(localStorage.getItem('lazysh.inbox.v1')??'{}').rows));
     await browser.waitUntil(async()=>await focused()===pane,{timeout:20_000,timeoutMsg:`The tap did not focus the pane of ${project}`});
     // The tap leaves Preferences and opens the session the row belongs to.
-    await (await browser.$('[role="dialog"][aria-label="Preferences"]')).waitForDisplayed({reverse:true});
+    // Asked of the page: a `$` of the closing dialog fails with "stale element reference" when the node leaves mid-lookup.
+    await browser.waitUntil(()=>browser.execute(()=>!document.querySelector('[role="dialog"][aria-label="Preferences"]')?.getClientRects().length),{timeoutMsg:'The tap did not close Preferences'});
   };
 
   gui.stage='owned inbox monitoring';
