@@ -19,6 +19,10 @@
 //! encodes an arrow for the cursor-key mode of that pane, or one typed line and its Enter. `zellij_agent_screen` reads the
 //! pane's own viewport (`dump-screen`) so the Agent view can show the dialog that is open and read the highlight back between
 //! keys; it grants nothing.
+//!
+//! A key of Codex's asynchronous question stack means something else on any other screen, so the pane is read right before it
+//! and nothing is sent unless it still shows the rows the card was read from, once. Its "Other" answer also needs the caret
+//! Zellij lists for the pane and the faint style, which alone tell the empty row from the typed word.
 use crate::agent_screen::HostScreen;
 use crate::herdr_stock_input::{
     agent_input_command, agent_screen_command, run_agent_input, status_card,
@@ -26,7 +30,12 @@ use crate::herdr_stock_input::{
 use crate::ssh::{self, quote, Result, Session, SshError};
 use crate::{
     app_lock::AccessLease,
-    tmux_jump::chat::{Input, RewindKey, SEND_MAX},
+    tmux_jump::chat::{
+        shows_once, AsyncOtherEditor, EditorCursor, Input, OtherEditKey, RewindKey, SEND_MAX,
+    },
+};
+use lazysh_common::codex_async_question::{
+    async_editor_text_fits, async_editor_text_requires_proof,
 };
 
 #[derive(serde::Deserialize)]
@@ -88,6 +97,63 @@ fn runs_agent(command: &str, agent: &str) -> bool {
             part == agent || (agent == "claude" && part == "claude-code")
         })
     })
+}
+/// The rows an input for Codex's asynchronous question stack was chosen from, its Enter included.
+fn async_seen(input: &Input) -> Option<&[String]> {
+    match input {
+        Input::OpenAsyncQuestion { seen }
+        | Input::TypeAsyncQuestion { seen, .. }
+        | Input::NavigateAsyncQuestion { seen, .. }
+        | Input::SkipAsyncQuestion { seen }
+        | Input::ClearAsyncQuestion { seen }
+        | Input::EditAsyncOther { seen, .. } => Some(seen),
+        Input::Pick { seen, .. }
+            if seen
+                .first()
+                .is_some_and(|row| row == "• Queued follow-up inputs") =>
+        {
+            Some(seen)
+        }
+        _ => None,
+    }
+}
+fn number(value: &serde_json::Value) -> Option<usize> {
+    usize::try_from(value.as_u64()?).ok()
+}
+/// The visible caret of the pane in a listing, in the pane's own cells; Zellij lists none while it is hidden. Zellij counts it
+/// from the pane's frame when it draws one.
+fn cursor(listing: &str, target: &Target) -> Option<EditorCursor> {
+    let pane = live_pane(listing, target.pane).ok()?;
+    let cell = |axis: usize, outer: &str, inner: &str| {
+        number(&pane["cursor_coordinates_in_pane"][axis])?
+            .checked_sub(number(&pane[inner])?.checked_sub(number(&pane[outer])?)?)
+    };
+    EditorCursor::new(
+        cell(0, "pane_x", "pane_content_x")?,
+        cell(1, "pane_y", "pane_content_y")?,
+        number(&pane["pane_content_columns"])?,
+        number(&pane["pane_content_rows"])?,
+    )
+}
+/// Codex's "Other" row in a styled dump, when the pane's caret is on it and did not move across the read.
+fn other_row(
+    before: &str,
+    dump: &str,
+    after: &str,
+    target: &Target,
+    seen: &[String],
+) -> Option<(EditorCursor, AsyncOtherEditor)> {
+    let caret = cursor(before, target).filter(|caret| cursor(after, target) == Some(*caret))?;
+    let mut rows: Vec<String> = dump.lines().map(str::to_owned).collect();
+    // A framed pane is dumped with a blank row more than it has. A soft-wrapped line is joined and leaves too few: no proof.
+    while rows.len() > caret.height
+        && rows
+            .last()
+            .is_some_and(|row| HostScreen::parse(row).rows.iter().all(String::is_empty))
+    {
+        rows.pop();
+    }
+    Some((caret, caret.editor(&rows, seen)?))
 }
 /// Zellij numbers terminal and plugin panes separately; this finds the live terminal pane `id` of a listing.
 fn live_pane(listing: &str, id: u32) -> Result<serde_json::Value> {
@@ -160,7 +226,30 @@ fn insert_command(target: &Target, text: &str) -> String {
 fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
     let pane = target.pane_arg();
     let enter = target.action(&format!("write {pane} 13"));
+    let key = |name: &str| Some(vec![target.action(&format!("send-keys {pane} {name}"))]);
     match input {
+        // Codex's own async keys. The typed line has no Enter: the card reads it back first.
+        Input::OpenAsyncQuestion { .. } | Input::NavigateAsyncQuestion { next: true, .. } => {
+            key("'Shift Left'")
+        }
+        Input::NavigateAsyncQuestion { next: false, .. } => key("'Shift Right'"),
+        Input::SkipAsyncQuestion { .. } => key("'Ctrl ]'"),
+        Input::ClearAsyncQuestion { .. }
+        | Input::EditAsyncOther {
+            key: OtherEditKey::Clear,
+            ..
+        } => key("'Ctrl u'"),
+        Input::EditAsyncOther {
+            key: OtherEditKey::End,
+            ..
+        } => key("'Ctrl e'"),
+        Input::EditAsyncOther {
+            key: OtherEditKey::Submit,
+            ..
+        } => key("enter"),
+        Input::TypeAsyncQuestion { text, .. } => Some(vec![
+            target.action(&format!("write-chars {pane} -- {}", quote(text)))
+        ]),
         // A rewind's keys belong to the one recorded agent's pane.
         Input::Rewind { key, .. } if !key.for_agent(&target.agent) => None,
         Input::Rewind {
@@ -222,14 +311,29 @@ fn screen_command_with_style(target: &Target, styled: bool) -> String {
 }
 /// Re-reads the session's panes and proves the target is a live terminal pane running the agent. Nothing is written yet: a host
 /// that does not answer, or a session that is gone, is a plain refusal.
-async fn live(session: &Session, lease: &AccessLease, target: &Target) -> Result<()> {
+async fn live(session: &Session, lease: &AccessLease, target: &Target) -> Result<String> {
     let listing = ssh::exec_for_access(session, list_command(target), lease)
         .await
         .map_err(|error| match error.kind() {
             "remote_command_failed" => stale(error.message()),
             _ => error,
         })?;
-    ready(&listing, target)
+    ready(&listing, target)?;
+    Ok(listing)
+}
+
+/// Reads Codex's "Other" row in the rows `seen`, with the pane's caret before and after the styled dump.
+async fn editor(
+    session: &Session,
+    lease: &AccessLease,
+    target: &Target,
+    seen: &[String],
+) -> Result<Option<(EditorCursor, AsyncOtherEditor)>> {
+    let before = live(session, lease, target).await?;
+    let dump =
+        ssh::exec_for_access(session, screen_command_with_style(target, true), lease).await?;
+    let after = live(session, lease, target).await?;
+    Ok(other_row(&before, &dump, &after, target, seen))
 }
 
 /// Zellij takes a write to a pane that went with exit 0 and writes nowhere, so only a pane still live afterwards got it.
@@ -274,16 +378,44 @@ pub(crate) async fn deliver(
             Err(invalid())
         };
     }
+    let asked = async_seen(input);
     let steps = steps(target, input)
         .filter(|_| target.valid() && input.validate().is_ok())
+        .filter(|_| asked.is_none() || target.agent == "codex")
         .ok_or_else(invalid)?;
-    // Left and Right go only to a pane that shows the status card they were chosen from, once, right now.
-    if let Some(seen) = status_card(&target.agent, input) {
-        if !crate::tmux_jump::chat::shows_once(&screen(session, lease, target).await?.rows, seen) {
-            return Err(stale("The Zellij pane no longer shows this status panel"));
+    // Left and Right of the status card and every async question key go only to a pane that shows the rows they were chosen
+    // from, once, right now.
+    if let Some(seen) = status_card(&target.agent, input).or(asked) {
+        if !shows_once(&screen(session, lease, target).await?.rows, seen) {
+            return Err(stale("The Zellij pane no longer shows this screen"));
         }
     } else {
         live(session, lease, target).await?;
+    }
+    let proven = match input {
+        Input::EditAsyncOther { key, seen } => editor(session, lease, target, seen)
+            .await?
+            .is_some_and(|(_, row)| {
+                !row.value.is_empty() && (*key == OtherEditKey::End || row.at_end)
+            }),
+        Input::TypeAsyncQuestion { seen, text } if async_editor_text_requires_proof(seen, text) => {
+            editor(session, lease, target, seen)
+                .await?
+                .is_some_and(|(caret, row)| {
+                    row.value.is_empty() && async_editor_text_fits(seen, text, caret.width)
+                })
+        }
+        // An ordinary free-text answer that would leave the editor's row could never be read back.
+        Input::TypeAsyncQuestion { seen, text } => {
+            live_pane(&live(session, lease, target).await?, target.pane)
+                .ok()
+                .and_then(|pane| number(&pane["pane_content_columns"]))
+                .is_some_and(|width| async_editor_text_fits(seen, text, width))
+        }
+        _ => true,
+    };
+    if !proven {
+        return Err(stale("The Zellij pane no longer shows this answer field"));
     }
     for (index, step) in steps.into_iter().enumerate() {
         ssh::exec_for_access(session, step, lease)
@@ -319,6 +451,27 @@ pub(crate) async fn screen(
             read => read?,
         };
     Ok(HostScreen::parse(&output))
+}
+
+/// Reads whether Codex's "Other" row in `seen` is empty or typed, and whether the caret is at its end. Nothing is written.
+#[tauri::command]
+pub async fn zellij_agent_other(
+    state: tauri::State<'_, ssh::AppState>,
+    session_id: String,
+    target: Target,
+    seen: Vec<String>,
+    access: AccessLease,
+) -> ssh::AccessResult<Option<AsyncOtherEditor>> {
+    access
+        .run(async {
+            if !target.valid() || target.agent != "codex" {
+                return Err(invalid());
+            }
+            let session = state.session(&session_id).await?;
+            let found = editor(&session, &access, &target, &seen).await?;
+            Ok(found.map(|(_, row)| row))
+        })
+        .await
 }
 
 agent_input_command!(
@@ -496,6 +649,125 @@ mod tests {
         ] {
             assert_eq!(steps(&target(), &input), None);
         }
+    }
+    const QUEUE: &str = "• Queued follow-up inputs\n  ? 2 questions\n    shift+← to answer\n";
+    /// The expanded choice question of Codex 0.175.0 with its blank "Other" selected, as the card reads it.
+    const OTHER: &str = "• Queued follow-up inputs\n\n\n  1 of 2\n  Which color should we use?\n\n    1. Red\n    2. Green\n  › 3. Other\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question\n";
+    fn codex_listing(command: &str, caret: usize) -> String {
+        format!(
+            r#"[{{"id":7,"is_plugin":false,"exited":false,"is_held":false,"pane_command":"{command}","cursor_coordinates_in_pane":[{caret},9],"pane_x":0,"pane_content_x":0,"pane_y":1,"pane_content_y":2,"pane_content_columns":100,"pane_content_rows":11}}]"#
+        )
+    }
+    fn seen(screen: &str) -> Vec<String> {
+        screen.lines().map(str::to_owned).collect()
+    }
+    #[tokio::test]
+    async fn async_question_keys_reach_only_a_codex_pane_that_still_shows_the_rows_and_caret() {
+        let access = crate::ssh::test_support::unlocked_access();
+        let lease = crate::ssh::test_support::ready_lease(&access);
+        let fixture = ssh::guard_admission_fixture(lease.clone()).await;
+        let codex = Target {
+            agent: "codex".into(),
+            ..target()
+        };
+        let listing = codex_listing("codex", 7);
+        let typed_listing = codex_listing("codex", 13);
+        let shell = codex_listing("/usr/bin/zsh", 7);
+        // The framed pane is dumped with one blank row more than its eleven.
+        let faint = OTHER.replace("3. Other", "3. \u{1b}[2mOther\u{1b}[m") + "\u{1b}[m\n";
+        let typed = OTHER.replace("3. Other", "3. Mosaic");
+        // Each host call answers with the next output; what was written is every command that was not a read.
+        let deliver_with = async |outputs: &[&str], to: &Target, input: Input| {
+            let before = fixture.sent().len();
+            fixture.script_sequence(&outputs.iter().map(|out| (*out, 0)).collect::<Vec<_>>());
+            let result = deliver(&fixture.session, &lease, to, &input).await;
+            let writes: Vec<String> = fixture.sent()[before..]
+                .iter()
+                .filter(|sent| !sent.contains("list-panes") && !sent.contains("dump-screen"))
+                .map(|sent| sent.split_once(" action ").unwrap().1.to_owned())
+                .collect();
+            (result.map_err(|error| error.kind()), writes)
+        };
+        let wrote = |action: &str| (Ok(()), vec![action.to_owned()]);
+        let refused = |kind| (Err(kind), Vec::<String>::new());
+        let open = || Input::OpenAsyncQuestion { seen: seen(QUEUE) };
+        assert_eq!(
+            deliver_with(&[&listing, QUEUE, "", &listing], &codex, open()).await,
+            wrote("send-keys --pane-id terminal_7 'Shift Left'")
+        );
+        // A screen that moved on, a pane that runs something else and another agent's target write nothing.
+        assert_eq!(
+            deliver_with(&[&listing, "› idle\n"], &codex, open()).await,
+            refused("zellij_chat_stale")
+        );
+        assert_eq!(
+            deliver_with(&[&shell], &codex, open()).await,
+            refused("zellij_chat_stale")
+        );
+        assert_eq!(
+            deliver_with(&[], &target(), open()).await,
+            refused("zellij_chat_invalid")
+        );
+        // The custom answer is typed, without Enter, only into the faint empty "Other" under the caret.
+        let type_violet = || Input::TypeAsyncQuestion {
+            text: "Violet".into(),
+            seen: seen(OTHER),
+        };
+        let read = [
+            listing.as_str(),
+            OTHER,
+            &listing,
+            &faint,
+            &listing,
+            "",
+            &listing,
+        ];
+        assert_eq!(
+            deliver_with(&read, &codex, type_violet()).await,
+            wrote("write-chars --pane-id terminal_7 -- 'Violet'")
+        );
+        // The same plain rows with the word in normal ink are a typed "Other", not the empty field.
+        let read = [listing.as_str(), OTHER, &listing, OTHER, &listing];
+        assert_eq!(
+            deliver_with(&read, &codex, type_violet()).await,
+            refused("zellij_chat_stale")
+        );
+        // A free-text answer that would leave its row in this 100-column pane is never typed.
+        const TEXT: &str = "• Queued follow-up inputs\n\n  What name?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt\n";
+        let type_long = |length: usize| Input::TypeAsyncQuestion {
+            text: "a".repeat(length),
+            seen: seen(TEXT),
+        };
+        let read = [listing.as_str(), TEXT, &listing, "", &listing];
+        assert_eq!(
+            deliver_with(&read[..3], &codex, type_long(96)).await,
+            refused("zellij_chat_stale")
+        );
+        assert_eq!(deliver_with(&read, &codex, type_long(95)).await.0, Ok(()));
+        // An edited answer is cleared only with the caret at its end.
+        let clear = || Input::EditAsyncOther {
+            key: OtherEditKey::Clear,
+            seen: seen(&typed),
+        };
+        let at_end = [
+            typed_listing.as_str(),
+            &typed,
+            &typed_listing,
+            &typed,
+            &typed_listing,
+            "",
+            &typed_listing,
+        ];
+        assert_eq!(
+            deliver_with(&at_end, &codex, clear()).await,
+            wrote("send-keys --pane-id terminal_7 'Ctrl u'")
+        );
+        let middle = codex_listing("codex", 9);
+        let read = [middle.as_str(), &typed, &middle, &typed, &middle];
+        assert_eq!(
+            deliver_with(&read, &codex, clear()).await,
+            refused("zellij_chat_stale")
+        );
     }
     #[test]
     fn the_screen_command_reads_only_the_one_pane_the_target_names() {
@@ -989,7 +1261,10 @@ mod tests {
         let agent: u32 = rig
             .spawn(
                 "claude",
-                &format!("stty -echo\ncat > {}\n", quote(out.to_str().unwrap())),
+                &format!(
+                    "stty -echo -icanon\ncat > {}\n",
+                    quote(out.to_str().unwrap())
+                ),
             )
             .unwrap_or_else(|last| {
                 panic!("zellij never printed the agent pane id; last run: {last}")
@@ -1048,7 +1323,7 @@ mod tests {
         // Escape stays in the line the agent has not finished reading; a bracketed paste keeps its newline as text.
         received(b"it's $(not run) -x\n--help\n\x1btwo\nlines\n");
         // A dialog answer reaches the pane as the keys a person presses: Zellij writes the arrows for this pane's cursor-key mode, and a typed
-        // answer is its line and Enter. The terminal holds them until the Enter, as it holds any line.
+        // answer is its line and Enter.
         deliver(Input::pick_for_test(2, false));
         deliver(Input::Select { option: 2, of: 3 });
         deliver(Input::pick_for_test(0, true));
@@ -1056,33 +1331,38 @@ mod tests {
             text: "-x it's".into(),
         });
         received(b"it's $(not run) -x\n--help\n\x1btwo\nlines\n\x1b[B\x1b[B2\n-x it's\n");
+        // Codex's async keys arrive as the bytes its terminal reads for them; the typed line carries no Enter of its own.
+        for input in Input::async_key_cases_for_test() {
+            deliver(input);
+        }
+        deliver(Input::pick_for_test(0, true));
+        received(b"it's $(not run) -x\n--help\n\x1btwo\nlines\n\x1b[B\x1b[B2\n-x it's\n\x1b[1;2D\x1b[1;2C\x1d\x15\x05Lime\n");
         // The screen read prints the viewport of the agent's own pane: a fixture Codex draws a question and the read gets its rows back.
-        let codex = temp.join("codex");
-        std::fs::write(
-            &codex,
-            "#!/bin/sh\nprintf '  Question 1/1 (1 unanswered)\\n  Which color?\\n\\n  › 1. Red  Choose red.\\n    2. Green  Choose green.\\n\\n  esc to interrupt\\n'\nsleep 600\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
-        let drawn: u32 = String::from_utf8(
-            run(&format!(
+        let draw = |script: &str| {
+            let codex = temp.join("codex");
+            std::fs::write(&codex, script).unwrap();
+            std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+            let pane = run(&format!(
                 "zellij --session={} run --name codex -- {}",
                 quote(&name),
                 quote(codex.to_str().unwrap())
-            ))
-            .stdout,
-        )
-        .unwrap()
-        .trim()
-        .strip_prefix("terminal_")
-        .unwrap()
-        .parse()
-        .unwrap();
-        let asker = Target {
-            agent: "codex".into(),
-            ..target(drawn)
+            ));
+            let pane = String::from_utf8(pane.stdout).unwrap();
+            Target {
+                agent: "codex".into(),
+                ..target(
+                    pane.trim()
+                        .strip_prefix("terminal_")
+                        .unwrap()
+                        .parse()
+                        .unwrap(),
+                )
+            }
         };
+        let asker = draw(
+            "#!/bin/sh\nprintf '  Question 1/1 (1 unanswered)\\n  Which color?\\n\\n  › 1. Red  Choose red.\\n    2. Green  Choose green.\\n\\n  esc to interrupt\\n'\nsleep 600\n",
+        );
         let mut rows = Vec::new();
         for _ in 0..250 {
             rows = HostScreen::parse(&String::from_utf8_lossy(
@@ -1167,6 +1447,41 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(std::fs::read(&raw_out).unwrap(), wanted);
+        // The caret and faint style Zellij reports for an "Other" row are enough to tell it is empty.
+        let asker = draw(
+            "#!/bin/sh\nstty -echo -icanon\nprintf '\\033[2J\\033[H\\342\\200\\242 Queued follow-up inputs\\r\\n\\r\\n  Which?\\r\\n\\r\\n    1. Red\\r\\n  \\342\\200\\272 2. \\033[2mOther\\033[m\\r\\n\\r\\n  enter submit   ^] skip\\r\\n  shift+\\342\\206\\222 main prompt\\033[6;8H'\nsleep 600\n",
+        );
+        let question = [
+            "• Queued follow-up inputs",
+            "",
+            "  Which?",
+            "",
+            "    1. Red",
+            "  › 2. Other",
+            "",
+            "  enter submit   ^] skip",
+            "  shift+→ main prompt",
+        ]
+        .map(str::to_owned);
+        let mut proof = None;
+        for _ in 0..250 {
+            let before = String::from_utf8(run(&list_command(&asker)).stdout).unwrap();
+            let dump = run(&screen_command_with_style(&asker, true)).stdout;
+            let after = String::from_utf8(run(&list_command(&asker)).stdout).unwrap();
+            proof = other_row(
+                &before,
+                &String::from_utf8_lossy(&dump),
+                &after,
+                &asker,
+                &question,
+            );
+            if proof.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let row = proof.expect("no proof of the Other row").1;
+        assert!(row.value.is_empty() && row.at_end);
         // A pane running something else (a shell would take the prompt as a command) and a missing pane are refused.
         let other = String::from_utf8(
             run(&format!(

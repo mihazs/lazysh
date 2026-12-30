@@ -480,10 +480,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const ready=!!binding,mismatch=auto && !!snapshot && !proven && !binding,refused=!binding && !busy && (!!error || mismatch);
   const problem:TerminalProblem|undefined=error?{key:'key' in error?error.key:'chatHerdrRejected',raw:error.raw,uncertain}:mismatch?{key:'agentComposerWrongPane',uncertain:''}:undefined;
   const problemKey=problem&&JSON.stringify(problem);
-  const asyncQuestions=ready && !noConversation && source.agent==='codex' && !binding?.stock &&
-    (labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true));
-  const advancedAsyncQuestions=asyncQuestions&&(labels.backend==='tmux'||binding?.managedFeatures?.advancedAsyncQuestions===true);
-  const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend==='tmux'||binding?.managedFeatures?.asyncOther===true);
+  // Zellij's binding is always the host's own pane commands, which read the pane again before every async key; Herdr's are not.
+  const asyncQuestions=ready && !noConversation && source.agent==='codex' && (labels.backend==='zellij' ? !!zellij : !binding?.stock &&
+    (labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true)));
+  const advancedAsyncQuestions=asyncQuestions&&(labels.backend!=='herdr'||binding?.managedFeatures?.advancedAsyncQuestions===true);
+  const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend!=='herdr'||binding?.managedFeatures?.asyncOther===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
   const memoryFocus=ready&&!startup&&source.agent==='claude'&&source.view==='conversation'&&!binding?.stock&&(labels.backend==='tmux'||labels.backend==='herdr'&&pickSpace===true);
   const secretText=(source.agent==='claude'&&source.view!=='records'||source.agent==='codex'&&source.view==='dialog')&&!fresh&&labels.backend==='tmux'&&!binding?.stock;
@@ -521,9 +522,10 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   };
   latestInspect.current=async seen=>{
     const permission=owned.current, original=context;
-    if(!permission||permission.stock||!asyncOther||flight.current||!current(original))return undefined;
+    if(!permission||!asyncOther||flight.current||!current(original))return undefined;
     try {
-      const reply=await call({kind:'observe_async_other',receipt:permission.receipt,source,seen});
+      const reply=zellij?{kind:'async_other',editor:await invoke('zellij_agent_other',{sessionId,target:zellij,seen})}:
+        await call({kind:'observe_async_other',receipt:permission.receipt,source,seen});
       return current(original)&&owned.current===permission&&!flight.current?parseAsyncOtherEditor(reply):undefined;
     } catch {return undefined;}
   };
@@ -545,11 +547,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(fresh&&(labels.backend!=='tmux'&&labels.backend!=='herdr'||!streamed&&!discard))return false;
     if(streamed&&permission.freshCommit){onFailed?.('refused');return false;}
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
-      (noConversation || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
+      (noConversation || source.agent!=='codex' || (labels.backend==='zellij' ? !zellij : permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr')) ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
     if((body.kind==='navigate_async_question'||body.kind==='skip_async_question'||body.kind==='clear_async_question')&&
        labels.backend==='herdr'&&!permission.managedFeatures?.advancedAsyncQuestions)return false;
-    if(body.kind==='edit_async_other'&&(source.agent!=='codex'||source.view!=='conversation'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.asyncOther))))return false;
+    if(body.kind==='edit_async_other'&&(source.agent!=='codex'||source.view!=='conversation'||!(labels.backend==='zellij' ? !!zellij : !permission.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.asyncOther)))))return false;
     if(body.kind==='trust_hook'&&(source.agent!=='codex'||labels.backend!=='tmux'||permission.stock))return false;
     if(body.kind==='pick'&&body.space&&labels.backend==='herdr'&&!permission.stock&&!permission.managedFeatures?.pickSpace)return false;
     if(body.kind==='pick_blocking_question'||body.kind==='navigate_blocking_question'||body.kind==='toggle_blocking_notes'||body.kind==='type_blocking_notes'){

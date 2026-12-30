@@ -715,6 +715,28 @@ impl Input {
             },
         }
     }
+    /// One of each key of Codex's async question stack and one typed line, with rows nothing checks.
+    #[cfg(test)]
+    pub(crate) fn async_key_cases_for_test() -> [Self; 6] {
+        let seen = Vec::new;
+        [
+            Self::OpenAsyncQuestion { seen: seen() },
+            Self::NavigateAsyncQuestion {
+                next: false,
+                seen: seen(),
+            },
+            Self::SkipAsyncQuestion { seen: seen() },
+            Self::ClearAsyncQuestion { seen: seen() },
+            Self::EditAsyncOther {
+                key: OtherEditKey::End,
+                seen: seen(),
+            },
+            Self::TypeAsyncQuestion {
+                text: "Lime".into(),
+                seen: seen(),
+            },
+        ]
+    }
     /// `Back` and `Next` over the same block, with the key names Herdr and Zellij take for them.
     pub(crate) fn step_cases_for_test() -> [(Self, &'static str); 2] {
         [
@@ -840,10 +862,19 @@ fn edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
 pub(crate) struct EditorCursor {
     x: usize,
     y: usize,
-    width: usize,
-    height: usize,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
 }
 impl EditorCursor {
+    /// A visible caret inside a pane of that size.
+    pub(crate) fn new(x: usize, y: usize, width: usize, height: usize) -> Option<Self> {
+        (x < width && y < height).then_some(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
     fn parse(rows: &[String]) -> Option<Self> {
         Self::parse_flag(rows, true)
     }
@@ -861,14 +892,9 @@ impl EditorCursor {
         let [x, y, width, height] =
             [*x, *y, *width, *height].map(|v| v.parse::<u16>().ok().map(usize::from));
         let (x, y, width, height) = (x?, y?, width?, height?);
-        (x < width && y < height).then_some(Self {
-            x,
-            y,
-            width,
-            height,
-        })
+        Self::new(x, y, width, height)
     }
-    fn editor(self, styled: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
+    pub(crate) fn editor(self, styled: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
         if styled.len() != self.height {
             return None;
         }
@@ -904,8 +930,8 @@ impl EditorCursor {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AsyncOtherEditor {
-    value: String,
-    at_end: bool,
+    pub(crate) value: String,
+    pub(crate) at_end: bool,
 }
 
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
