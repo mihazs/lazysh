@@ -568,6 +568,7 @@ fn waiting_event(request: &Request, agent: ApprovalAgent) -> Result<Option<crate
         model: None,
         waiting: Some(crate::Waiting::for_tool(Some(&request.tool_name))),
         process: None,
+        child_id: None,
     }))
 }
 

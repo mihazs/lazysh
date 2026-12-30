@@ -11,6 +11,7 @@
 use crate::{
     agent_models::{codex::rollout, config_dir},
     background::Background,
+    child_wait::turn_ended_since,
     correlate::SessionProcess,
     live_agents,
     rejected_dialog::read_tail,
@@ -59,7 +60,12 @@ fn open(agent: &str, session: &str, now: DateTime<Utc>) -> Option<Background> {
     match agent {
         "Codex" => {
             let bytes = tail(rollout(&config_dir("CODEX_HOME", ".codex")?, session)?)?;
-            Some(agents(codex_running_agents(&bytes, since)))
+            // An idle parent records no sub-agent's end until its next turn, so each one's own rollout is asked too.
+            let running = codex_running_agents(&bytes, since);
+            let running = running
+                .iter()
+                .filter(|(child, started)| !turn_ended_since(child, *started));
+            Some(agents(running.count()))
         }
         "Grok Build" => {
             let bytes = tail(grok_updates(&config_dir("GROK_HOME", ".grok")?, session)?)?;

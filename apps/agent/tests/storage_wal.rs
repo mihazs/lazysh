@@ -33,6 +33,7 @@ fn event() -> Event {
         model: None,
         waiting: None,
         process: None,
+        child_id: None,
     }
 }
 

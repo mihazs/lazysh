@@ -7,7 +7,7 @@ use crate::{
     notification_policy::Admission, write_event, Agent, Event, Result, SessionState, Store,
 };
 use chrono::{DateTime, Utc};
-use rusqlite::TransactionBehavior;
+use rusqlite::{Transaction, TransactionBehavior};
 use serde_json::Value;
 use std::{
     fs::{self, File},
@@ -105,12 +105,59 @@ fn stable_tail(
     Some(bytes)
 }
 
+/// A report that settles a stored row, and when it began to wait, from `session_id,project,pane_id,since,server,instance`.
+pub(crate) fn settling(
+    row: &rusqlite::Row<'_>,
+    agent: &str,
+    state: SessionState,
+    summary: &str,
+) -> rusqlite::Result<(Event, f64)> {
+    let event = Event {
+        request_id: None,
+        session_id: row.get(0)?,
+        agent: agent.into(),
+        project: row.get(1)?,
+        state,
+        summary: summary.into(),
+        pane_id: row.get(2)?,
+        // Kept: writing None would delete the row's stored pane server binding.
+        pane_server: row.get(4)?,
+        pane_server_instance: row.get(5)?,
+        pane_tty: None,
+        waiting: None,
+        title: None,
+        model: None,
+        process: None,
+        child_id: None,
+    };
+    Ok((event, row.get(3)?))
+}
+
+/// Writes the reports of `waits` that `settled` confirms, and commits.
+pub(crate) fn settle(
+    transaction: Transaction<'_>,
+    waits: Vec<(Event, f64)>,
+    now: DateTime<Utc>,
+    admission: Admission,
+    settled: impl Fn(&Event, f64) -> bool,
+) -> Result<()> {
+    let now = now.timestamp_micros() as f64 / 1_000_000.0;
+    for (event, since) in waits {
+        if settled(&event, since) {
+            write_event(&transaction, &event, now, admission)?;
+        }
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
 impl Store {
     /// Marks done every row of `agent` that waits at a dialog (an approval, a question or a plan) its conversation
     /// shows the person rejected, or that is `working` on a turn it shows the person interrupted (#1956), as Codex's
     /// `Interrupt` does. A `working` row counts from its last report. A row it cannot confirm is left as it is: with no
     /// conversation file (another `CLAUDE_CONFIG_DIR` than the companion's) the row stays until the next report.
-    /// A Gemini CLI row settles only from a dialog. Other agents have no such record.
+    /// A Gemini CLI row settles only from a dialog. A Codex row settles only a sub-agent's dialog (#5651). Other agents
+    /// have no such record.
     pub fn settle_rejected_dialogs(
         &mut self,
         agent: Agent,
@@ -125,6 +172,8 @@ impl Store {
                 false,
                 crate::transcript::gemini_cancelled_since,
             ),
+            // Codex records only a sub-agent's rejection, in that sub-agent's rollout.
+            Agent::Codex => return self.settle_child_waits(now, admission),
             _ => return Ok(()),
         };
         let transaction = self
@@ -133,36 +182,12 @@ impl Store {
         let waits = transaction
             .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) WHERE agent=?1 AND ((?2 AND state='working') OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
             .query_map(rusqlite::params![name, turns], |row| {
-                Ok((
-                    Event {
-                        request_id: None,
-                        session_id: row.get(0)?,
-                        agent: name.into(),
-                        project: row.get(1)?,
-                        state: SessionState::Done,
-                        summary: "Turn interrupted".into(),
-                        pane_id: row.get(2)?,
-                        // Kept: writing None would delete the row's stored pane server binding.
-                        pane_server: row.get(4)?,
-                        pane_server_instance: row.get(5)?,
-                        pane_tty: None,
-                        waiting: None,
-                        title: None,
-                        model: None,
-                        process: None,
-                    },
-                    row.get::<_, f64>(3)?,
-                ))
+                settling(row, name, SessionState::Done, "Turn interrupted")
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let now = now.timestamp_micros() as f64 / 1_000_000.0;
-        for (event, since) in waits {
-            if rejected(&event.session_id, since) {
-                write_event(&transaction, &event, now, admission)?;
-            }
-        }
-        transaction.commit()?;
-        Ok(())
+        settle(transaction, waits, now, admission, |event, since| {
+            rejected(&event.session_id, since)
+        })
     }
 }
 

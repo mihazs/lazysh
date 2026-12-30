@@ -257,6 +257,7 @@ mod tests {
             title: None,
             model: None,
             process: None,
+            child_id: None,
         }
     }
 

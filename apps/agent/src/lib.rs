@@ -50,6 +50,7 @@ mod pane_server;
 mod pane_tty;
 pub use pane_server::{instance as pane_server_instance, pane_server};
 pub use pane_tty::{pane_tty, PaneTty};
+mod child_wait;
 mod private_json;
 pub mod rejected_dialog;
 pub mod relay;
@@ -305,6 +306,9 @@ pub struct Event {
     /// the spool and the store carry it on their own, so a companion that predates it is unaffected.
     #[serde(skip)]
     pub process: Option<live_agents::ProcessIdentity>,
+    /// The sub-agent whose report this is (Claude Code and Codex `agent_id`); absent for the session's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_id: Option<Box<str>>,
 }
 fn lifecycle_event(
     session_id: String,
@@ -329,6 +333,7 @@ fn lifecycle_event(
         title,
         model: None,
         process: None,
+        child_id: None,
     }
 }
 
@@ -640,7 +645,10 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                     _ => Waiting::Unknown,
                 }
             });
-            lifecycle_event(
+            let child = matches!(agent, Agent::Claude | Agent::Codex)
+                .then(|| hooks::child_id(payload, kind))
+                .flatten();
+            let mut event = lifecycle_event(
                 field(
                     payload,
                     if matches!(agent, Agent::Copilot) && kind == "Notification" {
@@ -666,7 +674,9 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                 matches!(kind, "UserPromptSubmit" | "BeforeAgent")
                     .then(|| session_title::from_payload(payload))
                     .flatten(),
-            )
+            );
+            event.child_id = child.map(Into::into);
+            event
         }
     };
     event.validate()?;
@@ -895,6 +905,7 @@ fn apply_schema(
         reported_history::SCHEMA,
         hooks::AIDER_HEALTH_SCHEMA,
         WAITING_SCHEMA,
+        child_wait::SCHEMA,
         EVICTED_WORKING_SCHEMA,
         kimi_code::SCHEMA,
         PANE_SERVER_SCHEMA,
@@ -1012,6 +1023,13 @@ fn write_event(
                 .optional()
         })
         .map_err(|e| storage_failure(StoragePhase::PriorState, e.into()))?;
+    let prior_state = prior.as_ref().map(|(state, _)| state.as_str());
+    let Some(event) = child_wait::admit(transaction, event, prior_state, now)
+        .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?
+    else {
+        return Ok(());
+    };
+    let event = event.as_ref();
     // An open wait keeps its specific kind and start when a generic notification repeats it.
     let open: Option<(String, f64)> = transaction
         .query_row(
@@ -1176,6 +1194,7 @@ fn apply_retention(transaction: &rusqlite::Transaction<'_>, now: f64) -> Result<
     transaction.execute("DELETE FROM sessions WHERE rowid NOT IN (SELECT rowid FROM sessions ORDER BY updated_at DESC,rowid DESC LIMIT 100)",[]).map_err(|e| storage_failure(StoragePhase::RetentionCount, e.into()))?;
     for table in [
         "session_waiting",
+        "session_child_wait",
         "session_pane_server",
         "session_pane_server_instance",
         "session_pane_tty",
@@ -1505,6 +1524,7 @@ impl Store {
                     title: row.get::<_, Option<String>>(11)?.map(Title::from),
                     model: row.get(16)?,
                     process: None,
+                    child_id: None,
                 },
                 updated_at,
                 waiting_since,
@@ -2434,6 +2454,7 @@ mod tests {
                         title: None,
                         model: None,
                         process: None,
+                        child_id: None,
                     },
                     now + chrono::TimeDelta::microseconds(i),
                 )
