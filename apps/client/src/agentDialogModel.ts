@@ -162,7 +162,8 @@ function inputOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | u
 function codeOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
   const lines = trimmed(screen);
   const prompt = lastWhere(lines, line => /^ Paste code here if prompted$/.test(line));
-  const from = lastWhere(lines, (line, index) => index < prompt && /^ Browser didn't open\? Use the URL below\b/.test(line));
+  // Only the question fits one row of a phone's pane.
+  const from = lastWhere(lines, (line, index) => index < prompt && /^ Browser didn't open\?/.test(line));
   // A multiplexer draws its status row (or two) under the pane.
   const hintRow = lines.findIndex((line, index) => index > prompt + 1 && !!line);
   if (agent !== 'Claude Code' || prompt < 0 || from < 0 || lines[prompt + 1] !== ' >' || lines[hintRow]?.trim() !== 'esc to go back' || lines.slice(hintRow + 1).filter(Boolean).length > 2) return undefined;
