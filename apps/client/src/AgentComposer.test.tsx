@@ -14,6 +14,7 @@ import {herdrChatReply,herdrTarget,herdrPrepared,herdrBound} from './test/herdrC
 import {attachmentFile,attachmentPngHeader} from './test/attachmentData';
 import {dialogScreen} from './test/agentDialogScreens';
 import {writeDelayMs} from './useInputMirror';
+import type {ScreenSource} from './AgentPickerDock';
 import {draftKey,flushDrafts,readDraft,saveDraft} from './agentDrafts';
 import * as drafts from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -2306,4 +2307,25 @@ it.each(['exact','edited in the terminal','typed in the terminal'] as const)('se
   expect(inputs()[before].input).toMatchObject({kind:'clear_input'});
   pane.show(codex('Ask Codex to do anything'),[2]);
   await waitFor(()=>expect(inputs().map(action=>action.input).slice(before+1)).toEqual([{kind:'send',text:draft}]),{timeout:2000});
+});
+
+it.each(['the box empties first','the conversation shows it first'])('clears a mirrored draft that was entered in the terminal when %s (#2536)',async order=>{
+  const rows=(text:string)=>['','─'.repeat(30),`❯ ${text}`,'─'.repeat(30),'  ⏵⏵ auto mode on'];
+  let text='finish this',notify=()=>{};
+  const pane={readRows:(first:number,count:number)=>rows(text).slice(first,first+count),viewport:()=>({top:0,rows:5,length:5,following:true}),
+    subscribe:(listener:(event:{type:'output'})=>void)=>{notify=()=>listener({type:'output'});return {dispose:()=>{notify=()=>{};}};}} as unknown as ScreenSource;
+  const access=captureAccess(),invoke=bindProtectedInvoke(access);
+  const composer=(prompts:string[])=><AgentComposer {...props()} sessionId={order} access={access} invoke={invoke} screen={pane} prompts={prompts}/>;
+  const view=render(composer(['finish this']));
+  await waitFor(()=>expect(box().value).toBe('finish this'));
+  const empty=async()=>{text='';await act(async()=>{notify();await new Promise(resolve=>setTimeout(resolve,200));});};
+  const echo=()=>view.rerender(composer(['finish this','finish this']));
+  if(order==='the box empties first'){
+    await empty();
+    // An empty box alone never clears the draft, and neither does the older identical prompt.
+    expect(box().value).toBe('finish this');
+    echo();
+  } else {echo();await empty();}
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect(readDraft(draftKey('host-a',conversation.agent,'s1'))?.text??'').toBe('');
 });
