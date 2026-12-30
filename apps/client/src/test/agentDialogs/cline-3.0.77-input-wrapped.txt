@@ -1,0 +1,8 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ this is a long prompt that keeps going so the box has to wrap it onto another row, and then it
+  keeps going even further to reach a third row of the box because more words and also more words
+  here
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ fixture-alpha (10) $0.00                                                        ○ Plan ● Act (Tab)
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)

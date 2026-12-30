@@ -6,10 +6,10 @@ import type {ScreenSource} from './AgentPickerDock';
  *
  * Fail closed: anything but one whole box between two rules, or Codex's box with no rules (see `bareBox`) (a dialog is open, no rule, a row that is not part of a box, wide
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
- * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 and Gemini CLI 0.72.0 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
+ * captured from Claude Code 2.1.326, Codex 0.174.0, OpenCode 2.3.2, Gemini CLI 0.72.0, Grok Build 1.0.116 and Cline CLI 3.0.77 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
  * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
 export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number; history?: true} | {kind: 'empty'} | {kind: 'unknown'}>;
-/** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex, OpenCode and Gemini CLI park it on the caret of their box. */
+/** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex, OpenCode, Gemini CLI, Grok Build and Cline CLI park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
 const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true; bare?: true; below?: number}>> = {
@@ -21,7 +21,7 @@ const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly
 /** Rows the agent may draw below the box: its mode line, a status line of the host, a warning. */
 const belowBox = 3;
 /** The row length (columns) of a printable-ASCII/Latin row is its string length; anything else could take two columns. */
-const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+|\[Pasted ~\d+ lines\]|\[Pasted Content \d+ chars\]/;
+const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+|\[Pasted ~\d+ lines\]|\[Pasted Content \d+ chars\]|\[Pasted: \d+ lines\]|\.\.\. Pasted \+\d+ lines\]/;
 /** The top rule while a history entry is recalled with Up (`─── History 2/2 ───…`), and the hint Claude Code draws for a long box. */
 const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
 const clippedRule = /^─── [↑↓] [1-9]\d* more ─+$/;
@@ -105,6 +105,53 @@ function liftGeminiBox(screen: readonly string[], cursor?: Cursor): InputBox {
   return withCaret(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - 3));
 }
 
+/** The rows of a Grok Build or Cline box as text. Trailing blank rows are the caret's. A full row before another one is a split word or an exact fit, which look the same, so neither is read. */
+function joinedBox(rows: readonly string[], width: number, first: number, column: number, cursor?: Cursor): InputBox {
+  const parts = [...rows];
+  while (parts.at(-1) === '') parts.pop();
+  if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || parts.slice(0, -1).some(part => part.length >= width))) return unknown;
+  const {text, starts} = joinRows(parts, parts.map(part => part.length), width);
+  return text ? withCaret(text, cursor && caretAt(parts, starts, cursor.y - first, cursor.x - column)) : {kind: 'empty'};
+}
+
+/** Grok Build 1.0.116 draws its box as a rounded frame two columns in: ` ❯ ` on the first row, continuation rows indented three columns, and the model on the bottom border. Its lists and history panel sit above it,
+ * and a dialog is drawn over the frame. Shell mode has `!` for a mark and is not text. A box that scrolls draws a scroll bar. The suggested next prompt is in the box, in a colour the faint cells do not tell, with
+ * `Tab/→:accept suggestion` under it. The argument hint and completion of a slash command look the same way, so a slash command is read only with the caret at its end. */
+function liftGrokBox(screen: readonly string[], cursor?: Cursor): InputBox {
+  const lines = screen.map(line => line.trimEnd());
+  const bottom = lines.flatMap((line, index) => /^ {2}╰─+ [^─].* ─╯$/.test(line) ? [index] : []).at(-1) ?? -1;
+  const below = lines.slice(bottom + 1);
+  if (bottom < 0 || below.filter(Boolean).length > belowBox) return unknown;
+  let top = bottom - 1;
+  while (top >= 0 && /^ {2}│.*│$/.test(lines[top])) top--;
+  const rows = lines.slice(top + 1, bottom);
+  if (top < 0 || !/^ {2}╭─+╮$/.test(lines[top]) || lines[top].length !== lines[bottom].length || !/^ {2}│ ❯ /.test(rows[0] ?? '') || rows.slice(1).some(row => !row.startsWith('  │   '))) return unknown;
+  if (rows.some(row => hidden.test(row) || /[▀▄█] │$/.test(row))) return unknown;
+  if (below.some(row => row.startsWith('  Tab/→:accept suggestion'))) return {kind: 'empty'};
+  const parts = rows.map(row => row.slice(6, -2).trimEnd());
+  if (parts.length === 1 && parts[0] === 'Build anything') return {kind: 'empty'};
+  const box = joinedBox(parts, lines[bottom].length - 8, top + 1, 6, cursor);
+  return box.kind === 'text' && box.text.startsWith('/') && box.caret !== box.text.length ? unknown : box;
+}
+
+/** The first row under Cline's box names its mode (a blank row comes before it on the start screen). */
+const clineFooter = (lines: readonly string[], below: number) => /[○●] Plan [○●] Act \(Tab\)$/.test(lines.slice(below).find(Boolean) ?? '');
+/** Cline CLI 3.0.77 draws its box between two rules of one width and indent (centred and narrower on its start screen): `❯ ` on the first row, continuation rows indented two columns, and its mode under it.
+ * Its overlays (menu, settings, model, theme) leave the box drawn: they take the cursor out of it and end in an `Esc` row above it. The box shows at most five rows with no mark that it scrolled, so five rows are not read. */
+function liftClineBox(screen: readonly string[], cursor?: Cursor): InputBox {
+  const lines = screen.map(line => line.trimEnd());
+  const [top, bottom] = lines.flatMap((line, index) => /^ *─{20,}$/.test(line) ? [index] : []).slice(-2);
+  // A narrow pane wraps the mode row, so four rows may follow the box.
+  if (bottom === undefined || lines[top] !== lines[bottom] || !clineFooter(lines, bottom + 1) || lines.slice(bottom + 1).filter(Boolean).length > belowBox + 1) return unknown;
+  if (cursor && (cursor.y <= top || cursor.y >= bottom) || /\bEsc (?:to )?(?:close|cancel)$/.test(lines.slice(0, top).filter(Boolean).at(-1) ?? '')) return unknown;
+  const indent = lines[bottom].indexOf('─'), margin = ' '.repeat(indent), rows = lines.slice(top + 1, bottom);
+  if (!rows.length || rows.length >= 5 || !`${rows[0]} `.startsWith(`${margin}❯ `) || rows.slice(1).some(row => row !== '' && !row.startsWith(`${margin}  `))) return unknown;
+  if (rows.some(row => hidden.test(row))) return unknown;
+  const parts = rows.map(row => row.slice(indent + 2));
+  if (parts.length === 1 && /^(?:Ask anything\.\.\.|Plan something\.\.\.|What can I do for you\?)$/.test(parts[0])) return {kind: 'empty'};
+  return joinedBox(parts, lines[bottom].length - indent - 2, top + 1, indent + 2, cursor);
+}
+
 /** What the box holds, and the next prompt the agent suggests when the box is empty and it draws one in faint text (a suggestion is not typed text: the box is `empty`). */
 export type BoxReading = Readonly<{box: InputBox; suggestion?: string; collapsedPaste?: true; clipped?: readonly string[]}>;
 export const liftInputBox = (agent: string, screen: readonly string[], cursor?: Cursor): InputBox => readInputBox(agent, screen, undefined, cursor).box;
@@ -113,6 +160,8 @@ export const liftInputBox = (agent: string, screen: readonly string[], cursor?: 
 export function readInputBox(agent: string, screen: readonly string[], faint?: readonly boolean[], cursor?: Cursor, columns?: number): BoxReading {
   if (agent === 'OpenCode') return {box: liftOpenCodeBox(screen, cursor)};
   if (agent === 'Gemini CLI') return {box: liftGeminiBox(screen, cursor)};
+  if (agent === 'Grok Build') return {box: liftGrokBox(screen, cursor)};
+  if (agent === 'Cline CLI') return {box: liftClineBox(screen, cursor)};
   const profile = profiles[agent];
   if (!profile) return {box: unknown};
   // Claude Code draws a no-break space after its prompt mark.
@@ -122,7 +171,8 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
     if(clipped)return {box:unknown,clipped:screen.slice(clipped.top,clipped.footer+1)};
   }
   const found = ruledBox(lines, profile.below) ?? (profile.bare ? bareBox(lines, profile.mark, columns) : undefined);
-  if (!found) return {box: unknown};
+  // Cline's box reads as Claude Code's but for the mode row under it.
+  if (!found || clineFooter(lines, found.below)) return {box: unknown};
   const {first, rows, width, below, history} = found;
   // The editor hint on the status row under a multi-line box is not a dialog footer (a dialog has no rule under its rows).
   if (profile.dialog(screen.map((line, index) => index >= below ? line.replace(editorHint, '') : line)).kind !== 'none') return {box: unknown};

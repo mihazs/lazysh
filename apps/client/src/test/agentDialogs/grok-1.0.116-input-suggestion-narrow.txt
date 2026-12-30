@@ -1,0 +1,5 @@
+  ╭──────────────────────────────────────╮
+  │ ❯ Fixture reply.                     │
+  ╰───────── Fixture Beta · auto-review ─╯
+
+  Tab/→:accept suggestion

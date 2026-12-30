@@ -1,0 +1,12 @@
+ Cline is asking a question
+
+ Which colour should the marker be?
+
+  > Red
+    Green
+    Type a response...
+
+
+ fixture-alpha (0) $0.00                                                         ○ Plan ● Act (Tab)
+ work
+ ▶▶ Auto-approve all enabled (Shift+Tab)
