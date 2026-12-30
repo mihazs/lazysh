@@ -1,6 +1,7 @@
 //! Read-only inventory of recognizable agent processes owned by this user.
 
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,7 +44,7 @@ pub struct LiveAgents {
 const MAX_PROCESSES: usize = 100;
 const MAX_SCANNED: usize = 100_000;
 
-// Exact executable names only. Arguments and environment are never returned.
+// Exact executable names and script paths only. Arguments and environment are never returned.
 const PROVIDERS: &[(&str, &str)] = &[
     ("claude", "Claude Code"),
     ("codex", "Codex"),
@@ -75,6 +76,69 @@ fn named(basename: &str) -> Option<&'static str> {
     PROVIDERS
         .iter()
         .find_map(|(binary, label)| (*binary == basename).then_some(*label))
+}
+
+/// Published entry points of agents that a package manager's shim passes to `node` or `bun` by path.
+const SCRIPTS: &[(&str, &str)] = &[
+    ("/@google/gemini-cli/bundle/gemini.js", "Gemini CLI"),
+    ("/@google/gemini-cli/dist/index.js", "Gemini CLI"),
+    ("/@qwen-code/qwen-code/cli-entry.js", "Qwen Code"),
+    ("/@qwen-code/qwen-code/dist/index.js", "Qwen Code"),
+    ("/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "Pi"),
+    ("/@mariozechner/pi-coding-agent/dist/cli.js", "Pi"),
+    ("/@code-yeongyu/senpi/dist/bundle/cli.js", "Senpi"),
+    ("/@oh-my-pi/pi-coding-agent/dist/cli.js", "Oh My Pi"),
+    ("/@oh-my-pi/pi-coding-agent/src/cli.ts", "Oh My Pi"),
+    ("/node_modules/openclaw/openclaw.mjs", "OpenClaw"),
+];
+
+fn runtime(name: &str) -> bool {
+    matches!(name, "node" | "nodejs" | "bun")
+}
+
+/// The agent a command line runs: an agent executable, or a JavaScript runtime running an agent's script.
+fn of_command<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<&'static str> {
+    let basename = Path::new(args.next()?).file_name()?.to_str()?;
+    let name = if runtime(basename) {
+        let script = args.next()?;
+        if let Some((_, agent)) = SCRIPTS.iter().find(|(path, _)| script.ends_with(path)) {
+            return Some(agent);
+        }
+        Path::new(script).file_name()?.to_str()?
+    } else if basename == "agent" {
+        // Cursor CLI's `agent` alias runs its bundled node under the name it was started by.
+        let script = args.find(|argument| !argument.starts_with('-'))?;
+        return (script.contains("/cursor-agent/versions/") && script.ends_with("/index.js"))
+            .then_some("Cursor CLI");
+    } else {
+        basename
+    };
+    named(name)
+}
+
+/// macOS and Windows name a process by its image; only a JavaScript runtime's arguments are then read.
+#[cfg(any(target_os = "macos", windows, test))]
+fn of_image(image: &str, arguments: impl FnOnce() -> Option<Vec<String>>) -> Option<&'static str> {
+    if !runtime(image) {
+        return named(image);
+    }
+    of_command(arguments()?.iter().map(String::as_str))
+}
+
+/// The argument vector in a macOS `KERN_PROCARGS2` block: the count, the executable path and its NUL padding, then
+/// the arguments. The environment that follows them is not parsed.
+#[cfg(any(target_os = "macos", test))]
+fn procargs(block: &[u8]) -> Option<Vec<String>> {
+    let count = i32::from_ne_bytes(block.get(..4)?.try_into().ok()?);
+    let rest = &block[4..];
+    let rest = &rest[rest.iter().position(|byte| *byte == 0)?..];
+    let rest = &rest[rest.iter().position(|byte| *byte != 0)?..];
+    Some(
+        rest.split(|byte| *byte == 0)
+            .take(usize::try_from(count).ok()?)
+            .map(|argument| String::from_utf8_lossy(argument).into_owned())
+            .collect(),
+    )
 }
 
 fn report(mut processes: Vec<LiveAgent>, truncated: bool) -> LiveAgents {
@@ -249,34 +313,11 @@ pub(crate) mod linux {
     }
 
     fn provider(command: &[u8]) -> Option<&'static str> {
-        let mut args = command.split(|byte| *byte == 0);
-        let executable = std::str::from_utf8(args.next()?).ok()?;
-        let basename = Path::new(executable).file_name()?.to_str()?;
-        let name = if matches!(basename, "node" | "nodejs" | "bun") {
-            let script = std::str::from_utf8(args.next()?).ok()?;
-            for (path, agent) in [
-                ("/@google/gemini-cli/dist/index.js", "Gemini CLI"),
-                ("/@qwen-code/qwen-code/dist/index.js", "Qwen Code"),
-                ("/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "Pi"),
-                ("/@mariozechner/pi-coding-agent/dist/cli.js", "Pi"),
-                ("/@code-yeongyu/senpi/dist/bundle/cli.js", "Senpi"),
-                ("/@oh-my-pi/pi-coding-agent/src/cli.ts", "Oh My Pi"),
-            ] {
-                if script.ends_with(path) {
-                    return Some(agent);
-                }
-            }
-            Path::new(script).file_name()?.to_str()?
-        } else if basename == "agent" {
-            // Cursor CLI's `agent` alias runs its bundled node under the name it was started by.
-            let script = args.find(|argument| !argument.starts_with(b"-"))?;
-            let script = std::str::from_utf8(script).ok()?;
-            return (script.contains("/cursor-agent/versions/") && script.ends_with("/index.js"))
-                .then_some("Cursor CLI");
-        } else {
-            basename
-        };
-        super::named(name)
+        super::of_command(
+            command
+                .split(|byte| *byte == 0)
+                .map_while(|argument| std::str::from_utf8(argument).ok()),
+        )
     }
 
     pub fn scan(root: &Path, uid: u32) -> LiveAgents {
@@ -316,7 +357,8 @@ pub(crate) mod linux {
     }
 }
 
-/// macOS: libproc gives the user, the start time and the executable path without reading arguments or environment.
+/// macOS: libproc gives the user, the start time and the executable path. Arguments are read for `node` and `bun`
+/// only, to see which script they run.
 #[cfg(target_os = "macos")]
 mod macos {
     use super::LiveAgents;
@@ -386,6 +428,40 @@ mod macos {
         Some(Path::new(path).file_name()?.to_str()?.to_owned())
     }
 
+    fn arguments(pid: libc::pid_t) -> Option<Vec<String>> {
+        let sysctl = |name: &mut [libc::c_int], value: *mut c_void, size: &mut usize| {
+            // SAFETY: `value` points to at least `size` writable bytes, and nothing is set.
+            unsafe {
+                libc::sysctl(
+                    name.as_mut_ptr(),
+                    name.len() as u32,
+                    value,
+                    size,
+                    std::ptr::null_mut(),
+                    0,
+                ) == 0
+            }
+        };
+        let mut limit: libc::c_int = 0;
+        let mut size = mem::size_of::<libc::c_int>();
+        let limit_name = &mut [libc::CTL_KERN, libc::KERN_ARGMAX];
+        if !sysctl(
+            limit_name,
+            (&mut limit as *mut libc::c_int).cast(),
+            &mut size,
+        ) {
+            return None;
+        }
+        // A smaller buffer than the limit would be filled from the end of the block, without the arguments.
+        let mut block = vec![0u8; usize::try_from(limit).ok()?];
+        let mut size = block.len();
+        let block_name = &mut [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+        if !sysctl(block_name, block.as_mut_ptr().cast(), &mut size) {
+            return None;
+        }
+        super::procargs(block.get(..size)?)
+    }
+
     pub fn scan(owner: Owner) -> LiveAgents {
         let Some(pids) = pids() else {
             return super::unavailable();
@@ -400,7 +476,7 @@ mod macos {
                 if uid != owner || !running {
                     return None;
                 }
-                let agent = executable(pid).as_deref().and_then(super::named)?;
+                let agent = super::of_image(&executable(pid)?, || arguments(pid))?;
                 // A pid reused between the two reads would pair this name with another process's start.
                 (identity(pid) == Some((uid, start_time, true))).then_some((agent, start_time))
             },
@@ -410,16 +486,21 @@ mod macos {
 
 /// Windows: the Toolhelp snapshot of `nested_agent` lists process ids; each is opened with limited query rights, so another user's
 /// protected process is skipped. The image path, creation time and owner SID come from the opened process, so
-/// they describe one process even if the id is reused. No command line or environment is read.
+/// they describe one process even if the id is reused. The command line is read for `node` and `bun` only, to see
+/// which script they run; the environment is never read.
 #[cfg(windows)]
 mod windows {
     use super::LiveAgents;
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, FILETIME, HANDLE},
-        Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER},
-        System::Threading::{
-            GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
-            QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    use windows_sys::{
+        Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
+        Win32::{
+            Foundation::{CloseHandle, LocalFree, FILETIME, HANDLE, UNICODE_STRING},
+            Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER},
+            System::Threading::{
+                GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess,
+                OpenProcessToken, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+            },
+            UI::Shell::CommandLineToArgvW,
         },
     };
 
@@ -459,10 +540,61 @@ mod windows {
         owner_of(unsafe { GetCurrentProcess() }).unwrap_or_default()
     }
 
-    /// The agent name from an image path: `C:\\bin\\Codex.EXE` is `codex`.
-    fn agent_of(path: &str) -> Option<&'static str> {
+    /// The program name from an image path: `C:\\bin\\Codex.EXE` is `codex`.
+    fn image_of(path: &str) -> Option<String> {
         let file = path.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
-        super::named(file.strip_suffix(".exe").unwrap_or(&file))
+        Some(file.strip_suffix(".exe").unwrap_or(&file).to_owned())
+    }
+
+    fn agent_of(path: &str) -> Option<&'static str> {
+        super::named(&image_of(path)?)
+    }
+
+    /// The argument vector of the runtime `image`, named by it and with `\` read as `/`.
+    fn arguments(process: HANDLE, image: &str) -> Option<Vec<String>> {
+        // A `UNICODE_STRING` followed by its text, which is at most 32,767 UTF-16 units.
+        let mut buffer = vec![0u64; 8 * 1024 + 2];
+        // SAFETY: the buffer is aligned and its size is passed; on success the string points into it and is read
+        // within its stated length. The vector `CommandLineToArgvW` allocates holds `count` NUL-terminated strings
+        // and is freed once.
+        unsafe {
+            if NtQueryInformationProcess(
+                process,
+                ProcessCommandLineInformation,
+                buffer.as_mut_ptr().cast(),
+                (buffer.len() * 8) as u32,
+                std::ptr::null_mut(),
+            ) < 0
+            {
+                return None;
+            }
+            let text = &*buffer.as_ptr().cast::<UNICODE_STRING>();
+            // An empty line would make `CommandLineToArgvW` answer with this process's own path.
+            if text.Length == 0 {
+                return None;
+            }
+            let mut line =
+                std::slice::from_raw_parts(text.Buffer, usize::from(text.Length) / 2).to_vec();
+            line.push(0);
+            let mut count = 0;
+            let parts = CommandLineToArgvW(line.as_ptr(), &mut count);
+            if parts.is_null() {
+                return None;
+            }
+            let arguments = (0..usize::try_from(count).unwrap_or(0))
+                .map(|index| {
+                    if index == 0 {
+                        return image.to_owned();
+                    }
+                    let part = *parts.add(index);
+                    let length = (0..).take_while(|at| *part.add(*at) != 0).count();
+                    String::from_utf16_lossy(std::slice::from_raw_parts(part, length))
+                        .replace('\\', "/")
+                })
+                .collect();
+            LocalFree(parts.cast());
+            Some(arguments)
+        }
     }
 
     /// `(agent, creation time in 100 ns units since 1601)` of a running agent process owned by `owner`.
@@ -479,7 +611,11 @@ mod windows {
                 if QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) == 0 {
                     return None;
                 }
-                let agent = agent_of(&String::from_utf16_lossy(&path[..length as usize]))?;
+                let path = String::from_utf16_lossy(&path[..length as usize]);
+                let image = image_of(&path)?;
+                if agent_of(&path).is_none() && !super::runtime(&image) {
+                    return None;
+                }
                 let mut exit = 0;
                 if owner_of(process)? != owner
                     || GetExitCodeProcess(process, &mut exit) == 0
@@ -495,6 +631,7 @@ mod windows {
                 if GetProcessTimes(process, &mut created, &mut ended, &mut kernel, &mut user) == 0 {
                     return None;
                 }
+                let agent = super::of_image(&image, || arguments(process, &image))?;
                 Some((
                     agent,
                     u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime),
@@ -677,6 +814,73 @@ pub(crate) mod tests {
         );
         assert!(!serde_json::to_string(&result).unwrap().contains("secret"));
         assert!(scan(root.path(), uid.wrapping_add(1)).processes.is_empty());
+    }
+
+    #[test]
+    fn a_shim_that_runs_an_agents_published_script_by_path_is_recognized() {
+        // Each package's `bin` entry as published to npm (#2540).
+        let (root, uid) = proc_tree(&[
+            (
+                101,
+                0,
+                'S',
+                b"node\0/p/node_modules/@google/gemini-cli/bundle/gemini.js\0",
+                1,
+            ),
+            (
+                102,
+                0,
+                'S',
+                b"node\0/p/node_modules/@qwen-code/qwen-code/cli-entry.js\0",
+                1,
+            ),
+            (
+                103,
+                0,
+                'S',
+                b"bun\0/p/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js\0",
+                1,
+            ),
+            (
+                104,
+                0,
+                'S',
+                b"node\0/p/node_modules/openclaw/openclaw.mjs\0",
+                1,
+            ),
+            (105, 0, 'S', b"node\0/srv/openclaw.mjs\0", 1),
+        ]);
+        let found: Vec<_> = scan(root.path(), uid)
+            .processes
+            .into_iter()
+            .map(|process| (process.pid, process.agent))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (101, "Gemini CLI".to_string()),
+                (102, "Qwen Code".to_string()),
+                (103, "Oh My Pi".to_string()),
+                (104, "OpenClaw".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_runtime_image_is_named_by_its_script_and_no_other_arguments_are_read() {
+        use super::{of_image, procargs};
+        // A macOS `KERN_PROCARGS2` block: count, executable path, padding, arguments, environment.
+        let mut block = 2i32.to_ne_bytes().to_vec();
+        block.extend_from_slice(
+            b"/usr/local/bin/node\0\0\0\0node\0/usr/local/bin/gemini\0TOKEN=x\0",
+        );
+        assert_eq!(procargs(&block).unwrap(), ["node", "/usr/local/bin/gemini"]);
+        assert_eq!(of_image("node", || procargs(&block)), Some("Gemini CLI"));
+        assert_eq!(procargs(b"\x02\0"), None);
+        assert_eq!(of_image("node", || None), None);
+        // Any other image is named by itself, without reading its arguments.
+        assert_eq!(of_image("codex", || unreachable!()), Some("Codex"));
+        assert_eq!(of_image("vim", || unreachable!()), None);
     }
 
     /// A fake `/proc` with `(pid, parent, state, command, start)` entries, owned by the current user.
@@ -990,6 +1194,49 @@ mod real_process_table_tests {
             .all(|p| p.pid != pid));
         stop(child);
         assert_eq!(start_of(&owner, pid), None);
+    }
+
+    #[test]
+    fn an_agent_run_as_a_node_script_is_listed_without_its_arguments() {
+        // The runtime's own path, so a version manager's `node` shim is not what gets spawned.
+        let node = Command::new("node")
+            .args(["-p", "process.execPath"])
+            .output()
+            .unwrap();
+        let node = String::from_utf8(node.stdout).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let script = directory
+            .path()
+            .join("node_modules/@google/gemini-cli/bundle/gemini.js");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "setTimeout(() => {}, 120000);").unwrap();
+        let child = Command::new(node.trim())
+            .arg(&script)
+            .arg("secret-token")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let owner = os::current_owner();
+        let started = Instant::now();
+        let listed = loop {
+            let seen = scan(&owner);
+            if seen
+                .processes
+                .iter()
+                .any(|p| p.pid == pid && p.agent == "Gemini CLI")
+            {
+                break seen;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the scan never listed pid {pid}: {seen:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        stop(child);
+        assert!(!serde_json::to_string(&listed)
+            .unwrap()
+            .contains("secret-token"));
     }
 
     #[test]
