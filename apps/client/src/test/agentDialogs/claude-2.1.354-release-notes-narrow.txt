@@ -1,0 +1,25 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+@rows claude-2.1.354-release-notes 2-5
+  ❯ 2.1.353   4 features · 50 fixes
+    2.1.352   1 feature · 3 fixes
+    2.1.351   4 features · 2 fixes
+    2.1.350   3 features · 1 fix
+    2.1.349   2 features · 7 fixes
+    2.1.348   1 feature · 6 fixes
+    2.1.347   4 features · 5 fixes
+    2.1.346   3 features · 4 fixes
+    2.1.345   2 features · 3 fixes
+    2.1.344   1 feature · 2 fixes
+    2.1.343   4 features · 1 fix
+    2.1.342   3 features · 7 fixes
+    2.1.341   2 features · 6 fixes
+    2.1.340   1 feature · 5 fixes
+    2.1.339   4 features · 4 fixes
+    2.1.338   3 features · 3 fixes
+    2.1.337   2 features · 2 fixes
+    2.1.336   1 feature · 1 fix
+    2.1.335   4 features · 7 fixes
+    2.1.334   3 features · 6 fixes
+    ↓ 20 more
+
+  enter to view · esc to close

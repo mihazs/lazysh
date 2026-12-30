@@ -122,6 +122,19 @@ it('types a line into a plain text box only when it is sent, and shows the box a
   expect(answers).toEqual([{kind: 'type', text: '/srv/project'}]);
 });
 
+it('sends a path to the empty Claude Code 2.1.354 /add-dir field, and offers only Cancel once the field holds text a line would be appended to', async () => {
+  bind(body => {if (body.kind === 'type') mounted.screenOf.set(dialogScreen('claude-2.1.354-add-dir-error'));});
+  mount(dialogScreen('claude-2.1.354-add-dir'));
+  const field = await screen.findByRole('textbox') as HTMLInputElement;
+  await ready(field);
+  fireEvent.change(field, {target: {value: '../oth'}});
+  fireEvent.click(screen.getByRole('button', {name: t('agentFormSend')}));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  expect(screen.getByRole('region').textContent).toContain('✘ Path /home/user/oth was not found.');
+  expect(screen.getByRole('button', {name: t('agentPickerCancel')})).toBeTruthy();
+  expect(answers).toEqual([{kind: 'type', text: '../oth'}]);
+});
+
 it('keeps the same native text field and its draft while the guarded connection is busy or reconnecting',async()=>{
   const answer=vi.fn(async()=>true),rebind=vi.fn(),retry=vi.fn();
   const control:TerminalControl={ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)};

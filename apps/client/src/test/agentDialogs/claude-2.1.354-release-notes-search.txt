@@ -1,0 +1,38 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Changelog
+
+  ⌕ 33
+
+    2.1.339
+  ❯ ● Added sample feature 0
+    ● Added sample feature 1
+    ● Added sample feature 2
+    ● Added sample feature 3
+    ● Fixed sample problem 0
+    ● Fixed sample problem 1
+    ● Fixed sample problem 2
+    ● Fixed sample problem 3
+    ● Improved sample wording
+
+    2.1.338
+    ● Added sample feature 0
+    ● Added sample feature 1
+    ● Added sample feature 2
+    ● Fixed sample problem 0
+    ● Fixed sample problem 1
+    ● Fixed sample problem 2
+    ● Improved sample wording
+
+    2.1.337
+    ● Added sample feature 0
+    ● Added sample feature 1
+    ● Fixed sample problem 0
+    ● Fixed sample problem 1
+    ● Improved sample wording
+
+    2.1.336
+    ● Added sample feature 0
+    ● Fixed sample problem 0
+    ↓ 51 more
+
+  ↓ to navigate · esc to clear

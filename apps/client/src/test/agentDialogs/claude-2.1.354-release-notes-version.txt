@@ -1,0 +1,28 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Changelog
+
+  2.1.353
+
+    Features
+  ❯ ● Added sample feature 0
+    ● Added sample feature 1
+    ● Added sample feature 2
+    ● Added a long sample feature that describes a setting in enough words that a terminal has
+      to wrap the line more than once
+
+    Other changes
+    ● Improved sample wording
+
+    Fixes
+    ● Fixed sample problem 0 in the sample area
+    ● Fixed sample problem 1 in the sample area
+    ● Fixed sample problem 2 in the sample area
+    ● Fixed sample problem 3 in the sample area
+    ● Fixed sample problem 4 in the sample area
+    ● Fixed sample problem 5 in the sample area
+    ● Fixed sample problem 6 in the sample area
+    ● Fixed sample problem 7 in the sample area
+    ● Fixed sample problem 8 in the sample area
+    ↓ 41 more
+
+  ↑/↓ to navigate · esc to go back
