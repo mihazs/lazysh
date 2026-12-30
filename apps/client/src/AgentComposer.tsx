@@ -198,9 +198,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   // A host without the guard takes input through Herdr's own commands, addressed to the pane Herdr links to this conversation.
   const stock=useMemo<StockTarget|undefined>(()=>{
     const host=conversation.herdr;
-    return proof?.kind==='herdr' && host && host.paneId===proof.pane && host.terminalId===proof.terminal && guarded
-      ? Object.freeze({herdrSession:host.herdrSession,pane:host.paneId,terminal:host.terminalId,agent:guarded,agentSessionId:conversation.path}) : undefined;
-  },[proofKey,conversation.herdr?.herdrSession,conversation.herdr?.paneId,conversation.herdr?.terminalId,guarded,conversation.path]);
+    // Gemini CLI's Herdr conversation is read by reference, so its session id is the report's.
+    const agent=guarded ?? (conversation.agent==='gemini' ? conversation.agent : undefined);
+    return proof?.kind==='herdr' && host && host.paneId===proof.pane && host.terminalId===proof.terminal && agent
+      ? Object.freeze({herdrSession:host.herdrSession,pane:host.paneId,terminal:host.terminalId,agent,agentSessionId:conversation.report?.sessionId ?? conversation.path}) : undefined;
+  },[proofKey,conversation.herdr?.herdrSession,conversation.herdr?.paneId,conversation.herdr?.terminalId,guarded,conversation.agent,conversation.path,conversation.report?.sessionId]);
   // A Zellij host takes input to the pane the agent's report names, and only while that pane still runs this agent.
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.

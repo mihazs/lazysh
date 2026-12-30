@@ -38,7 +38,7 @@ type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestin
 type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean;freshCodexUpdateSkip?:boolean;freshTheme?:boolean;claudeSettingsTabs?:boolean;claudeRewind?:boolean}>&Partial<PromptFeatures>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;managedFeatures?:ManagedFeatures;/** Managed Codex: the digest of this binding's one first-prompt commit; only an explicit discard of its rejected editor remains. */freshCommit?:string;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
-export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
+export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex'|'gemini';agentSessionId:string}>;
 /** The agent pane of a Zellij session: the host writes to this pane only while it still runs this agent. */
 export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'}>;
 type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline'|'chatHerdrPromptRefused';
@@ -367,7 +367,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         return;
       }
       if(labels.backend==='herdr') {
-        if(!available(await bindingCall({kind:'status'},task.active))) {
+        // The guard proves a pane by the session Herdr reports, which Gemini CLI has none of.
+        if(source.agent==='gemini' || !available(await bindingCall({kind:'status'},task.active))) {
           // No guard on this host: the exact pane of the followed agent takes the input, and the host re-checks it on every send.
           if(!stock)throw new InputFailure('chatHerdrUnavailable');
           if(!task.active())return;

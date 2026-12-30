@@ -25,6 +25,8 @@ export type AgentSession = {
   model?: string;
   /** A companion revalidated this report’s live process; never an input destination. */
   liveProcess?: true;
+  /** The process the report's hook ran under is proven gone. */
+  processGone?: true;
 };
 export const maxTitle = 80;
 /** Markup the agent harness injects as a prompt (task notices, messages from other sessions, reminders, command echoes): never a name. */

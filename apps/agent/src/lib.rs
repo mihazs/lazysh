@@ -406,6 +406,9 @@ pub struct SessionSummary {
     /// Present only when this report's hook-time process still revalidates on this host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_process: Option<bool>,
+    /// Present only when the process this report's hook ran under is proven gone (Linux), never merely unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_gone: Option<bool>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1507,6 +1510,7 @@ impl Store {
                 waiting_since,
                 background: None,
                 live_process: None,
+                process_gone: None,
                 event_count: u64::try_from(row.get::<_, i64>(7)?)
                     .map_err(|_| Error::InvalidEvent)?,
             });
