@@ -180,7 +180,7 @@ pub(super) fn labelled(id: &str, kind: &str, display: &str, timestamp: &Value) -
     (!label.trim().is_empty()).then(|| unmapped_message(id, &label, display, timestamp))
 }
 
-/// The conversation was summarized: a Codex `compacted` record or an OpenCode `compaction` part.
+/// The conversation was summarized: a Codex `compacted` record, an OpenCode `compaction` part or a Grok Build checkpoint.
 pub(super) fn compacted(id: &str, timestamp: &Value) -> Value {
     message(id, json!({"kind":"compacted","text":""}), timestamp)
 }
