@@ -101,8 +101,9 @@ An attached OpenCode TUI can keep a `/models` pick over the session's model unti
 model row does not move when the service switches the session, and the message uses the pick). With a tmux, Zellij or
 Herdr pane, the host reads the row under the prompt box after a switch and answers `not_confirmed` when it still names
 another model or effort. A narrow pane omits the provider, so a name two providers list is not confirmed there, and
-neither is a name cut with `…`. A plain terminal, or a screen with no model row, leaves the service's read-back as the
-answer.
+neither is a name cut with `…`. Over rmux or in a terminal with no multiplexer the host has no screen, so the app reads
+the same row on the terminal and shows the answer as not confirmed while the row names another listed model or effort. A
+screen with no readable model row leaves the service's read-back as the answer.
 
 ## Copy
 
