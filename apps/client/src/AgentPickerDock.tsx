@@ -63,7 +63,8 @@ const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolv
 type ScreenLift = {lift: Lift; rows: readonly string[]; source?: ScreenSource; agent?: string; sessionId?: string; readFailed?: true};
 const emptyScreenLift: ScreenLift = {lift: none, rows: []};
 
-const showsClaudeRewind=(rows:readonly string[])=>rows.some((row,index)=>row.trim()==='Rewind'&&index>0&&claudeRule.test(rows[index-1].trim()));
+/** The rewind page under its rule: its title, or the restore heading once PageDown scrolled the title off. */
+const showsClaudeRewind=(rows:readonly string[])=>{const shown=rows.map(row=>row.trim()).filter(Boolean);return shown.some((row,index)=>index>0&&claudeRule.test(shown[index-1])&&(row==='Rewind'||row.startsWith('Restore to the point before')));};
 /** The dialog the agent has open on the terminal screen, re-read about 150 ms after output while the view is shown. */
 function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agent: string, sessionId: string): ScreenLift {
   const [state, setState] = useState(emptyScreenLift);

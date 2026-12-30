@@ -11,7 +11,7 @@ selected = next((index, row.index("❯")) for index, row in enumerate(rows) if "
 
 def redraw(*_):
     y, x = selected
-    os.write(1, ("\x1b[?25l\x1b[2J\x1b[H" + "\r\n".join(rows) + f"\x1b[{y + 1 + int(misplaced)};{x + 1}H").encode())
+    os.write(1, ("\x1b[?2004h\x1b[?25l\x1b[2J\x1b[H" + "\r\n".join(rows) + f"\x1b[{y + 1 + int(misplaced)};{x + 1}H").encode())
 
 
 tty.setraw(0)
