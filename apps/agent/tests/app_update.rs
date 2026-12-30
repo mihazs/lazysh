@@ -72,6 +72,64 @@ fn the_reply_comes_back_before_the_update_ends() {
     assert_eq!(host.settled()["state"], "done");
 }
 
+/// Windows OpenSSH runs each command in a job that kills its processes when the channel ends and
+/// lets them break away. Closing such a job after the reply must not end the update.
+#[cfg(windows)]
+#[test]
+fn the_update_outlives_the_job_that_ends_with_its_command() {
+    use std::{
+        io::Write,
+        os::windows::{io::AsRawHandle, process::CommandExt},
+        process::{Command, Stdio},
+    };
+    use windows_sys::Win32::{Foundation::CloseHandle, System::JobObjects::*};
+    let host = Host::new();
+    host.fixture
+        .server
+        .fault(Some(Fault::SlowAsset(Duration::from_secs(5))));
+    // The shell `sshd.exe` starts. It waits for a line, so the job holds it before the companion runs.
+    let mut shell = Command::new(std::env::var_os("ComSpec").unwrap())
+        .raw_arg(format!(
+            r#"/d /s /c "set /p go= & "{}" snapshot --limit 5""#,
+            host.fixture.managed().join(NAME).display()
+        ))
+        .env_clear()
+        .envs(host.environment(Some(NEW)))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // SAFETY: the job is new, the limits are a zeroed C struct of the size passed, and the shell's
+    // handle is open while `shell` lives.
+    let job = unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        assert_ne!(
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                size_of_val(&limits) as u32,
+            ),
+            0
+        );
+        assert_ne!(
+            AssignProcessToJobObject(job, shell.as_raw_handle().cast()),
+            0
+        );
+        job
+    };
+    shell.stdin.take().unwrap().write_all(b"go\r\n").unwrap();
+    let output = shell.wait_with_output().unwrap();
+    // SAFETY: the only handle of the job, closed once.
+    unsafe { CloseHandle(job) };
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["update"]["state"], "started", "{output:?}");
+    assert_eq!(host.settled()["state"], "done");
+}
+
 #[test]
 fn the_app_that_waited_for_an_update_is_told_it_finished() {
     let host = Host::new();
