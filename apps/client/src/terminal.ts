@@ -12,6 +12,8 @@ export type LiveSession = {
    * that Auto stays on xterm.js on this device; without it the user chose to leave. Resolves to whether the screen was carried over.
    */
   leaveNative?: (failure?: unknown) => Promise<boolean>;
+  /** The core is being released for xterm.js: a surface command that finds it gone has not failed. */
+  handingBack?: boolean;
   connected: boolean;
   disposed?: true;
   local?: true;
