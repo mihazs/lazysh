@@ -317,6 +317,11 @@ pub enum Input {
     Dismiss {
         seen: Vec<String>,
     },
+    /// One line and Enter into Codex's first-run API key box. The line is the secret: no `Debug`, error or log holds it.
+    TypeSecret {
+        text: String,
+        seen: Vec<String>,
+    },
 }
 
 /// A key of a dialog answer. The runtime encodes it for the terminal modes the pane has now.
@@ -348,6 +353,14 @@ fn bounded_seen(seen: &[String]) -> bool {
     let printable =
         |row: &String| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control);
     seen.len() <= SEEN_ROWS && bytes <= SEEN_BYTES && seen.iter().all(printable)
+}
+
+/// A typed answer: one bounded line without control characters.
+fn one_line(text: &str) -> bool {
+    (1..=1000).contains(&text.len())
+        && !text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
 
 /// A dialog block the screen can be compared with: bounded, printable, starting and ending on text, and long enough to name one dialog.
@@ -433,7 +446,49 @@ impl Input {
         (agent == DialogAgent::Codex
             && matches!(self, Self::Dismiss { seen } if fresh_codex_update(seen)))
             || self.fresh_trust_action(agent)
+            || (agent == DialogAgent::Codex && self.fresh_codex_signin())
             || (agent == DialogAgent::Claude && self.fresh_claude_theme())
+    }
+
+    /// Codex's first-run sign-in: a move or Enter on one of its two recorded method lists, Escape where the page offers it,
+    /// and the typed line only into the API key box.
+    fn fresh_codex_signin(&self) -> bool {
+        let Some(seen) = self.seen() else {
+            return false;
+        };
+        let rows = dialog_content_rows(seen);
+        if !rows
+            .first()
+            .is_some_and(|row| row.starts_with("Welcome to Codex,"))
+        {
+            return false;
+        }
+        let key_box = rows.iter().any(|row| row.starts_with("╭API key"));
+        match self {
+            Self::TypeSecret { .. } => key_box,
+            Self::Dismiss { .. } => {
+                key_box
+                    || (codex_signin_list(&rows).is_some()
+                        && rows.last() == Some(&"Press esc to go back"))
+            }
+            Self::Pick {
+                rows: steps,
+                enter,
+                space: false,
+                across: false,
+                ..
+            } => codex_signin_list(&rows).is_some_and(|(highlighted, count)| {
+                if *enter {
+                    *steps == 0
+                } else {
+                    *steps != 0
+                        && highlighted
+                            .checked_add_signed(isize::from(*steps))
+                            .is_some_and(|next| next < count)
+                }
+            }),
+            _ => false,
+        }
     }
 
     fn fresh_claude_theme(&self) -> bool {
@@ -619,10 +674,7 @@ impl Input {
             }
             Self::OpenAsyncQuestion { seen } => seen_valid(seen) && async_queue_seen(seen),
             Self::TypeAsyncQuestion { text, seen } | Self::TypeBlockingNotes { text, seen } => {
-                (1..=1000).contains(&text.len())
-                    && !text
-                        .chars()
-                        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+                one_line(text)
                     && seen_valid(seen)
                     && match self {
                         Self::TypeBlockingNotes { .. } => {
@@ -667,6 +719,9 @@ impl Input {
                         | ClaudeRewindAction::Summarize
                 ) && seen_valid(seen)
                     && claude_rewind::selected(seen, *key).is_some()
+            }
+            Self::TypeSecret { text, seen } => {
+                one_line(text) && seen_valid(seen) && guarded_target::secret_box_seen(seen)
             }
         }
     }
@@ -768,6 +823,7 @@ impl Input {
         match self {
             Self::Pick { seen, .. }
             | Self::Dismiss { seen }
+            | Self::TypeSecret { seen, .. }
             | Self::OpenAsyncQuestion { seen }
             | Self::TypeAsyncQuestion { seen, .. }
             | Self::NavigateAsyncQuestion { seen, .. }
@@ -904,6 +960,67 @@ fn fresh_codex_update(seen: &[String]) -> bool {
 
 fn unmark_codex_update_choice(row: &str) -> &str {
     row.strip_prefix('›').unwrap_or(row).trim_start()
+}
+
+/// The highlighted option and the option count of one of Codex's two first-run sign-in lists. A narrow pane wraps a long
+/// label, so a shown label is the start of a recorded one.
+fn codex_signin_list(rows: &[&str]) -> Option<(usize, usize)> {
+    const LISTS: [&[&str]; 2] = [
+        &[
+            "Sign in with ChatGPT",
+            "Sign in with Device Code",
+            "Sign in another way",
+        ],
+        &[
+            "Use an OpenAI API key",
+            "Use Amazon Bedrock",
+            "Use Google Cloud Vertex AI",
+            "Use a custom provider or gateway",
+        ],
+    ];
+    if !rows.contains(&"Press enter to continue") {
+        return None;
+    }
+    let mut highlighted = None;
+    let mut shown = Vec::new();
+    for row in rows {
+        let (marked, text) = match row.strip_prefix('>') {
+            Some(rest) => (true, rest.trim_start()),
+            None => (false, *row),
+        };
+        let Some((number, label)) = text.split_once(". ") else {
+            continue;
+        };
+        if number.parse::<usize>() != Ok(shown.len() + 1) {
+            continue;
+        }
+        if marked && highlighted.replace(shown.len()).is_some() {
+            return None;
+        }
+        shown.push(label);
+    }
+    LISTS
+        .iter()
+        .any(|list| {
+            list.len() == shown.len()
+                && list
+                    .iter()
+                    .zip(&shown)
+                    .all(|(want, label)| label.len() >= 10 && want.starts_with(label))
+        })
+        .then_some((highlighted?, shown.len()))
+}
+
+/// Codex draws its two key hints under the API key box, below the block the card reads.
+pub(crate) fn codex_key_box_at_end(screen: &str, seen: &[String]) -> bool {
+    let mut rows = screen.lines().map(str::trim_end).collect::<Vec<_>>();
+    while rows.last() == Some(&"") {
+        rows.pop();
+    }
+    matches!(
+        rows.as_slice(),
+        [.., save, back] if save.trim() == "Press enter to save" && back.trim() == "Press esc to go back"
+    ) && dialog_at_end(&rows[..rows.len() - 2].join("\n"), seen)
 }
 
 /// A live dialog must end the visible screen, below any previous output.
@@ -1331,6 +1448,56 @@ mod tests {
         let mut changed = seen.clone();
         changed[4] = "  2. Do something else".into();
         assert!(!Input::Dismiss { seen: changed }.fresh_trust_action(DialogAgent::Codex));
+    }
+
+    #[test]
+    fn fresh_codex_signin_picks_its_method_lists_and_types_only_into_its_key_box() {
+        let rows = |text: &str| text.lines().map(String::from).collect::<Vec<_>>();
+        let pick = |steps, enter, seen: &Vec<String>| Input::Pick {
+            rows: steps,
+            enter,
+            space: false,
+            across: false,
+            seen: seen.clone(),
+        };
+        let secret = |text: &str, seen: &Vec<String>| Input::TypeSecret {
+            text: text.into(),
+            seen: seen.clone(),
+        };
+        let fresh = |input: Input| input.valid() && input.fresh_dialog_action(DialogAgent::Codex);
+        let welcome = "  Welcome to Codex, OpenAI's command-line coding agent";
+        let methods = rows(&format!(
+            "{welcome}\n\n  Choose how you want to use Codex.\n\n> 1. Sign in with ChatGPT\n     Usage included\n\n  2. Sign in with Device Code\n  3. Sign in another way\n\n  Press enter to continue"
+        ));
+        let other = rows(&format!(
+            "{welcome}\n\n  Sign in another way\n\n  1. Use an OpenAI API key\n> 2. Use Amazon Bedrock\n  3. Use Google Cloud Vertex AI\n  4. Use a custom provider or\n     gateway\n\n  Press enter to continue\n  Press esc to go back"
+        ));
+        let key = rows(&format!(
+            "{welcome}\n\n> Use your own OpenAI API key for usage-based billing\n\n╭API key─────╮\n│Paste or type your API key│\n╰────────────╯"
+        ));
+        assert!(fresh(pick(2, false, &methods)) && fresh(pick(0, true, &methods)));
+        assert!(!fresh(pick(3, false, &methods)) && !fresh(pick(-1, false, &methods)));
+        assert!(!pick(0, true, &methods).fresh_dialog_action(DialogAgent::Claude));
+        assert!(fresh(pick(-1, false, &other)) && fresh(pick(2, false, &other)));
+        assert!(fresh(Input::Dismiss {
+            seen: other.clone()
+        }));
+        assert!(!fresh(Input::Dismiss {
+            seen: methods.clone()
+        }));
+        assert!(fresh(secret("sk-test", &key)));
+        assert!(fresh(Input::Dismiss { seen: key.clone() }));
+        assert!(!fresh(secret("sk-test\r", &key)) && !fresh(secret("", &key)));
+        assert!(!fresh(secret("sk-test", &methods)));
+        let mut unknown = methods.clone();
+        unknown[8] = "  3. Delete everything".into();
+        assert!(!fresh(pick(0, true, &unknown)));
+        let screen = format!(
+            "{}\n  Press enter to save\n  Press esc to go back\n\n",
+            key.join("\n")
+        );
+        assert!(codex_key_box_at_end(&screen, &key));
+        assert!(!codex_key_box_at_end(&format!("{screen}$ \n"), &key));
     }
 
     #[test]
@@ -1935,6 +2102,7 @@ macro_rules! probe_methods {
             | Method::GuardAsyncOtherCapability(_)
             | Method::GuardFreshCodexUpdateSkipCapability(_)
             | Method::GuardFreshThemeCapability(_)
+            | Method::GuardFreshCodexSigninCapability(_)
             | Method::GuardClaudeSettingsTabsCapability(_)
             | Method::GuardClaudeRewindCapability(_)
             | Method::GuardPromptStreamCapability(_)
