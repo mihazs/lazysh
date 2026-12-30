@@ -2,7 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
 
 type Call={command:string;args:Record<string,unknown>};
-type Request={paneServer?:string;paneServerInstance?:string;expectedHash:string;paneId:string};
+type Request={usageAccount?:string;paneServer?:string;paneServerInstance?:string;expectedHash:string;paneId:string};
 declare global {interface Window {approvalTap:{calls:Call[];request:Request}}}
 
 const uuid='11111111-1111-4111-8111-111111111111';
@@ -26,6 +26,11 @@ async function open(page:Page,pending:Request) {
         case 'connect':return {sessionId:'approval-display'};
       }
       if(command.startsWith('plugin:event|'))return 1;
+      if(command==='account_usage'){
+        const entry=(id:string,name:string,percent:number)=>({id,name,shortName:name,plan:null,status:'ready',stale:false,fetchedAt:new Date().toISOString(),resetCredits:null,
+          rows:[{type:'metric',label:'5h',percent,value:`${percent}%`,detail:'',headline:'percent',reading:'used',resetAt:null,windowSeconds:null,regen:null,modelPool:false}]});
+        return {schemaVersion:1,source:'builtin',state:'ready',report:{primary:'anthropic',entries:[entry('anthropic','Claude personal',91),entry('anthropic@work','Claude work',42)]}};
+      }
       if(command==='agent_approvals')return {schemaVersion:1,requests:[{id:uuid,agent:'claude',sessionId:'claude-thread',project:'/work/api',toolName:'Bash',toolInput:{command:'git push'},options:[],
         createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300000).toISOString(),...fixture.request}]};
       if(command==='attach_multiplexer'||command==='attach_tmux'){(args.events as {onmessage:(event:unknown)=>void}).onmessage({type:'data',data:Array.from(new TextEncoder().encode('dev@box:~$ '))});return {sessionId:'approval-display'};}
@@ -84,4 +89,16 @@ test('a request without the server of its pane keeps Open terminal disabled with
   await expect(button).toBeDisabled();
   await expect(button).toHaveAccessibleDescription('This request does not name the terminal server of its pane, so the terminal cannot be verified.');
   expect(await moves(page)).toEqual([]);
+});
+
+test('a card shows the usage of the account its request names, not the default account of the host',async({page})=>{
+  const card=await open(page,request({usageAccount:'anthropic@work'}));
+  await expect(card).toContainText('Claude work · 42% used');
+  await expect(card).not.toContainText('Claude personal');
+});
+
+test('a request that names no account says its usage is unavailable',async({page})=>{
+  const card=await open(page,request());
+  await expect(card).toContainText('Unavailable: this request names no account');
+  await expect(card).not.toContainText('% used');
 });

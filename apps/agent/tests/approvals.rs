@@ -22,6 +22,9 @@ fn command(directory: &Path) -> Command {
         "HERDR_ENV",
         "HERDR_PANE_ID",
         "HERDR_SOCKET_PATH",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "ANTHROPIC_API_KEY",
     ] {
         command.env_remove(name);
     }
@@ -492,6 +495,7 @@ fn expired_tokens_are_rejected_even_while_the_originating_lease_is_held() {
             tool_name: "Bash".into(),
             tool_input: payload()["tool_input"].clone(),
             options: vec![],
+            account_dir: None,
             created_at: created.to_rfc3339_opts(SecondsFormat::Millis, true),
             expires_at: expires.to_rfc3339_opts(SecondsFormat::Millis, true),
         };
@@ -1118,4 +1122,107 @@ fn the_result_record_keeps_only_the_latest_five_hundred() {
     assert_eq!(results.len(), 500);
     assert_eq!(results[0]["result"], "expired");
     assert_eq!(results[499]["id"], "old-2");
+}
+
+/// The listing names the usage entry that reads the hook agent's own login, and nothing when the agent spends
+/// something else. The directory itself never leaves the host.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_listed_request_names_the_usage_entry_of_the_login_it_spends_and_no_other() {
+    let home = tempfile::tempdir().unwrap();
+    let path = |name: &str| home.path().join(name).to_str().unwrap().to_owned();
+    for directory in [
+        ".claude",
+        ".codex",
+        "work",
+        "helper",
+        "second",
+        "proxied",
+        "unlisted",
+        ".config/lazysh",
+    ] {
+        fs::create_dir_all(path(directory)).unwrap();
+    }
+    fs::write(
+        path(".config/lazysh/account-usage.toml"),
+        format!(
+            "[[anthropic.accounts]]\nlabel = \"work\"\ncredentials_path = \"{}\"\n\
+             [[anthropic.accounts]]\nlabel = \"helper\"\ncredentials_path = \"{}\"\n\
+             [[openai.accounts]]\nlabel = \"second\"\ncodex_auth_path = \"{}\"\n\
+             [[openai.accounts]]\nlabel = \"proxied\"\ncodex_auth_path = \"{}\"\n",
+            path("work/.credentials.json"),
+            path("helper/.credentials.json"),
+            path("second/auth.json"),
+            path("proxied/auth.json"),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        path("helper/settings.json"),
+        r#"{"apiKeyHelper":"/bin/key"}"#,
+    )
+    .unwrap();
+    fs::write(path("proxied/config.toml"), "model_provider = \"ollama\"\n").unwrap();
+    let (work, helper) = (path("work"), path("helper"));
+    let (second, proxied, unlisted) = (path("second"), path("proxied"), path("unlisted"));
+    type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, Option<&'a str>);
+    let cases: [Case; 10] = [
+        ("claude", vec![], Some("anthropic")),
+        (
+            "claude",
+            vec![("CLAUDE_CONFIG_DIR", &work)],
+            Some("anthropic@work"),
+        ),
+        ("claude", vec![("CLAUDE_CONFIG_DIR", &helper)], None),
+        ("claude", vec![("CLAUDE_CONFIG_DIR", &unlisted)], None),
+        ("claude", vec![("ANTHROPIC_API_KEY", "fixture")], None),
+        ("codex", vec![], Some("openai")),
+        (
+            "codex",
+            vec![("CODEX_HOME", &second)],
+            Some("openai@second"),
+        ),
+        ("codex", vec![("CODEX_HOME", &proxied)], None),
+        (
+            "codex",
+            vec![("OPENAI_BASE_URL", "http://127.0.0.1:1")],
+            None,
+        ),
+        ("copilot", vec![], None),
+    ];
+    let (user, config) = (path(""), path(".config"));
+    for (agent, environment, expected) in cases {
+        let state = tempfile::tempdir().unwrap();
+        let mut own = vec![
+            ("HOME", user.as_str()),
+            ("XDG_CONFIG_HOME", config.as_str()),
+        ];
+        own.extend(environment.iter().copied());
+        let _hook = start_in(state.path(), agent, "30", &payload_for(agent), &own);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let request = loop {
+            // The listing runs as the host's companion does, without the hook's own variables.
+            let output = process::run(
+                command(state.path())
+                    .env("HOME", &user)
+                    .env("XDG_CONFIG_HOME", &config)
+                    .arg("approval-list"),
+                b"",
+            );
+            let listed: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+            if let Some(request) = listed["requests"].get(0) {
+                break request.clone();
+            }
+            assert!(Instant::now() < deadline, "no request for {agent}");
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(
+            request["usageAccount"].as_str(),
+            expected,
+            "{agent} {environment:?}"
+        );
+        assert!(request.get("accountDir").is_none(), "{request}");
+        let home = user.trim_end_matches('/');
+        assert!(!request.to_string().contains(home), "{request}");
+    }
 }
