@@ -5,14 +5,15 @@
 //! sends only to a live terminal pane of that session whose foreground process is the agent, then types the text and
 //! presses Enter as two separate calls. The check and the write are different host calls, so a pane replaced between them
 //! is the one window left open, as for stock Herdr. A failure of the first write proves nothing was typed; a failure after
-//! it is reported as unconfirmed.
+//! it is reported as unconfirmed. So is a write after which the pane is no longer listed live: Zellij takes `--pane-id` of
+//! a pane that went with exit 0 and writes nowhere.
 //!
 //! A draft insert (`Input::Insert`) is the exception: it is one host call, a shell script that re-reads the pane list, checks the
 //! pane with `awk` and only then pastes the text as a bracketed paste with no Enter, so the pane check and the write run
 //! back to back on the host and a pane that is gone, held or no longer the agent when listed receives nothing. Zellij numbers
-//! panes up in a session and takes `--pane-id` of a pane that went without an error, writing nowhere, so a pane closed inside
-//! that one script run still reads as inserted. Both agents this target admits turn bracketed paste on, which keeps a draft's
-//! newlines text.
+//! panes up in a session and takes `--pane-id` of a pane that went without an error, writing nowhere, so the script lists the
+//! panes again after the paste, for one that went in between: a pane listed then is the one that was written to. Both agents
+//! this target admits turn bracketed paste on, which keeps a draft's newlines text.
 //!
 //! A dialog answer is the keys a person presses (an option's digit, Up, Down, Enter) sent with Zellij's own `send-keys`, which
 //! encodes an arrow for the cursor-key mode of that pane, or one typed line and its Enter. `zellij_agent_screen` reads the
@@ -88,32 +89,32 @@ fn runs_agent(command: &str, agent: &str) -> bool {
         })
     })
 }
-/// Zellij numbers terminal and plugin panes separately; only a live terminal pane running the agent takes input.
-fn ready(listing: &str, target: &Target) -> Result<()> {
+/// Zellij numbers terminal and plugin panes separately; this finds the live terminal pane `id` of a listing.
+fn live_pane(listing: &str, id: u32) -> Result<serde_json::Value> {
     let panes: serde_json::Value = serde_json::from_str(listing).map_err(|_| invalid())?;
-    let pane = panes
+    let row = panes
         .as_array()
         .ok_or_else(invalid)?
         .iter()
-        .find(|row| row["id"] == target.pane && row["is_plugin"] == false);
-    match pane {
-        Some(row) if row["exited"] != false || row["is_held"] == true => {
-            Err(stale("The Zellij pane of this agent has exited"))
-        }
-        Some(row)
-            if row["pane_command"]
-                .as_str()
-                .is_some_and(|c| runs_agent(c, &target.agent)) =>
-        {
-            Ok(())
-        }
-        Some(_) => Err(stale("The Zellij pane no longer runs this agent")),
-        None => Err(stale("The Zellij pane of this agent is gone")),
+        .find(|row| row["id"] == id && row["is_plugin"] == false)
+        .ok_or_else(|| stale("The Zellij pane of this agent is gone"))?;
+    if row["exited"] != false || row["is_held"] == true {
+        return Err(stale("The Zellij pane of this agent has exited"));
     }
+    Ok(row.clone())
+}
+/// Only a live terminal pane running the agent takes input.
+fn ready(listing: &str, target: &Target) -> Result<()> {
+    live_pane(listing, target.pane)?["pane_command"]
+        .as_str()
+        .is_some_and(|c| runs_agent(c, &target.agent))
+        .then_some(())
+        .ok_or_else(|| stale("The Zellij pane no longer runs this agent"))
 }
 /// The `awk` program of the insert guard: reads `list-panes --json` as Zellij pretty-prints it (a pane is a block opened by `  {`
 /// and closed by `  }`, its own fields at four spaces) and succeeds only for a live terminal pane `id` running `agent`. It
-/// mirrors `ready` and `runs_agent`, and a test runs both on one listing.
+/// mirrors `ready` and `runs_agent`, and a test runs both on one listing. An empty `agent` mirrors `live_pane` alone, for
+/// the check after the paste: what the agent runs in the foreground by then is its own business.
 const PANE_GUARD: &str = r#"
 function runs(c, agent,   n, w, j, k, m, q, parts, part) {
   n = split(c, w, /[ \t]+/); k = 0
@@ -134,16 +135,18 @@ function field(line) { sub(/^    "[a-z_]+": /, "", line); sub(/,$/, "", line); r
 /^    "exited": / { e = field($0) }
 /^    "is_held": / { h = field($0) }
 /^    "pane_command": "/ { c = field($0); sub(/^"/, "", c); sub(/"$/, "", c) }
-/^  \},?$/ { if (i == id && p == "false" && e == "false" && h != "true" && runs(c, agent)) found = 1 }
+/^  \},?$/ { if (i == id && p == "false" && e == "false" && h != "true" && (agent == "" || runs(c, agent))) found = 1 }
 END { exit !found }
 "#;
 /// Nothing was written: the session did not list its panes, or the pane failed the guard.
 const NOT_LISTED: u32 = 71;
 const NOT_THE_AGENT: u32 = 72;
+/// The paste ran, but the pane is not listed live after it.
+const NOT_RECEIVED: u32 = 73;
 /// The one host call of a draft insert.
 fn insert_command(target: &Target, text: &str) -> String {
     let script = format!(
-        "listing=$({list}) || exit {NOT_LISTED}\nprintf '%s\\n' \"$listing\" | awk -v id={id} -v agent={agent} {guard} || exit {NOT_THE_AGENT}\nexec {paste}",
+        "pane() {{ printf '%s\\n' \"$listing\" | awk -v id={id} -v agent=\"$1\" {guard}; }}\nlisting=$({list}) || exit {NOT_LISTED}\npane {agent} || exit {NOT_THE_AGENT}\n{paste} || exit\nlisting=$({list}) || exit {NOT_RECEIVED}\npane '' || exit {NOT_RECEIVED}",
         list = list_command(target),
         id = target.pane,
         agent = quote(&target.agent),
@@ -229,6 +232,16 @@ async fn live(session: &Session, lease: &AccessLease, target: &Target) -> Result
     ready(&listing, target)
 }
 
+/// Zellij takes a write to a pane that went with exit 0 and writes nowhere, so only a pane still live afterwards got it.
+async fn received(session: &Session, lease: &AccessLease, target: &Target) -> Result<()> {
+    let listing = ssh::exec_for_access(session, list_command(target), lease)
+        .await
+        .map_err(|_| unconfirmed())?;
+    live_pane(&listing, target.pane)
+        .map(drop)
+        .map_err(|_| unconfirmed())
+}
+
 /// Pastes a draft into the agent's input box without Enter, in the one host call of `insert_command`.
 async fn insert(session: &Session, lease: &AccessLease, target: &Target, text: &str) -> Result<()> {
     let output = ssh::exec_for_access_status(session, insert_command(target, text), lease)
@@ -238,6 +251,7 @@ async fn insert(session: &Session, lease: &AccessLease, target: &Target, text: &
         Some(0) => Ok(()),
         Some(NOT_LISTED) => Err(stale("The Zellij session of this agent is gone")),
         Some(NOT_THE_AGENT) => Err(stale("The Zellij pane no longer runs this agent")),
+        Some(NOT_RECEIVED) => Err(unconfirmed()),
         // Zellij's own refusal of the paste: it did not take the text.
         Some(_) => Err(SshError::new(
             "zellij_chat_rejected",
@@ -282,7 +296,7 @@ pub(crate) async fn deliver(
                 _ => unconfirmed(),
             })?;
     }
-    Ok(())
+    received(session, lease, target).await
 }
 
 /// Reads the viewport of the followed agent's pane as rows of text and where it is faint, only while the pane still runs the agent.
@@ -561,18 +575,62 @@ mod tests {
             assert_eq!(runs_agent(command, agent), expected, "{command}");
         }
     }
-    /// Runs the insert script of `insert_command` with a stand-in `zellij` that lists `listing` and records every `paste`.
+    #[tokio::test]
+    async fn a_write_is_unconfirmed_unless_the_pane_is_still_live_after_it_and_is_never_resent() {
+        let access = crate::ssh::test_support::unlocked_access();
+        let lease = crate::ssh::test_support::ready_lease(&access);
+        let row = |held, command: &str| {
+            format!(
+                r#"[{{"id":7,"is_plugin":false,"exited":false,"is_held":{held},"pane_command":"{command}"}}]"#
+            )
+        };
+        let before = row(false, "claude");
+        let send = Input::Send { text: "hi".into() };
+        let key = Input::Select { option: 1, of: 2 };
+        for (input, writes, after, listed, kind) in [
+            (&send, 2, "[]".to_owned(), 0, Some("zellij_chat_uncertain")),
+            (&key, 1, "[]".to_owned(), 0, Some("zellij_chat_uncertain")),
+            (
+                &key,
+                1,
+                row(true, "claude"),
+                0,
+                Some("zellij_chat_uncertain"),
+            ),
+            (&key, 1, String::new(), 1, Some("zellij_chat_uncertain")),
+            // What the agent runs in the foreground after the write does not take it back.
+            (&send, 2, row(false, "git status"), 0, None),
+        ] {
+            let fixture = ssh::guard_admission_fixture(lease.clone()).await;
+            let mut answers = vec![(before.as_str(), 0)];
+            answers.extend(vec![("", 0); writes]);
+            answers.push((after.as_str(), listed));
+            fixture.script_sequence(&answers);
+            let sent = deliver(&fixture.session, &lease, &target(), input).await;
+            assert_eq!(sent.err().map(|error| error.kind()), kind, "{after}");
+            assert_eq!(fixture.sent().len(), writes + 2, "{after}");
+        }
+    }
+    /// Runs the insert script of `insert_command` with a stand-in `zellij` that lists `listing` and records every `paste`;
+    /// with `after`, that is what it lists once something was pasted.
     #[cfg(unix)]
-    fn run_insert(listing: &str, pane: u32, text: &str) -> (Option<i32>, String) {
+    fn run_insert(
+        listing: &str,
+        after: Option<&str>,
+        pane: u32,
+        text: &str,
+    ) -> (Option<i32>, String) {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
         std::fs::write(dir.path().join("listing"), listing).unwrap();
+        std::fs::write(dir.path().join("after"), after.unwrap_or(listing)).unwrap();
         let fake = bin.join("zellij");
         std::fs::write(
             &fake,
             format!(
-                "#!/bin/sh\ncase \"$*\" in\n*list-panes*) cat {l};;\n*paste*) printf '%s\\n' \"$*\" >> {p};;\nesac\n",
+                "#!/bin/sh\ncase \"$*\" in\n*list-panes*) cat {l};;\n*paste*) printf '%s\\n' \"$*\" >> {p}; cp {a} {l};;\nesac\n",
+                a = quote(dir.path().join("after").to_str().unwrap()),
                 l = quote(dir.path().join("listing").to_str().unwrap()),
                 p = quote(dir.path().join("pasted").to_str().unwrap())
             ),
@@ -618,7 +676,7 @@ mod tests {
         .join(",\n");
         let listing = format!("[\n{listing}\n]\n");
         let text = "two\nit's $(not run) -x";
-        let (code, pasted) = run_insert(&listing, 7, text);
+        let (code, pasted) = run_insert(&listing, None, 7, text);
         assert_eq!(code, Some(0));
         assert_eq!(
             pasted,
@@ -627,12 +685,22 @@ mod tests {
         // The same decisions as `ready`: a plugin, exited or held pane, a shell and a missing pane receive nothing.
         for gone in [3, 8, 9, 10, 11] {
             assert_eq!(
-                run_insert(&listing, gone, text),
+                run_insert(&listing, None, gone, text),
                 (Some(72), String::new()),
                 "{gone}"
             );
         }
-        assert_eq!(run_insert("", 7, text), (Some(72), String::new()));
+        assert_eq!(run_insert("", None, 7, text), (Some(72), String::new()));
+        // The pane went, or was held, between the check and the paste: pasted once, and not reported as inserted.
+        let held = format!("[\n{}\n]\n", pane(7, false, false, true, "claude"));
+        for after in ["[\n]\n", &held, ""] {
+            let (code, pasted) = run_insert(&listing, Some(after), 7, text);
+            assert_eq!(code, Some(73), "{after}");
+            assert_eq!(pasted.matches("action paste").count(), 1, "{after}");
+        }
+        // A tool the agent started in the foreground by then does not take the paste back.
+        let busy = format!("[\n{}\n]\n", pane(7, false, false, false, "git status"));
+        assert_eq!(run_insert(&listing, Some(&busy), 7, text).0, Some(0));
     }
     /// The line a fixture agent prints right after it enables bracketed paste.
     #[cfg(unix)]
@@ -843,6 +911,59 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(code, Some(72));
+    }
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires zellij on PATH; runs an isolated background session with a fixture agent"]
+    fn real_zellij_pane_closed_between_the_check_and_the_write_is_not_reported_as_received() {
+        let rig = Real::start();
+        let (temp, name) = (rig.temp.path(), rig.name.clone());
+        let agent = rig.stand_in_pane("claude", "-echo -icanon", &temp.join("received"));
+        let target = Target {
+            zellij_session: name.clone(),
+            pane: agent,
+            agent: "claude".into(),
+        };
+        let listing = || String::from_utf8(rig.run(&list_command(&target)).stdout).unwrap();
+        for _ in 0..250 {
+            if ready(&listing(), &target).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        ready(&listing(), &target).unwrap();
+        // A `zellij` in front of the real one closes the agent's pane just before the paste the insert script runs.
+        let real = String::from_utf8(rig.run("command -v zellij").stdout).unwrap();
+        let real = quote(real.trim());
+        let session = quote(&name);
+        let bin = temp.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(
+            bin.join("zellij"),
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *'action paste '*) {real} --session={session} action close-pane --pane-id terminal_{agent};; esac\nexec {real} \"$@\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(
+            bin.join("zellij"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let inserted = rig.run(&format!(
+            "PATH={}:\"$PATH\"; {}",
+            quote(bin.to_str().unwrap()),
+            insert_command(&target, "draft")
+        ));
+        assert_eq!(inserted.status.code(), Some(73));
+        // Zellij itself accepts every write to the closed pane, so only the listing afterwards tells: what `deliver` reads.
+        for step in steps(&target, &Input::Send { text: "hi".into() }).unwrap() {
+            assert!(rig.run(&step).status.success(), "{step}");
+        }
+        assert_eq!(
+            live_pane(&listing(), agent).unwrap_err().kind(),
+            "zellij_chat_stale"
+        );
     }
     #[cfg(unix)]
     #[test]
