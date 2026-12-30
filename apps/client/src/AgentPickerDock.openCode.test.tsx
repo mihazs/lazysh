@@ -58,7 +58,7 @@ it('sends nothing for Update until the person confirms that it installs a new ve
   await waitFor(() => expect(option('Update').disabled).toBe(false));
   fireEvent.click(option('Update'));
   const confirm = screen.getByRole('region', {name: t('agentPickerInstallTitle')});
-  expect(confirm.textContent).toContain(t('agentPickerInstall'));
+  expect(confirm.textContent).toContain(t('agentPickerInstall', {agent: 'OpenCode'}));
   await act(async () => {fireEvent.click(option('Update'));});
   expect(keys()).toEqual([]);
   fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerRememberCancel')}));
