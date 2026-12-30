@@ -190,6 +190,8 @@ export const fixtures: readonly Fixture[] = [
   status('codex-0.175.0-status-overview-narrow', '0.175.0', 0),
   status('codex-0.175.0-status-overview-copied', '0.175.0', 0),
   status('codex-0.175.0-status-overview-narrow-copied', '0.175.0', 0),
+  status('codex-0.180.0-status-api-key', '0.180.0', 0),
+  status('codex-0.180.0-status-api-key-narrow', '0.180.0', 0),
   status('codex-0.175.0-status-configuration', '0.175.0', 1),
   status('codex-0.175.0-status-session', '0.175.0', 2),
   status('codex-0.175.0-status-provider-overview', '0.175.0', 0),
