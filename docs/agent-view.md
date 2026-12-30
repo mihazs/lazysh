@@ -254,10 +254,10 @@ suggestion`) are read as empty; the suggestion is not offered in the composer. S
 over the frame and a slash command whose caret is not at its end (its argument hint and completion
 are drawn like typed text) are not read. Captured from Grok Build 1.0.116.
 
-Cline CLI has a reader for its box (between two rules, above the `Plan`/`Act` row), but the Agent
-view reads no Cline conversation, so nothing shows it yet. An overlay above the box, a pasted-text
-token and a box of five rows (Cline scrolls it with no mark) are not read. Captured from Cline CLI
-3.0.77. Both were run in a private tmux with a scratch `HOME`, a stand-in key and a local stand-in
+Cline CLI is read only as well: the keys that edit its box are unchecked. Text typed in the box
+(between two rules, above the `Plan`/`Act` row) shows in the composer of a followed Cline
+conversation, which cannot send. An overlay above the box, a pasted-text token and a box of five
+rows (Cline scrolls it with no mark) are not read. Captured from Cline CLI 3.0.77. Both were run in a private tmux with a scratch `HOME`, a stand-in key and a local stand-in
 model on a loopback-only network (#4108); no account took part.
 
 **Checked against real agents.** The runs below were made on 2026-12-08 in a private tmux server
@@ -1089,8 +1089,9 @@ A Cline CLI pane with the managed hook opens its conversation, read from
 `CLINE_DATA_DIR` and `CLINE_DIR` are honored on the host). The hook cannot name Cline's
 session, so it reports the id of the run's first message and the companion finds the file
 that starts with it, among the 50 newest sessions. Two sessions that start with the same
-message (a copy) open neither. The view has no message box for Cline: the keys that edit
-its input box are unchecked, so nothing is written to it (#5473). Recorded from Cline
+message (a copy) open neither. The view's message box shows the text typed in Cline's box
+and cannot send it: the keys that edit that box are unchecked, so nothing is written to it
+(#5473). Recorded from Cline
 3.0.77 with a stand-in key and a local stand-in model; a hook installed by an earlier
 companion has to be installed again.
 

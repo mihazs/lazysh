@@ -1740,16 +1740,21 @@ describe('Cline pane',()=>{
   const session=clinePage.messages[0].id,path='/home/user/.cline/data/sessions/recorded/recorded.messages.json';
   const found={schemaVersion:1,agent:'cline',sessions:[{path,name:'recorded',sessionId:session}],truncated:false};
 
-  it('renders the recorded conversation found by the reported id, with no message box and nothing typed into the terminal',async()=>{
+  it('renders the recorded conversation found by the reported id and takes the box text into the composer, typing nothing into the terminal',async()=>{
     discoveryHost([{...row('Cline CLI','%3'),sessionId:session}],found,[clinePage]);
-    await mountTmux();await advance(0);
+    const pane=fakeTerminal(onTmux(dialogScreen('cline-3.0.77-input-typed')));
+    render(<AgentView sessionId="ssh" shown tmux terminal={pane.terminal} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await advance(0);await advance(0);
     expect(screen.getByText('please list the files')).toBeTruthy();
     expect(screen.getByText('ask me')).toBeTruthy();
     expect(calls('agent_transcripts')[0]).toEqual({sessionId:'ssh',agent:'cline'});
     expect(calls('agent_transcript')[0]).toMatchObject({agent:'cline',path,view:'conversation'});
-    // The keys that edit Cline's box are unchecked: no composer, so nothing can write into it.
-    expect(screen.queryByRole('region',{name:'Message composer'})).toBeNull();
-    expect(screen.queryByRole('button',{name:'Send to the agent'})).toBeNull();
+    const field=within(screen.getByRole('region',{name:'Message composer'})).getByRole('textbox') as HTMLTextAreaElement;
+    expect(field.value).toBe('hello world');
+    // The keys that edit Cline's box are unchecked: an edit in the composer stays there, and it cannot be sent.
+    fireEvent.change(field,{target:{value:'hello world again'}});await advance(2000);
+    expect(field.value).toBe('hello world again');
+    expect((screen.getByRole('button',{name:'Send to the agent'}) as HTMLButtonElement).disabled).toBe(true);
     expect(calls('tmux_chat').every(args=>(args as {action:{kind:string}}).action.kind==='snapshot')).toBe(true);
   });
 });
