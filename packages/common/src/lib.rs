@@ -60,6 +60,7 @@ pub mod codex_empty_prompt;
 mod guarded_target;
 pub mod opencode_stream_prompt;
 pub mod terminal_ink;
+pub mod tmux_prompt_editor;
 pub use guarded_target::{valid_guarded_process, valid_guarded_target};
 
 mod windows_profile_path;
