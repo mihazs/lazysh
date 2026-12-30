@@ -1,4 +1,6 @@
 //! Account-quota reads stay on the session machine and obey native access lifetime.
+#[cfg(desktop)]
+use crate::host::{Chunk, CommandStream, Host};
 use crate::{
     app_lock::AccessLease,
     local::LocalState,
@@ -40,6 +42,17 @@ pub async fn account_usage(
                     Err(_) => return Ok(Response::unavailable("disconnected")),
                 };
                 #[cfg(desktop)]
+                {
+                    let host = match Host::resolve(&state, &local, &session_id, &lease).await {
+                        Ok(host) => host,
+                        Err(_) => return Ok(Response::unavailable("disconnected")),
+                    };
+                    // A WSL session's accounts are the distribution's, not this device's.
+                    if host.in_wsl() {
+                        return Ok(wsl_usage(&host, &lease).await);
+                    }
+                }
+                #[cfg(desktop)]
                 return tokio::select! {
                     result=lazysh_account_usage::read()=>Ok(result),
                     _=lease.cancelled()=>Ok(Response::unavailable("disconnected")),
@@ -80,6 +93,52 @@ pub async fn account_usage(
             })
         })
         .await
+}
+/// The distribution's companion reads, as on an SSH host. Its stdin stays open until it has
+/// answered: the end of input is what stops the read and its helpers.
+#[cfg(desktop)]
+async fn wsl_usage(host: &Host, lease: &AccessLease) -> Response {
+    let read = async {
+        let line = "lazysh-agent account-usage --watch-channel".into();
+        let mut stream = host.companion_stream(lease, line).await?;
+        let mut output = Vec::new();
+        let response = loop {
+            match stream.next().await? {
+                Chunk::Data(data) if output.len() + data.len() <= LIMIT => {
+                    output.extend_from_slice(&data);
+                }
+                Chunk::Data(_) => break Response::unavailable("invalid_report"),
+                Chunk::Closed => break lazysh_account_usage::from_wire(&output),
+                Chunk::Other => {}
+                Chunk::Failed => {
+                    let missing = match &mut stream {
+                        CommandStream::Local(local) => local.companion_unavailable()?,
+                        CommandStream::Remote(_) => false,
+                    };
+                    break Response::unavailable(if missing {
+                        "companion_required"
+                    } else {
+                        "unavailable"
+                    });
+                }
+            }
+        };
+        stream.close().await;
+        Ok::<_, ssh::SshError>(response)
+    };
+    let timed = async {
+        tokio::time::timeout(DEADLINE, read)
+            .await
+            .unwrap_or_else(|_| Ok(Response::unavailable("timeout")))
+    };
+    ssh::until_closed(lease, host.closed(), timed)
+        .await
+        .unwrap_or_else(|error| {
+            Response::unavailable(match error.kind() {
+                "disconnected" => "disconnected",
+                _ => "unavailable",
+            })
+        })
 }
 #[cfg(desktop)]
 async fn wait_cancelled(mut cancel: tokio::sync::watch::Receiver<bool>) {

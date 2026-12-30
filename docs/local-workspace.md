@@ -193,7 +193,7 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 | Devices (Android/iOS SDK on the host) | yes for Android; iOS n/a (needs macOS) | yes for Android; iOS n/a (needs macOS) | yes for Android | #1134 |
 | Workspace restore, crash reattach, `--dir` with `--mux` | yes | yes | yes | #1134 |
 | Mosh, ET, connection-loss recovery, network probes, jump hosts, agent forwarding, host-key trust, `restore_host_tools` | n/a: SSH transport only | n/a | n/a | — |
-| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | yes (tmux, Herdr; the figures are those of the Windows accounts, [#5701](https://github.com/mihazs/lazysh/issues/5701)) | #1129 |
+| Status-bar usage following the pane's agent | yes (tmux, Herdr) | yes (Herdr) | yes (tmux, Herdr; the accounts of the distribution, read by its companion) | #1129 |
 | Background usage collector status | yes | yes | yes | #1129 |
 | Managed Herdr install offer | yes on Linux (Sessions; [managed Herdr](herdr-managed-install.md#this-device-linux-and-wsl)); n/a on macOS: no macOS managed Herdr is published | n/a: no Windows managed Herdr is published; install Herdr with its own installer | yes (Sessions; installs inside the distribution) | #1129 |
 | Uploading a file from the Files view | n/a: the file is already on this device | n/a, same | n/a, same (Windows drives are under `/mnt`) | — |
