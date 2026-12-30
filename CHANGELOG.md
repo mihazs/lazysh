@@ -10,6 +10,26 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.69.0] - 2026-12-30
+
+### New
+
+- **approvals:** the host also records the OpenCode requests you answered from lazysh ([#5754](https://github.com/mihazs/lazysh/pull/5754))
+- **agents:** show a running Codex command's output and pending file changes in the Agent view ([#5741](https://github.com/mihazs/lazysh/pull/5741))
+- **agents:** show the text typed in the Cline CLI box in the Agent view ([#5730](https://github.com/mihazs/lazysh/pull/5730))
+- **agents:** list running Codex sessions that have no hook reports ([#5672](https://github.com/mihazs/lazysh/pull/5672))
+- **herdr:** install the managed Herdr in a WSL distribution from Sessions ([#5682](https://github.com/mihazs/lazysh/pull/5682))
+
+### Fixed
+
+- **onboarding:** say which setting brings back the session action buttons ([#5382](https://github.com/mihazs/lazysh/pull/5382))
+- **android:** keep the word being typed when a toolbar key or touch takes focus on the native terminal ([#5710](https://github.com/mihazs/lazysh/pull/5710))
+- **terminal:** keep input typed just before switching to xterm.js ([#5742](https://github.com/mihazs/lazysh/pull/5742))
+- **agents:** stop Antigravity from silently cutting a very long message ([#5732](https://github.com/mihazs/lazysh/pull/5732))
+- **agents:** ask for a second tap on risky first-run choices in a phone-width pane ([#5675](https://github.com/mihazs/lazysh/pull/5675))
+- **agents:** keep a session waiting while a sub-agent's permission dialog is open ([#5707](https://github.com/mihazs/lazysh/pull/5707))
+- **agents:** show cancelled and /goal prompts in a Grok Build conversation as Grok Build does ([#5704](https://github.com/mihazs/lazysh/pull/5704))
+
 ## [2.68.0] - 2026-12-30
 
 ### New

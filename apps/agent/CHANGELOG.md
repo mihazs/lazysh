@@ -1,5 +1,24 @@
 # @lazysh/agent
 
+## 2.69.0
+
+### Patch Changes
+
+- fix(agents): keep a session waiting while a sub-agent's permission dialog is open ([#5707](https://github.com/mihazs/lazysh/pull/5707))
+
+  <details><summary>Details</summary>
+
+  For Claude Code and Codex, the parent finishing its turn no longer marks the session done or working in the background while a sub-agent still asks for permission.
+
+  </details>
+- fix(agents): show cancelled and /goal prompts in a Grok Build conversation as Grok Build does ([#5704](https://github.com/mihazs/lazysh/pull/5704))
+
+  <details><summary>Details</summary>
+
+  A prompt cancelled before any reply no longer runs into the next one, and `/goal` shows as one line naming the objective instead of the instructions Grok Build sends the model.
+
+  </details>
+
 ## 2.68.0
 
 ### Minor Changes
