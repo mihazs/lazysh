@@ -41,7 +41,7 @@ it('admits only canonical user prompt digests in active conversations and Claude
   for(const role of ['assistant','tool'])expect(parse({...user,role})).toBeUndefined();
   expect(parse({...user,role:'event',blocks:[],event:{kind:'compacted',text:''}})).toBeUndefined();
   expect(parse(user,{view:'record_stream'})).toBeUndefined();
-  expect(parse(user,{agent:'gemini'})).toBeUndefined();
+  expect(parse(user,{agent:'cursor'})).toBeUndefined();
   expect(parse({...user,blocks:[...user.blocks,{type:'text',text:'extra'}]})).toBeUndefined();
   for(const injected of ['<task-notification>done</task-notification>','<pasted_content id="x">exact words</pasted_content id="x">','ordinary text<system-reminder>injected</system-reminder>'])
     expect(parse({...user,blocks:[{type:'text',text:injected}]})).toBeUndefined();

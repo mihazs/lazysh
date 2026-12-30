@@ -7,6 +7,8 @@ use super::claude_mirrored_prompt::{visible_block_once, VirtualCaret};
 #[derive(Clone, Copy)]
 pub struct PasteMarker {
     pub lines: u64,
+    /// UTF-16 units: what Gemini CLI counts in its token for a paste of five lines or fewer.
+    pub chars: u64,
     pub separator: bool,
 }
 
@@ -102,7 +104,11 @@ mod tests {
                     x: marker_x,
                     ..caret
                 };
-                let proof = PasteMarker { lines, separator };
+                let proof = PasteMarker {
+                    lines,
+                    chars: 0,
+                    separator,
+                };
                 assert!(opencode_stream_editor(&pasted, &seen, at, Some(proof)));
                 assert!(!opencode_stream_editor(
                     &pasted,

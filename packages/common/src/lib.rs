@@ -51,6 +51,7 @@ pub mod urls;
 mod hex_digest;
 pub use hex_digest::valid_sha256;
 
+pub mod boxed_stream_prompt;
 pub mod claude_mirrored_prompt;
 #[cfg(feature = "claude-rewind")]
 pub mod claude_rewind;

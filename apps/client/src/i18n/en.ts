@@ -3055,6 +3055,8 @@ export const english = {
   agentComposerWrongPane: "This conversation's agent does not run in this terminal pane, so nothing can be sent from here.",
   agentComposerTooLong: "Too long for confirmed input ({{limit}} bytes). Your draft is kept here.",
   agentOpenCodeBoundaryWhitespace: "OpenCode removes whitespace at the start and end of large pastes. Your full draft is kept here; trim its outer whitespace to send it without loss.",
+  agentGeminiBoundaryWhitespace: "Gemini CLI removes whitespace at the start and end of a prompt. Your full draft is kept here; trim its outer whitespace to send it without loss.",
+  agentGrokTabs: "Grok Build changes tabs to spaces in a prompt. Your full draft is kept here; replace its tabs to send it without loss.",
   agentQueuedTitle: "Queued messages",
   agentQueued: "Queued",
   agentComposerCommands: "Slash commands",

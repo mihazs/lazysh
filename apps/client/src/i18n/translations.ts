@@ -3053,6 +3053,8 @@ const translations = {
   agentComposerWrongPane: ["O agente desta conversa não roda neste painel do terminal, então nada pode ser enviado daqui.", "El agente de esta conversación no se ejecuta en este panel del terminal, así que no se puede enviar nada desde aquí."],
   agentComposerTooLong: ["Longo demais para entrada confirmada ({{limit}} bytes). Seu rascunho foi mantido aqui.", "Demasiado largo para la entrada confirmada ({{limit}} bytes). Tu borrador se mantiene aquí."],
   agentOpenCodeBoundaryWhitespace: ["O OpenCode remove espaços em branco do início e do fim de colagens grandes. Seu rascunho completo foi mantido aqui; remova os espaços externos para enviá-lo sem perda.", "OpenCode elimina los espacios en blanco del principio y el final de los pegados grandes. Conservamos tu borrador completo; elimina los espacios externos para enviarlo sin pérdidas."],
+  agentGeminiBoundaryWhitespace: ["O Gemini CLI remove espaços em branco do início e do fim de um prompt. Seu rascunho completo foi mantido aqui; remova os espaços externos para enviá-lo sem perda.", "Gemini CLI elimina los espacios en blanco del principio y el final de un prompt. Conservamos tu borrador completo; elimina los espacios externos para enviarlo sin pérdidas."],
+  agentGrokTabs: ["O Grok Build troca tabulações por espaços em um prompt. Seu rascunho completo foi mantido aqui; substitua as tabulações para enviá-lo sem perda.", "Grok Build cambia las tabulaciones por espacios en un prompt. Conservamos tu borrador completo; sustituye las tabulaciones para enviarlo sin pérdidas."],
   agentQueuedTitle: ["Mensagens na fila", "Mensajes en cola"],
   agentQueued: ["Na fila", "En cola"],
   agentComposerCommands: ["Comandos com barra", "Comandos con barra"],
