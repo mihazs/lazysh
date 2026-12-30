@@ -33,7 +33,7 @@ import {streamReceipt as makeStreamReceipt,streamRuntimeMatches,streamSettled,ty
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
 import AgentHeldDraft from './AgentHeldDraft';
-import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
+import {markMirrorDraftRisk,mirroredText,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
 import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,codexPromptLengthRefusalRows,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import {tmuxStreamText} from './agentPromptChunks';
@@ -229,8 +229,10 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   // Agent to TUI goes through the guarded keys and paste of tmux, or the pane-checked commands of Zellij and of Herdr's own agent input, for the text the agent
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
-  const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
-    ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end},...backend==='tmux' && /[\n\t]/.test(draft) && {paste:true as const}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
+  // Gemini CLI's box is only emptied, at Send: a paste into it can fold into a placeholder or open its lists, and then it cannot be read back.
+  const clearOnly=backend==='tmux' && conversation.agent==='gemini';
+  const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode' || clearOnly) && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && (clearOnly || text===draft) && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
+    ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end},...backend==='tmux' && !clearOnly && /[\n\t]/.test(draft) && {paste:true as const}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [first,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const [recovered,setRecovered]=useState(false);
   const [takingBack,setTakingBack]=useState(false);
@@ -284,7 +286,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const holds=draft?promptsLike(prompts,draft)+promptsLike(queuedPrompts,draft):0;
   if(held.current.key!==key||held.current.draft!==draft)held.current={key,draft,before:holds};
   const sentElsewhere=holds>held.current.before&&[prompts,queuedPrompts].some(list=>promptsLike(list.slice(-1),draft)>0);
-  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh&&labels?.backend!=='pty',mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,readClipped:control?.readClippedDraft,typing:()=>!!field.current&&document.activeElement===field.current,
+  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh&&labels?.backend!=='pty',mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:clearOnly?undefined:boxWriter,readClipped:control?.readClippedDraft,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggestion=draft||holdSend||control?.busy?undefined:boxSays.suggestion;
@@ -516,13 +518,13 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
     setReceipt({text,phase:'pending',at:Date.now(),before:streamed?0:promptsLike(prompts,text),beforeQueued:streamed?0:promptsLike(queuedPrompts,text),mirrored,streamed,revision:revision.current});
   }
   // Where the host cannot submit a mirrored draft in place, Send empties the box of it first and then sends it as an unmirrored one.
-  async function takeBack(writer:NonNullable<typeof boxWriter>,source:ScreenSource) {
+  async function takeBack(writer:NonNullable<typeof boxWriter>,source:ScreenSource,held:string) {
     const pending={target:submissionTarget,revision:revision.current};
     setTakingBack(true);setMirrorBlocked(false);
     let emptied=false;
     try {
       await source.readAgain?.();
-      emptied=await takeBackMirror(key,{writer,draft,agent:agentNames[agent],read:()=>readScreenBox(source,agentNames[agent]).box});
+      emptied=await takeBackMirror(key,{writer,draft:held,agent:agentNames[agent],read:()=>readScreenBox(source,agentNames[agent]).box});
     } catch { /* unverified: keep the draft */ }
     if(emptied)submitAfterTakeBack.current=pending;else if(revision.current===pending.revision)setMirrorBlocked(true);
     setTakingBack(false);
@@ -549,7 +551,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
       const positiveClaude=backend!=='herdr'||agent!=='claude'||(!!candidateEmpty&&!!screen&&(!!readScreenBox(screen,'Claude Code').suggestion||!!candidateEmpty.at(-1)?.includes(' · ← for agents')));
       const emptySeen=streamed&&positiveClaude&&candidateEmpty;
       const inPlace=backend==='tmux'&&agent==='claude';
-      if(!takenBack&&!inPlace&&!emptySeen&&boxWriter&&screen&&box?.kind==='text'&&box.text===draft){void takeBack(boxWriter,screen);return;}
+      // What the box must hold to be taken back: the draft the mirror wrote, or for a box it never writes, the text the composer took from it.
+      const held=clearOnly?mirroredText(key):draft;
+      if(!takenBack&&!inPlace&&!emptySeen&&boxWriter&&screen&&box?.kind==='text'&&box.text===held){void takeBack(boxWriter,screen,box.text);return;}
       if(streamed&&!emptySeen||!emptySeen&&(mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
       setMirrorBlocked(false);setStreamSaveFailed(false);streamDispatch.current=undefined;
       if(startupKey)setFirstAttempt(startupKey);
