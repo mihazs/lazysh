@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.67.0
+
+### Patch Changes
+
+- fix(companion): do not answer a just finished update as interrupted ([#5705](https://github.com/mihazs/lazysh/pull/5705))
+
+  <details><summary>Details</summary>
+
+  An app that asked about a companion update at the moment it finished could be told it had been interrupted. The reply now carries the outcome the update recorded.
+
+  </details>
+
 ## 2.66.0
 
 ### Minor Changes

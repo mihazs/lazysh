@@ -1,5 +1,28 @@
 # @lazysh/client
 
+## 2.67.0
+
+### Minor Changes
+
+- feat(desktop): start New agent without a multiplexer in a WSL terminal ([#5703](https://github.com/mihazs/lazysh/pull/5703))
+
+  <details><summary>Details</summary>
+
+  The agent opens in a new terminal of the same distribution instead of being refused. It is looked up on the login
+  `PATH` of the distribution, so an agent in `~/.local/bin` is found.
+
+  </details>
+
+### Patch Changes
+
+- fix(terminal): clear leftover rows below the native terminal when its grid shrinks ([#5712](https://github.com/mihazs/lazysh/pull/5712))
+
+  <details><summary>Details</summary>
+
+  With the native terminal engine, part of an older screen could stay visible below or beside the terminal after its grid got smaller.
+
+  </details>
+
 ## 2.66.0
 
 ### Minor Changes
