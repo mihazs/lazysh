@@ -34,7 +34,12 @@ export const fixedModelAgent = (agent: string) => Object.hasOwn(fixedModelAgents
 
 /** Agents whose model list exists only on their own screen: the host opens their `/model` dialog to read it, so the list is asked
  * for when the person opens the picker, never while they merely look at the session. */
-export const listsOnOpen = (agent: string) => agent === 'gemini';
+export const listsOnOpen = (agent: string) => agent === 'gemini' || agent === 'kimi' || agent === 'pi';
+
+/** Agents no hook reports while idle, by the program a multiplexer says a pane runs. The binding is only a candidate: the host types
+ * nothing unless the pane shows that agent's own idle screen. */
+const paneModelAgents: Record<string, {agent: string; name: string}> = {'kimi-code': {agent: 'kimi', name: 'Kimi Code'}, pi: {agent: 'pi', name: 'Pi'}};
+export const paneModelAgent = (command: string | null | undefined) => command && Object.hasOwn(paneModelAgents, command) ? paneModelAgents[command] : undefined;
 
 export function parseModelCatalog(value: unknown): ModelCatalog | undefined {
   const list = value as {schemaVersion?: number; agent?: unknown; models?: unknown; capability?: Record<string, unknown>; current?: {model?: unknown; effort?: unknown}} | null;

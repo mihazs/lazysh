@@ -1,7 +1,7 @@
 //! Where a model switch types its keys. One `Pane` per multiplexer the companion can already write to and read from on this
 //! host: tmux (`send-keys`, `capture-pane`), Zellij (`action send-keys`, `write-chars`, `dump-screen`) and Herdr (`pane send-keys`,
 //! `send-text`, `read`). Every adapter takes its pane from `open`, so a new agent or multiplexer is one change here, not one per
-//! adapter. The key set is the closed `Key` enum: a driver can only say those ten things, never a string from the caller.
+//! adapter. The key set is the closed `Key` enum: a driver can only say those things, never a string from the caller.
 //!
 //! A pane is named by the id the agent's own hook report carries: `%7` (with an optional `tmux:<label>` server), `zellij:<session>:<n>`
 //! or `herdr:<session>:<pane id>`. Anything else (rmux, which has no verified binary here, and a terminal lazysh starts itself,
@@ -159,6 +159,13 @@ impl Pane for ZellijPane {
     fn key(&mut self, key: Key) -> Result<()> {
         let pane = format!("terminal_{}", self.pane);
         let mut command = self.action();
+        // `send-keys "Alt s"` never reached Kimi Code, which asks for the kitty keyboard protocol Zellij speaks (0.46.0):
+        // write that protocol's own bytes for it, `CSI 115;3u`.
+        if matches!(key, Key::SessionOnlyAlt) {
+            command.args(["write", "--pane-id", &pane]);
+            command.args(["27", "91", "49", "49", "53", "59", "51", "117"]);
+            return run(&mut command).map(drop);
+        }
         match input(key, "enter", "esc", "ctrl u") {
             Input::Text(text) => command.args(["write-chars", "--pane-id", &pane, "--", text]),
             Input::Named(name) => command.args(["send-keys", "--pane-id", &pane, name]),
@@ -217,6 +224,8 @@ fn input(key: Key, enter: &'static str, escape: &'static str, clear: &'static st
         Key::OpenModel => Input::Text("/model"),
         Key::OpenSubagents => Input::Text("/subagents"),
         Key::SessionOnly => Input::Text("s"),
+        Key::OpenThinking => Input::Text("/thinking"),
+        Key::SessionOnlyAlt => Input::Named("alt+s"),
         Key::Enter => Input::Named(enter),
         Key::Escape => Input::Named(escape),
         Key::ClearLine => Input::Named(clear),
