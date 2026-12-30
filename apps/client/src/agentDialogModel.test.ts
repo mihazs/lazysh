@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './agentDialogModel';
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
-import {dialogScreen, memoryFocusScreen, memoryToggleScreen} from './test/agentDialogScreens';
+import {dialogScreen, memoryFocusScreen, memoryToggleScreen, claudeSignInMethodNarrow} from './test/agentDialogScreens';
 
 const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
@@ -217,5 +217,20 @@ describe('the first-run sign-in method page of Claude Code', () => {
     expect(dialog.options.map(option => option.label)).toEqual(['Claude account with subscription · Individual, Team, or Enterprise',
       'Anthropic Console account · API usage billing', '3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI']);
     expect(keysFor(dialog, 1)).toEqual(['Down', 'Enter']);
+  });
+});
+
+// Recorded from Claude Code 2.1.354 in a 32 column pane: both titles wrap before the words the wider pages keep on one row.
+describe('the sign-in pages of a freshly started Claude Code on a phone-width pane', () => {
+  it('offers the three sign-in methods', () => {
+    const method = readDialog('Claude Code', claudeSignInMethodNarrow)!;
+    expect(method).toMatchObject({kind: 'choice', id: 'sign-in', selected: 0,
+      title: 'Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.'});
+    expect(method.options.map(option => option.label)).toEqual(['Claude account with subscription · Individual, Team, or Enterprise',
+      'Anthropic Console account · API usage billing', '3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI']);
+  });
+  it('takes the sign-in code as a secret, with the address whole', () => {
+    expect(dialog('claude-2.1.354-firstrun-login-code-32-cols')).toMatchObject({kind: 'input', id: 'sign-in', input: {secret: true},
+      title: "Browser didn't open? Use the URL below to sign in (c to copy)", body: [`https://claude.ai/oauth/authorize?z-${'x'.repeat(43)}`]});
   });
 });

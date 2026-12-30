@@ -7,6 +7,26 @@ const testDirectory = dirname(fileURLToPath(import.meta.url));
 export const sharedGuardDialogCaptures = join(testDirectory, '../../../../packages/herdr-guard/fixtures');
 /** The recorded screens that live with the Herdr guard fixtures and are read by both test suites. */
 export const sharedGuardDialogName = /^codex-0\.(?:174\.0-update|180\.0-update-standalone)(?:-narrow)?$/;
+/** The sign-in method page as Claude Code 2.1.354 draws it in a 32 column pane. Held here: the in-session `/login` recording repeats most of these words. */
+export const claudeSignInMethodNarrow: readonly string[] = [
+  'Welcome to Claude Code v2.1.354',
+  '',
+  ' Claude Code can be used with',
+  ' your Claude subscription or',
+  ' billed based on API usage',
+  ' through your Console account.',
+  '',
+  ' Select login method:',
+  '',
+  ' ❯ 1. Claude account with',
+  '      subscription · Individual,',
+  '      Team, or Enterprise',
+  '   2. Anthropic Console account',
+  '      · API usage billing',
+  '   3. 3rd-party platform ·',
+  '      Bedrock, Microsoft',
+  '      Foundry, Google Vertex AI',
+];
 /** Captured terminal rows shared by the renderer and guard tests. */
 const capturedRows = (name: string) => {
   const directory = sharedGuardDialogName.test(name) ? sharedGuardDialogCaptures : join(testDirectory, 'agentDialogs');

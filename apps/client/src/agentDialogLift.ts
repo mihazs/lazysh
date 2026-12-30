@@ -71,9 +71,9 @@ const wrappable = ['Use this and all future MCP servers in this project', 'Conti
 const continues = (row: string, text: string) => wrappable.some(label => label.startsWith(`${row} ${text}`));
 /** First-run pages of Claude Code 2.1.326 that have no rule and no footer (`src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt`): the row its title starts on (a narrow terminal wraps it over
  * more rows, up to the row `body` starts on), then a list of unnumbered rows (`❯` before the highlighted one, `✔` before the saved one) that Enter chooses from. Esc has no page to go back to. */
-// The sign-in method page numbers its rows and wraps a long one under its label.
+// The sign-in method page numbers its rows and wraps a long one under its label. A phone's pane wraps its title before "with your Claude".
 const firstRunPages = [{title: /^ {1,2}Choose the text style\b/, body: /^ {1,2}To change this later\b/, numbered: false},
-  {title: /^ {1,2}Claude Code can be used with your Claude\b/, body: /^ {1,2}Select login method:$/, numbered: true}];
+  {title: /^ {1,2}Claude Code can be used\b/, body: /^ {1,2}Select login method:$/, numbered: true}];
 export const limits = {options: 12, body: 12, hint: 4, text: 300};
 const indent = (line: string) => line.length - line.trimStart().length;
 export const lastWhere = <T>(items: readonly T[], test: (item: T, index: number) => boolean) => { let index = items.length; while (--index >= 0 && !test(items[index], index)); return index; };
