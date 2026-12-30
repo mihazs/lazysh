@@ -401,9 +401,10 @@ async fn download(
 }
 
 pub struct Server {
-    /// `https://localhost:PORT/repos/mihazs/lazysh/`
+    /// `https://127.0.0.1:PORT/repos/mihazs/lazysh/`. An address, not `localhost`: that also resolves to
+    /// `::1`, where another process may listen on the same port.
     pub api: String,
-    /// `https://localhost:PORT/releases/download`: where `<base>/v<version>/<file name>` is a release file, as on GitHub.
+    /// `https://127.0.0.1:PORT/releases/download`: where `<base>/v<version>/<file name>` is a release file, as on GitHub.
     pub download: String,
     /// The certificate clients must trust.
     pub ca_pem: String,
@@ -434,7 +435,7 @@ impl Server {
             .route("/cdn/{id}", get(cdn))
             .layer(middleware::from_fn_with_state(state.clone(), record))
             .with_state(state.clone());
-        let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let generated = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
         let ca_pem = generated.cert.pem();
         let key =
             rustls::pki_types::PrivatePkcs8KeyDer::from(generated.signing_key.serialize_der());
@@ -461,15 +462,21 @@ impl Server {
                 let Ok((tcp, _)) = listener.accept().await else {
                     continue;
                 };
-                {
-                    let mut inner = accepted.lock().unwrap();
-                    if inner.drops > 0 {
-                        inner.drops -= 1;
-                        continue;
-                    }
-                }
-                let (acceptor, router) = (acceptor.clone(), router.clone());
+                let (state, acceptor, router) =
+                    (accepted.clone(), acceptor.clone(), router.clone());
                 tokio::spawn(async move {
+                    // Only a TLS handshake spends a drop: local port scanners probe with plain HTTP.
+                    let mut first = [0];
+                    if !matches!(tcp.peek(&mut first).await, Ok(1) if first == [0x16]) {
+                        return;
+                    }
+                    {
+                        let mut inner = state.lock().unwrap();
+                        if inner.drops > 0 {
+                            inner.drops -= 1;
+                            return;
+                        }
+                    }
                     let Ok(stream) = acceptor.accept(tcp).await else {
                         return;
                     };
@@ -485,8 +492,8 @@ impl Server {
             }
         });
         Self {
-            api: format!("https://localhost:{port}{PREFIX}"),
-            download: format!("https://localhost:{port}/releases/download"),
+            api: format!("https://127.0.0.1:{port}{PREFIX}"),
+            download: format!("https://127.0.0.1:{port}/releases/download"),
             ca_pem,
             state,
             runtime: Some(runtime),
@@ -516,7 +523,7 @@ impl Server {
     pub fn fault(&self, fault: Option<Fault>) {
         self.state.lock().unwrap().fault = fault;
     }
-    /// Close the next `count` connections before they can carry a request.
+    /// Close the next `count` TLS connections before they can carry a request.
     pub fn drop_connections(&self, count: usize) {
         self.state.lock().unwrap().drops = count;
     }
