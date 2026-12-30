@@ -72,6 +72,36 @@ fn the_reply_comes_back_before_the_update_ends() {
     assert_eq!(host.settled()["state"], "done");
 }
 
+/// Under `sshd.exe`'s shell the companion can hold inheritable handles beside its standard ones. The
+/// runner must get none of them, or the exec channel stays open until the update ends.
+#[cfg(windows)]
+#[test]
+fn a_further_inheritable_handle_does_not_reach_the_update() {
+    use std::{io::Read, os::windows::io::AsRawHandle};
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    let host = Host::new();
+    host.fixture
+        .server
+        .fault(Some(Fault::SlowAsset(Duration::from_secs(10))));
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    // SAFETY: only the flag of a handle this test owns changes.
+    let flagged = unsafe {
+        SetHandleInformation(
+            writer.as_raw_handle().cast(),
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        )
+    };
+    assert_ne!(flagged, 0);
+    let started = Instant::now();
+    assert_eq!(host.connect(NEW).unwrap()["state"], "started");
+    drop(writer);
+    // Ends once every process that was handed the pipe has closed it.
+    reader.read_to_end(&mut Vec::new()).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(host.settled()["state"], "done");
+}
+
 /// Windows OpenSSH runs each command in a job that kills its processes when the channel ends and
 /// lets them break away. Closing such a job after the reply must not end the update.
 #[cfg(windows)]

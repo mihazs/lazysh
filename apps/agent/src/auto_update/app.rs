@@ -233,6 +233,7 @@ fn decide(
 fn spawn_runner(app: &str) -> io::Result<()> {
     spawn_detached(&["auto-update", "run", "--app-version", app])
 }
+#[cfg(unix)]
 pub(super) fn spawn_detached(args: &[&str]) -> io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     command
@@ -240,33 +241,27 @@ pub(super) fn spawn_detached(args: &[&str]) -> io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    #[cfg(windows)]
-    return spawn_outside_the_job(command);
-    #[cfg(unix)]
     command.spawn().map(drop)
 }
 
 /// Windows OpenSSH puts each command in a job that kills its processes when the channel ends, and
 /// lets them break away: the runner does, or it dies with the reply that announced it. A job that
-/// refuses the flag denies the spawn, so the runner then stays in it.
+/// refuses the flag denies the spawn, so the runner then stays in it. `args` need no quoting.
 #[cfg(windows)]
-fn spawn_outside_the_job(mut command: Command) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
+pub(super) fn spawn_detached(args: &[&str]) -> io::Result<()> {
+    use crate::windows_handles::spawn_inheriting_nothing;
     use windows_sys::Win32::System::Threading::{
         CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
     };
-    crate::windows_handles::keep_standard_handles();
+    let program = std::env::current_exe()?;
     let detached = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-    command.creation_flags(detached | CREATE_BREAKAWAY_FROM_JOB);
-    match command.spawn() {
+    match spawn_inheriting_nothing(&program, args, detached | CREATE_BREAKAWAY_FROM_JOB) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            command.creation_flags(detached).spawn()
+            spawn_inheriting_nothing(&program, args, detached)
         }
         spawned => spawned,
     }
-    .map(drop)
 }
 
 /// The user rolled back from this very version: it is not installed again behind their back.
