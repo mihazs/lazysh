@@ -62,6 +62,8 @@ fn snapshot(program: &std::path::Path, state: &std::path::Path) -> Value {
         .env_clear()
         .env("PATH", "")
         .env("LAZYSH_STATE_DIR", state)
+        // The developer's own running Codex sessions must not show up as rows.
+        .env("CODEX_HOME", state)
         .output()
         .unwrap();
     assert!(output.status.success());

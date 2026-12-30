@@ -46,8 +46,9 @@ fn run_traced(
         command
             .args(args)
             .env("LAZYSH_STATE_DIR", directory)
-            // The developer's own running Claude sessions must not show up as rows.
+            // The developer's own running Claude and Codex sessions must not show up as rows.
             .env("CLAUDE_CONFIG_DIR", directory)
+            .env("CODEX_HOME", directory)
             .env("TMUX_PANE", "%7")
             .current_dir(directory),
         payload,
