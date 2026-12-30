@@ -127,7 +127,9 @@ function liftTheme(lines: readonly string[], text: readonly number[], title: num
 // Codex replaces the version with its copy result, and at a narrow width the result alone takes the title row.
 const statusCopied = 'Sent Whole status · try pasting';
 const statusTitle = new RegExp(`^ {2}(?:>_ Session status {2,}(?:v\\d+\\.\\d+\\.\\d+|${statusCopied})|${statusCopied})$`);
-const statusFooters = ['  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close', '  ←→  ↑/↓/j/k  c all  u usage  esc'];
+// A custom `model_provider` has no usage action in the footer and no Account field on the Session tab.
+const statusFooters = ['  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close', '  ←→  ↑/↓/j/k  c all  u usage  esc',
+  '  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close', '  ←→  ↑/↓/j/k  c all  esc'];
 const statusTabs = ['Overview', 'Configuration', 'Session'];
 const statusTabBar = /^\s*(?:Overview +Configuration +(?:Session|›)|‹ +Configuration +Session)\s*$/;
 const statusField = /^ {2}([^ :][^:]*):(?: {2,}\S.*)?$/;
@@ -149,7 +151,7 @@ function liftStatus(lines: readonly string[], text: readonly number[]): Lift | u
   const present = [
     fields.has('Token usage') && fields.has('Limits'),
     fields.has('Permissions') && fields.has('Directory'),
-    fields.has('Account') && fields.has('Session'),
+    fields.has('Session') && (fields.has('Account') || fields.has('Collaboration mode')),
   ];
   if (present.filter(Boolean).length !== 1) return unliftable;
   const highlighted = present.indexOf(true), rows = lines.slice(top, footer + 1);

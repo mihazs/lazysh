@@ -1,0 +1,4 @@
+  >_ Session status                                                                                           v0.175.0
+@rows codex-0.174.0-status 29-38
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close

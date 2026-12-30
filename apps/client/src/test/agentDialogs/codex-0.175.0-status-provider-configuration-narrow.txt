@@ -1,0 +1,15 @@
+  >_ Session status          v0.175.0
+
+   Overview   Configuration         ›
+
+  Server:       Local background
+                server
+  Model:        GPT-6.2-Sol
+                (reasoning low)
+  Model provider:  local
+  Directory:    /home/user/project
+  Permissions:  Workspace (Ask for
+                approval)
+  Agents.md:    <none>
+
+  ←→  ↑/↓/j/k  c all  esc

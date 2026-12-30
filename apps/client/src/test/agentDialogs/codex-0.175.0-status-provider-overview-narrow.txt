@@ -1,0 +1,6 @@
+@rows codex-0.175.0-status-overview-narrow 1-16
+
+
+
+
+  ←→  ↑/↓/j/k  c all  esc
