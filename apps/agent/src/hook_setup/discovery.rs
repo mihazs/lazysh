@@ -373,7 +373,7 @@ mod metadata {
             } else {
                 setup
             };
-            // A host qualifies providers one by one (Windows manages Claude Code, Copilot CLI and the plugin providers).
+            // A host qualifies providers one by one (see `qualified`).
             if profile_type(agent).is_some_and(|profile| !super::super::qualified(profile)) {
                 setup = "manual";
             }
