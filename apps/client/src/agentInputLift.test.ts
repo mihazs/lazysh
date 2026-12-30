@@ -315,3 +315,11 @@ it('names a Gemini CLI footer model only under its /model heading',()=>{
   expect(readGeminiFooterModel(footer(' workspace (/directory)  branch  /model'))).toBe('feat-x');
   expect(readGeminiFooterModel(footer(' workspace               branch'))).toBeUndefined();
 });
+
+// The last three recorded rows of each profile's box, at phone width: a Gemini footer there names no model, and Grok draws its suggestion in the row.
+it.each([['Gemini CLI','gemini-0.74.1-stream-editor',{x:3,y:19}],['Grok Build','grok-1.0.116-stream-editor',{x:6,y:19}]] as const)('takes only %s’s empty one-row editor with the caret at its start',(agent,file,cursor)=>{
+  const rows=dialogScreen(file),seen=(lines:readonly string[],at:{x:number;y:number}=cursor)=>emptyAgentPromptSeen({...fakeTerminal([...lines]).terminal,cursor:()=>at},agent);
+  expect(seen(rows)).toEqual(rows.slice(18,21));
+  expect(seen(rows,{x:cursor.x+1,y:cursor.y})).toBeUndefined();
+  expect(seen(rows.map((row,index)=>index===19?row.replace(/  Type your message.*/,'a draft').replace('❯','!'):row))).toBeUndefined();
+});

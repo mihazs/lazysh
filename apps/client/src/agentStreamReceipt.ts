@@ -3,7 +3,7 @@ import {MAX_QUEUED_PROMPTS,promptSha256,type PromptDigests} from './agentPromptD
 /** Only the exact bound runtime and conversation source may settle a retained transfer. */
 type ManagedRuntime=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;promptRuntime:string}>;
 type TmuxRuntime=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string;serverInstance:string|null;herdr?:never}>;
-export type StreamIdentity=Readonly<{path:string;reference:boolean}&({agent:'claude'|'codex';transcriptSessionId?:never}|{agent:'opencode';transcriptSessionId:string})>&(TmuxRuntime|Readonly<{herdr:ManagedRuntime;serverInstance?:never}>);
+export type StreamIdentity=Readonly<{path:string;reference:boolean}&({agent:'claude'|'codex'|'gemini'|'grok-acp';transcriptSessionId?:never}|{agent:'opencode';transcriptSessionId:string})>&(TmuxRuntime|Readonly<{herdr:ManagedRuntime;serverInstance?:never}>);
 export type StreamReceipt=Readonly<{
   id:string;phase:'unknown'|'accepted';sha256:string;provided:number;identity:StreamIdentity;
   /** False means no verified latest window at commit; null means a verified empty window. */
@@ -19,9 +19,9 @@ const integer=(value:unknown):value is number=>typeof value==='number' && Number
 const uuid=(value:unknown):value is string=>typeof value==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 function identity(value:unknown):StreamIdentity|undefined {
   const row=object(value);
-  if(!row || (row.agent!=='claude'&&row.agent!=='codex'&&row.agent!=='opencode') || !text(row.path,4096) || typeof row.reference!=='boolean')return;
+  if(!row || !['claude','codex','opencode','gemini','grok-acp'].includes(row.agent as string) || !text(row.path,4096) || typeof row.reference!=='boolean')return;
   if(Object.hasOwn(row,'herdr')){
-    if(row.agent==='opencode')return;
+    if(row.agent!=='claude'&&row.agent!=='codex')return;
     const target=object(row.herdr);
     if(!keys(row,['agent','path','reference','herdr'])||!target||!keys(target,['workspace','tab','pane','terminal','runtimeGeneration','promptRuntime']))return;
     for(const key of ['workspace','tab','pane','terminal']){

@@ -1,5 +1,6 @@
 use lazysh_agent::transcript::{conversation, read_page, TranscriptAgent};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{fs::OpenOptions, io::Write};
 #[path = "support/json_output.rs"]
 mod json_output;
@@ -763,4 +764,23 @@ fn a_captured_1_0_116_rewind_shows_what_the_tui_shows_at_each_step() {
         shown(records.len()),
         ["first prompt alpha", "replacement prompt delta"]
     );
+}
+
+#[test]
+fn a_large_prompt_keeps_the_conversation_readable_and_names_its_exact_text() {
+    // Grok Build writes a prompt as one record; 1.0.116 was recorded with more than 1 MiB.
+    let text = "héllo 漢字 🚀 line\n".repeat(60_000);
+    let page = run(&[prompt(0, &text), chunk("ok")]);
+    let messages = page["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        messages[0]["promptSha256"],
+        format!("{:x}", Sha256::digest(text.as_bytes()))
+    );
+    let shown = messages[0]["blocks"][0]["text"].as_str().unwrap();
+    assert!(shown.len() <= 262_144 && shown.ends_with("more bytes not shown]"));
+    // A prompt recorded in two parts has no single exact text to name.
+    let page = run(&[prompt(0, "one "), prompt(0, "two"), chunk("ok")]);
+    assert!(page["messages"][0]["promptSha256"].is_null());
+    assert_eq!(page["messages"][0]["blocks"][0]["text"], "one two");
 }

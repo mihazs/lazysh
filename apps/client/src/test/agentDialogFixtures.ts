@@ -323,6 +323,8 @@ export const fixtures: readonly Fixture[] = [
   none('opencode-2.3.2-stream-editor', 'OpenCode', '2.3.2', 'OpenCode: the composer box holding a long streamed prompt, no dialog (#4607)'),
   none('opencode-2.6.7-undo-typed', 'OpenCode', '2.6.7', 'OpenCode: `/undo` typed in the composer box with its command list above, no dialog (#4142)'),
   none('opencode-2.6.7-undone', 'OpenCode', '2.6.7', 'OpenCode: after `/undo`, the undone prompt back in the composer box, no dialog (#4142)'),
+  none('gemini-0.74.1-stream-editor', 'Gemini CLI', '0.74.1', 'Gemini CLI: the empty one-row editor at phone width, no dialog (#4605)'),
+  none('grok-1.0.116-stream-editor', 'Grok Build', '1.0.116', 'Grok Build: the empty one-row editor with a suggested prompt at phone width, no dialog (#4605)'),
   // OpenCode marks the highlighted row by colour only: its `.ansi` screens (tmux `capture-pane -e`) are read with their styles, the plain ones without, which is `unknown`.
   unknown('opencode-2.3.2-models', 'OpenCode', '2.3.2'),
   unknown('opencode-2.3.2-update', 'OpenCode', '2.3.2'),

@@ -55,6 +55,8 @@ import {rewindNotes, useRewind} from './useRewind';
 import DialogDock from './AgentDialogDock';
 import {draftIsEmpty} from './agentDrafts';
 import {cachedConversation,conversationKey,rememberConversation} from './agentConversationCache';
+/** Agents whose companion reader puts the exact digest of a prompt on its message. */
+const digestAgents=['claude','codex','opencode','gemini','grok-acp'];
 
 const plainPrompt=(message:Message)=>message.blocks.filter(block => block.type === 'text' && !block.card && !block.unmapped).map(block => block.text ?? '').join('\n');
 
@@ -214,7 +216,7 @@ export function parseTranscript(value: unknown): Page {
     }
     if(message.promptSha256!==undefined) {
       const [block]=message.blocks;
-      const digest=page.view==='active_branch'&&['claude','codex','opencode'].includes(page.agent)&&message.role==='user'&&message.blocks.length===1
+      const digest=page.view==='active_branch'&&digestAgents.includes(page.agent)&&message.role==='user'&&message.blocks.length===1
         &&block.type==='text'&&!block.card&&typeof block.text==='string'&&isPlainReceiptText(block.text)?promptSha256(message.promptSha256):undefined;
       if(digest)message.promptSha256=digest;else delete message.promptSha256;
     }
@@ -838,7 +840,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       setCheckpoint(page.checkpoint);
       setMore(page.hasMore);
       if (onPrompts&&cacheKey&&replace&&(!slice||slice.kind==='tail'))
-        setReceiptWindow(page.view==='active_branch'&&['claude','codex','opencode'].includes(page.agent)&&!page.hasNewer
+        setReceiptWindow(page.view==='active_branch'&&digestAgents.includes(page.agent)&&!page.hasNewer
           ?{key:cacheKey,messages:receiptMessages(page.messages),queued:receiptQueue(page.queued??[])}:undefined);
       if (replace && (!slice || slice.kind === 'tail')) {setActivity(page.activity);setQueued(page.queued ?? []);setWork(page.work);setSession(page.session);}
       // A records page names only the mode its own records changed; the earlier one stays until a page reports another.

@@ -36,7 +36,7 @@ import AgentHeldDraft from './AgentHeldDraft';
 import {markMirrorDraftRisk,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
 import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,codexPromptLengthRefusalRows,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
-import {opencodeStreamText} from './agentPromptChunks';
+import {tmuxStreamText} from './agentPromptChunks';
 import {useComposerExpand} from './useComposerExpand';
 import {stopWanted,useStopVisible} from './useStopVisible';
 import {usePromptSuggestion} from './usePromptSuggestion';
@@ -50,6 +50,9 @@ import './AgentComposer.css';
 export type ComposerProof={kind:'tmux'|'rmux';paneId:string;serverInstance?:string;destination?:Extract<TerminalDestination,{paneId:string}>}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number}|{kind:'pty';agent:PaneTty};
 /** Legacy staging targets the separately bounded terminal draft, not this composer. */
 const LIMIT=65536;
+/** Why tmux cannot take a long draft for an agent exactly. */
+const tmuxRefusals:Partial<Record<BoundConversation['agent'],'agentOpenCodeBoundaryWhitespace'|'agentGeminiBoundaryWhitespace'|'agentGrokTabs'>>={
+  opencode:'agentOpenCodeBoundaryWhitespace',gemini:'agentGeminiBoundaryWhitespace','grok-acp':'agentGrokTabs'};
 /** The height of the field, in px, past which the draft is more than one line. */
 const TALL=56;
 // A Zellij pane is named by the report itself and a plain terminal by its process: there is no destination to compare them with.
@@ -68,7 +71,7 @@ function streamIdentity(source:TerminalSource|undefined,reference:boolean,proof:
   if(proof?.kind!=='tmux' || !('generation' in destination) || destination.paneId!==proof.paneId)return;
   const common={...base,...destination,serverInstance:proof.serverInstance??null};
   if(source.agent==='opencode')return source.view==='conversation'&&source.transcriptSessionId?{agent:'opencode',...common,transcriptSessionId:source.transcriptSessionId}:undefined;
-  return source.agent==='claude'||source.agent==='codex'?{agent:source.agent,...common}:undefined;
+  return source.agent==='claude'||source.agent==='codex'||source.agent==='gemini'||source.agent==='grok-acp'?{agent:source.agent,...common}:undefined;
 }
 
 /** The message box of the Agent view: always present under a followed conversation.
@@ -289,7 +292,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const live=(shown || !!mirror?.leaving) && !rechecking && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a managed Herdr stream is available only after an exact running-guard probe.
-  const canStream=(backend==='tmux'&&(conversation.agent==='claude'||conversation.agent==='codex'||conversation.agent==='opencode'&&!!conversation.transcriptSessionId&&opencodeStreamText(text)))||(backend==='herdr'&&control?.promptStream===true&&(conversation.agent==='claude'||conversation.agent==='codex'));
+  const canStream=(backend==='tmux'&&tmuxStreamText(conversation.agent,text)&&(conversation.agent!=='opencode'||!!conversation.transcriptSessionId))||(backend==='herdr'&&control?.promptStream===true&&(conversation.agent==='claude'||conversation.agent==='codex'));
   // A managed guard that cannot stream a prompt takes no first one: the draft stays here and nothing is written to the agent.
   const streamless=!!fresh&&backend==='herdr'&&ready&&!canStream;
   const singleLimit=draftLimit(labels?.backend??'tmux',true);
@@ -304,7 +307,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   useEffect(()=>{if(fresh&&receipt?.phase==='refused')setFirstAttempt(undefined);},[fresh,receipt?.phase]);
   const sendable=ready && !moving && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !takingBack && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
-    ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
+    ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&tmuxRefusals[conversation.agent]&&!tmuxStreamText(conversation.agent,text)?t(tmuxRefusals[conversation.agent]!):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
   const stoppable=ready && backend!=='rmux' && backend!=='pty' && !first && agent!=='grok-acp';
@@ -540,7 +543,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
       const mirrored=!first&&(box?.kind==='text'||!!reading?.clipped||!recovered&&mirrorMayContainDraft(key)||agent==='claude'&&!!screen&&!reading?.collapsedPaste&&!!claudeDiscardSeen(screen));
       const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
         ? claudeMirroredPromptSeen(screen,text) : undefined;
-      const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agent==='claude'?'Claude Code':agent==='opencode'?'OpenCode':'Codex');
+      const candidateEmpty=canStream&&promptDigests.latest&&screen&&emptyAgentPromptSeen(screen,agentNames[agent]);
       const streamed=!startup&&canStream&&(!!fresh||recovered||!validTerminalDraft(text,singleLimit)||agent==='claude'&&backend==='tmux'&&!!candidateEmpty&&(mirrored||retainedMirror));
       // Managed Claude must show its own positive empty-editor marker, not just a bare caret.
       const positiveClaude=backend!=='herdr'||agent!=='claude'||(!!candidateEmpty&&!!screen&&(!!readScreenBox(screen,'Claude Code').suggestion||!!candidateEmpty.at(-1)?.includes(' · ← for agents')));

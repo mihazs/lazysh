@@ -721,6 +721,16 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   display clipping. The start screen does not yet have a verified large-paste path. OpenCode
   removes both leading and trailing whitespace from its large paste token, so
   such drafts remain intact and the native composer explains how to trim them.
+  Gemini CLI 0.74.1 and Grok Build 1.0.116 on tmux stream the same way into their
+  one-row empty editor. Gemini CLI shows a paste token, so the host presses Enter only
+  after that exact token is on screen; it trims outer whitespace. Grok Build records a
+  tab as four spaces. Drafts that either agent would rewrite stay in the composer.
+  Gemini CLI replaces an `@` path that exists with the file's content, so such a
+  prompt has no matching digest and the draft is kept. A very large prompt is recorded
+  in full by both; Grok Build may hand its model an excerpt and a file to read.
+  Both were checked on 2026-12-28 with the real CLIs, a scratch `HOME`, no network and a
+  local stand-in model, up to about 1.1 MB. Ordinary Send to Gemini CLI pastes the text
+  and presses Enter separately, because Gemini reads a fast Enter as a newline.
   If Codex reports a length refusal, the native status names its limit and notes that
   longer text can go to the agent as an attached file. A separately
   confirmed **Discard current agent input** removes whatever occupies the verified

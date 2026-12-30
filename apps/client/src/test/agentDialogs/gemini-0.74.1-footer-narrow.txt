@@ -1,8 +1,3 @@
 ────────────────────────────────────────────
- Shift+Tab to accept edits
-
-▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- >   Type your message or @path/to/file
-▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
- workspace (/directory)     sandbox
+@rows gemini-0.74.1-stream-editor 17-22
  ~/work                     no sandbox    …

@@ -1,0 +1,23 @@
+
+  /work/fixture 11 / 2.0M │ [Dashboard]
+
+
+     ❯ hi there                  3:01 PM
+
+
+     ok                          3:01 PM
+
+     Worked for 0.1s
+
+
+
+
+
+
+
+
+  ╭──────────────────────────────────────╮
+  │ ❯ ok                                 │
+  ╰───────────── stand-in · auto-review ─╯
+
+  Tab/→:accept suggestion

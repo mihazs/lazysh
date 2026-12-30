@@ -79,7 +79,11 @@ async fn start_editor_as(
     direct: bool,
 ) -> Editor {
     let script = f.dir.path().join("editor.py");
-    let program = f.dir.path().join(profile);
+    // tmux names a pane by its program: Gemini CLI runs as `node`.
+    let program = f
+        .dir
+        .path()
+        .join(if profile == "gemini" { "node" } else { profile });
     let log = f.dir.path().join("input");
     fs::write(&script, include_str!("tmux_mirrored_prompt.py")).unwrap();
     std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
@@ -122,10 +126,15 @@ async fn start_editor_as(
     let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("mirror-config"));
     let parent = f.neutral(&state, &lease).await;
     let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
+    let agent = if profile == "grok" {
+        "grok-acp"
+    } else {
+        profile
+    };
     let source = if profile == "opencode" {
         json!({"agent":profile,"path":"/owned/opencode.db","view":"conversation","inlineImages":false,"transcriptSessionId":"ses_owned_stream"})
     } else {
-        json!({"agent":profile,"path":"/owned/mirror.jsonl","view":"conversation","inlineImages":false})
+        json!({"agent":agent,"path":"/owned/mirror.jsonl","view":"conversation","inlineImages":false})
     };
     Editor {
         app,
@@ -728,14 +737,7 @@ async fn real_tmux_opencode_stream_proves_paste_separator_before_one_enter() {
             } else if case == "trailing-boundary" {
                 text.push_str("\n\t ");
             }
-            assert!(text.len() > 64 * 1024);
-            let operation = stage_owned_text(&editor, &receipt, &text, true).await;
-            assert_eq!(fs::read(&editor.log).unwrap(), b"");
-            let capture = servers.direct("chat-a", &["capture-pane", "-p", "-t", "%0"]);
-            let rows = capture
-                .lines()
-                .map(|row| row.trim_end().to_owned())
-                .collect::<Vec<_>>();
+            let (operation, rows) = stage_large(&editor, &servers, &receipt, &text).await;
             let bottom = rows
                 .iter()
                 .rposition(|row| row.starts_with("  ╹▀"))
@@ -804,6 +806,138 @@ async fn real_tmux_opencode_stream_proves_paste_separator_before_one_enter() {
         .await
         .expect("bounded owned OpenCode streaming fixture");
     }
+}
+
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux 3.8+ and Python 3"]
+async fn real_tmux_gemini_and_grok_stream_one_large_prompt_into_their_empty_editor() {
+    for (profile, repeat, case) in [
+        ("gemini", 3000, "delivered"),
+        ("gemini", 14750, "delivered-one-line"),
+        ("gemini", 3000, "wrong-marker"),
+        ("gemini", 3000, "changed"),
+        ("gemini", 3000, "trailing-boundary"),
+        ("grok", 3000, "delivered"),
+        ("grok", 230000, "delivered-one-line"),
+        ("grok", 3000, "changed"),
+        ("grok", 3000, "tab"),
+    ] {
+        timeout(Duration::from_secs(90), boxed_probe(profile, repeat, case))
+            .await
+            .expect("bounded owned boxed-editor streaming fixture");
+    }
+}
+async fn boxed_probe(profile: &str, repeat: usize, case: &str) {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let editor = start_editor(&f, &servers, case, profile, true).await;
+    assert!(expect_streaming_mode(&servers, true));
+    let receipt = editor.bind().await;
+    let mut text = if case == "delivered-one-line" {
+        "界α🌱".repeat(repeat)
+    } else {
+        "synthetic αβγ δ delta\n"
+            .repeat(repeat)
+            .trim_end()
+            .to_owned()
+    };
+    match case {
+        "trailing-boundary" => text.push('\n'),
+        "tab" => text.push_str("\tend"),
+        _ => {}
+    }
+    let (operation, rows) = stage_large(&editor, &servers, &receipt, &text).await;
+    let edge = if profile == "gemini" { "▄" } else { "  ╭" };
+    let top = rows.iter().rposition(|row| row.starts_with(edge)).unwrap();
+    let mut seen = rows[top..top + 3].to_vec();
+    // The client saw the empty box, even if the pane changed since.
+    seen[1] = if profile == "gemini" {
+        " >   Type your message or @path/to/file".into()
+    } else {
+        format!("  │ ❯ {}│", " ".repeat(71))
+    };
+    let commit = json!({"kind":"commit_prompt","seen":seen});
+    let result = editor.call(&receipt, operation, commit.clone()).await;
+    let mut expected = Vec::new();
+    // Logical End, then one paste; Enter only when the editor still proves the prompt.
+    match case {
+        "trailing-boundary" | "tab" => expected.push(5),
+        "changed" if profile == "gemini" => {}
+        "changed" => expected.push(5),
+        _ => {
+            expected.extend_from_slice(b"\x05\x1b[200~");
+            expected.extend_from_slice(text.as_bytes());
+            expected.extend_from_slice(b"\x1b[201~");
+            if case != "wrong-marker" {
+                expected.push(13);
+            }
+        }
+    }
+    if case.starts_with("delivered") {
+        use sha2::{Digest, Sha256};
+        assert_eq!(
+            result.unwrap_or_else(|error| panic!("{profile} {case}: {error}"))["promptSha256"],
+            format!("{:x}", Sha256::digest(text.as_bytes()))
+        );
+    } else {
+        let error = result.unwrap_err();
+        let code = match case {
+            "changed" => "tmux_chat_screen",
+            "wrong-marker" => "tmux_chat_uncertain",
+            _ => "tmux_chat_stream_unavailable",
+        };
+        assert!(error.contains(code), "{profile} {case}: {error}");
+    }
+    chat_fixture_bytes(&editor.log, &expected).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(fs::read(&editor.log).unwrap(), expected, "{profile} {case}");
+    assert!(servers
+        .direct("chat-a", &["list-buffers", "-F", "#{buffer_name}"])
+        .is_empty());
+}
+
+/// Gemini CLI turns an Enter that arrives with the text into a newline, so the send stayed in its box.
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux and Python 3"]
+async fn real_tmux_gemini_send_presses_enter_apart_from_its_text() {
+    for (kind, text) in [
+        ("send", "hi there".to_owned()),
+        ("send_long", "word ".repeat(1000)),
+    ] {
+        timeout(Duration::from_secs(40), async {
+            let f = Fixture::new().await;
+            let servers = NamedServers::chat_a(&f);
+            let editor = start_editor(&f, &servers, "plain", "gemini", true).await;
+            let receipt = editor.bind().await;
+            editor
+                .call(&receipt, 1, json!({"kind":kind,"text":text}))
+                .await
+                .unwrap();
+            let expected = format!("\x1b[200~{text}\x1b[201~\r").into_bytes();
+            chat_fixture_bytes(&editor.log, &expected).await;
+            assert_eq!(fs::read(&editor.log).unwrap(), expected, "{kind}");
+        })
+        .await
+        .expect("bounded owned Gemini send fixture");
+    }
+}
+
+/// Stages a prompt past the bounded send and reads the untouched editor the client would have seen.
+async fn stage_large(
+    editor: &Editor,
+    servers: &NamedServers<'_>,
+    receipt: &serde_json::Value,
+    text: &str,
+) -> (u32, Vec<String>) {
+    assert!(text.len() > 64 * 1024);
+    let operation = stage_owned_text(editor, receipt, text, true).await;
+    assert_eq!(fs::read(&editor.log).unwrap(), b"");
+    let rows = servers
+        .direct("chat-a", &["capture-pane", "-p", "-t", "%0"])
+        .lines()
+        .map(|row| row.trim_end().to_owned())
+        .collect();
+    (operation, rows)
 }
 
 fn expect_streaming_mode(servers: &NamedServers<'_>, editor_mode: bool) -> bool {

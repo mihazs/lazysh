@@ -122,6 +122,15 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                             message["blocks"][0]["text"] = json!(command);
                         }
                     }
+                    if tag == "user_message_chunk" && update["_meta"]["promptIndex"].is_u64() {
+                        // The exact identity of what was submitted, taken before the text is cut.
+                        if let Some(sha) = update["content"]["text"]
+                            .as_str()
+                            .and_then(super::prompt_receipt::digest)
+                        {
+                            message["promptSha256"] = json!(sha);
+                        }
+                    }
                     if tag == "user_message_chunk" && update["_meta"]["hideFromScrollback"] == true
                     {
                         Action::Barrier
@@ -580,6 +589,10 @@ fn push(
 /// The blocks of the next chunk of one message: text and thinking extend the tail block of their kind.
 /// A block already over the bound is one large record that `fit` will cut, so nothing is joined to it or as it.
 fn join(last: &mut Value, message: &Value) -> Result<()> {
+    // A prompt of more than one part has no single exact text.
+    if let Some(last) = last.as_object_mut() {
+        last.remove("promptSha256");
+    }
     let large = |block: &Value| {
         block["text"]
             .as_str()
