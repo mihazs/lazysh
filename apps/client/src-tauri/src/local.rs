@@ -3638,6 +3638,95 @@ mod tests {
             run_in_target(distro.id(), "echo __WSL_$(uname -s)__\n", "__WSL_Linux__").await;
         assert!(output.contains("__WSL_Linux__"));
     }
+    /// A connected session of the first real distribution and its host context.
+    struct RealWsl {
+        app: tauri::App<tauri::test::MockRuntime>,
+        lease: AccessLease,
+        id: String,
+        host: crate::host::Host,
+        temp: tempfile::TempDir,
+    }
+    async fn real_wsl_session() -> RealWsl {
+        let distro = targets::detect(true)
+            .await
+            .into_iter()
+            .find(|found| found.is_wsl())
+            .expect("no WSL distribution is installed");
+        use tauri::Manager;
+        let temp = tempfile::tempdir().unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(crate::ssh::AppState::new(temp.path().join("state")).unwrap());
+        app.manage(LocalState::default());
+        let lease = access_lease();
+        let (event, _rx) = events();
+        let connected = desktop::connect(
+            &app.state::<LocalState>(),
+            lease.clone(),
+            None,
+            None,
+            Some(distro.id()),
+            100,
+            30,
+            event,
+        )
+        .await
+        .unwrap();
+        let id = connected.session_id;
+        desktop::adopt(&app.state::<LocalState>(), &id, &lease).unwrap();
+        let host = crate::host::Host::resolve(&app.state(), &app.state(), &id, &lease)
+            .await
+            .unwrap();
+        RealWsl {
+            app,
+            lease,
+            id,
+            host,
+            temp,
+        }
+    }
+    /// The fixture release installs in the distribution through its share, private enough for the
+    /// reviewed script, and is removed again; the distribution's own Herdr is never touched (#5556).
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "needs a WSL distribution"]
+    async fn real_wsl_target_installs_and_removes_the_managed_herdr() {
+        use crate::host::Cmd;
+        use tauri::Manager;
+        let RealWsl {
+            app,
+            lease,
+            id,
+            host,
+            temp: _temp,
+        } = real_wsl_session().await;
+        let version = || Cmd::new(&[], &["herdr", "--version"]).herdr();
+        let own = host.run(&lease, &version()).await.ok();
+        // Any x86-64 program of the distribution that answers `--version` stands in for the release.
+        let crate::host::Host::Local(local) = &host else {
+            panic!("a WSL session is local");
+        };
+        let echo = local.locate(&lease, "/usr/bin/echo").await.unwrap();
+        let fixture = crate::companion::Owned::new(&echo, "1.2.3");
+        let installed = fixture
+            .on_device(&host, &lease)
+            .await
+            .unwrap_or_else(|failure| panic!("{}", failure.kind()));
+        let installed = serde_json::to_value(installed).unwrap();
+        assert_eq!(installed["status"], "installed");
+        let managed = installed["path"].as_str().unwrap();
+        let answered = host
+            .run(&lease, &Cmd::new(&[], &[managed, "answers"]))
+            .await
+            .unwrap();
+        assert_eq!(answered, "answers\n");
+        assert_eq!(host.run(&lease, &version()).await.ok(), own);
+        let removed = crate::companion::install::remove_on_device(&host, &lease)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(removed).unwrap()["status"], "removed");
+        assert_eq!(host.run(&lease, &version()).await.ok(), own);
+        desktop::disconnect(&app.state::<LocalState>(), &id);
+    }
     /// Starts a real WSL target and runs its host tools: makes a repository in the distribution,
     /// reads a file through `\\wsl.localhost\<distro>\`, shows a diff, lists a tmux session, creates an
     /// attachment and opens a preview connection to a server in that tmux session.
@@ -3653,35 +3742,15 @@ mod tests {
         ) -> crate::ssh::Result<String> {
             host.run(lease, &Cmd::new(&[], argv)).await
         }
-        let distro = targets::detect(true)
-            .await
-            .into_iter()
-            .find(|found| found.is_wsl())
-            .expect("no WSL distribution is installed");
         use tauri::Manager;
-        let temp = tempfile::tempdir().unwrap();
-        let app = tauri::test::mock_app();
-        app.manage(crate::ssh::AppState::new(temp.path().join("state")).unwrap());
-        app.manage(LocalState::default());
+        let RealWsl {
+            app,
+            lease,
+            id,
+            host,
+            temp: _temp,
+        } = real_wsl_session().await;
         let state = app.state::<LocalState>();
-        let lease = access_lease();
-        let (event, _rx) = events();
-        let connected = desktop::connect(
-            &state,
-            lease.clone(),
-            None,
-            None,
-            Some(distro.id()),
-            100,
-            30,
-            event,
-        )
-        .await
-        .unwrap();
-        desktop::adopt(&state, &connected.session_id, &lease).unwrap();
-        let host = Host::resolve(&app.state(), &state, &connected.session_id, &lease)
-            .await
-            .unwrap();
         let home = host.home(&lease).await.unwrap();
         assert!(home.starts_with('/'), "{home}");
         let work = format!("{home}/lazysh-wsl-{}", uuid::Uuid::new_v4());
@@ -3745,7 +3814,7 @@ mod tests {
             lease.clone(),
             app.state(),
             app.state(),
-            connected.session_id.clone(),
+            id.clone(),
             4,
         ))
         .await;
@@ -3753,7 +3822,7 @@ mod tests {
             lease.clone(),
             app.state(),
             app.state(),
-            connected.session_id.clone(),
+            id.clone(),
             reserved.upload_id,
             "a.bin".into(),
             vec![0, 10, 13, 255],
@@ -3824,7 +3893,7 @@ mod tests {
             ["600", "0", "10", "13", "255"]
         );
         assert_eq!(&answer.unwrap(), b"HTTP/1.0 200");
-        desktop::disconnect(&state, &connected.session_id);
+        desktop::disconnect(&state, &id);
         assert_eq!(read.unwrap(), "after\n");
         assert!(diff.unwrap().contains("+after"));
         let listed = listed.unwrap();

@@ -77,6 +77,10 @@ impl Wsl {
             command.push("env".into());
             command.extend(env.iter().map(|(name, value)| format!("{name}={value}")));
         }
+        if argv.first().is_some_and(|program| program == "herdr") {
+            command.extend(["sh".into(), "-c".into()]);
+            command.extend([crate::herdr_path::distribution_script(), "sh".into()]);
+        }
         command.extend_from_slice(argv);
         command
     }

@@ -47,6 +47,7 @@ else
     host::tests::local::wsl::a_wsl_attachment_is_a_private_new_file_in_the_distribution_and_never_replaces_one
     host::tests::local::wsl::a_wsl_companion_serves_event_journal_pages_and_an_old_one_is_reported_unsupported
     host::tests::local::wsl::a_wsl_preview_reaches_a_listener_through_a_relay_inside_the_distribution
+    host::tests::local::wsl::a_wsl_session_installs_and_removes_only_the_managed_herdr_of_the_distribution
     host::tests::local::wsl::a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments
     host::tests::local::wsl::every_command_runs_through_wsl_exe_from_the_home_directory_with_its_environment
     host::tests::local::wsl::files_and_a_repository_diff_are_read_inside_the_distribution
