@@ -39,11 +39,14 @@ else
     host::tests::local::acp_open_drops_question_forms_for_an_older_companion
     host::tests::local::acp_form_real_companion_negotiates_validates_and_expires
     host::tests::local::local_run_status_returns_a_failing_exit_as_data_where_run_refuses_it
+    host::tests::local::wsl::a_distribution_reports_attachments_previews_and_devices_only_with_its_own_tools
     host::tests::local::wsl::a_long_acp_prompt_is_sent_in_parts_only_to_a_companion_that_takes_them
     host::tests::local::wsl::a_distribution_reports_files_and_repository_only_when_git_starts_inside_it
     host::tests::local::wsl::a_host_whose_companion_cannot_resolve_relay_events_owns_none
     host::tests::local::wsl::a_link_resolves_to_a_path_of_the_distribution_and_never_outside_it
+    host::tests::local::wsl::a_wsl_attachment_is_a_private_new_file_in_the_distribution_and_never_replaces_one
     host::tests::local::wsl::a_wsl_companion_serves_event_journal_pages_and_an_old_one_is_reported_unsupported
+    host::tests::local::wsl::a_wsl_preview_reaches_a_listener_through_a_relay_inside_the_distribution
     host::tests::local::wsl::a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments
     host::tests::local::wsl::every_command_runs_through_wsl_exe_from_the_home_directory_with_its_environment
     host::tests::local::wsl::files_and_a_repository_diff_are_read_inside_the_distribution
@@ -54,6 +57,7 @@ else
     host::tests::local::wsl::wsl_capability_reports_only_a_checked_distribution_companion
     host::tests::local::wsl::wsl_companion_cannot_spawn_after_access_or_session_is_closed
     host::tests::local::wsl::wsl_companion_output_is_bounded_and_a_closed_stream_is_reaped
+    host::tests::local::wsl::wsl_devices_are_what_the_distributions_companion_lists
     host::tests::local::wsl::wsl_missing_or_unsafe_companions_never_fall_through_to_the_device
     host::tests::local::wsl::wsl_required_command_reports_old_managed_companion_without_replay
   )
