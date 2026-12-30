@@ -52,7 +52,7 @@ export type AgentDialog = Readonly<{
 type Rule = Readonly<{agent: DialogAgent; id: string; when: RegExp; danger?: readonly (readonly [RegExp, Danger])[]; /** A dialog whose text says this raises its `caution` rows to `dangerous`. */ raises?: RegExp}>;
 export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'bypass-permissions', when: /Bypass Permissions mode/, danger: [[/^Yes, I accept/, 'dangerous']]},
-  {agent: 'Claude Code', id: 'folder-trust', when: /^Accessing workspace|a project you created or one you trust/, danger: [[/^Yes, I trust/, 'caution']], raises: /\.claude\/settings(?:\.local)?\.json|runs commands|MCP servers|pre-approves \d+ tool permissions?|These will apply without asking/},
+  {agent: 'Claude Code', id: 'folder-trust', when: /^Accessing workspace|a project you created or one you trust/, danger: [[/^Yes, I trust/, 'caution']], raises: /can run code without asking|\.claude\/settings(?:\.local)?\.json|runs commands|MCP servers|pre-approves \d+ tool permissions?|These will apply without asking/},
   {agent: 'Claude Code', id: 'mcp-approval', when: /MCP servers? found in this project/, danger: [[/all future MCP servers/, 'dangerous'], [/^Use this MCP server|^Enable selected/, 'caution']]},
   {agent: 'Claude Code', id: 'api-key', when: /custom API key in your environment/, danger: [[/^Yes\b/, 'caution']]},
   {agent: 'Claude Code', id: 'theme', when: /^Choose the text style|^Theme$/},
@@ -115,7 +115,7 @@ function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly str
 }
 
 /** Claude Code's check list (project MCP approval): `❯ [✔] name` rows, a row under them that confirms (`Enable selected`) and a footer that says Space ticks and Esc leaves. */
-const checkRow = /^ {0,3}(❯)? ?\[([✔ x])\] (\S.*)$/, checkFooter = /\bSpace to select\b.*\bEsc to /;
+const checkRow = /^ {0,3}(❯)? ?\[([✔ x])\] (\S.*)$/, checkFooter = /\bSpace to select\b.*\bEsc to /i;
 function multiOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
   const lines = trimmed(screen);
   const footer = lastWhere(lines, line => checkFooter.test(line));
