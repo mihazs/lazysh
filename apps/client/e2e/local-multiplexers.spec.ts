@@ -26,7 +26,7 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
       if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',targets:seed?.targets??[{id:'default',label:'bash',kind:'posix',tools:targetTools}]};
       if(command==='local_connect'){
         window.localMuxCalls.push({command,args:{attach:args.attach,...(args.launchReceipt?{launchReceipt:args.launchReceipt}:{}),...(args.target?{target:args.target}:{})}});
-        return {sessionId:args.attach?`${display}-${++opened}`:shell};
+        return {sessionId:args.attach?`${display}-${++opened}`:args.target?shell.replace(/1$/,'3'):shell};
       }
       if(command==='board_keep_awake_status')return {available:false,active:false,reason:'Synthetic',epoch:'0/11111111-1111-4111-8111-111111111111',ticket:1};
       if(command.startsWith('plugin:')||['local_resize','local_ack','local_write','local_disconnect'].includes(command))return;
@@ -166,6 +166,24 @@ test('a WSL session attaches a tmux session inside its distribution and the new 
   await expect(page.getByRole('tab',{name:/Local terminal \/ work/})).toHaveAttribute('aria-selected','true');
   expect((await sent(page,'local_connect')).map(call=>call.args)).toEqual([{attach:undefined,target:'wsl:Ubuntu'},{attach:{kind:'tmux',name:'work'},target:'wsl:Ubuntu'}]);
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lazysh.workspace.v1')!))).toEqual([{local:true,target:'wsl:Ubuntu'},{local:true,target:'wsl:Ubuntu',attached:{kind:'tmux',name:'work'}}]);
+});
+
+test('on Windows the Sessions view follows the target: tmux only in the WSL session',async({page})=>{
+  await installFixture(page,tools,{workspace:[{local:true},{local:true,target:'wsl:Ubuntu'}],targets:[
+    {id:'default',label:'cmd',kind:'windows',tools:{...tools,tmux:false}},
+    {id:'wsl:Ubuntu',label:'Ubuntu (WSL)',kind:'wsl',tools},
+  ]});
+  await page.goto('/');await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await expect.poll(()=>sent(page,'local_connect')).toHaveLength(2);
+  await page.getByRole('tab').first().click();
+  await workspaceControl(page,'Dictate');
+  await expect(page.getByRole('button',{name:'Sessions',exact:true})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('tab').last().click();
+  await expect(page.getByRole('tab').last()).toHaveAttribute('aria-selected','true');
+  await (await workspaceControl(page,'Sessions')).click();
+  await expect(page.getByRole('region',{name:'Multiplexer workspaces',exact:true}).getByRole('button',{name:'Attach work',exact:true})).toBeVisible();
 });
 
 test('the toolbar opens attachments on a supported local tmux terminal',async({page})=>{
