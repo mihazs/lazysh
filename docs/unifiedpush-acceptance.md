@@ -196,6 +196,16 @@ which places the loss at the distributor or the relay's push; a non-zero drop
 outcome places it in the app. This observation does not change the deadline,
 confirm or retry anything, and a successful run does not execute it.
 
+The receipts also retain `relayStream`, read from the owned ntfy server's log for
+UnifiedPush (`up…`) topics only: how many pushed messages it cached (`published`),
+how many of those it forwarded to a subscriber (`forwarded`), how many streams
+were opened for such a topic (`streamsOpened`), each as `zero`, `one` or `many`,
+and whether one was still open (`streamOpen`). `published=many` with
+`forwarded=zero` means the distributor held no stream when the relay's copies
+arrived; `forwarded` above zero with `distributorHandoff.received=false` places the
+loss after ntfy sent the message. A passing receipt records `relayStream` and
+`distributorHandoff` too, as the control for both readings.
+
 Framework reports/logcat may contain upstream registration metadata. They remain
 in the private temporary directory and are removed during owned cleanup. Only
 finite JSON stage/exit/pass/ownership/provenance receipts are uploaded; raw
