@@ -3264,6 +3264,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install the owned SSH and tmux host for the notification tap
         run: sudo sh .github/scripts/apt-install.sh openssh-server openssh-client tmux bubblewrap
+      # ubuntu-24.04 denies bwrap its user namespace through AppArmor; this hosted runner is discarded after the job.
+      - name: Allow unprivileged user namespaces on this runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Verify the owned SSH host namespace prerequisites
         env:
           LAZYSH_NATIVE_NAMESPACE_NETWORK: shared
