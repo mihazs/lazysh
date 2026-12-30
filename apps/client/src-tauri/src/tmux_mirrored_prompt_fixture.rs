@@ -69,6 +69,16 @@ async fn start_editor(
 ) -> Editor {
     start_editor_as(f, servers, text, profile, bracketed, false).await
 }
+/// The editor creates its input log once it has drawn itself.
+async fn editor_started(log: &std::path::Path) {
+    timeout(BOUND, async {
+        while !log.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
 /// `direct` starts the editor as the pane's own process (argv form, no shell), as `tmux new-window -- claude` does.
 async fn start_editor_as(
     f: &Fixture,
@@ -116,13 +126,7 @@ async fn start_editor_as(
         command.push(&launch);
     }
     assert_eq!(servers.direct("chat-a", &command), "%0");
-    timeout(BOUND, async {
-        while !log.exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    editor_started(&log).await;
     let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("mirror-config"));
     let parent = f.neutral(&state, &lease).await;
     let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
@@ -1228,6 +1232,30 @@ const FRESH_SEEN: [&str; 4] = [
     "────────────────────────────────────────────────────────────────────────────────",
     "  ⏸ manual mode on",
 ];
+/// The snapshot of a pane that names `pid` as its fresh runtime.
+async fn fresh_snapshot(editor: &Editor, pid: u32) -> serde_json::Value {
+    let action = json!({"kind":"snapshot"});
+    let snapshot = chat_fixture_call(&editor.app, &editor.lease, &editor.child, action)
+        .await
+        .unwrap();
+    assert_eq!(snapshot["freshPid"], pid);
+    snapshot
+}
+/// A refused commit leaves the pane's editor without one byte.
+async fn assert_commit_writes_nothing(
+    editor: &Editor,
+    receipt: &serde_json::Value,
+    operation: u32,
+    commit: &serde_json::Value,
+    log: &std::path::Path,
+) {
+    assert!(editor
+        .call(receipt, operation, commit.clone())
+        .await
+        .is_err());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fs::read(log).unwrap(), b"");
+}
 fn fresh_source(pid: &str) -> serde_json::Value {
     json!({"agent":"claude","path":"","view":"fresh","inlineImages":false,"panePid":pid.parse::<u32>().unwrap()})
 }
@@ -1273,8 +1301,7 @@ async fn fresh_probe() {
     let call = |action: serde_json::Value| {
         chat_fixture_call(&editor.app, &editor.lease, &editor.child, action)
     };
-    let snapshot = call(json!({"kind":"snapshot"})).await.unwrap();
-    assert_eq!(snapshot["freshPid"], pid.parse::<u32>().unwrap());
+    let snapshot = fresh_snapshot(&editor, pid.parse().unwrap()).await;
     let try_bind = |source: serde_json::Value| {
         call(json!({"kind":"bind","source":source,"destination":snapshot["destination"]}))
     };
@@ -1354,13 +1381,7 @@ async fn fresh_probe() {
     let replaced = pane_pid();
     assert_ne!(replaced, pid);
     assert!(try_bind(editor.source.clone()).await.is_err());
-    timeout(BOUND, async {
-        while !again.exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    editor_started(&again).await;
     assert_eq!(
         call(json!({"kind":"snapshot"})).await.unwrap()["freshPid"],
         replaced.parse::<u32>().unwrap()
@@ -1436,6 +1457,123 @@ async fn real_tmux_shell_started_pane_has_no_fresh_identity() {
     )
     .await;
     assert!(bound.unwrap_err().contains("tmux_chat_stale"));
+}
+
+/// An agent typed at a shell prompt is that shell's foreground job: its pid is the identity, and a restart in the same shell
+/// is another runtime that the earlier binding never writes to. Runs the streamed path, and the one-line path on tmux 3.4.
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux and Python 3"]
+async fn real_tmux_agent_typed_into_a_shell_takes_its_first_prompt_only_as_that_job() {
+    timeout(Duration::from_secs(90), shell_job_probe())
+        .await
+        .expect("bounded shell job fixture");
+}
+async fn shell_job_probe() {
+    let f = Fixture::new().await;
+    let servers = NamedServers::chat_a(&f);
+    let script = f.dir.path().join("editor.py");
+    let program = f.dir.path().join("claude");
+    fs::write(&script, include_str!("tmux_mirrored_prompt.py")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
+    servers.direct(
+        "chat-a",
+        &[
+            "new-session",
+            "-d",
+            "-x",
+            "80",
+            "-y",
+            "24",
+            "-s",
+            "recorded",
+            "--",
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-i",
+        ],
+    );
+    let pane =
+        |format: &str| servers.direct("chat-a", &["display-message", "-p", "-t", "%0", format]);
+    let shell = pane("#{pane_pid}");
+    // Starts the editor at the prompt and returns its pid, the terminal's foreground group.
+    let type_agent = |log: std::path::PathBuf| {
+        let line = [
+            program.to_str().unwrap(),
+            script.to_str().unwrap(),
+            "",
+            log.to_str().unwrap(),
+            "claude",
+            "1",
+        ]
+        .map(quote)
+        .join(" ");
+        servers.direct("chat-a", &["send-keys", "-t", "%0", "-l", "--", &line]);
+        servers.direct("chat-a", &["send-keys", "-t", "%0", "Enter"]);
+        let stat = format!("/proc/{shell}/stat");
+        async move {
+            editor_started(&log).await;
+            let stat = fs::read_to_string(stat).unwrap();
+            let fields = stat.rsplit_once(") ").unwrap().1;
+            fields.split(' ').nth(5).unwrap().parse::<u32>().unwrap()
+        }
+    };
+    let first = f.dir.path().join("input");
+    let job = type_agent(first.clone()).await;
+    assert_ne!(job.to_string(), shell);
+    let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("mirror-config"));
+    let parent = f.neutral(&state, &lease).await;
+    let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
+    let mut editor = Editor {
+        app,
+        _access,
+        lease,
+        child,
+        log: first,
+        source: fresh_source(&job.to_string()),
+    };
+    let snapshot = fresh_snapshot(&editor, job).await;
+    let call = |action: serde_json::Value| {
+        chat_fixture_call(&editor.app, &editor.lease, &editor.child, action)
+    };
+    // The shell is not the agent, and the probe leaves no option on the pane.
+    assert!(call(
+        json!({"kind":"bind","source":fresh_source(&shell),"destination":snapshot["destination"]})
+    )
+    .await
+    .is_err());
+    assert_eq!(
+        servers.direct("chat-a", &["show-options", "-p", "-t", "%0"]),
+        ""
+    );
+
+    // The agent is restarted in the same shell between the staged text and its commit: nothing reaches the new one.
+    let receipt = editor.bind().await;
+    let operation = stage_owned_text(&editor, &receipt, "first prompt", true).await;
+    assert_eq!(unsafe { libc::kill(job as i32, libc::SIGKILL) }, 0);
+    timeout(BOUND, async {
+        while pane("#{pane_current_command}") != "bash" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let again = f.dir.path().join("input.again");
+    let replaced = type_agent(again.clone()).await;
+    assert_ne!(replaced, job);
+    let commit = json!({"kind":"commit_prompt","seen":FRESH_SEEN});
+    assert_commit_writes_nothing(&editor, &receipt, operation, &commit, &again).await;
+
+    editor.source = fresh_source(&replaced.to_string());
+    let receipt = editor.bind().await;
+    let operation = stage_owned_text(&editor, &receipt, "first prompt", true).await;
+    editor.call(&receipt, operation, commit).await.unwrap();
+    let expected: &[u8] = if expect_streaming_mode(&servers, true) {
+        b"\x05\x1b[200~first prompt\x1b[201~\r"
+    } else {
+        b"first prompt\r"
+    };
+    chat_fixture_bytes(&again, expected).await;
 }
 
 /// One fresh pane on tmux 3.4 offered `staged`; the editor shows `editor_text` once printable input arrives.

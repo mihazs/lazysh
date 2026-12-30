@@ -1982,6 +1982,38 @@ pub(super) struct Receipt {
     next: u32,
     staged: Option<StagedPrompt>,
     startup: Option<StartupProof>,
+    /// The pane's shell, when a fresh agent is that shell's foreground job and not the pane's own process.
+    shell: Option<u32>,
+}
+impl Receipt {
+    fn pin(&self) -> Pin {
+        Pin {
+            pane: self.shell.or(self.source.pane_pid),
+            job: self.shell.and(self.source.pane_pid),
+        }
+    }
+}
+/// The processes a pane write is tied to.
+#[derive(Clone, Copy, Default)]
+struct Pin {
+    /// The pane's own process, named by the format guard.
+    pane: Option<u32>,
+    /// The agent typed into that process when it is a shell.
+    job: Option<u32>,
+}
+impl Pin {
+    /// No tmux format names a pane's foreground group, so tmux's own host reads it right before the guarded write.
+    /// `gone` is what runs when another job, or the shell itself, has the terminal.
+    fn dispatch(self, command: String, gone: &str) -> Result<String> {
+        let (Some(pane), Some(job)) = (self.pane, self.job) else {
+            return Ok(command);
+        };
+        let test = format!(r#"awk '{{sub(/.*\) /,""); exit $6!={job}}}' /proc/{pane}/stat"#);
+        bounded(format!(
+            r#"if-shell "{}" {{ {command} }} {{ {gone} }}"#,
+            octal(test.as_bytes())
+        ))
+    }
 }
 pub struct StartupProof {
     pane_pid: u32,
@@ -2168,7 +2200,16 @@ impl Control {
             String::new()
         };
         let (session_name, window_name) = (session.name.clone(), window.name.clone());
-        let fresh_pid = self.direct_exec_pid(&destination.pane_id, budget).await?;
+        let mut fresh_pid = self.direct_exec_pid(&destination.pane_id, budget).await?;
+        if fresh_pid.is_none()
+            && self.binary == Binary::Tmux
+            && matches!(pane_command.as_str(), "claude" | "codex")
+        {
+            fresh_pid = self
+                .shell_job(&destination.pane_id, budget)
+                .await?
+                .map(|(_, job)| job);
+        }
         Ok(Reply::Destination {
             destination,
             session_name,
@@ -2207,6 +2248,39 @@ impl Control {
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-'))
             && current == program;
         Ok(pid.parse().ok().filter(|pid| *pid > 1 && direct))
+    }
+    /// The pane's shell and the other process group that owns its terminal: an agent typed at that shell's prompt. A control
+    /// client gets no output from a job, so the job leaves it in a pane option of its own, read and removed at once. It needs
+    /// Linux's `/proc` on the tmux host; anywhere else the option stays empty and there is no identity.
+    async fn shell_job(&mut self, pane: &str, budget: &mut usize) -> Result<Option<(u32, u32)>> {
+        let option = format!("@lazysh_job_{}", uuid::Uuid::new_v4().simple());
+        // The job's parent is the tmux server, so its own binary answers even off the job's PATH. A failing job would print into
+        // the control stream, so it always succeeds.
+        let script = format!(
+            r##"j=$(awk '{{sub(/.*\) /,""); print $6}}' /proc/#{{pane_pid}}/stat) && /proc/$PPID/exe set-option -p -t '{pane}' {option} "#{{pane_pid}} $j"; exit 0"##
+        );
+        let run = format!(
+            r#"run-shell -t {pane} "{}""#,
+            octal(format!("{{ {script}; }} >/dev/null 2>&1").as_bytes())
+        );
+        if !self.command(&run, budget).await?.is_empty() {
+            return Err(protocol());
+        }
+        let rows = self
+            .command(
+                &format!("display-message -p -t {pane} '#{{{option}}}'"),
+                budget,
+            )
+            .await?;
+        self.command(&format!("set-option -pu -t {pane} {option}"), budget)
+            .await?;
+        let [row] = rows.as_slice() else {
+            return Err(protocol());
+        };
+        let parsed = row
+            .split_once(' ')
+            .and_then(|(shell, job)| Some((shell.parse::<u32>().ok()?, job.parse::<u32>().ok()?)));
+        Ok(parsed.filter(|(shell, job)| *shell > 1 && *job > 1 && shell != job))
     }
     async fn chat_server_instance(&mut self, budget: &mut usize) -> Result<Reply> {
         let rows = self
@@ -2273,13 +2347,21 @@ impl Control {
         }
         destination.validate()?;
         self.chat_ready(&destination, budget).await?;
-        if source.view == View::Fresh
-            && (self.binary != Binary::Tmux
-                || self.direct_exec_pid(&destination.pane_id, budget).await? != source.pane_pid
+        let mut shell = None;
+        if source.view == View::Fresh {
+            if self.binary != Binary::Tmux
                 || self.pane_program(&destination.pane_id, budget).await?
-                    != source.program().unwrap_or_default())
-        {
-            return Err(stale());
+                    != source.program().unwrap_or_default()
+            {
+                return Err(stale());
+            }
+            if self.direct_exec_pid(&destination.pane_id, budget).await? != source.pane_pid {
+                let found = self.shell_job(&destination.pane_id, budget).await?;
+                shell = match found {
+                    Some((shell, job)) if source.pane_pid == Some(job) => Some(shell),
+                    _ => return Err(stale()),
+                };
+            }
         }
         if self.binary == Binary::Rmux
             && self.pane_program(&destination.pane_id, budget).await?
@@ -2297,6 +2379,7 @@ impl Control {
             next: 1,
             staged: None,
             startup: proof,
+            shell,
         });
         Ok(Reply::Bound {
             receipt: token,
@@ -2884,15 +2967,15 @@ impl Control {
         key: &str,
         budget: &mut usize,
     ) -> Result<()> {
-        self.pinned_prompt_key(target, agent, None, caret, key, budget)
+        self.pinned_prompt_key(target, agent, Pin::default(), caret, key, budget)
             .await
     }
-    /// The same guarded key, also tied to the one process of a fresh pane when the binding names it.
+    /// The same guarded key, also tied to the processes of a fresh pane when the binding names them.
     async fn pinned_prompt_key(
         &mut self,
         target: &Destination,
         agent: &Agent,
-        pane_pid: Option<u32>,
+        pin: Pin,
         caret: VirtualCaret,
         key: &str,
         budget: &mut usize,
@@ -2905,11 +2988,15 @@ impl Control {
             *agent == Agent::Opencode,
             Some(caret),
             agent.stream_program(),
-            pane_pid,
+            pin.pane,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let key = format!("send-keys -t {} {key}", target.pane_id);
-        self.marked_command(&guard, &key, &marker, budget)
+        let command = pin.dispatch(
+            guarded_command(&guard, &key, &marker),
+            &report(&marker, "gone"),
+        )?;
+        self.marked_dispatch(&command, &marker, budget)
             .await?
             .then_some(())
             .ok_or_else(stale)
@@ -3109,7 +3196,7 @@ impl Control {
             false,
             None,
             bound.source.agent.stream_program(),
-            bound.source.pane_pid,
+            bound.pin().pane,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         let command = append_command(&guard, &buffer, text.as_bytes(), &marker, !start)?;
@@ -3278,19 +3365,26 @@ impl Control {
                 true,
                 caret,
                 bound.source.agent.stream_program(),
-                bound.source.pane_pid,
+                bound.pin().pane,
             )
         };
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
-        let command = bounded(paste_stage_with_finish(
-            &guard(Some(caret)),
-            &guard(None),
-            &target.pane_id,
-            &stage.buffer,
-            &marker,
-            true,
-            bound.source.pane_pid,
-        ))?;
+        let command = bound.pin().dispatch(
+            bounded(paste_stage_with_finish(
+                &guard(Some(caret)),
+                &guard(None),
+                &target.pane_id,
+                &stage.buffer,
+                &marker,
+                true,
+                bound.source.pane_pid,
+            ))?,
+            &format!(
+                "delete-buffer -b {}; {}",
+                stage.buffer,
+                report(&marker, "gone")
+            ),
+        )?;
         self.marked_dispatch(&command, &marker, budget)
             .await?
             .then(|| format!("{:x}", stage.digest.finalize()))
@@ -3311,7 +3405,7 @@ impl Control {
         let stage = bound.staged.take().ok_or_else(stale)?;
         let text = stage.literal.clone().ok_or_else(stale)?;
         let target = bound.destination.clone();
-        let (agent, pid) = (bound.source.agent.clone(), bound.source.pane_pid);
+        let (agent, pin) = (bound.source.agent.clone(), bound.pin());
         let program = agent.pane_program();
         let mark = if program == Some("claude") {
             "❯"
@@ -3340,7 +3434,7 @@ impl Control {
                 false,
                 Some(caret),
                 program,
-                pid,
+                pin.pane,
             )
         };
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
@@ -3351,17 +3445,23 @@ impl Control {
                 stage.buffer,
                 report(&marker, "ok")
             ),
-            pid,
+            bound.source.pane_pid,
             &pane,
             &stage.buffer,
             &marker,
         );
-        let command = bounded(format!(
-            "if-shell -F {} {{ {paste} }} {{ delete-buffer -b {}; {} }}",
-            ssh::quote(&guard(&self.identity, caret)),
+        let gone = format!(
+            "delete-buffer -b {}; {}",
             stage.buffer,
             report(&marker, "gone")
-        ))?;
+        );
+        let command = pin.dispatch(
+            bounded(format!(
+                "if-shell -F {} {{ {paste} }} {{ {gone} }}",
+                ssh::quote(&guard(&self.identity, caret)),
+            ))?,
+            &gone,
+        )?;
         if !self.marked_dispatch(&command, &marker, budget).await? {
             return Err(stale());
         }
@@ -3384,7 +3484,7 @@ impl Control {
                 }
                 bound.owner.check()?;
                 lease.check()?;
-                self.pinned_prompt_key(&target, &agent, pid, after, "-H 0d", budget)
+                self.pinned_prompt_key(&target, &agent, pin, after, "-H 0d", budget)
                     .await
                     .map_err(|_| literal_uncertain())?;
                 return Ok(format!("{:x}", stage.digest.finalize()));
@@ -3886,7 +3986,7 @@ impl Control {
                                 self.pinned_prompt_key(
                                     &bound.destination,
                                     &bound.source.agent,
-                                    bound.source.pane_pid,
+                                    bound.pin(),
                                     caret,
                                     "C-e",
                                     budget,
