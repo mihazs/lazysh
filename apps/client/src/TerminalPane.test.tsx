@@ -2010,6 +2010,68 @@ describe("terminal interactions", () => {
     expect(uiErrorText(reportError.mock.calls[0][0])).toBe('Indisponível.');
     expect(wheels).toHaveLength(0);expect(mocks.write).not.toHaveBeenCalled();
   });
+  const shrink=(target:HTMLElement,rows:number)=>{
+    terminal.rows=rows;
+    target.querySelector('.xterm-screen')!.getBoundingClientRect=()=>({height:rows*20,width:800,left:0,top:0} as DOMRect);
+  };
+  it('keeps the mouse reports of a held drag on the same part of a screen the keyboard shortens',()=>{
+    terminal.modes.mouseTrackingMode='vt200';
+    const {target,wheels,touch}=touchScrollFixture(480);
+    touch('touchstart',100,400);touch('touchmove',100,380);
+    shrink(target,12);
+    touch('touchmove',100,360);
+    // Left at y=400 the report clamps to the new last row: the tmux status line, where a wheel switches windows.
+    expect(wheels.map(event=>[event.clientX,event.clientY])).toEqual([[100,400],[100,200]]);
+    touch('touchend',100,360);
+  });
+  it('observes the resized Herdr pane again instead of dropping the rest of a held drag',async()=>{
+    terminal.modes.mouseTrackingMode='vt200';
+    const reportError=vi.fn(),stale={kind:'herdr_chat_stale'};
+    const resized={...herdrDestination,viewport:{...herdrDestination.viewport,height:12}};
+    mocks.invoke.mockResolvedValueOnce(observedHerdr()).mockResolvedValueOnce({kind:'released'}).mockRejectedValueOnce(stale)
+      .mockResolvedValueOnce(observedHerdr(resized)).mockResolvedValue({kind:'released'});
+    const {target,touch}=touchScrollFixture(480,true,reportError);
+    await act(async()=>{touch('touchstart',100,400);touch('touchmove',100,380);});
+    shrink(target,12);
+    await act(async()=>{touch('touchmove',100,360);});
+    await act(async()=>{touch('touchmove',100,340);touch('touchend',100,340);});
+    expect(mocks.invoke.mock.calls.map(([,args])=>args.action)).toEqual([
+      {kind:'observe'}, {kind:'scroll_history',destination:herdrDestination,x:10,y:20,lines:1},
+      {kind:'scroll_history',destination:herdrDestination,x:10,y:10,lines:1},
+      {kind:'observe'}, {kind:'scroll_history',destination:resized,x:10,y:10,lines:1},
+    ]);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+  it('observes Herdr again when only the container has shrunk and a Mosh grid is still waiting for the server',async()=>{
+    terminal.modes.mouseTrackingMode='vt200';
+    const reportError=vi.fn();
+    mocks.invoke.mockResolvedValueOnce(observedHerdr()).mockRejectedValueOnce({kind:'herdr_chat_stale'}).mockResolvedValueOnce(observedHerdr()).mockResolvedValue({kind:'released'});
+    const {touch}=touchScrollFixture(480,true,reportError);
+    await act(async()=>{touch('touchstart',100,400);});
+    mocks.propose.mockReturnValue({cols:80,rows:12});
+    await act(async()=>{touch('touchmove',100,380);});
+    await act(async()=>{touch('touchmove',100,360);touch('touchend',100,360);});
+    expect(mocks.invoke.mock.calls.map(([,args])=>args.action.kind)).toEqual(['observe','scroll_history','observe','scroll_history']);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['the screen kept its size',false,herdrDestination],
+    ['another pane took the focus',true,{...herdrDestination,pane:'other',terminal:'terminal-2'}],
+  ] as const)('drops a stale Herdr drag when %s',async(_name,resize,next)=>{
+    terminal.modes.mouseTrackingMode='vt200';
+    const reportError=vi.fn();
+    mocks.invoke.mockResolvedValueOnce(observedHerdr()).mockRejectedValueOnce({kind:'herdr_chat_stale'}).mockResolvedValue(observedHerdr(next));
+    const {target,touch}=touchScrollFixture(480,true,reportError);
+    if(resize){
+      await act(async()=>{touch('touchstart',100,400);});
+      shrink(target,12);
+      await act(async()=>{touch('touchmove',100,380);});
+    } else await act(async()=>{touch('touchstart',100,400);touch('touchmove',100,380);});
+    await act(async()=>{touch('touchmove',100,360);});
+    await act(async()=>{touch('touchmove',100,340);touch('touchend',100,340);});
+    expect(mocks.invoke.mock.calls.filter(([,args])=>args.action.kind==='scroll_history')).toHaveLength(1);
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
   it('does not carry capped whole notches from an ended drag into a new gesture',()=>{
     terminal.modes.mouseTrackingMode='vt200';
     const {wheels,touch}=touchScrollFixture(480);
