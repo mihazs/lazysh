@@ -570,9 +570,12 @@ impl Host {
         }
     }
     /// Whether commands run inside a WSL distribution, whose tools (not this device's PATH) are the ones present.
-    #[cfg(desktop)]
     pub(crate) fn in_wsl(&self) -> bool {
-        matches!(self, Self::Local(host) if host.wsl.is_some())
+        match self {
+            Self::Remote(_) => false,
+            #[cfg(desktop)]
+            Self::Local(host) => host.wsl.is_some(),
+        }
     }
     /// Whether paths the user gives for this host follow Windows' rules: this device when it is Windows and the session is
     /// not inside a WSL distribution (a distribution's paths are POSIX), never an SSH host.
