@@ -283,3 +283,20 @@ it('says that the choice is also saved as the default only for an agent whose sw
   render(<Harness />);
   expect(within(await open()).getByText(note)).toBeTruthy();
 });
+
+const agyCatalog = () => ({...catalog({mechanism: 'agyModelCommand'}, [{id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', efforts: efforts(['low', 'medium', 'high'])},
+  {id: 'claude-sonnet-4-6', name: 'claude-sonnet-4-6', efforts: []}]), agent: 'antigravity'});
+
+it('reads the effort level id agy reports as its model at that effort, and says the pick is saved as the default', async () => {
+  answers = {list: agyCatalog, set: () => ({schemaVersion: 1, result: 'applied', observed: {model: 'gemini-3.8-flash', effort: 'high'}})};
+  render(<Harness agent="antigravity" session={{model: 'gemini-3.8-flash-medium'}} />);
+  await screen.findByRole('button', {name: /^Model Gemini 3\.8 Flash, effort medium\./});
+  const dialog = await open();
+  expect(within(dialog).getByRole('option', {name: 'Gemini 3.8 Flash'}).getAttribute('aria-selected')).toBe('true');
+  expect(within(dialog).getByRole('radio', {name: 'medium'}).getAttribute('aria-checked')).toBe('true');
+  expect(within(dialog).getByText(t('agentModelSavesDefault', {agent: 'Claude Code'}))).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('radio', {name: 'high'}));
+  await waitFor(() => expect(sets()).toHaveLength(1));
+  expect(sets()[0]).toMatchObject({agent: 'antigravity', model: 'gemini-3.8-flash', effort: 'high'});
+  await screen.findByRole('button', {name: /^Model Gemini 3\.8 Flash, effort high\./});
+});

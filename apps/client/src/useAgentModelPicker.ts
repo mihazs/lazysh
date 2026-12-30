@@ -6,9 +6,14 @@ export type PickerNote = {kind: 'applying' | 'applied' | 'queued' | 'failed'; mo
 export type Shown = {model?: string; effort?: string};
 
 /** The list's own id for a model the agent's transcript reports under another name (OpenCode reports no provider): the one listed
- * model with that name, or, when several share it, the one the host read from the session. */
+ * model with that name, or, when several share it, the one the host read from the session. An id that names one effort level of a
+ * listed model (`agy` reports `gemini-3.8-flash-high`) is that model at that level. */
 const listed = (shown: Shown, models: ModelEntry[], host?: Shown): Shown => {
   if (!shown.model || models.some(model => model.id === shown.model)) return shown;
+  for (const model of models) {
+    const level = model.efforts.find(effort => `${model.id}-${effort.id}` === shown.model);
+    if (level) return {model: model.id, effort: level.id};
+  }
   const named = models.filter(model => model.reportedAs === shown.model);
   const hit = named.length === 1 ? named[0] : named.find(model => model.id === host?.model);
   return hit ? {...shown, model: hit.id} : shown;

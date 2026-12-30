@@ -1,0 +1,9 @@
+> /model
+  ⎿  Model already set to
+     Gemini 3.8 Flash
+     (Medium)
+
+────────────────────────────
+>
+────────────────────────────
+? for shortcuts

@@ -13,7 +13,7 @@ async function open(page: Page, answers: Record<string, unknown>, agent = 'claud
     const sent: unknown[] = [];
     (window as unknown as {sent: unknown[]}).sent = sent;
     const {mountAgentModelHarness} = await import('/e2e/fixtures/AgentModelHarness.tsx');
-    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline' | 'gemini' | 'grok');
+    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline' | 'gemini' | 'grok' | 'antigravity');
   }, [answers, agent] as const);
 }
 const sent = (page: Page) => page.evaluate(() => (window as unknown as {sent: [string, Record<string, unknown>][]}).sent);
@@ -37,6 +37,17 @@ test('the badge opens the host list and applies one change, on a phone and a des
   const [, set] = (await sent(page)).find(([command]) => command === 'agent_models_set')!;
   expect(set).toMatchObject({paneId: '%7', model: 'claude-opus-5-5'});
   await expect(page.getByRole('button', {name: 'Model Opus 5.5, effort medium. Change'})).toBeFocused();
+});
+
+test('an Antigravity badge names the model and effort its hook reports and applies another effort', async ({page}) => {
+  const agy = {...catalog, agent: 'antigravity', capability: {...catalog.capability, mechanism: 'agyModelCommand'}, models: [{id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', efforts: efforts(['low', 'medium', 'high'])}]};
+  await open(page, {agent_models_list: agy, agent_models_set: {schemaVersion: 1, result: 'applied', observed: {model: 'gemini-3.8-flash', effort: 'high'}}}, 'antigravity');
+  await page.getByRole('button', {name: 'Model Gemini 3.8 Flash, effort medium. Change'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Model and effort'});
+  await expect(dialog).toContainText('Antigravity also saves this choice as its default for new sessions.');
+  await dialog.getByRole('radio', {name: 'high'}).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', {name: 'Model Gemini 3.8 Flash, effort high. Change'})).toBeVisible();
 });
 
 test('Escape closes the picker and returns focus to the badge', async ({page}) => {
