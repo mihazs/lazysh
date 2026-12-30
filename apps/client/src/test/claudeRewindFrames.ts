@@ -1,13 +1,15 @@
 import {readFileSync} from 'node:fs';
 
-// Lossless row interning of the redacted, real restore captures of Claude Code 2.1.326 and 2.1.354.
-const frames=['2.1.326','2.1.354'].flatMap(version=>{
-  const prefix=`claude-${version}-rewind-restore-`;
-  const data=JSON.parse(readFileSync(`src/test/agentDialogs/${prefix.slice(0,-1)}.json`,'utf8')) as {rows:string[];frames:Record<string,number[]>};
-  return Object.entries(data.frames).map(([name,indexes])=>[prefix+name,indexes.map(index=>data.rows[index])] as const);
-});
-// The dialog registry covers the 2.1.326 frames; 2.1.354 is read by the rewind tests only.
-export const rewindRestoreNames=frames.map(([name])=>name).filter(name=>name.startsWith('claude-2.1.326-'));
+// Lossless row interning of the real restore captures of Claude Code: 2.1.326 redacted, 2.1.354 recorded (summary pages by `docs/reference/agent-file-edit-records/rewind.py`).
+const read=(file:string)=>{
+  const data=JSON.parse(readFileSync(`src/test/agentDialogs/${file}.json`,'utf8')) as {rows:string[];frames:Record<string,number[]>};
+  return Object.entries(data.frames).map(([name,rows]):[string,string[]]=>[`${file}-${name}`,rows.map(index=>data.rows[index])]);
+};
+const redacted=read('claude-2.1.326-rewind-restore');
+const frames=new Map<string,string[]>([...redacted,...read('claude-2.1.354-rewind-restore'),...read('claude-2.1.354-rewind-summary')]);
+/** The frames in the dialog registry. 2.1.354's are the rewind reader's own: the generic reader takes no part in them. */
+export const rewindRestoreNames=redacted.map(([name])=>name);
 export function rewindRestoreCapture(name:string):string[]|undefined {
-  return frames.find(([candidate])=>candidate===name)?.[1].slice();
+  const frame=frames.get(name);
+  return frame&&[...frame];
 }
