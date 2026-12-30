@@ -14,6 +14,8 @@ export type ClaudeSettingsScreen = Readonly<{
   body: readonly string[];
   rows: readonly string[];
   navigationReady: boolean;
+  /** The pane cuts the card off before its footer: `list` when the Config list's own cut footer shows the keyboard is in it. */
+  clipped?: 'list' | 'card';
   /** Only an unfiltered, wide Config list with every row on one line. */
   config?: ClaudeConfig;
 }>;
@@ -32,6 +34,9 @@ const configFooters = {
 };
 const listFooter = /^(?:(?:Enter\/Space to change · )?\/ to search · Esc to close|↑\/↓ to navigate · (?:space to toggle · |enter to open · )?\/ to search · esc to close)$/;
 const exitFooters = ['Esc to cancel', '←/→ to switch · esc to close'];
+/** How Claude Code 2.1.354 ends a card a narrow pane cuts off: more below (or, scrolled, above), or the Config list's footer cut short. */
+const cutListFooter = /^(?:space to toggle · \/ to search|\/ to search · enter to open) · esc(?: to(?: close)?)?$/;
+const moreBelow = /^↓ \d+ more$| ↓$/;
 
 function readConfig(lines: readonly string[], search: number, footer: string): ClaudeConfig | undefined {
   const focus = configFooters.tabs.includes(footer) ? 'tabs' : configFooters.search.includes(footer) ? 'search'
@@ -83,13 +88,19 @@ export function readClaudeSettings(
     shown.join(' ') === 'No stats yet Stats appear after your first conversation' || ((shown.at(-1) === '↓ stats' || end === narrowFooters.tabs || end === tabsFooter) && joined.includes('Total tokens:') && joined.includes('Less ░')),
   ];
   const verified = claudeSettingsTabs.filter((_, index) => overview[index]);
+  // Only a card under the pane's own top edge can be cut: its header alone, quoted in a transcript, is not one.
+  const list = !!end && cutListFooter.test(end);
+  const clipped = /^▔+$/.test(lines[top - 1] ?? '') && (list || moreBelow.test(end!) || content[0].endsWith(' ↑'))
+    ? list ? 'list' as const : 'card' as const : undefined;
+  const named = verified[0] ?? (!clipped ? undefined : content[0].startsWith('Version:') ? 'Status' : joined.includes('⌕ Search settings…') ? 'Config' : undefined);
   // Text-only host captures identify a tab only from a complete, distinctive body.
-  if (verified.length > 1 || (highlighted && verified.length && highlighted !== verified[0])) return undefined;
-  const tab = highlighted ?? verified[0];
+  if (verified.length > 1 || (highlighted && named && highlighted !== named)) return undefined;
+  const tab = highlighted ?? named;
   if (!tab) return undefined;
-  const navigationReady = verified.length === 1 && !searching;
+  // A cut card has no footer to say where the keyboard is: only the tab strip's highlight, filled there and inverse elsewhere, does.
+  const navigationReady = clipped ? !!selected?.[0].background && !selected[0].inverse : verified.length === 1 && !searching;
   const body = shown.map(clip);
   const search = lines.findIndex((row, index) => index > top && row.includes('⌕ Search settings…'));
   const config = tab === 'Config' && end && search > top ? readConfig(lines.slice(0, last + 1), search, end) : undefined;
-  return {tab, body, rows: lines.slice(top, last + 1), navigationReady, ...config && {config}};
+  return {tab, body, rows: lines.slice(top, last + 1), navigationReady, ...clipped && {clipped}, ...config && {config}};
 }

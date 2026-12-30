@@ -1,0 +1,40 @@
+[38;2;215;119;87m▎[39m [38;2;168;168;168m]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes\https://code.claude.com/docs/en/permis]8;;\
+[38;2;215;119;87m▎[39m [38;2;168;168;168m]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes\sion-modes[39m]8;;\
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  [1mSettings[0m [1m[38;2;0;0;0m[48;2;177;185;249m Status [0m  Config   Usage
+            Stats
+
+  [38;2;168;168;168mVersion:[39m
+  2.1.354
+  [38;2;168;168;168mSession name:[39m
+  [38;2;168;168;168m/rename to add a name[39m
+  [38;2;168;168;168mSession ID:[39m
+  00000000-0000-0000-0000-000000000000
+  [38;2;168;168;168mSession kind:[39m
+  interactive
+  [38;2;168;168;168mPeer address:[39m
+  uds:/tmp/cc-socks/1.sock
+  [38;2;168;168;168mcwd:[39m
+  /owned/runtime/claude-1000/aaaaaaaaa
+  -owned-repo/00000000-0000-0000-000
+  0-000000000000/settings-5535/aaaaaa/
+  owned/work
+  [38;2;168;168;168mAuth token:[39m
+  ANTHROPIC_AUTH_TOKEN
+  [38;2;168;168;168mAnthropic base URL:[39m
+  http://127.0.0.1:9
+  [38;2;168;168;168m [39m
+  [38;2;168;168;168mModel:[39m
+  Default (claude-opus-5-6)
+  [38;2;168;168;168mSetting sources:[39m
+  [38;2;168;168;168mManaged settings (remote):[39m
+  not fetched — not available with a
+  custom ANTHROPIC_BASE_URL
+  [38;2;168;168;168mOrganization policy:[39m
+  not fetched with a custom
+  ANTHROPIC_BASE_URL
+  [38;2;168;168;168mAuto mode server:[39m
+  Enabled
+  [38;2;168;168;168mFeatures:[39m
+  some aren't available while CLAUDE_C
+  ODE_DISABLE_NONESSENTIAL_TRAFFIC is  [38;2;168;168;168m↓

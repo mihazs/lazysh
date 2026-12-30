@@ -23,6 +23,8 @@ export type LiftedDialog = Readonly<{
   hint: readonly string[];
   /** Esc does nothing useful here (it interrupts the agent's turn in a Codex question, and a first-run page has nowhere to go back to), so the card offers no Cancel. */
   noCancel?: true;
+  /** A Claude Settings card the pane cuts off: Close still works, whatever `noCancel` says about its tabs. */
+  clipped?: 'list' | 'card';
   /** A Codex async queue question: only a host with exact screen-guarded keys may answer it. */
   asyncQuestion?: true;
   /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
@@ -90,7 +92,7 @@ export const liftDialog = (screen: readonly string[], styled?: readonly (readonl
     id: 'claude-settings', title: 'Settings', body: settings.body,
     options: claudeSettingsTabs.map(label => ({label})), highlighted: claudeSettingsTabs.indexOf(settings.tab), across: true,
     hint: [], rows: settings.rows, signature: JSON.stringify([settings.tab, settings.rows]),
-    ...settings.navigationReady ? {} : {noCancel: true}, ...settings.config && {settingsConfig: settings.config},
+    ...settings.navigationReady ? {} : {noCancel: true}, ...settings.clipped && {clipped: settings.clipped}, ...settings.config && {settingsConfig: settings.config},
   }};
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
