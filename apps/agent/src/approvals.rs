@@ -785,6 +785,56 @@ pub(crate) fn record_result(directory: &Path, ended: &Ended) -> Result<()> {
     Ok(())
 }
 
+/// The project the hooks reported for a session, empty when no report names it.
+pub(crate) fn project_of(state: &Path, agent: &str, session_id: &str) -> Result<String> {
+    Ok(Store::open(state)?
+        .snapshot(100, Utc::now())?
+        .sessions
+        .into_iter()
+        .find(|row| row.event.agent == agent && row.event.session_id == session_id)
+        .map(|row| row.event.project)
+        .unwrap_or_default())
+}
+
+/// Records an approval dialog the client answered by typing into its pane, which neither a hook nor a service saw.
+/// `hash` names the prompt the client read; its text is never sent.
+pub fn record_dialog(
+    directory: &Path,
+    agent: &str,
+    session_id: &str,
+    pane_id: Option<&str>,
+    hash: &str,
+    decision: Decision,
+) -> Result<Value> {
+    let reported = match agent {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        _ => return Err(Error::InvalidArgument),
+    };
+    crate::text(session_id, 256)?;
+    if hash.len() != 64
+        || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+        || pane_id.is_some_and(|pane| !lazysh_common::valid_pane_identity(pane))
+    {
+        return Err(Error::InvalidArgument);
+    }
+    record_result(
+        directory,
+        &Ended {
+            id: &uuid::Uuid::new_v4().to_string(),
+            hash: &hash.to_ascii_lowercase(),
+            agent,
+            session_id,
+            project: &project_of(directory, reported, session_id)?,
+            pane_id,
+            tool_name: "dialog",
+            result: decision.value(),
+        },
+    )?;
+    Ok(json!({"schemaVersion":1,"recorded":true}))
+}
+
 /// How the latest requests of this host ended, newest first: `allow` or `deny` (an accepted answer, which does not prove
 /// the tool ran), `answer` (an accepted OpenCode question), `expired`, or `withdrawn` (the hook ended unanswered).
 pub fn history(directory: &Path, limit: u16) -> Result<Value> {

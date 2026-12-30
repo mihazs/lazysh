@@ -86,10 +86,11 @@ it('keeps the modal read-only in Agent view, and sends nothing, when the backend
   expect(answers).toEqual([]);
 });
 
-const mountPermission = () => mount('opencode-2.6.7-permission.ansi', {moved: 'opencode-2.6.7-permission-reject.ansi', closed: 'opencode-2.3.2-idle.ansi'});
+const mountPermission = (props: Parameters<typeof mount>[2] = {}) => mount('opencode-2.6.7-permission.ansi', {moved: 'opencode-2.6.7-permission-reject.ansi', closed: 'opencode-2.3.2-idle.ansi'}, props);
 
 it('rejects a permission prompt with Right twice, reads the highlight back, then presses Enter, and never offers Always allow', async () => {
-  await mountPermission();
+  const onApproval = vi.fn();
+  await mountPermission({onApproval});
   await waitFor(() => expect(option('Reject').disabled).toBe(false));
   const card = screen.getByRole('region', {name: t('agentPickerTitle')});
   expect(card.textContent).toContain('$ touch hello.txt');
@@ -99,6 +100,7 @@ it('rejects a permission prompt with Right twice, reads the highlight back, then
   fireEvent.click(option('Reject'));
   await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
   expect(keys()).toEqual([{kind: 'pick', rows: 2, enter: false, across: true}, {kind: 'pick', rows: 0, enter: true}]);
+  await waitFor(() => expect(onApproval.mock.calls).toEqual([[{agent: 'opencode', decision: 'deny', prompt: expect.stringContaining('touch hello.txt')}]]));
 });
 
 it('leaves a permission prompt to the card of the OpenCode service when that one holds it', async () => {

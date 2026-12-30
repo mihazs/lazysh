@@ -65,7 +65,8 @@ it('shows the open /model dialog as options with the highlighted one marked, and
 });
 
 it('moves the highlight, reads it back, and only then presses Enter, once', async () => {
-  mount(model(5));
+  const onApproval = vi.fn();
+  mount(model(5), {onApproval});
   await waitFor(() => expect(option('Sonnet').disabled).toBe(false));
   fireEvent.click(option('Sonnet'));
   // The card goes with the dialog it answered.
@@ -75,6 +76,9 @@ it('moves the highlight, reads it back, and only then presses Enter, once', asyn
   // tapped, then as read back with the chosen option highlighted.
   expect(answers.map(body => body.kind === 'pick' ? body.seen : undefined)).toEqual([modelRows(model(5)), modelRows(model(4))]);
   expect(modelRows(model(5))).not.toEqual(modelRows(model(4)));
+  // A model picker is not an approval.
+  await act(async () => {await new Promise(resolve => setTimeout(resolve, 400));});
+  expect(onApproval).not.toHaveBeenCalled();
 });
 
 const expectStalePick = async (name: string) => {
@@ -328,12 +332,14 @@ it('answers a Codex approval prompt: moves the highlight to the chosen row, read
     return true;
   });
   bindTo(control);
-  mount(codexApproval(1), {agent: 'Codex', waiting: 'approval'});
+  const onApproval = vi.fn();
+  mount(codexApproval(1), {agent: 'Codex', waiting: 'approval', onApproval});
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('heading', {name: 'Would you like to run the following command?'})).toBeTruthy();
   expect(card.textContent).toContain('$ touch note.txt');
   await chooseAndClose('No, and');
   expect(keys()).toEqual([{kind: 'pick', rows: 2, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+  await waitFor(() => expect(onApproval.mock.calls).toEqual([[{agent: 'codex', decision: 'deny', prompt: expect.stringContaining('touch note.txt')}]]));
 });
 
 it.each(['wide','wrapped'])('does not confirm a %s Codex approval whose command changed after the highlight moved', async width => {

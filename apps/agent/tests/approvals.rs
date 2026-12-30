@@ -1077,6 +1077,73 @@ fn history(directory: &Path) -> Vec<Value> {
         .clone()
 }
 #[test]
+fn an_approval_dialog_the_client_answered_is_listed_under_its_session_and_pane() {
+    let dir = tempfile::tempdir().unwrap();
+    // The hook report that names the session's project.
+    let mut report = payload();
+    report["hook_event_name"] = json!("UserPromptSubmit");
+    report["prompt"] = json!("go");
+    assert!(run(
+        dir.path(),
+        &["ingest", "--agent", "codex"],
+        &serde_json::to_vec(&report).unwrap()
+    )
+    .status
+    .success());
+    let hash = "A".repeat(64);
+    let record = |agent: &str, pane: &str, hash: &str| {
+        run(
+            dir.path(),
+            &[
+                "approval-record",
+                "--agent",
+                agent,
+                "--session-id=session-one",
+                &format!("--pane-id={pane}"),
+                "--expected-hash",
+                hash,
+                "--decision",
+                "deny",
+            ],
+            b"",
+        )
+        .status
+        .success()
+    };
+    assert!(record("codex", "%7", &hash));
+    for (agent, pane, hash) in [
+        ("other", "%7", hash.as_str()),
+        ("codex", "%7;cmd", hash.as_str()),
+        ("codex", "%7", "abc"),
+    ] {
+        assert!(!record(agent, pane, hash), "{agent} {pane} {hash}");
+    }
+    let results = history(dir.path());
+    assert_eq!(results.len(), 1, "{results:?}");
+    let row = &results[0];
+    assert_eq!(
+        json!([
+            row["agent"],
+            row["sessionId"],
+            row["project"],
+            row["paneId"],
+            row["toolName"],
+            row["result"],
+            row["expectedHash"]
+        ]),
+        json!([
+            "codex",
+            "session-one",
+            "/work/project",
+            "%7",
+            "dialog",
+            "deny",
+            "a".repeat(64)
+        ])
+    );
+}
+
+#[test]
 fn every_ended_request_records_its_result_once_without_the_tool_input() {
     let dir = tempfile::tempdir().unwrap();
     for decision_name in ["allow", "deny"] {

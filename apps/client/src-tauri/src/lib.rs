@@ -336,6 +336,7 @@ pub fn run() {
                 approvals::agent_approvals,
                 event_journal::companion_event_journal,
                 approvals::resolve_agent_approval,
+                approvals::record_dialog_approval,
                 agent_models::agent_models_list,
                 agent_models::agent_models_set,
                 agent_models::agent_codex_thread_open,
