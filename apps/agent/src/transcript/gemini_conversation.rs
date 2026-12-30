@@ -518,6 +518,43 @@ pub(super) fn session_path(path: &Path) -> bool {
 /// under its default `silent` completion behaviour, so a launch alone would pin the row. A rewound call is not seen, and the
 /// process proof bounds a call whose end was never recorded.
 pub(crate) fn running_agents(session_id: &str, since: DateTime<Utc>) -> Option<usize> {
+    Some(
+        work(&replay(session_records(session_id)?))?
+            .iter()
+            .filter(|item| {
+                item["kind"] == "agent"
+                    && item["state"] == "running"
+                    && item["startedAt"]
+                        .as_str()
+                        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                        .is_some_and(|at| at >= since)
+            })
+            .count(),
+    )
+}
+
+/// Whether the session's newest message is a tool call the person cancelled at or after `since` (seconds since the epoch):
+/// a rejected permission dialog, which runs no hook (#5365). The records are read unreplayed: the CLI follows the
+/// cancellation with a notice and a `$rewindTo` that drops the cancelled message.
+pub(crate) fn cancelled_since(session_id: &str, since: f64) -> bool {
+    let Some(records) = session_records(session_id) else {
+        return false;
+    };
+    records
+        .iter()
+        .rev()
+        .find(|record| matches!(record["type"].as_str(), Some("user" | "gemini")))
+        .filter(|message| activity(std::slice::from_ref(*message)) == Some("stopped"))
+        .and_then(|message| message["toolCalls"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|call| call["status"] == "cancelled")
+        .filter_map(|call| DateTime::parse_from_rfc3339(call["timestamp"].as_str()?).ok())
+        .any(|at| at.timestamp_micros() as f64 / 1_000_000.0 >= since)
+}
+
+/// The records of the session's file, or `None` when it is not found, cannot be read or is another session's.
+fn session_records(session_id: &str) -> Option<Vec<Value>> {
     // The CLI names the file after the first eight characters of the session id.
     let tag = session_id.get(..8).filter(|tag| {
         tag.bytes()
@@ -538,20 +575,5 @@ pub(crate) fn running_agents(session_id: &str, since: DateTime<Utc>) -> Option<u
         })?;
     let records = records(&capture(&path).ok()?).ok()?;
     // Eight characters are not an identity: the file's own metadata line must name the session.
-    if records.first()?["sessionId"] != session_id {
-        return None;
-    }
-    Some(
-        work(&replay(records))?
-            .iter()
-            .filter(|item| {
-                item["kind"] == "agent"
-                    && item["state"] == "running"
-                    && item["startedAt"]
-                        .as_str()
-                        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
-                        .is_some_and(|at| at >= since)
-            })
-            .count(),
-    )
+    (records.first()?["sessionId"] == session_id).then_some(records)
 }
