@@ -598,6 +598,66 @@ fn assert_refused(host: &Host, child: std::process::Child, reason: &str) {
     assert_eq!(host.sent(), 0);
 }
 
+#[test]
+fn each_accepted_answer_is_recorded_once_without_what_it_answered() {
+    let host = Host::new();
+    host.report(SESSION, "%7");
+    host.service
+        .permission("per_a", "bash", &["echo secret"], &["echo *"]);
+    host.service
+        .permission("per_b", "edit", &["secret.txt"], &[]);
+    host.service.form("frm_a", fields());
+    let allowed = host.request("per_a");
+    host.reply(&allowed, &["--decision", "once", "--pane-id", "%7"]);
+    host.reply(&allowed, &["--decision", "once"]);
+    host.reply(
+        &host.request("per_b"),
+        &["--decision", "reject", "--message", "secret reason"],
+    );
+    host.reply(
+        &host.request("frm_a"),
+        &["--answer", r#"{"color":"red","note":"secret note"}"#],
+    );
+    let history = host.json(&["approval-history"]);
+    assert!(!history.to_string().contains("secret"), "{history}");
+    let results: Vec<Value> = history["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            assert_eq!(row["expectedHash"].as_str().unwrap().len(), 64);
+            assert_eq!(
+                (&row["agent"], &row["sessionId"], &row["project"]),
+                (&json!("opencode"), &json!(SESSION), &json!("/work"))
+            );
+            json!([row["id"], row["toolName"], row["result"], row["paneId"]])
+        })
+        .collect();
+    assert_eq!(
+        results,
+        [
+            json!(["frm_a", "question", "answer", null]),
+            json!(["per_b", "edit", "deny", null]),
+            json!(["per_a", "bash", "allow", "%7"]),
+        ]
+    );
+}
+
+#[test]
+fn a_history_that_cannot_be_written_does_not_hide_that_the_answer_was_sent() {
+    let host = Host::new();
+    host.service
+        .permission("per_a", "bash", &["echo hi"], &["echo *"]);
+    let request = host.request("per_a");
+    std::fs::create_dir_all(host.dir.path().join("state")).unwrap();
+    std::fs::write(host.dir.path().join("state/approvals"), "not a directory").unwrap();
+    assert_eq!(
+        outcome(&host.reply(&request, &["--decision", "once"])),
+        (true, "")
+    );
+    assert_eq!(host.sent(), 1);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn permission_expiring_while_waiting_for_the_host_lock_is_not_sent() {
