@@ -7,7 +7,7 @@ import {screenOf, styledScreen} from './test/openCodeScreens';
 
 /** OpenCode 2.3.2 screens (tmux `capture-pane -e`) replayed into the xterm.js backend and read the way the Agent view reads them. */
 const read = async (name: string, styles = true) => {const {rows, styled} = screenOf(await styledScreen(name), styles); return readDialog('OpenCode', rows, styled);};
-const styledEntries = fixtures.filter(isStyled);
+const styledEntries = fixtures.filter(entry => entry.agent === 'OpenCode' && isStyled(entry));
 
 describe('OpenCode modals and question prompt read from cell attributes', () => {
   it.each(styledEntries)('reads $file as the model the registry expects', async entry => {
