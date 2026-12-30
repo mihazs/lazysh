@@ -50,6 +50,15 @@ STEPS = {
     "codex-shell": [("exec_command", {"cmd": c}) for c in (
         "sed -i 's/beta/delta/' edit.txt", "printf 'new file\\n' > create.txt", "rm delete.txt", "mv rename.txt renamed.txt")],
 }
+STEPS |= {
+    "pi": [("read", {"path": EDIT}), ("edit", {"path": EDIT, "edits": [{"oldText": "beta", "newText": "delta"}]}),
+           ("write", {"path": CREATE, "content": "new file\n"}), *[("bash", {"command": c}) for c, in SHELL]],
+    "copilot-cli": [("view", {"path": EDIT}), ("edit", {"path": EDIT, "old_str": "beta", "new_str": "delta"}),
+                    ("create", {"path": CREATE, "file_text": "new file\n"}),
+                    *[("bash", {"command": c, "description": c}) for c, in SHELL]],
+    "kimi-cli": [("ReadFile", {"path": EDIT}), ("StrReplaceFile", {"path": EDIT, "edit": {"old": "beta", "new": "delta"}}),
+                 ("WriteFile", {"path": CREATE, "content": "new file\n"}), *[("Shell", {"command": c}) for c, in SHELL]],
+}
 if "gemini" in sys.argv:
     STEPS["gemini"][1][1]["instruction"] = "change beta"
 
@@ -162,6 +171,20 @@ def run(agent):
               "privacy": {"usageStatisticsEnabled": False}, "general": {"enableAutoUpdate": False}}))
         env.update(GEMINI_API_KEY="synthetic", GOOGLE_GEMINI_BASE_URL=URL, GEMINI_CLI_NO_RELAUNCH="true")
         return env, ["node", "/opt/gemini/node_modules/.bin/gemini", "-m", "gemini-2.5-flash", "--approval-mode", "yolo", "--skip-trust", "-p", PROMPT]
+    if agent == "pi":
+        write(f"{HOME}/.pi/agent/models.json", json.dumps({"providers": {"mock": {"baseUrl": f"{URL}/v1",
+              "api": "openai-completions", "apiKey": "synthetic", "models": [{"id": "mock-model"}]}}}))
+        env.update(PI_OFFLINE="1")
+        return env, ["node", "/opt/pi/node_modules/.bin/pi", "--model", "mock/mock-model", "-p", PROMPT]
+    if agent == "copilot-cli":
+        env.update(COPILOT_OFFLINE="true", COPILOT_PROVIDER_TYPE="openai", COPILOT_PROVIDER_BASE_URL=f"{URL}/v1",
+                   COPILOT_MODEL="mock", COPILOT_HOME=f"{HOME}/.copilot")
+        return env, ["/opt/copilot/copilot", "--no-auto-update", "--allow-all-tools", "-p", PROMPT]
+    if agent == "kimi-cli":
+        write(f"{HOME}/.kimi/config.toml", 'default_model = "mock"\ntelemetry = false\n\n'
+              f'[providers.mock]\ntype = "openai_legacy"\nbase_url = "{URL}/v1"\napi_key = "sk-synthetic"\n\n'
+              '[models.mock]\nprovider = "mock"\nmodel = "mock-model"\nmax_context_size = 128000\n')
+        return env, [f"{os.environ['KIMI_CLI_DIR']}/venv/bin/kimi", "--print", "--yolo", "-p", PROMPT]
     env["KIMI_CODE_HOME"] = f"{HOME}/.kimi-code"
     write(f"{HOME}/.kimi-code/config.toml", 'default_model = "mock"\ndefault_permission_mode = "yolo"\ntelemetry = false\n\n'
           f'[providers.mock]\ntype = "openai"\nbase_url = "{URL}/v1"\napi_key = "sk-synthetic"\n\n'
@@ -196,6 +219,15 @@ def session(agent):
         return [{**r, "ordinal": n} for n, r in enumerate(kept)]
     if agent == "gemini":
         return records(".gemini/tmp/*/chats/*.jsonl")
+    if agent == "pi":
+        return [r for r in records(".pi/agent/sessions/*/*.jsonl") if r.get("message", {}).get("role") != "system"]
+    if agent == "copilot-cli":
+        # The hook, system prompt and bookkeeping events carry nothing a card shows.
+        return [r for r in records(".copilot/session-state/*/events.jsonl") if r["type"] not in (
+            "system.message", "instruction.update", "session.tool_baseline", "session.usage_record",
+            "session.usage_checkpoint", "session.shutdown")]
+    if agent == "kimi-cli":
+        return [r for r in records(".kimi/sessions/*/*/context.jsonl") if r["role"] != "_system_prompt"]
     if agent == "kimi-code":
         return [r for r in records(".kimi-code/sessions/*/*/agents/main/wire.jsonl")
                 if r["type"] in ("metadata", "permission.set_mode", "context.append_loop_event")

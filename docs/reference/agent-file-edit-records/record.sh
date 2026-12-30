@@ -20,8 +20,13 @@ case $agent in
     binds="$binds --ro-bind $codex /opt/bin/codex --ro-bind $(dirname "$codex")/codex-code-mode-host /opt/bin/codex-code-mode-host" ;;
   gemini) binds="$binds --ro-bind ${GEMINI_DIR:?} /opt/gemini" ;;
   kimi-code) binds="$binds --ro-bind ${KIMI_DIR:?} /opt/kimi" ;;
+  pi) binds="$binds --ro-bind ${PI_DIR:?} /opt/pi" ;;
+  copilot-cli) binds="$binds --ro-bind ${COPILOT_DIR:?} /opt/copilot" ;;
+  # A uv venv points at its own interpreter by absolute path, so it is bound where it is.
+  kimi-cli) binds="$binds --ro-bind ${KIMI_CLI_DIR:?} ${KIMI_CLI_DIR}" ;;
 esac
 # shellcheck disable=SC2086
 exec bwrap --unshare-all --die-with-parent --ro-bind /usr /usr $binds --ro-bind /etc/passwd /etc/passwd \
   --ro-bind "$here/record.py" /record.py --bind "$out" /out --proc /proc --dev /dev --tmpfs /tmp --clearenv \
-  --setenv PATH /usr/bin:/opt/bin ${CODEX_MODEL:+--setenv CODEX_MODEL "$CODEX_MODEL"} python3 /record.py "$agent"
+  --setenv PATH /usr/bin:/opt/bin ${CODEX_MODEL:+--setenv CODEX_MODEL "$CODEX_MODEL"} \
+  ${KIMI_CLI_DIR:+--setenv KIMI_CLI_DIR "$KIMI_CLI_DIR"} python3 /record.py "$agent"

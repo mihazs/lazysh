@@ -122,6 +122,63 @@
       "type": "tool_result"
     }
   ],
+  "copilot-cli": [
+    {
+      "id": "call_0",
+      "name": "view",
+      "text": "{\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "text": "\ndiff --git a/tmp/proj/edit.txt b/tmp/proj/edit.txt\nindex 0000000..0000000 100644\n--- a/tmp/proj/edit.txt\n+++ b/tmp/proj/edit.txt\n@@ -1,4 +1,4 @@\n alpha\n beta\n gamma\n \n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "edit",
+      "text": "{\"new_str\":\"delta\",\"old_str\":\"beta\",\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_1",
+      "text": "\ndiff --git a/tmp/proj/edit.txt b/tmp/proj/edit.txt\nindex 0000000..0000000 100644\n--- a/tmp/proj/edit.txt\n+++ b/tmp/proj/edit.txt\n@@ -1,4 +1,4 @@\n alpha\n-beta\n+delta\n gamma\n \n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_2",
+      "name": "create",
+      "text": "{\"file_text\":\"new file\\n\",\"path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "text": "\ndiff --git a/tmp/proj/create.txt b/tmp/proj/create.txt\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b/tmp/proj/create.txt\n@@ -1,0 +1,1 @@\n+new file\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_3",
+      "name": "bash",
+      "text": "{\"command\":\"rm delete.txt\",\"description\":\"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "text": "\n<shellId: 0 completed with exit code 0>",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_4",
+      "name": "bash",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\",\"description\":\"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_4",
+      "text": "\n<shellId: 1 completed with exit code 0>",
+      "type": "tool_result"
+    }
+  ],
   "gemini": [
     {
       "id": "read_file__read_file_1798076039421_0",
@@ -181,6 +238,63 @@
       "id": "run_shell_command__run_shell_command_1798076039639_0",
       "isError": false,
       "text": "Output: (empty)\nProcess Group PGID: 23",
+      "type": "tool_result"
+    }
+  ],
+  "kimi-cli": [
+    {
+      "id": "call_0",
+      "name": "ReadFile",
+      "text": "{\"path\": \"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "text": "<system>3 lines read from file starting from line 1. Total lines in file: 3. End of file reached.</system>\n     1\talpha\n     2\tbeta\n     3\tgamma\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "StrReplaceFile",
+      "text": "{\"path\": \"/tmp/proj/edit.txt\", \"edit\": {\"old\": \"beta\", \"new\": \"delta\"}}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_1",
+      "text": "<system>File successfully edited. Applied 1 edit(s) with 1 total replacement(s).</system>",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_2",
+      "name": "WriteFile",
+      "text": "{\"path\": \"/tmp/proj/create.txt\", \"content\": \"new file\\n\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "text": "<system>File successfully overwritten. Current size: 9 bytes.</system>",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_3",
+      "name": "Shell",
+      "text": "{\"command\": \"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "text": "<system>Command executed successfully.</system>",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_4",
+      "name": "Shell",
+      "text": "{\"command\": \"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_4",
+      "text": "<system>Command executed successfully.</system>",
       "type": "tool_result"
     }
   ],
@@ -322,6 +436,73 @@
       "name": "shell",
       "status": "completed",
       "text": "(no output, exit code 0)",
+      "type": "tool_result"
+    }
+  ],
+  "pi": [
+    {
+      "id": "call_0",
+      "name": "read",
+      "text": "{\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_0",
+      "isError": false,
+      "name": "read",
+      "text": "alpha\nbeta\ngamma\n",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_1",
+      "name": "edit",
+      "text": "{\"edits\":[{\"newText\":\"delta\",\"oldText\":\"beta\"}],\"path\":\"/tmp/proj/edit.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_1",
+      "isError": false,
+      "name": "edit",
+      "text": "Successfully replaced 1 block(s) in /tmp/proj/edit.txt.",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_2",
+      "name": "write",
+      "text": "{\"content\":\"new file\\n\",\"path\":\"/tmp/proj/create.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_2",
+      "isError": false,
+      "name": "write",
+      "text": "Successfully wrote to /tmp/proj/create.txt",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_3",
+      "name": "bash",
+      "text": "{\"command\":\"rm delete.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_3",
+      "isError": false,
+      "name": "bash",
+      "text": "(no output)",
+      "type": "tool_result"
+    },
+    {
+      "id": "call_4",
+      "name": "bash",
+      "text": "{\"command\":\"mv rename.txt renamed.txt\"}",
+      "type": "tool_use"
+    },
+    {
+      "id": "call_4",
+      "isError": false,
+      "name": "bash",
+      "text": "(no output)",
       "type": "tool_result"
     }
   ]

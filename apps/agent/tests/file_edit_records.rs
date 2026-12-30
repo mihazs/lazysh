@@ -59,6 +59,10 @@ fn tool_blocks(name: &str, agent: TranscriptAgent) -> Value {
             fs::copy(&path, &journal).unwrap();
             read_page(&journal, agent, 0, 100).unwrap()
         }
+        // These have no parsed conversation: the app reads their records.
+        TranscriptAgent::Pi | TranscriptAgent::Copilot | TranscriptAgent::Kimi => {
+            read_page(&path, agent, 0, 100).unwrap()
+        }
         _ => conversation(&path, agent, 100).unwrap(),
     };
     page.messages
@@ -78,6 +82,9 @@ fn recorded_file_changes_reach_the_agent_view_as_tool_blocks() {
         ("opencode", TranscriptAgent::Opencode),
         ("gemini", TranscriptAgent::Gemini),
         ("kimi-code", TranscriptAgent::KimiCode),
+        ("pi", TranscriptAgent::Pi),
+        ("copilot-cli", TranscriptAgent::Copilot),
+        ("kimi-cli", TranscriptAgent::Kimi),
     ]
     .into_iter()
     .map(|(name, agent)| (name.to_owned(), tool_blocks(name, agent)))

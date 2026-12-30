@@ -44,6 +44,10 @@ describe('file cards of recorded agent sessions', () => {
     ['kimi-code', ['failed edit /tmp/proj/edit.txt -missing +x', edited, 'edit /tmp/proj/create.txt +new file', ...removed]],
     ['codex', ['create Created /tmp/proj/create.txt +new file', 'delete Deleted /tmp/proj/delete.txt -obsolete', 'edit Edited /tmp/proj/edit.txt -beta +delta', 'rename Renamed /tmp/proj/rename.txt → /tmp/proj/renamed.txt']],
     ['codex-shell', ['changed edit.txt', 'changed create.txt', ...removed]],
+    ['pi', [edited, 'edit /tmp/proj/create.txt +new file', ...removed]],
+    ['copilot-cli', [edited, 'create Created /tmp/proj/create.txt +new file', ...removed]],
+    // Kimi CLI's `WriteFile` says "overwritten" even for a new file, so that one reads as an edit too.
+    ['kimi-cli', [edited, 'edit /tmp/proj/create.txt +new file', ...removed]],
   ] as const)('shows the edit, create, delete and rename %s recorded', (agent, expected) => {
     expect(shown(projected[agent] as Block[])).toEqual(expected);
   });
