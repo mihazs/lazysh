@@ -1123,7 +1123,12 @@ fn spawn_actor(
                 !(chat_request
                     && matches!(
                         error.kind(),
-                        "tmux_chat_invalid" | "tmux_chat_stale" | "tmux_chat_screen"
+                        "tmux_chat_invalid"
+                            | "tmux_chat_stale"
+                            | "tmux_chat_screen"
+                            | "tmux_chat_first_prompt_spent"
+                            | "tmux_chat_stream_unavailable"
+                            | "tmux_chat_stream_unavailable_one_line"
                     ))
                     && error.kind() != "tmux_pane_gone"
             });
