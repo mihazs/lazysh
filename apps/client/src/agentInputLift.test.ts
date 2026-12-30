@@ -296,3 +296,8 @@ describe('Cline CLI input box', () => {
     for (const agent of ['Claude Code', 'Codex', 'OpenCode', 'Gemini CLI', 'Grok Build']) for (const name of ['typed', 'multiline', 'placeholder', 'start', 'slash']) expect(liftInputBox(agent, rows(name)), `${agent} ${name}`).toEqual({kind: 'unknown'});
   });
 });
+
+it('reads the prompt OpenCode 2.6.7 puts back in its box after /undo',()=>{
+  expect(liftInputBox('OpenCode',dialogScreen('opencode-2.6.7-undo-typed'))).toMatchObject({kind:'text',text:'/undo'});
+  expect(liftInputBox('OpenCode',dialogScreen('opencode-2.6.7-undone'))).toMatchObject({kind:'text',text:'please change the file'});
+});
