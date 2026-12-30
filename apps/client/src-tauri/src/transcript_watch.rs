@@ -32,7 +32,6 @@ const MAX_WATCHES: usize = 4;
 /// Herdr event streams that may run at once: the inbox monitor follows up to 32 hosts. They are counted apart, so
 /// they neither use up the conversation streams nor are refused by them.
 const MAX_EVENT_STREAMS: usize = 32;
-const EVENTS_SLOT: &str = "herdrEvents";
 /// The transcript stream's frames and the Herdr event stream's (`status`, `changed`, `unsupported`).
 const FRAME_TYPES: [&str; 8] = [
     "hello",
@@ -86,23 +85,28 @@ pub enum WatchTarget {
     /// The agent-status changes of one Herdr server (`lazysh-agent herdr-events`, #1692).
     #[serde(rename_all = "camelCase")]
     HerdrEvents { herdr_session: String },
+    /// The focus and display changes of one Zellij session (`lazysh-agent zellij-events`, #3186).
+    #[serde(rename_all = "camelCase")]
+    ZellijEvents { zellij_session: String },
 }
 impl WatchTarget {
     /// A view's watches replace each other only within the same slot, so the event streams of two Herdr
     /// servers and a conversation stream of one session run side by side.
     fn slot(&self) -> String {
         match self {
-            Self::HerdrEvents { herdr_session } => format!("{EVENTS_SLOT}:{herdr_session}"),
+            Self::HerdrEvents { herdr_session } => format!("herdrEvents:{herdr_session}"),
+            Self::ZellijEvents { zellij_session } => format!("zellijEvents:{zellij_session}"),
             _ => "transcript".into(),
         }
     }
 }
 /// Whether another watch of this slot's kind would pass the bound of that kind.
 fn crowded(entries: &HashMap<String, Watch>, slot: &str) -> bool {
-    let events = slot.starts_with(EVENTS_SLOT);
+    let is_events = |slot: &str| slot.contains("Events:");
+    let events = is_events(slot);
     let same_kind = entries
         .values()
-        .filter(|watch| watch.slot.starts_with(EVENTS_SLOT) == events)
+        .filter(|watch| is_events(&watch.slot) == events)
         .count();
     let bound = if events {
         MAX_EVENT_STREAMS
@@ -148,6 +152,13 @@ fn target_command(target: &WatchTarget) -> Result<String> {
             return Ok(format!(
                 "lazysh-agent herdr-events --session {}",
                 quote(herdr_session)
+            ));
+        }
+        WatchTarget::ZellijEvents { zellij_session } => {
+            crate::herdr::text(zellij_session, 200)?;
+            return Ok(format!(
+                "lazysh-agent zellij-events --session {}",
+                quote(zellij_session)
             ));
         }
         WatchTarget::Path {
@@ -729,6 +740,25 @@ mod tests {
             transcript_session_id: None,
         };
         assert!(target_command(&other).is_err());
+    }
+
+    #[test]
+    fn the_zellij_event_stream_names_one_quoted_session_and_counts_as_an_event_stream() {
+        let target: WatchTarget =
+            serde_json::from_value(json!({"kind":"zellijEvents","zellijSession":"my work"}))
+                .unwrap();
+        assert_eq!(
+            target_command(&target).unwrap(),
+            "lazysh-agent zellij-events --session 'my work'"
+        );
+        let held: HashMap<_, _> = (0..MAX_EVENT_STREAMS)
+            .map(|index| {
+                let (watch, _) = watching("a", &format!("herdrEvents:server-{index}"));
+                (index.to_string(), watch)
+            })
+            .collect();
+        assert!(crowded(&held, &target.slot()));
+        assert!(!crowded(&held, "transcript"));
     }
 
     #[test]

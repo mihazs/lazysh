@@ -63,14 +63,15 @@ let sequence = 0;
 const each = <T,>(listeners: Set<(value: T) => void>, value: T) => listeners.forEach(listener => { try { listener(value); } catch { /* A broken view must not reopen the stream. */ } });
 
 /** Follows one server's event stream until the returned function is called; the channel closes with its last follower. */
-export function subscribeHerdrEvents({sessionId, server, lease, invoke}: {sessionId: string; server: string; lease: AccessLease; invoke: WatchInvoke},
+export function subscribeHerdrEvents({sessionId, server, lease, invoke, zellij = false}: {sessionId: string; server: string; lease: AccessLease; invoke: WatchInvoke;
+  /** `server` names a Zellij session, whose stream sends the same frames without `status`. */ zellij?: boolean},
   onEvent: (event: HerdrEvent) => void, onState: (state: WatchState) => void): () => void {
   // A new app-lock epoch is a new stream: the old one belongs to a lease that no longer holds.
-  const key = JSON.stringify([accessSnapshot().epoch, sessionId, server]);
+  const key = JSON.stringify([accessSnapshot().epoch, sessionId, server, zellij]);
   let entry = entries.get(key);
   if (!entry) {
     const created: Entry = {refs: 0, state: 'connecting', events: new Set(), states: new Set(), close: () => {}};
-    created.close = openWatch({sessionId, target: {kind: 'herdrEvents', herdrSession: server}, lease, invoke,
+    created.close = openWatch({sessionId, target: zellij ? {kind: 'zellijEvents', zellijSession: server} : {kind: 'herdrEvents', herdrSession: server}, lease, invoke,
       onState: state => { created.state = state; each(created.states, state); },
       connection: () => frame => {
         const parsed = parseHerdrFrame(frame);

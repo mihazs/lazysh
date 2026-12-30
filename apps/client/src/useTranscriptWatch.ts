@@ -3,7 +3,7 @@ import type {AccessLease} from './access';
 import {createWatchApplier, parseWatchFrame, type PageParser, type WatchOp} from './transcriptWatch';
 import {openWatch, type WatchInvoke, type WatchState, type WatchTarget as AnyWatchTarget} from './watchChannel';
 
-export type WatchTarget = Exclude<AnyWatchTarget, {kind: 'herdrEvents'}>;
+export type WatchTarget = Exclude<AnyWatchTarget, {kind: 'herdrEvents' | 'zellijEvents'}>;
 export type {WatchState};
 
 /** One watch channel while `enabled`: each frame becomes an operation for the caller to apply in place, and every

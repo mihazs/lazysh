@@ -17,14 +17,21 @@ pub struct Attached {
     current_tab: Option<u32>,
 }
 
-pub fn count(session: &str) -> Result<Attached> {
+/// `zellij events` for one validated session, filtered to `types`; the first line is always `initial_state`.
+pub(crate) fn events(session: &str, types: &[&str]) -> Result<Command> {
     if session.is_empty() || session.len() > 200 || session.chars().any(char::is_control) {
         return Err(Error::InvalidArgument);
     }
     let mut command = Command::new("zellij");
     command
         .arg(format!("--session={session}"))
-        .args(["events", "--type", "client_detached"]);
+        .args(["events", "--type"])
+        .args(types);
+    Ok(command)
+}
+
+pub fn count(session: &str) -> Result<Attached> {
+    let command = events(session, &["client_detached"])?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
