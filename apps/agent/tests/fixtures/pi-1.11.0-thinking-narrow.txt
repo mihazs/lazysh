@@ -1,0 +1,20 @@
+────────────────────────────────────────
+
+Thinking Level
+
+Shift+Tab cycles thinking levels
+in-session
+
+>
+
+    off
+    minimal
+    low
+→ ✓ medium
+    high
+
+  Enter to select · Ctrl+S to set as
+default · Escape/Ctrl+C to cancel
+────────────────────────────────────────
+~/proj
+0.0%/128k (auto)   mock-model-a • medium

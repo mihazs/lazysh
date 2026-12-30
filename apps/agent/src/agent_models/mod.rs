@@ -4,7 +4,7 @@
 use crate::{Error, Result};
 use clap::ValueEnum;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::{marker::PhantomData, path::PathBuf};
 
 mod antigravity;
 mod claude;
@@ -12,8 +12,11 @@ mod cline;
 pub(crate) mod codex;
 mod gemini;
 mod grok;
+mod kimi;
 mod multiplexers;
 mod opencode;
+mod pi;
+mod screen;
 
 const MAX_TEXT: usize = 400;
 
@@ -300,6 +303,8 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
         ModelAgent::Cline => Box::new(cline::Cline),
         ModelAgent::Gemini => Box::new(gemini::Gemini),
         ModelAgent::Grok => Box::new(grok::Grok),
+        ModelAgent::Kimi => Box::new(screen::Screen::<kimi::KimiCode>(PhantomData)),
+        ModelAgent::Pi => Box::new(screen::Screen::<pi::Pi>(PhantomData)),
         other => Box::new(ReadOnly(other)),
     }
 }

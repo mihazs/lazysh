@@ -1,0 +1,14 @@
+
+   No session yet — one will be created on your first message.
+   Switched to Standin Delta with thinking low for this session only.
+   Switched to Standin Beta with thinking on for this session only.
+   Thinking set to off for this session only.
+   Switched to Standin Alpha with thinking high for this session only.
+   Already using Standin Alpha with thinking high.
+
+
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ >                                                                                              │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Standin Alpha thinking: high  ~/proj                                                ctrl+c: cancel
+                                                                               context: 0% (0/125k)
