@@ -158,7 +158,17 @@ pub fn antigravity_config() -> Value {
     }})
 }
 
+/// A sub-agent's hooks name its own conversation and, since `agy` 1.6, the root one it works for.
+pub(crate) fn antigravity_subagent(payload: &Value) -> bool {
+    payload["rootConversationId"]
+        .as_str()
+        .is_some_and(|root| payload["conversationId"].as_str() != Some(root))
+}
+
 pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<Option<Event>> {
+    if antigravity_subagent(payload) {
+        return Ok(None);
+    }
     // `agy` 1.4.7 names neither the event nor a `cwd`: the event shows in its own fields, the folder in `workspacePaths`.
     let kind = payload
         .get("hookEventName")

@@ -142,6 +142,23 @@ pub fn validate_session_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether `path` is the step log `agy` keeps for this conversation, under any of its data roots.
+fn antigravity_log(path: &str, conversation: &str) -> bool {
+    ["transcript.jsonl", "transcript_full.jsonl"]
+        .iter()
+        .any(|name| {
+            Path::new(path).ends_with(
+                Path::new("brain")
+                    .join(conversation)
+                    .join(".system_generated/logs")
+                    .join(name),
+            )
+        })
+}
+
+/// Antigravity reports `conversationId` and `transcriptPath` instead. Only a root id equal to the conversation's proves
+/// a top-level one, and a path that is not that conversation's own log makes the source ambiguous.
+///
 /// Claude, Codex and Gemini CLI all report `session_id` with `transcript_path` in their common hook input, and so does
 /// Grok Build. Its session file may not exist when the session starts, so any top-level Grok event that names one reports
 /// it, and an event without one reports nothing instead of marking the session ambiguous.
@@ -152,18 +169,31 @@ pub fn read_hook(
 ) -> Result<(Option<Event>, Option<ReportedSource>)> {
     if !matches!(
         agent,
-        Agent::Claude | Agent::Codex | Agent::Gemini | Agent::Grok
+        Agent::Antigravity | Agent::Claude | Agent::Codex | Agent::Gemini | Agent::Grok
     ) {
         return Err(Error::InvalidArgument);
     }
     let payload = read_bounded_json(input, MAX_INPUT)?;
     let agent = super::hooks::reporting_agent(agent, &payload);
     let event = normalize(&payload, agent, pane)?;
-    let path = payload["transcript_path"]
+    let antigravity = matches!(agent, Agent::Antigravity);
+    let (path_key, id_key) = if antigravity {
+        ("transcriptPath", "conversationId")
+    } else {
+        ("transcript_path", "session_id")
+    };
+    let id = payload[id_key].as_str();
+    let path = payload[path_key]
         .as_str()
         .filter(|path| valid_path(path))
+        .filter(|path| !antigravity || id.is_some_and(|id| antigravity_log(path, id)))
         .map(str::to_owned);
-    let (top_level, reports) = if matches!(agent, Agent::Grok) {
+    let (top_level, reports) = if antigravity {
+        (
+            id.is_some() && payload["rootConversationId"].as_str() == id,
+            !payload[path_key].is_null(),
+        )
+    } else if matches!(agent, Agent::Grok) {
         (!super::hooks::grok_subagent(&payload), path.is_some())
     } else {
         (
@@ -177,9 +207,7 @@ pub fn read_hook(
         )
     };
     let source = if top_level && reports {
-        payload["session_id"]
-            .as_str()
-            .filter(|id| validate_session_id(id).is_ok())
+        id.filter(|id| validate_session_id(id).is_ok())
             .map(|id| ReportedSource {
                 session_id: id.into(),
                 // Invalid metadata must never suppress an otherwise valid lifecycle
@@ -191,6 +219,7 @@ pub fn read_hook(
                     })
                     .map(str::to_owned),
                 agent: match agent {
+                    Agent::Antigravity => "Antigravity",
                     Agent::Claude => "Claude Code",
                     Agent::Codex => "Codex",
                     Agent::Gemini => "Gemini CLI",
@@ -490,6 +519,7 @@ impl Store {
             transcript::TranscriptAgent::Codex => "Codex",
             transcript::TranscriptAgent::Gemini => "Gemini CLI",
             transcript::TranscriptAgent::GrokAcp => "Grok Build",
+            transcript::TranscriptAgent::AntigravityJsonl => "Antigravity",
             _ => return Err(Error::InvalidArgument),
         };
         retain(&self.connection, now)?;
@@ -556,6 +586,26 @@ pub fn grok_config() -> Value {
     let mut config = super::hooks::grok_config();
     config["hooks"].as_object_mut().unwrap().insert("SessionStart".into(), json!([{"hooks":[{"type":"command","command":"lazysh-agent ingest --agent grok","timeout":5}]}]));
     flag_reported_history(config, "grok")
+}
+
+/// The Antigravity hook block with each ingest command opted in to reported history.
+pub fn antigravity_config() -> Value {
+    let mut config = super::hooks::antigravity_config();
+    for event in ["PreInvocation", "PostToolUse", "Stop"] {
+        let group = &mut config["lazysh"][event][0];
+        // `PostToolUse` alone nests its handlers under a matcher.
+        let handler = if group["hooks"].is_array() {
+            &mut group["hooks"][0]
+        } else {
+            group
+        };
+        let command = handler["command"].as_str().unwrap().replace(
+            "--agent antigravity",
+            "--agent antigravity --reported-history",
+        );
+        handler["command"] = command.into();
+    }
+    config
 }
 
 fn flag_reported_history(mut config: Value, agent: &str) -> Value {

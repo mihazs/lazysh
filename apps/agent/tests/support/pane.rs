@@ -5,7 +5,7 @@ use std::{
     process::{Command, Output},
 };
 #[path = "process.rs"]
-mod process;
+pub mod process;
 
 pub fn run(directory: &Path, args: &[&str], input: &Value) -> Output {
     process::run(
