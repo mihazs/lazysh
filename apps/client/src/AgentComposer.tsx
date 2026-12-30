@@ -81,7 +81,7 @@ export default function AgentComposer(props:ComponentProps<typeof ReadyAgentComp
   </p>;
 }
 
-function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,covered=false,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen,onModeRead}:{
+function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,covered=false,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],promptDigests=noPromptDigests,onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen,onModeRead,hostTyping=false}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
   hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;/** Out of sight while the workflow explorer is open; it stays bound, so the explorer's Stop can send. */covered?:boolean;
@@ -97,6 +97,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   onModeRead?:(mode:PermissionMode)=>void;
   /** The agent has a dialog open (an approval, a question, a plan or a menu): Enter would answer it, so nothing is typed into it. */
   holdSend?:boolean;
+  /** The host is typing into the agent's box (a model switch): meanwhile the box is neither mirrored nor written, and nothing is sent. */
+  hostTyping?:boolean;
   /** The agent is running a turn that Escape can interrupt (not idle, waiting, blocked, or only holding background work). Stop shows only then. */
   running?:boolean;
   /** The host folder the agent works in: the root of `@` file mentions. Without it there is no file picker. */
@@ -275,7 +277,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const holds=draft?promptsLike(prompts,draft)+promptsLike(queuedPrompts,draft):0;
   if(held.current.key!==key||held.current.draft!==draft)held.current={key,draft,before:holds};
   const sentElsewhere=holds>held.current.before&&[prompts,queuedPrompts].some(list=>promptsLike(list.slice(-1),draft)>0);
-  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
+  const mirror=useInputMirror({screen,sent:sentElsewhere,agent:agentNames[conversation.agent],active:shown&&!fresh,mirrorKey:key,draft,hold:hostTyping || takingBack || discarding || recovered || holdSend || !!control?.busy || !!retainedSend || !!heldStream || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,typing:()=>!!field.current&&document.activeElement===field.current,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -297,7 +299,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const reconnectEditedDraft=receipt?.phase==='refused' && retryDraftChanged() && !ready;
   // A fresh pane's refusal proves nothing was written (the host retired no keys), so its one attempt is still unspent.
   useEffect(()=>{if(fresh&&receipt?.phase==='refused')setFirstAttempt(undefined);},[fresh,receipt?.phase]);
-  const sendable=ready && !moving && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !takingBack && !heldStream && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && !moving && !streamless && (!startupKey||startupKey!==firstAttempt) && !discarding && !takingBack && !heldStream && !holdSend && !hostTyping && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? !validTerminalDraft(text,Infinity)?t('agentComposerInvalidDraft'):backend==='tmux'&&conversation.agent==='opencode'&&!opencodeStreamText(text)?t('agentOpenCodeBoundaryWhitespace'):t('agentComposerTooLong',{limit:formatNumber(bytes)}) : undefined;
   const agent=conversation.agent;
