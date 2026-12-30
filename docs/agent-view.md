@@ -530,13 +530,16 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   created, edited, deleted or renamed label. Completed Anthropic text-editor `create` and `insert` calls show their
   recorded added text; pending or failed calls remain tool cards. The same cards are drawn for the tools Cursor
   (`StrReplace`, `Write`, `Delete`), Amp (`edit_file`, `create_file`), Droid (`Edit`, `Create`) and Kimi (`WriteFile`,
-  `StrReplaceFile`) record, from the texts in their input; a `Delete` shows a deleted card without lines. These names and
-  inputs are read from each tool's documented shape, not yet checked against a recorded session of every agent.
+  `StrReplaceFile`) record, from the texts in their input; a `Delete` shows a deleted card without lines. So are Pi's
+  `edit` (`edits` of `oldText` and `newText`) and GitHub Copilot CLI's `create` (`file_text`). These names and inputs are
+  read from each tool's documented shape, not yet checked against a recorded session of every agent.
   Codex's own file changes include renames, a Codex shell call recorded as `bash -lc <script>` is shown and read as the
   script, and the Kimi Code records view shows its tool calls with the same cards. Sessions recorded by Claude Code, Codex,
-  OpenCode, Gemini CLI and Kimi Code against a scripted model, each editing, creating, deleting and renaming a file, are
+  OpenCode, Gemini CLI, Kimi Code, Kimi CLI, Pi and GitHub Copilot CLI against a scripted model, each editing,
+  creating, deleting and renaming a file, are
   checked from the companion's projection to the cards ([recorder](reference/agent-file-edit-records/README.md)). Kimi
-  Code records nothing in a `Write` result that says the file is new, so its new file is labelled as an edit.
+  Code, Kimi CLI and Pi record nothing in a write result that says the file is new, so their new file is labelled as an
+  edit.
   A completed Grok Build edit that records no diff, but whose input has `file_path` with `old_string` and `new_string` (or `content`), is
   drawn the same way and keeps its recorded output; without that input it stays a tool card.
   A file card whose path is absolute (or relative to the agent's absolute working folder, which the view takes from the
