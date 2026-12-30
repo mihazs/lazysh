@@ -1268,6 +1268,22 @@ mod local_exchange {
         assert!(!herdr.at("NO").exists());
     }
 
+    /// A real guard worker over `herdr`; it closes when the returned sender is dropped.
+    fn owned_guard(herdr: &FakeHerdr) -> (watch::Sender<bool>, watch::Receiver<bool>, Binding) {
+        let secret = Secret::try_from("ab".repeat(32)).unwrap();
+        let (open, cancel) = watch::channel(false);
+        let guard = start(
+            Startup {
+                boot: secret.clone(),
+                ownership: secret,
+                name: "owned".into(),
+            },
+            Route::Local(herdr.local()),
+            open.subscribe(),
+        );
+        (open, cancel, guard)
+    }
+
     /// A started guard whose stand-in host records each request and answers it from `cases`.
     fn probing_guard(
         cases: &str,
@@ -1280,17 +1296,7 @@ mod local_exchange {
         let herdr = FakeHerdr::new(&format!(
             "body=$(cat)\nprintf '%s\\n' \"$body\" >> \"$LOG/calls\"\ncase \"$body\" in\n{cases}\nesac"
         ));
-        let secret = Secret::try_from("ab".repeat(32)).unwrap();
-        let (open, cancel) = watch::channel(false);
-        let guard = start(
-            Startup {
-                boot: secret.clone(),
-                ownership: secret,
-                name: "owned".into(),
-            },
-            Route::Local(herdr.local()),
-            open.subscribe(),
-        );
+        let (open, cancel, guard) = owned_guard(&herdr);
         (herdr, guard, open, cancel)
     }
 
@@ -1310,6 +1316,37 @@ mod local_exchange {
             .lines()
             .map(|request| serde_json::from_str(request).unwrap())
             .collect()
+    }
+
+    /// Reads who holds the input turn at the instant the guard's worker publishes its reply.
+    struct AtReply(Arc<AtomicU8>, AtomicU8);
+    impl std::task::Wake for AtReply {
+        fn wake(self: Arc<Self>) {
+            self.1
+                .store(self.0.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_turn_is_free_by_the_time_its_reply_arrives() {
+        let lease = crate::app_lock::AccessState::disabled()
+            .lease(None)
+            .unwrap();
+        let herdr = FakeHerdr::new("exit 1");
+        let (_open, mut cancel, guard) = owned_guard(&herdr);
+        const UNSEEN: u8 = u8::MAX;
+        let at = Arc::new(AtReply(guard.busy.clone(), AtomicU8::new(UNSEEN)));
+        let waker = std::task::Waker::from(at.clone());
+        let mut call = std::pin::pin!(guard.call(&lease, &mut cancel, Action::Status));
+        assert!(std::future::Future::poll(
+            call.as_mut(),
+            &mut std::task::Context::from_waker(&waker)
+        )
+        .is_pending());
+        while at.1.load(Ordering::SeqCst) == UNSEEN {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(at.1.load(Ordering::SeqCst), FREE);
     }
 
     #[tokio::test]
