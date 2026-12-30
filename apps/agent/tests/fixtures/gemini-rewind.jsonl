@@ -1,0 +1,22 @@
+{"sessionId":"de3b5778-eaa2-43f7-a1ed-34cee065e9a5","projectHash":"688673cc4cdf4f2bdbe7083022343ba2a92b1610717234a5bb304b6d38151a73","startTime":"2026-12-28T15:37:34.997Z","lastUpdated":"2026-12-28T15:37:34.997Z","kind":"main"}
+{"id":"d04923d38bb0f6017037e74183378ef4","timestamp":"2026-12-28T15:37:34.997Z","type":"user","content":[{"text":"<session_context>\nThis is the Gemini CLI. We are setting up the context for our chat.\nToday's date is Monday, December 28, 2026 (formatted according to the user's locale).\nMy operating system is: linux\nThe project's temporary directory is: /home/fixture/.gemini/tmp/proj\n- **Workspace Directories:**\n  - /work/fixture\n- **Directory Structure:**\n\nShowing up to 200 items (files + folders).\n\n/work/fixture/\n\n\n\n</session_context>"}]}
+{"$set":{"lastUpdated":"2026-12-28T15:37:34.998Z"}}
+{"id":"6f7c8f25-4a99-4528-90c1-d99ac9ee1f2d","timestamp":"2026-12-28T15:37:48.608Z","type":"user","content":[{"text":"first prompt alpha"}]}
+{"$set":{"lastUpdated":"2026-12-28T15:37:48.608Z"}}
+{"id":"8a06d3ac-754f-4409-90b5-adc1c7ba7831","timestamp":"2026-12-28T15:37:48.654Z","type":"gemini","content":"Noted: ntext>first prompt alpha","thoughts":[],"tokens":{"input":10,"output":3,"cached":0,"thoughts":0,"tool":0,"total":13},"model":"gemini-2.5-flash"}
+{"$set":{"lastUpdated":"2026-12-28T15:37:48.654Z"}}
+{"id":"77259863-fbf0-4ab3-94e3-9db8ba0021d4","timestamp":"2026-12-28T15:37:54.609Z","type":"user","content":[{"text":"second prompt bravo"}]}
+{"$set":{"lastUpdated":"2026-12-28T15:37:54.609Z"}}
+{"id":"3195e493-b396-4ec7-a3ab-b4aa6107923d","timestamp":"2026-12-28T15:37:54.623Z","type":"gemini","content":"Noted: second prompt bravo","thoughts":[],"tokens":{"input":10,"output":3,"cached":0,"thoughts":0,"tool":0,"total":13},"model":"gemini-2.5-flash"}
+{"$set":{"lastUpdated":"2026-12-28T15:37:54.623Z"}}
+{"id":"1dbe6bb1-e5a0-46a3-b3e8-4ecf40e9e00e","timestamp":"2026-12-28T15:38:00.617Z","type":"user","content":[{"text":"third prompt charlie"}]}
+{"$set":{"lastUpdated":"2026-12-28T15:38:00.617Z"}}
+{"id":"3221de74-457e-49ac-93c9-2dc1b6a36182","timestamp":"2026-12-28T15:38:00.629Z","type":"gemini","content":"Noted: third prompt charlie","thoughts":[],"tokens":{"input":10,"output":3,"cached":0,"thoughts":0,"tool":0,"total":13},"model":"gemini-2.5-flash"}
+{"$set":{"lastUpdated":"2026-12-28T15:38:00.629Z"}}
+{"$rewindTo":"77259863-fbf0-4ab3-94e3-9db8ba0021d4"}
+{"$patch":{"updates":[{"id":"8a06d3ac-754f-4409-90b5-adc1c7ba7831","content":[{"text":"Noted: ntext>first prompt alpha"}]}],"removeIds":["d04923d38bb0f6017037e74183378ef4"]}}
+{"$set":{"lastUpdated":"2026-12-28T15:38:15.649Z"}}
+{"id":"badd5b95-9460-4f70-98a9-e7432c93c39c","timestamp":"2026-12-28T15:38:21.670Z","type":"user","content":[{"text":"replacement prompt delta"}]}
+{"$set":{"lastUpdated":"2026-12-28T15:38:21.670Z"}}
+{"id":"c2d84ebd-2248-4c6d-b495-e9ddf507d951","timestamp":"2026-12-28T15:38:21.686Z","type":"gemini","content":"Noted: replacement prompt delta","thoughts":[],"tokens":{"input":10,"output":3,"cached":0,"thoughts":0,"tool":0,"total":13},"model":"gemini-2.5-flash"}
+{"$set":{"lastUpdated":"2026-12-28T15:38:21.686Z"}}

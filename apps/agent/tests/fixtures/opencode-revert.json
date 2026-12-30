@@ -1,0 +1,26 @@
+{
+  "provenance": "The session_message and session_part rows and the session_v2.revert values OpenCode 2.6.7 wrote in one interactive session (tmux, --standalone, an empty HOME, no account) against a local stand-in model, 2026-12-28. The reply texts are the stand-in's. The other session columns are not included and nothing was edited.",
+  "messages": [
+    {"id":"msg_2bd4a53eb0010F5DKPj9LoeHns","type":"user","seq":4,"data":{"time":{"created":1798472094869},"text":"first prompt alpha","files":[],"agents":[]}},
+    {"id":"msg_2bd4a54c2001ZiZLdU8gdrkgQk","type":"assistant","seq":7,"data":{"time":{"created":1798472094925,"firstToken":1798472095085,"streamed":1798472095097,"completed":1798472095107},"agent":"build","model":{"id":"m","providerID":"local","variant":"default"},"content":[],"snapshot":{"start":"db32889b314f762a74a6c73a51862d92a28fbc52","end":"db32889b314f762a74a6c73a51862d92a28fbc52","files":[]},"finish":"stop","rawFinish":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}},
+    {"id":"msg_2bd4a5591001KKSs1xFBYs670J","type":"idle","seq":13,"data":{"time":{"created":1798472095121},"outcome":"succeeded"}},
+    {"id":"msg_2bd4a7b14001A0SEyE3zE7Ry3y","type":"user","seq":16,"data":{"time":{"created":1798472104773},"text":"please change the file","files":[],"agents":[]}},
+    {"id":"msg_2bd4a7b50001kERjX8ddH7bW19","type":"assistant","seq":17,"data":{"time":{"created":1798472104794,"firstToken":1798472104824,"streamed":1798472104835,"completed":1798472105036},"agent":"build","model":{"id":"m","providerID":"local","variant":"default"},"content":[],"snapshot":{"start":"db32889b314f762a74a6c73a51862d92a28fbc52","end":"64bce7b8449e3dccaef34b8ff972276034dbe98a","files":["a.txt"]},"finish":"tool-calls","rawFinish":"tool_calls","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}},
+    {"id":"msg_2bd4a7c61001huHsX59gyvjpRD","type":"assistant","seq":25,"data":{"time":{"created":1798472105066,"firstToken":1798472105083,"streamed":1798472105088,"completed":1798472105097},"agent":"build","model":{"id":"m","providerID":"local","variant":"default"},"content":[],"snapshot":{"start":"64bce7b8449e3dccaef34b8ff972276034dbe98a","end":"64bce7b8449e3dccaef34b8ff972276034dbe98a","files":[]},"finish":"stop","rawFinish":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}},
+    {"id":"msg_2bd4a7c90001KZl0OoeHak9KWg","type":"idle","seq":31,"data":{"time":{"created":1798472105104},"outcome":"succeeded"}},
+    {"id":"msg_2bd4aa613001JRtN2utyZOd7Cr","type":"user","seq":34,"data":{"time":{"created":1798472115813},"text":"third prompt charlie","files":[],"agents":[]}},
+    {"id":"msg_2bd4aa6750019P5E66C1usIy5H","type":"assistant","seq":35,"data":{"time":{"created":1798472115841,"firstToken":1798472115862,"streamed":1798472115869,"completed":1798472115880},"agent":"build","model":{"id":"m","providerID":"local","variant":"default"},"content":[],"snapshot":{"start":"64bce7b8449e3dccaef34b8ff972276034dbe98a","end":"64bce7b8449e3dccaef34b8ff972276034dbe98a","files":[]},"finish":"stop","rawFinish":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}},
+    {"id":"msg_2bd4aa6b000176wY1tR1kg0aCT","type":"idle","seq":41,"data":{"time":{"created":1798472115888},"outcome":"succeeded"}}
+  ],
+  "parts": [
+    {"message":"msg_2bd4a54c2001ZiZLdU8gdrkgQk","ordinal":0,"data":{"type":"text","text":"Noted: first prompt alpha"}},
+    {"message":"msg_2bd4a7b50001kERjX8ddH7bW19","ordinal":0,"data":{"type":"tool","id":"c1","name":"shell","executed":false,"state":{"status":"completed","input":{"command":"echo changed > a.txt","description":"change"},"content":[{"type":"text","text":"(no output, exit code 0)"}],"metadata":{"status":"completed","truncated":false,"exit":0}},"time":{"created":1798472104826,"ran":1798472104832,"completed":1798472105001}}},
+    {"message":"msg_2bd4a7c61001huHsX59gyvjpRD","ordinal":0,"data":{"type":"text","text":"Noted: ease change the file"}},
+    {"message":"msg_2bd4aa6750019P5E66C1usIy5H","ordinal":0,"data":{"type":"text","text":"Noted: third prompt charlie"}}
+  ],
+  "revert": {
+    "undoneOnce": {"messageID":"msg_2bd4aa613001JRtN2utyZOd7Cr","snapshot":"64bce7b8449e3dccaef34b8ff972276034dbe98a","files":[]},
+    "undoneTwice": {"messageID":"msg_2bd4a7b14001A0SEyE3zE7Ry3y","snapshot":"64bce7b8449e3dccaef34b8ff972276034dbe98a","files":[{"file":"a.txt","status":"modified","additions":1,"deletions":1,"patch":"diff --git a/a.txt b/a.txt\nindex 5ea2ed4..4b48dee 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-changed\n+original\n"}]},
+    "undoneAgain": {"messageID":"msg_2bd4aa613001JRtN2utyZOd7Cr","snapshot":"64bce7b8449e3dccaef34b8ff972276034dbe98a","files":[]}
+  }
+}

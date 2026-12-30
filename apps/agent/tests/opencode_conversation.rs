@@ -1,5 +1,7 @@
 #[path = "support/recorded_conversations.rs"]
 mod recorded_conversations;
+#[path = "support/user_prompts.rs"]
+mod user_prompts;
 
 use lazysh_agent::transcript::{opencode_conversation, read_database_page, TranscriptAgent};
 use rusqlite::{params, Connection};
@@ -912,4 +914,46 @@ fn a_recorded_session_shows_each_replys_variant_and_none_for_a_default_run() {
             (json!("stand-in-b"), Value::Null),
         ]
     );
+}
+
+#[test]
+fn a_captured_2_6_7_undo_and_redo_show_what_the_tui_shows() {
+    let recorded: Value =
+        serde_json::from_str(include_str!("fixtures/opencode-revert.json")).unwrap();
+    let f = Fixture::new(true);
+    for row in recorded["messages"].as_array().unwrap() {
+        f.message(
+            row["id"].as_str().unwrap(),
+            row["seq"].as_i64().unwrap(),
+            row["type"].as_str().unwrap(),
+            row["data"].clone(),
+        );
+    }
+    for part in recorded["parts"].as_array().unwrap() {
+        f.part(
+            part["message"].as_str().unwrap(),
+            part["ordinal"].as_i64().unwrap(),
+            part["data"].clone(),
+        );
+    }
+    let all = [
+        "first prompt alpha",
+        "please change the file",
+        "third prompt charlie",
+    ];
+    // `/redo` clears the column again, so it reads like the state before `/undo`.
+    for (state, shown) in [
+        (None, 3),
+        (Some("undoneOnce"), 2),
+        (Some("undoneTwice"), 1),
+        (None, 3),
+        (Some("undoneAgain"), 2),
+    ] {
+        f.revert(state.map(|state| recorded["revert"][state].clone()));
+        assert_eq!(
+            user_prompts::user_prompts(&f.page(50)),
+            all[..shown],
+            "{state:?}"
+        );
+    }
 }
