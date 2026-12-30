@@ -3,7 +3,7 @@ import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './a
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
 import {dialogScreen, memoryFocusScreen, memoryToggleScreen, claudeSignInMethodNarrow, wrappedScreen} from './test/agentDialogScreens';
 
-const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : file.startsWith('gemini') ? 'Gemini CLI' : 'Claude Code', dialogScreen(file));
+const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : file.startsWith('gemini') ? 'Gemini CLI' : file.startsWith('cline') ? 'Cline CLI' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
 const plain = fixtures.filter(entry => !isStyled(entry));
 const dialog = (file: string): AgentDialog => {const found = read(file); if (!found) throw new Error(`${file}: no dialog`); return found;};
@@ -50,6 +50,29 @@ describe('the registry of recorded screens', () => {
   it('records that Codex highlights Trust and continue, a caution', () => {
     const found = dialog('codex-0.174.0-trust');
     expect(found.options[found.selected]).toMatchObject({label: 'Trust and continue', danger: 'caution'});
+  });
+});
+
+describe('Cline CLI dialogs', () => {
+  it('reads the rows each dialog draws, narrow or wide', () => {
+    for (const file of ['cline-3.0.77-signin', 'cline-3.0.77-signin-narrow']) expect(dialog(file).options.map(option => option.label)).toEqual([
+      'Sign in with Cline', 'Sign in with ClinePass', 'Sign in with ChatGPT', 'Run local model', 'Bring your own provider']);
+    expect(dialog('cline-3.0.77-trust').body[0]).toBe('/tmp/work/proj');
+    expect(dialog('cline-3.0.77-approval')).toMatchObject({title: 'Approve tool call?', body: ['run_commands', '$ touch approved.txt']});
+    expect(dialog('cline-3.0.77-question')).toMatchObject({title: 'Which colour should the button be?'});
+    expect(dialog('cline-3.0.77-question').options.map(option => option.label)).toEqual(['Red', 'Green', 'Blue', 'Type a response...']);
+  });
+  it('takes no key for an approval, which highlights no row', () => {
+    expect(keysFor(dialog('cline-3.0.77-approval'), 0)).toEqual([]);
+  });
+  it('shows nothing once output or the message box follows the dialog, and fails closed on one that is not whole', () => {
+    for (const file of ['cline-3.0.77-approval', 'cline-3.0.77-question', 'cline-3.0.77-trust', 'cline-3.0.77-signin']) {
+      expect(readDialog('Cline CLI', [...dialogScreen(file), '❯ Ask anything...', 'one', 'two', 'three', 'four', 'five', 'six']), file).toBeUndefined();
+    }
+    const without = (file: string, text: string) => readDialog('Cline CLI', dialogScreen(file).filter(row => !row.includes(text)))?.kind;
+    expect(without('cline-3.0.77-trust', '/tmp/work/proj')).toBe('unknown');
+    expect(without('cline-3.0.77-approval', 'Cline needs permission')).toBe('unknown');
+    expect(without('cline-3.0.77-question', '> Green')).toBe('unknown');
   });
 });
 

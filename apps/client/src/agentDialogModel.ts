@@ -1,4 +1,5 @@
 import {clip, lastWhere, liftDialog, type Lift, type LiftedDialog, type MemoryFocus} from './agentDialogLift';
+import {liftClineDialog} from './agentDialogLiftCline';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftGeminiDialog} from './agentDialogLiftGemini';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
@@ -10,7 +11,7 @@ import {dialogCopy} from './agentDialogScreen';
  * replaces the composer next) draws it, and `keysFor` says which keys choose an option. A screen no reader takes exactly is `unknown` and carries the terminal's own text,
  * so the container can show it with a way to the terminal and nothing is ever hidden. Recorded screens per agent and version are in `src/test/agentDialogs`. */
 /** OpenCode marks its highlighted row by colour alone: it is read from the styled rows (`readDialog`'s third argument), and a screen read without them is `unknown`, never a guess. */
-export type DialogAgent = 'Claude Code' | 'Codex' | 'OpenCode' | 'Gemini CLI';
+export type DialogAgent = 'Claude Code' | 'Codex' | 'OpenCode' | 'Gemini CLI' | 'Cline CLI';
 /** `caution`: the choice changes what the agent may do or load (trust a folder, use an API key, keep a rule). `dangerous`: it removes a safeguard or runs unreviewed code
  * (bypass permissions, full access, every future MCP server). A container asks one more tap that names the consequence for either, and never preselects it. */
 export type Danger = 'none' | 'caution' | 'dangerous';
@@ -87,6 +88,9 @@ export const rules: readonly Rule[] = [
   {agent: 'Codex', id: 'codex-hook-events', when: /^Hooks$/, danger: [[/^Trust all hooks$/, 'dangerous']]},
   {agent: 'Codex', id: 'codex-hook-list', when: /^[A-Z][A-Za-z]+ hooks$/, danger: [[/^Trust this hook$/, 'dangerous'], [/^Turn this hook off$/, 'caution']]},
   {agent: 'Codex', id: 'update', when: /^Update available\b/, danger: [[/^Update now/, 'caution']]},
+  {agent: 'Cline CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Yes, I trust/, 'caution']]},
+  {agent: 'Cline CLI', id: 'sign-in', when: /^Welcome to Cline$/},
+  {agent: 'Cline CLI', id: 'approval', when: /^Approve tool call\?$/},
   {agent: 'OpenCode', id: 'permission', when: /^Permission required$/},
   {agent: 'OpenCode', id: 'question', when: /^Questions$/},
   {agent: 'Gemini CLI', id: 'folder-trust', when: /^Do you trust the files in this folder\?/, danger: [[/^Trust /, 'caution']]},
@@ -115,7 +119,7 @@ function classify(agent: DialogAgent, title: string, body: readonly string[], la
   return {id: rule?.id, danger: (label: string, remember?: boolean): Danger => level(worst([remember ? 'caution' : 'none', ...(rule?.danger ?? []).filter(([pattern]) => pattern.test(label)).map(([, level]) => level)]))};
 }
 
-const lifters: Readonly<Record<DialogAgent, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog};
+const lifters: Readonly<Record<DialogAgent, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog, 'Gemini CLI': liftGeminiDialog, 'Cline CLI': liftClineDialog};
 const trimmed = (screen: readonly string[]) => screen.map(line => line.trimEnd());
 /** The dialog's own rows, or (a footer the copy does not know) the last rows of the screen: the fallback text is never empty while the screen shows something. */
 const textOf = (agent: DialogAgent, screen: readonly string[]) => dialogCopy(agent, screen) || trimmed(screen).filter(Boolean).slice(-12).join('\n');
