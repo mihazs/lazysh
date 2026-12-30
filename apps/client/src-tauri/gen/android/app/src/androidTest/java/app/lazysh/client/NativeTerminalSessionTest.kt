@@ -1285,7 +1285,8 @@ class NativeTerminalSessionTest {
         }
     }
 
-    private fun NativeSessionDriver.checkXtermSshEcho() {
+    // The W12 idle variants of the native arm (`--check-input`) through packaged xterm, and the letter commits of `--check-commit`.
+    private fun NativeSessionDriver.checkXtermSshEcho(kind: String) {
         val choice = "input[name='terminal-engine'][value='xterm']"
         openTerminalSettings()
         choose(choice)
@@ -1301,7 +1302,10 @@ class NativeTerminalSessionTest {
         connect(ready)
         until("the owned SSH prompt on xterm", 60, ready)
 
-        val expected = "abcdefghij".repeat(20)
+        require(kind in listOf("commit", "input", "repeat", "ime"))
+        val keys = if (kind == "ime") List(50) { "word$it" }
+            else List(if (kind == "repeat") 150 else 200) { "abcdefghij"[it % 10].toString() }
+        val expected = keys.joinToString("")
         val marker = "lazysh-xterm-echo-ready"
         val command = "stty -icanon -echo -opost; printf '\\033[?25l\\033[2J\\033[H%s %s\\r\\n' '$marker' \"\$(stty size)\"; " +
             "dd bs=1 count=${expected.length} status=none; stty icanon echo; printf '\\r\\nlazysh-grid %s\\r\\n' \"\$(stty size)\""
@@ -1348,7 +1352,7 @@ class NativeTerminalSessionTest {
             const screen = window.__lz.find(${quoted(screen)});
             const rows = screen.querySelector('.xterm-rows');
             const editor = screen.parentElement.querySelector('.xterm-helper-textarea');
-            const expected = ${quoted(expected)};
+            const keys = ${JSONArray(keys)};
             const proof = { samples: [], renderedAt: [], rows: 0, stable: true };
             let started, framePort;
             const connectPort = event => {
@@ -1358,14 +1362,16 @@ class NativeTerminalSessionTest {
                 proof.framePortReady = true;
             };
             window.addEventListener('message', connectPort);
-            editor.addEventListener('beforeinput', event => {
-                if (event.isTrusted && event.data === expected[proof.samples.length]) started = event.timeStamp;
-            });
+            const key = ${kind == "input" || kind == "repeat"};
+            // A composition has no trusted compositionend here: its last beforeinput is the commit.
+            editor.addEventListener(key ? 'keydown' : 'beforeinput', event => {
+                if (event.isTrusted && (key ? event.key : event.data) === keys[proof.samples.length]) started = event.timeStamp;
+            }, true);
             const observer = new MutationObserver(() => {
                 if (started === undefined) return;
                 const count = proof.samples.length + 1;
                 const lines = Array.from(rows.children, row => row.textContent.trimEnd());
-                if (lines[0] !== ${quoted("$marker $promptRows $cols")} || !lines.slice(1).join('').startsWith(expected.slice(0, count))) return;
+                if (lines[0] !== ${quoted("$marker $promptRows $cols")} || !lines.slice(1).join('').startsWith(keys.slice(0, count).join(''))) return;
                 if (count === 1) proof.rows = rows.children.length;
                 else proof.stable &&= rows.children.length === proof.rows;
                 const renderedAt = performance.now();
@@ -1373,7 +1379,7 @@ class NativeTerminalSessionTest {
                 proof.renderedAt.push(renderedAt);
                 framePort.postMessage(String(count));
                 started = undefined;
-                if (count === expected.length) observer.disconnect();
+                if (count === keys.length) observer.disconnect();
             });
             observer.observe(rows, { subtree: true, childList: true, characterData: true });
             window.__lazyshXtermEcho = proof;
@@ -1424,21 +1430,36 @@ class NativeTerminalSessionTest {
         val frameTimings = mutableListOf<Double>()
         try {
             until("the WebView frame probe port", 10, "window.__lazyshXtermEcho.framePortReady === true")
-            for ((index, key) in expected.withIndex()) {
+            for ((index, key) in keys.withIndex()) {
                 val dispatchedAt = ui { activity ->
                     val web = checkNotNull(EdgeGestureExclusion.webView(activity.window.decorView))
-                    val editor = checkNotNull(web.onCreateInputConnection(EditorInfo()))
-                    val started = System.nanoTime() / 1e6
-                    assertTrue("the WebView receives key ${index + 1}", editor.commitText(key.toString(), 1))
-                    started
+                    if (kind == "input" || kind == "repeat") {
+                        val code = KeyEvent.KEYCODE_A + (key.single() - 'a')
+                        val uptime = android.os.SystemClock.uptimeMillis()
+                        val repeat = if (kind == "repeat") index / 10 else 0
+                        val started = System.nanoTime() / 1e6
+                        assertTrue("the WebView receives key ${index + 1}",
+                            web.dispatchKeyEvent(KeyEvent(uptime, uptime, KeyEvent.ACTION_DOWN, code, repeat)))
+                        if (kind != "repeat" || index == keys.lastIndex) web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                        started
+                    } else {
+                        val editor = checkNotNull(web.onCreateInputConnection(EditorInfo()))
+                        if (kind == "ime") assertTrue("the WebView accepts composition", editor.setComposingText(key, 1))
+                        val started = System.nanoTime() / 1e6
+                        assertTrue("the WebView receives commit ${index + 1}", editor.commitText(key, 1))
+                        started
+                    }
                 }
                 dispatches.add(dispatchedAt)
-                displayTimings.add(pixels.awaitEcho(dispatchedAt))
+                // The composition view and a paced repeat have no shared ink endpoint: only the letter commits are captured.
+                if (kind == "commit") displayTimings.add(pixels.awaitEcho(dispatchedAt))
                 val (echo, committedAt) = checkNotNull(frames.poll(10, TimeUnit.SECONDS)) {
                     "The WebView did not submit a frame for echo ${index + 1}"
                 }
                 assertEquals("the committed frame corresponds to the current echo", index + 1, echo)
                 frameTimings.add(committedAt - dispatchedAt)
+                // About 30 Hz, the pacing of the native arm.
+                if (kind == "repeat") (33 - (System.nanoTime() / 1e6 - dispatchedAt).toLong()).let { if (it > 0) Thread.sleep(it) }
             }
         } finally {
             ui { port.close() }
@@ -1446,7 +1467,8 @@ class NativeTerminalSessionTest {
         val afterClock = clockOffset()
         val lower = maxOf(beforeClock.first, afterClock.first)
         val upper = minOf(beforeClock.second, afterClock.second)
-        assertTrue("Android and WebView clocks agree to within 2 ms: $lower..$upper", upper - lower in 0.0..2.0)
+        // WebView coarsens performance.now() to 0.1 ms, so the intersection of the call intervals can come out just below empty.
+        assertTrue("Android and WebView clocks agree to within 2 ms: $lower..$upper", upper - lower in -0.2..2.0)
         val proof = JSONObject(js("window.__lazyshXtermEcho"))
         val rendered = proof.getJSONArray("renderedAt")
         val androidTimings = dispatches.mapIndexed { index, dispatch ->
@@ -1458,7 +1480,7 @@ class NativeTerminalSessionTest {
             frameTimings.zip(androidTimings).all { (frame, dom) -> frame + (upper - lower) / 2 >= dom })
         val timings = proof.getJSONArray("samples")
         assertTrue("the rendered row count stayed stable", proof.getInt("rows") > 0 && proof.getBoolean("stable"))
-        assertEquals("the 200 rendered echoes", expected.length, timings.length())
+        assertEquals("every echo was rendered", keys.size, timings.length())
         assertTrue("all echo latencies are valid", (0 until timings.length()).all { timings.getDouble(it).let { ms -> ms.isFinite() && ms >= 0 } })
         val finalGrid = quoted("lazysh-grid ${proof.getInt("rows")} $cols")
         until("the final SSH PTY size to match the xterm grid", 15, """Array.from(
@@ -1468,7 +1490,7 @@ class NativeTerminalSessionTest {
         closeOwnedXtermTab()
         val inputSha256 = java.security.MessageDigest.getInstance("SHA-256")
             .digest(expected.toByteArray(Charsets.US_ASCII)).joinToString("") { "%02x".format(it) }
-        val record = JSONObject().put("engine", "xterm").put("transport", "ssh").put("inputSha256", inputSha256)
+        val record = JSONObject().put("engine", "xterm").put("transport", "ssh").put("echo", kind).put("inputSha256", inputSha256)
             .put("ptyRowsBeforeFocus", promptRows.toInt()).put("ptyColumns", cols.toInt())
             .put("renderedRows", proof.getInt("rows")).put("ptyRowsAfterInput", proof.getInt("rows"))
             .put("webViewBeforeInputToDomMs", timings)
@@ -1580,8 +1602,8 @@ class NativeTerminalSessionTest {
             } else checkStreamedBenchmarkScreens(streamPort.toInt())
             return
         }
-        if (InstrumentationRegistry.getArguments().getString("lazyshXtermSshEcho") == "true") {
-            checkXtermSshEcho()
+        InstrumentationRegistry.getArguments().getString("lazyshXtermSshEcho")?.let { echo ->
+            checkXtermSshEcho(if (echo == "true") "commit" else echo)
             return
         }
         val started = System.nanoTime()
