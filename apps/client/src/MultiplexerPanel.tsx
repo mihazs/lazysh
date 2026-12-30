@@ -64,7 +64,7 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, on
   const [closing, setClosing] = useState<Closing | null>(null);
   const [name, setName] = useState('');
   const [directory, setDirectory] = useState('.');
-  const [persistent, setPersistent] = useState<Record<string, { name: string }[]>>({});
+  const [persistent, setPersistent] = useState<Record<string, { name: string; label?: string }[]>>({});
   const [persistentName, setPersistentName] = useState('');
   const [herdr, setHerdr] = useState('');
   const [zellij, setZellij] = useState('');
@@ -114,13 +114,13 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, on
     } catch (e) { if (currentOwner(current)) setError(errorMessage(e)); }
     finally { locked.current = false; if (currentOwner(current)) setBusy(false); }
   }
-  async function loadPersistent(kind: 'herdr' | 'zellij') {
+  async function loadPersistent(kind: 'herdr' | 'zellij' | 'rex') {
     if (locked.current || !currentOwner(generation.current)) return;
     locked.current = true;
     const current = generation.current;
     setBusy(true); setError('');
     try {
-      const sessions = await invoke<{ name: string }[]>('multiplexer_sessions', { sessionId, kind });
+      const sessions = await invoke<{ name: string; label?: string }[]>('multiplexer_sessions', { sessionId, kind });
       if (currentOwner(current)) setPersistent(value => ({ ...value, [kind]: sessions }));
     } catch (e) { if (currentOwner(current)) setError(errorMessage(e)); }
     finally { locked.current = false; if (currentOwner(current)) setBusy(false); }
@@ -171,8 +171,8 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, on
     {!requested && <div className="tool-bar"><label>{t('muxLayout')}<select value={layout} onChange={e => setLayout(e.target.value as MuxLayout)}><option value="list">{t('muxList')}</option><option value="accordion">{t('jumpAccordion')}</option><option value="grid">{t('jumpGrid')}</option></select></label><button className="subtle-button" disabled={busy} onClick={() => void loadProjects()}>{t('muxProjects')}</button></div>}
     {projects.length > 0 && <label>{t('muxRecentDirectory')}<select value={projects.includes(directory) ? directory : ''} onChange={e => setDirectory(e.target.value)}><option value="" disabled>{t('muxChooseProject')}</option>{projects.map(project => <option key={project} value={project}>{project}</option>)}</select></label>}
     {projectsLoaded && projects.length === 0 && <p>{t('muxNoProjects')}</p>}
-    {attached && attached.kind !== 'zellij' && !(attached.kind==='herdr' && tree?.tools?.some(tool=>tool.kind==='herdr' && tool.support==='degraded')) && <MultiplexerShortcuts key={`${sessionId}:${attached.kind}`} sessionId={sessionId} kind={attached.kind} />}
-    {attached && !requested && tree && !tree.tools?.some(tool => tool.kind === attached.kind && tool.missing.includes('history')) && <MultiplexerHistory key={`${sessionId}:${attached.kind}:${attached.name}:${attached.tmuxServer ?? ''}`} sessionId={sessionId} attached={attached} />}
+    {attached && attached.kind !== 'zellij' && attached.kind !== 'rex' && !(attached.kind==='herdr' && tree?.tools?.some(tool=>tool.kind==='herdr' && tool.support==='degraded')) && <MultiplexerShortcuts key={`${sessionId}:${attached.kind}`} sessionId={sessionId} kind={attached.kind} />}
+    {attached && attached.kind !== 'rex' && !requested && tree && !tree.tools?.some(tool => tool.kind === attached.kind && tool.missing.includes('history')) && <MultiplexerHistory key={`${sessionId}:${attached.kind}:${attached.name}:${attached.tmuxServer ?? ''}`} sessionId={sessionId} attached={attached} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {busy && <p className="loading" role="status">{t('muxReading')}</p>}
     {requested && tree && !(requestedHerdr ? tree.herdrAvailable : familyAvailable) && <p role="status">{t(onCancel?'desktopLaunchLocalMuxUnavailable':'desktopLaunchMuxUnavailable',{kind:requested.mux.kind})}</p>}
@@ -186,6 +186,14 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, on
         {persistent[kind]?.length === 0 && <p>{t('muxNoSessions',{kind})}</p>}
         {persistent[kind]?.map(session => <div className="mux-row" key={session.name}><strong>{kind}: {session.name}</strong>{(kind !== 'herdr' || tree!.tools?.some(tool=>tool.kind==='herdr' && tool.support==='full')) && <button className="subtle-button" disabled={busy} onClick={() => void run(undefined, session.name, kind, undefined, true)}>{t('muxAttachKind',{kind,name:session.name})}</button>}{!requested && (kind === 'herdr' ? <button className="subtle-button" disabled={busy} onClick={() => setHerdr(session.name)}>{t('muxBrowseHerdr',{name:session.name})}</button> : <button className="subtle-button" disabled={busy} onClick={() => setZellij(session.name)}>{t('muxControlZellij',{name:session.name})}</button>)}</div>)}
       </div>)}{!requested && <p>{t('muxPersistentHint')}</p>}</div>}
+    {!requested && tree && !sessionId.startsWith('local:') && <details>
+      <summary>{t('muxRexTitle')}</summary>
+      <div className="tool-bar"><button className="subtle-button" disabled={busy} onClick={() => void loadPersistent('rex')}>{t('muxListSessions',{kind:'Rex'})}</button></div>
+      {persistent.rex?.length === 0 && <p>{t('muxNoSessions',{kind:'Rex'})}</p>}
+      {persistent.rex?.map(block => <div className="mux-row" key={block.name}><div><strong>{block.label ?? 'Rex'}</strong><small>{block.name}</small></div>
+        <button className="subtle-button" disabled={busy} onClick={() => void run(undefined, block.name, 'rex', undefined, true)}>{t('muxAttachKind',{kind:'Rex',name:block.label ?? block.name})}</button></div>)}
+      <p>{t('muxRexHint')}</p>
+    </details>}
     {herdr && <HerdrPanel sessionId={sessionId} name={herdr} projectDirectory={directory} navigationOnly={tree?.tools?.some(tool=>tool.kind==='herdr' && tool.support==='degraded')} />}
     {zellij && <ZellijPanel key={`${sessionId}:${zellij}`} sessionId={sessionId} name={zellij} projectDirectory={directory} missing={tree?.tools?.find(tool=>tool.kind==='zellij')?.missing} attachedHere={attached?.kind==='zellij' && attached.name===zellij} onRenamed={renamed=>changeZellij(renamed)} onClosed={()=>changeZellij()} />}
     {closing && <div role="alertdialog" aria-label={t('muxConfirmClose')} aria-describedby="mux-close-message" className="security-note"><p id="mux-close-message">{closing.message}</p>

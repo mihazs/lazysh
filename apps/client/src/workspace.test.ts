@@ -57,6 +57,13 @@ it('rejects tmux restoration names with controls or more than 200 UTF8 bytes bef
   expect(readWorkspace()).toHaveLength(1);
 });
 
+it('restores a Rex terminal by its exact block id only', () => {
+  const rex=(name:string)=>({hostId:'a',attached:{kind:'rex' as const,name}});
+  const block='block:00000000-0000-7000-8000-000000000002';
+  saveWorkspace([rex(block),rex('shell')]);
+  expect(readWorkspace()).toEqual([rex(block)]);
+});
+
 it('restores an rmux terminal on its labelled server and refuses an unsafe label', () => {
   saveWorkspace([
     {hostId:'a',attached:{kind:'rmux',name:'agent workspace',tmuxServer:'lab 世界'}},

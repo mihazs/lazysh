@@ -20,12 +20,74 @@ pub use lazysh_multiplexer_protocol::tmux::{
 #[derive(Debug, Serialize)]
 pub struct PersistentSession {
     name: String,
+    /// Rex only: the session and block labels, as its `name` is an opaque block id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
 }
 fn fresh_server_token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
 const HERDR_SESSIONS: &str = "herdr session list --json";
+const REX_LIST: &str = "lazysh-agent rex list";
+
+/// `block:<uuid>`, the only Rex id that reaches a command line.
+fn is_rex_block(value: &str) -> bool {
+    value
+        .strip_prefix("block:")
+        .is_some_and(|id| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+}
+
+/// The terminal blocks `lazysh-agent rex list` printed, named by their exact block id.
+fn rex_blocks(output: &str) -> Result<Vec<PersistentSession>> {
+    #[derive(Deserialize)]
+    struct Listed {
+        sessions: Vec<Session>,
+    }
+    #[derive(Deserialize)]
+    struct Session {
+        label: String,
+        blocks: Vec<Block>,
+    }
+    #[derive(Deserialize)]
+    struct Block {
+        id: String,
+        label: String,
+    }
+    let mut blocks = Vec::new();
+    for session in serde_json::from_str::<Listed>(output)?.sessions {
+        for block in session.blocks {
+            if !is_rex_block(&block.id) {
+                return Err(SshError::new("invalid_output", "Unrecognised Rex listing"));
+            }
+            let label = [session.label.as_str(), block.label.as_str()]
+                .into_iter()
+                .filter(|label| !label.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            blocks.push(PersistentSession {
+                name: block.id,
+                label: (!label.is_empty()).then_some(label),
+            });
+        }
+    }
+    if blocks.len() > 1000 {
+        return Err(SshError::new(
+            "output_too_large",
+            "More than 1000 multiplexer sessions",
+        ));
+    }
+    Ok(blocks)
+}
+
+/// Runs the host companion's listing on the SSH session; Rex is never driven on this device.
+async fn rex_list(
+    session: &crate::ssh::Session,
+    lease: &AccessLease,
+) -> Result<Vec<PersistentSession>> {
+    let command = crate::companion::command(session, REX_LIST.into(), lease).await?;
+    rex_blocks(&crate::ssh::exec_for_access(session, command, lease).await?)
+}
 
 pub(crate) fn attach_command(kind: MultiplexerKind, value: &str) -> Result<String> {
     text(value, 200)?;
@@ -47,6 +109,15 @@ pub(crate) fn attach_command(kind: MultiplexerKind, value: &str) -> Result<Strin
                 ));
             }
             format!("zellij attach --create {}", quote(value))
+        }
+        MultiplexerKind::Rex => {
+            if !is_rex_block(value) {
+                return Err(SshError::new(
+                    "invalid_target",
+                    "Choose a listed Rex terminal",
+                ));
+            }
+            format!("lazysh-agent rex attach {}", quote(value))
         }
     })
 }
@@ -120,6 +191,9 @@ impl Entry {
                 "A local session runs the system Herdr",
             ));
         }
+        if matches!(self.kind, MultiplexerKind::Rex) {
+            return Err(rex_needs_ssh());
+        }
         let server = self.server()?;
         let (name, target) = (tmux_word(&self.name), tmux_word(&format!("={}", self.name)));
         let words = match (self.kind, self.create_if_missing) {
@@ -152,6 +226,7 @@ impl Entry {
             (MultiplexerKind::Herdr, false) => vec!["herdr", "--session", &self.name, "client"],
             (MultiplexerKind::Zellij, true) => vec!["zellij", "attach", "--create", &self.name],
             (MultiplexerKind::Zellij, false) => vec!["zellij", "attach", &self.name],
+            (MultiplexerKind::Rex, _) => return Err(rex_needs_ssh()),
         };
         Ok(words.into_iter().map(str::to_owned).collect())
     }
@@ -184,6 +259,8 @@ impl Entry {
             MultiplexerKind::Rmux => ("rmux", "capabilities --json"),
             MultiplexerKind::Herdr => ("herdr", "--version"),
             MultiplexerKind::Zellij => ("zellij", "--version"),
+            // `prepare` asks the companion instead, and a saved default cannot name a Rex block.
+            MultiplexerKind::Rex => return Err(rex_needs_ssh()),
         };
         let mut command =
             format!("command -v {tool} >/dev/null 2>&1 && {tool} {version} >/dev/null 2>&1");
@@ -232,6 +309,17 @@ impl Entry {
         session: &crate::ssh::Session,
         lease: &AccessLease,
     ) -> Result<()> {
+        if matches!(self.kind, MultiplexerKind::Rex) {
+            self.validate()?;
+            let blocks = rex_list(session, lease)
+                .await
+                .map_err(unavailable_if_failed)?;
+            return if blocks.iter().any(|block| block.name == self.name) {
+                Ok(())
+            } else {
+                Err(unavailable())
+            };
+        }
         let herdr = matches!(self.kind, MultiplexerKind::Herdr);
         let backend = if herdr {
             crate::herdr_backend::choose(&session.handle, self.backend)?
@@ -298,6 +386,7 @@ impl Entry {
             MultiplexerKind::Tmux => ("tmux", &["-V"]),
             MultiplexerKind::Herdr => ("herdr", &["--version"]),
             MultiplexerKind::Zellij => ("zellij", &["--version"]),
+            MultiplexerKind::Rex => return Err(rex_needs_ssh()),
             MultiplexerKind::Rmux if !LOCAL_RMUX => return Err(unavailable()),
             MultiplexerKind::Rmux => ("rmux", &["capabilities", "--json"]),
         };
@@ -353,6 +442,9 @@ impl Entry {
             Err(unavailable())
         }
     }
+}
+fn rex_needs_ssh() -> SshError {
+    SshError::new("invalid_target", "Rex terminals open over SSH only")
 }
 fn unavailable() -> SshError {
     SshError::new("multiplexer_unavailable", "Cannot enter the selected multiplexer. Check that it is installed and the named session can be opened.")
@@ -473,6 +565,7 @@ pub(crate) fn persistent_sessions(
                 "Use the tmux workspace tree",
             ))
         }
+        MultiplexerKind::Rex => return rex_blocks(output),
     };
     if names.len() > 1000 {
         return Err(SshError::new(
@@ -484,7 +577,10 @@ pub(crate) fn persistent_sessions(
         .into_iter()
         .map(|value| {
             text(&value, 200)?;
-            Ok(PersistentSession { name: value })
+            Ok(PersistentSession {
+                name: value,
+                label: None,
+            })
         })
         .collect()
 }
@@ -500,6 +596,14 @@ pub async fn multiplexer_sessions(
     access
         .run(async {
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            if matches!(kind, MultiplexerKind::Rex) {
+                #[allow(irrefutable_let_patterns)] // mobile has only SSH hosts
+                let Host::Remote(session) = &host
+                else {
+                    return Err(rex_needs_ssh());
+                };
+                return rex_list(session, &access).await;
+            }
             let cmd = match kind {
                 MultiplexerKind::Herdr => {
                     Cmd::new(&[], &["herdr", "session", "list", "--json"]).herdr()
@@ -511,6 +615,7 @@ pub async fn multiplexer_sessions(
                         "Use the tmux workspace tree",
                     ))
                 }
+                MultiplexerKind::Rex => unreachable!("listed through the companion above"),
             };
             let output = if matches!(kind, MultiplexerKind::Zellij) {
                 zellij_output(host.run_status(&access, &cmd).await?)?
@@ -865,6 +970,40 @@ mod tests {
         assert_eq!(live, ["my notes", "fake [Created 1s ago] (EXITED - x)"]);
         assert!(zellij_live_sessions("").unwrap().is_empty());
         assert!(zellij_live_sessions("garbage\n").is_err());
+    }
+    #[test]
+    fn rex_takes_only_exact_block_ids_and_never_runs_on_this_device() {
+        let block = "block:00000000-0000-7000-8000-000000000002";
+        let entry = reattach_entry(MultiplexerKind::Rex, block);
+        assert_eq!(
+            entry.command().unwrap(),
+            format!("lazysh-agent rex attach '{block}'")
+        );
+        assert!(entry.argv().is_err());
+        for name in [
+            "shell",
+            "block:x; id",
+            "session:00000000-0000-7000-8000-000000000001",
+        ] {
+            assert!(reattach_entry(MultiplexerKind::Rex, name)
+                .command()
+                .is_err());
+        }
+        let listed = persistent_sessions(
+            MultiplexerKind::Rex,
+            &serde_json::json!({"sessions":[{"label":"work","blocks":[{"id":block,"label":""}]}]})
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(listed).unwrap(),
+            serde_json::json!([{"name":block,"label":"work"}])
+        );
+        assert!(persistent_sessions(
+            MultiplexerKind::Rex,
+            r#"{"sessions":[{"label":"","blocks":[{"id":"-rf","label":""}]}]}"#
+        )
+        .is_err());
     }
     #[test]
     fn zellij_reattach_quotes_a_hostile_name_and_never_creates() {

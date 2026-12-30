@@ -257,6 +257,7 @@ impl<'a> Host<'a> {
                 Self::Tmux(&entry.name, server(entry)?)
             }
             MultiplexerKind::Zellij => Self::Zellij(&entry.name),
+            MultiplexerKind::Rex => return Err(invalid("Rex cannot start agents")),
         })
     }
 }

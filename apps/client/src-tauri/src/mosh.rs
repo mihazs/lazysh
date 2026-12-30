@@ -584,6 +584,8 @@ pub(crate) async fn bootstrap_entry(
             let command = crate::tmux_jump::receipt_command(
                 &if matches!(entry.kind, crate::multiplexer::MultiplexerKind::Herdr) {
                     crate::herdr_backend::captured(&session.handle).wrap(&raw, true)?
+                } else if matches!(entry.kind, crate::multiplexer::MultiplexerKind::Rex) {
+                    crate::companion::command(session, raw, lease).await?
                 } else {
                     raw
                 },

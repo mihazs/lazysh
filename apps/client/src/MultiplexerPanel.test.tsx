@@ -55,6 +55,17 @@ it.each(['herdr', 'zellij'] as const)('requires an existing listed %s session, w
   fireEvent.click(screen.getByRole('button',{name:`Open/create ${kind} session`}));
   await waitFor(()=>expect(attach).toHaveBeenCalledWith('new',kind));
 });
+it('lists Rex terminals on request and attaches the exact block, without multiplexer shortcuts', async () => {
+  const block='block:00000000-0000-7000-8000-000000000002';
+  vi.mocked(invoke).mockImplementation(async command => command === 'multiplexer_sessions' ? [{ name: block, label: 'work · shell' }] : tree);
+  const attach = vi.fn().mockResolvedValue(undefined);
+  render(<MuxPanel sessionId="ssh1" onAttach={attach} attached={{kind:'rex',name:block}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'List Rex sessions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Attach Rex work · shell' }));
+  await waitFor(() => expect(attach).toHaveBeenCalledWith(block, 'rex', undefined, true));
+  expect(screen.queryByRole('region', { name: /prefix shortcuts/ })).toBeNull();
+  expect(vi.mocked(invoke).mock.calls.some(([command]) => command === 'multiplexer_history')).toBe(false);
+});
 it('targets the stable pane ID and leaves attachment on its own terminal', async () => {
   vi.mocked(invoke).mockResolvedValue(tree);
   const attach = vi.fn().mockResolvedValue(undefined);

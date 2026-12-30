@@ -102,6 +102,12 @@ pub async fn multiplexer_history(
                         .await?,
                     Some(HERDR_LINES),
                 ),
+                MultiplexerKind::Rex => {
+                    return Err(crate::ssh::SshError::new(
+                        "invalid_target",
+                        "Rex has no history reader",
+                    ))
+                }
             };
             let output = crate::ssh::exec_status(
                 &session,
