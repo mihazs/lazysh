@@ -1,4 +1,5 @@
-import {useReducer} from 'react';
+import {Fragment,useReducer} from 'react';
+import {agentNames} from './agentImagePreferences';
 import {t,useUi} from './i18n/core';
 import {argumentLimits,rememberedYolo,rememberYolo,yoloFlags,type ArgumentProblem,type LaunchOptions} from './agentLaunchOptions';
 
@@ -24,4 +25,18 @@ export default function AgentLaunchOptions({agent,name,value,problem,onChange}:{
     {flag && value.yolo && <label><input type="checkbox" checked={rememberedYolo(agent)} onChange={event=>remember(event.target.checked)}/>{t('agentLaunchYoloRemember',{agent:name})}</label>}
     {flag && value.yolo && <YoloNote agent={agent} name={name}/>}
   </>;
+}
+
+const yoloNames:Record<string,string>={...agentNames,qwen:'Qwen Code',kimi:'Kimi Code CLI',cursor:'Cursor Agent'};
+/** The remembered choice of every agent with a YOLO flag, set in Preferences without starting one. */
+export function YoloDefaults() {
+  useUi();
+  const [,refresh]=useReducer((count:number)=>count+1,0);
+  return <fieldset>
+    <legend>{t('agentYoloDefaultsTitle')}</legend>
+    {Object.keys(yoloFlags).map(agent=>{const name=yoloNames[agent],kept=rememberedYolo(agent);return <Fragment key={agent}>
+      <label><input type="checkbox" checked={kept} onChange={event=>{rememberYolo(agent,event.target.checked);refresh();}}/>{t('agentLaunchYoloRemember',{agent:name})}</label>
+      {kept && <YoloNote agent={agent} name={name}/>}
+    </Fragment>;})}
+  </fieldset>;
 }

@@ -3243,6 +3243,7 @@ const translations = {
   agentLaunchArgumentsPlain: ["Os argumentos aqui não podem ser vazios nem conter barra invertida.", "Los argumentos aquí no pueden estar vacíos ni contener una barra invertida."],
   agentLaunchYolo: ["YOLO: pular os pedidos de aprovação ({{flag}})", "YOLO: omitir las solicitudes de aprobación ({{flag}})"],
   agentLaunchYoloRemember: ["Lembrar para {{agent}}: começar com o YOLO marcado na próxima vez", "Recordar para {{agent}}: empezar con YOLO marcado la próxima vez"],
+  agentYoloDefaultsTitle: ["YOLO ao iniciar agentes", "YOLO al iniciar agentes"],
   agentLaunchCursorYolo: ["YOLO: permitir comandos automaticamente ({{flag}})", "YOLO: permitir comandos automáticamente ({{flag}})"],
   agentLaunchCursorYoloHint: ["O YOLO do Cursor ({{flag}}) permite comandos sem perguntar; regras de negação explícitas ainda podem valer, dependendo da versão. Deixe desativado, a menos que confie no que ele fará.", "YOLO de Cursor ({{flag}}) permite comandos sin preguntar; las reglas de denegación explícitas aún pueden aplicarse según la versión. Déjalo desactivado salvo que confíes en lo que hará."],
   agentLaunchKimiYolo: ["YOLO: ativar aprovações automáticas ({{flag}})", "YOLO: activar aprobaciones automáticas ({{flag}})"],

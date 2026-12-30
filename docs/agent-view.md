@@ -874,6 +874,8 @@ Not covered: names for the notification inbox rows (they come from their own jou
   step still shows the flag and what it does); another agent is unaffected. Unticking **Remember for
   this agent**, or unticking YOLO, clears it. It is kept in this app's settings on this device only,
   for **Start in a folder** and [New agent](#new-agent) alike.
+  **Preferences → YOLO at agent start** shows the same choice for every agent with a YOLO flag and
+  changes it without starting one.
 
 ### New agent
 
