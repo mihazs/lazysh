@@ -81,6 +81,7 @@
   border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--theme-muted, var(--muted));
 }
 .terminal-stage > .terminal-composer-sheet .terminal-composer-secondary > .icon-button:hover:not(:disabled) { background: var(--theme-hover); color: var(--theme-text, var(--text)); }
+.terminal-composer-sheet .terminal-composer-limit { margin: 0; padding-inline: 4px; font-size: 13px; }
 .terminal-composer-sheet .terminal-composer-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--theme-muted, var(--muted)); font-size: 13px; white-space: nowrap; }
 @media (max-width: 600px) {
   .terminal-stage > .terminal-composer-sheet > .terminal-draft-actions { flex-wrap: wrap; }
