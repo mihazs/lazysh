@@ -576,7 +576,7 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
   }
 },60_000);
 
-test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned tmux host readback requires the pinch zoom, unzoom and window swipes the default gestures send',async()=>{
+test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned tmux host readback requires the pinch zoom, unzoom, window swipes and pane swipes the default gestures send',async()=>{
   const owned=await TmuxFixture.start();
   try {
     const [,beta]=owned.metadata().windows;
@@ -600,6 +600,13 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     await step("next-window -t '=owned-tmux'");
     await expect(owned.verifyGestures()).rejects.toThrow(missing);
     await step("previous-window -t '=owned-tmux'");
+    // Swipe up and down send prefix o and `select-pane -t :.-`. The app's split leaves the added pane focused; this one was made detached.
+    const paneMissing='Owned tmux two-finger pane swipes were not observed';
+    await step(`select-pane -t '${added}'`);
+    await expect(owned.verifyGestures()).rejects.toThrow(paneMissing);
+    await step("select-pane -t '=owned-tmux:1.+'");
+    await expect(owned.verifyGestures()).rejects.toThrow(paneMissing);
+    await step("select-pane -t '=owned-tmux:1.-'");
     await owned.verifyGestures();
     expect(owned.diagnostic().views).toEqual(['alpha','beta','beta+zoom','beta','beta+zoom','beta','alpha','beta']);
     // Neither original window was replaced.
