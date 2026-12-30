@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {OUTPUT_LIMIT,OwnedProcess} from './support/ownedProcess';
 import {readdir,readlink,stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijDetachedMarker,zellijFailureClientReceipt,zellijTabHistoryVerified} from './support/androidZellij';
+import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijDetachedMarker,zellijFailureClientReceipt,zellijScreenSettled,zellijTabHistoryVerified} from './support/androidZellij';
 import {listening} from './support/androidSsh';
 import {zellijClients} from '../apps/client/native-e2e/zellijPane';
 
@@ -76,6 +76,26 @@ test('Zellij detach evidence does not replace a failed viewport verdict with a s
   expect(await zellijDetachedMarker(async args=>{calls.push(args);return marker;},marker,receipt=>reports.push(receipt))).toBe(true);
   expect(calls).toHaveLength(1);
   expect(reports).toEqual([]);
+});
+
+test('Zellij restore asks again for a dropped dump-screen reply and judges any readable screen at once',async()=>{
+  const marker='OWNED_MARKER',reports:unknown[]=[];
+  const report=(receipt:unknown)=>reports.push(receipt);
+  let reads=0;
+  expect(await zellijDetachedMarker(async()=>++reads===1?'':marker,marker,report)).toBe(true);
+  expect(reads).toBe(2);
+  expect(reports).toEqual([]);
+  // A blank pane still prints its newline: it is read once, never retried into a pass.
+  reads=0;
+  expect(await zellijDetachedMarker(async args=>{
+    if(args[0]==='list-panes')return '[]';
+    if(args.includes('--full'))return marker;
+    return ++reads===1?'\n':marker;
+  },marker,report)).toBe(false);
+  expect(reads).toBe(1);
+  reads=0;
+  expect(await zellijScreenSettled(async()=>{reads++;return '';})).toBe('');
+  expect(reads).toBe(10);
 });
 
 test('Zellij detach evidence distinguishes an empty, capped or failed capture',async()=>{

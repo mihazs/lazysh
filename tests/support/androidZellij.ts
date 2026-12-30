@@ -52,6 +52,15 @@ export function zellijClientCount(text:string) {
 export function zellijClientCountSettled(read:()=>Promise<string>) {
   return readSettled(read,zellijClientCount);
 }
+/**
+ * Zellij before 0.46.0 can drop its reply (zellij-org/zellij#5630): `dump-screen` then succeeds with no bytes although the pane
+ * is intact (#3198). Only that is asked again. A readable screen, even a blank one (it has its newline), is the verdict.
+ */
+export async function zellijScreenSettled(read:()=>Promise<string>,attempts=10) {
+  let screen=await read();
+  for(let attempt=1;screen===''&&attempt<attempts;attempt++){await delay(25);screen=await read();}
+  return screen;
+}
 /** Preserve only a closed result, never client rows, stderr details or paths. */
 export async function zellijFailureClientReceipt(start:()=>OwnedProcess|Promise<OwnedProcess>) {
   let command:OwnedProcess|undefined;
@@ -122,11 +131,12 @@ type DetachedMarkerReceipt={
 export async function zellijDetachedMarker(
   read:(args:string[])=>Promise<string>,marker:string,report:(receipt:DetachedMarkerReceipt)=>void,
 ) {
-  const [viewport]=await Promise.allSettled([read(restoreViewport)]);
+  const screen=(args:string[])=>zellijScreenSettled(()=>read(args));
+  const [viewport]=await Promise.allSettled([screen(restoreViewport)]);
   const state=restoreMarkerState(viewport,marker);
   if(state==='present')return true;
   const [scrollback,panes]=await Promise.allSettled([
-    read([...restoreViewport,'--full']),read(['list-panes','--tab','--json']),
+    screen([...restoreViewport,'--full']),read(['list-panes','--tab','--json']),
   ]);
   try {
     report({viewport:state,scrollback:restoreMarkerState(scrollback,marker),mapping:restorePaneMapping(panes)});
@@ -230,15 +240,16 @@ export class ZellijFixture {
     await this.checkOriginal();
     return {clients:await zellijClientCountSettled(()=>this.ssh.zellij(['--session',this.name,'action','list-clients']))};
   }
+  private screen(args:string[]) {return zellijScreenSettled(()=>this.ssh.zellij(['--session',this.name,'action',...args]));}
   /** Closed facts sampled while the initial display is still attached. */
   async initialRestoreDiagnostic() {
     const active=await this.read();
     await this.checkOriginal();
-    const screen=await this.ssh.zellij(['--session',this.name,'action','dump-screen','--pane-id','terminal_0']);
+    const screen=await this.screen(['dump-screen','--pane-id','terminal_0']);
     return {active,alphaPresent:screen.includes(this.markers.alpha)};
   }
   /** Whether the second tab's pane (`terminal_1`, the one the restore cases type into) still shows `text`. */
-  async paneHolds(text:string) {return (await this.ssh.zellij(['--session',this.name,'action',...restoreViewport])).includes(text);}
+  async paneHolds(text:string) {return (await this.screen(restoreViewport)).includes(text);}
   detachedPaneHolds(text:string,report:(receipt:DetachedMarkerReceipt)=>void) {
     return zellijDetachedMarker(args=>this.ssh.zellij(['--session',this.name,'action',...args]),text,report);
   }
