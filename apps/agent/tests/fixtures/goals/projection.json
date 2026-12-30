@@ -1,0 +1,170 @@
+{
+  "grok": [
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-29T19:36:41Z"
+      },
+      "step": "set"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "paused",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-29T19:36:41Z"
+      },
+      "step": "pause"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-29T19:36:44Z"
+      },
+      "step": "resume"
+    },
+    {
+      "goal": null,
+      "step": "clear"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "active",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-29T19:36:49Z"
+      },
+      "step": "update"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "complete",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 13,
+        "updatedAt": "2026-12-29T19:36:49Z"
+      },
+      "step": "achieve"
+    }
+  ],
+  "kimi-code": [
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:20:35.158Z"
+      },
+      "step": "set"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "paused",
+        "timeUsedSeconds": 0,
+        "updatedAt": "2026-12-29T19:20:35.740Z"
+      },
+      "step": "pause"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "timeUsedSeconds": 0,
+        "updatedAt": "2026-12-29T19:20:36.350Z"
+      },
+      "step": "resume"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:20:38.487Z"
+      },
+      "step": "update"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "complete",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 63,
+        "updatedAt": "2026-12-29T19:20:38.619Z"
+      },
+      "step": "achieve"
+    },
+    {
+      "goal": {
+        "objective": "Keep it green",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:20:41.191Z"
+      },
+      "step": "set-again"
+    },
+    {
+      "goal": null,
+      "step": "clear"
+    }
+  ],
+  "opencode": [
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:17:40.265+00:00"
+      },
+      "step": "set"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:17:40.362+00:00"
+      },
+      "step": "progress"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "paused",
+        "updatedAt": "2026-12-29T19:17:40.437+00:00"
+      },
+      "step": "pause"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:17:40.440+00:00"
+      },
+      "step": "resume"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "active",
+        "updatedAt": "2026-12-29T19:17:40.558+00:00"
+      },
+      "step": "update"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "complete",
+        "updatedAt": "2026-12-29T19:17:40.722+00:00"
+      },
+      "step": "achieve"
+    },
+    {
+      "goal": null,
+      "step": "clear"
+    }
+  ]
+}

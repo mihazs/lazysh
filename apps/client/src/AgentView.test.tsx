@@ -14,6 +14,7 @@ import {copilotRecords,droidRecords,kimiRecords,qwenRecords} from './test/record
 import clinePage from './test/cline-3.0.77-conversation.json';
 import copilotGoals from '../../agent/tests/fixtures/copilot-goal-projection.json';
 import kimiCodeTools from '../../agent/tests/fixtures/kimi-code-tools.projected.json';
+import recordedGoals from '../../agent/tests/fixtures/goals/projection.json';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
 import {draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
@@ -1734,25 +1735,39 @@ it('shows how long the agent has waited from the recorded start of the wait, not
   await advance(0);
   expect(screen.getByRole('region',{name:'Agent view'}).querySelector('header')!.textContent).toContain('Waiting for your answer · 12 min. ago');
 });
-it('shows the current Codex goal, follows changes, and removes it when cleared',async()=>{
+/** A Codex conversation whose recorded goal is whatever the returned setter last gave it. */
+const goalConversation=async(first: unknown)=>{
   host('codex',[row('Codex','%3')],'available',[turn('First','Done')]);
   const base=vi.mocked(invoke).getMockImplementation()!;
-  let goal: unknown = {objective:'Ship the fix',status:'active',tokensUsed:12,tokenBudget:100,timeUsedSeconds:120};
+  let goal=first;
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     const reply=await base(command,args);
     return command==='agent_reported_conversation'?{...(reply as object),session:goal?{goal}:undefined}:reply;
   });
   await mountTmux();
+  return async(next: unknown)=>{goal=next;await advance(3000);};
+};
+it('shows the current Codex goal, follows changes, and removes it when cleared',async()=>{
+  const follow=await goalConversation({objective:'Ship the fix',status:'active',tokensUsed:12,tokenBudget:100,timeUsedSeconds:120});
   expect(screen.getByText('Goal · Active · Ship the fix')).toBeTruthy();
   fireEvent.click(screen.getByText('Goal · Active · Ship the fix'));
   expect(screen.getByText('12 / 100 tokens')).toBeTruthy();
   expect(screen.getByText('2 min elapsed')).toBeTruthy();
-  goal={objective:'Release',status:'paused'};
-  await advance(3000);
+  await follow({objective:'Release',status:'paused'});
   expect(screen.getByText('Goal · Paused · Release')).toBeTruthy();
-  goal=undefined;
-  await advance(3000);
+  await follow(undefined);
   expect(screen.queryByText(/Goal ·/)).toBeNull();
+});
+// The goals the companion reads from what each CLI itself recorded (`apps/agent/tests/recorded_goals.rs`); the row is
+// the same for every agent.
+it.each(Object.entries(recordedGoals))('shows the recorded %s goal after every step of its session',async(_agent,steps)=>{
+  const follow=await goalConversation(steps[0].goal);
+  const labels: Record<string,string>={active:'Active',paused:'Paused',complete:'Complete'};
+  for (const [index,{goal}] of steps.entries()) {
+    if (index) await follow(goal);
+    if (goal) expect(screen.getByText(`Goal · ${labels[goal.status]} · ${goal.objective}`)).toBeTruthy();
+    else expect(screen.queryByText(/Goal ·/)).toBeNull();
+  }
 });
 
 describe('session info sheet',()=>{

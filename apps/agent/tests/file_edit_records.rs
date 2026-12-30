@@ -7,7 +7,6 @@ mod recorded_conversations;
 use lazysh_agent::transcript::{
     conversation, opencode_conversation, read_page, TranscriptAgent, TranscriptPage,
 };
-use rusqlite::params;
 use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
 
@@ -18,27 +17,11 @@ fn opencode(records: &str) -> TranscriptPage {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().canonicalize().unwrap().join("opencode.db");
     let db = recorded_conversations::opencode_database(&path, "v2");
-    for line in records.lines() {
-        let row: Value = serde_json::from_str(line).unwrap();
-        db.execute(
-            "INSERT INTO session_message VALUES(?1,'selected',?2,?3,?4,?5)",
-            params![
-                row["id"].as_str(),
-                row["type"].as_str(),
-                row["seq"].as_i64(),
-                row["data"].to_string(),
-                row["time_created"].as_i64()
-            ],
-        )
-        .unwrap();
-        for (ordinal, part) in row["parts"].as_array().unwrap().iter().enumerate() {
-            db.execute(
-                "INSERT INTO session_part VALUES(?1,'selected',?2,?3)",
-                params![row["id"].as_str(), ordinal as i64, part.to_string()],
-            )
-            .unwrap();
-        }
-    }
+    let rows: Vec<Value> = records
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    recorded_conversations::opencode_rows(&db, "selected", &rows);
     opencode_conversation(&path, "selected", 100).unwrap()
 }
 
@@ -48,15 +31,9 @@ fn tool_blocks(name: &str, agent: TranscriptAgent) -> Value {
     let page = match agent {
         TranscriptAgent::Opencode => opencode(&fs::read_to_string(&path).unwrap()),
         TranscriptAgent::KimiCode => {
-            // The journal reader takes only the session layout Kimi Code itself writes.
             let directory = tempfile::tempdir().unwrap();
-            let session = directory.path().canonicalize().unwrap().join("session_1");
-            fs::create_dir_all(session.join("agents/main")).unwrap();
-            let state = json!({"version":2,"id":"session_1","agents":{"main":
-                {"type":"main","homedir":session.join("agents/main")}}});
-            fs::write(session.join("state.json"), state.to_string()).unwrap();
-            let journal = session.join("agents/main/wire.jsonl");
-            fs::copy(&path, &journal).unwrap();
+            let records = fs::read_to_string(&path).unwrap();
+            let journal = recorded_conversations::kimi_journal(directory.path(), &records);
             read_page(&journal, agent, 0, 100).unwrap()
         }
         // These have no parsed conversation: the app reads their records.
