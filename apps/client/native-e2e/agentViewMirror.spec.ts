@@ -10,8 +10,8 @@ import {ownedSshGui,typeText} from './sshUi';
 const fixture=ownedSshGui();
 
 /** An agent whose input box holds the composer draft, after one prompt typed in the terminal: its pane, the Agent view and the draft. */
-async function mirrored(launch?:()=>Promise<NativeGui>) {
-  const agent=await TmuxReportingAgent.start(fixture,'claude',launch),{browser}=agent;
+async function mirrored(launch?:()=>Promise<NativeGui>,asClaude=false) {
+  const agent=await TmuxReportingAgent.start(fixture,'claude',launch,asClaude),{browser}=agent;
   const open=(view:'Agent'|'Terminal'|'Both')=>browser.$(`${ReportingAgent.switcher} button[aria-label="${view}"]`).click();
   const box=(text:string)=>browser.waitUntil(async()=>(await agent.ssh.tmux(['capture-pane','-p','-t',agent.name])).split('\n').some(row=>row.trimEnd()===`❯ ${text}`.trimEnd()),
     {timeout:20_000,timeoutMsg:`The input box of the pane does not hold ${JSON.stringify(text)}`});
@@ -81,5 +81,37 @@ describe('the Agent composer and the input box of an agent in a real tmux pane',
     await box(IME_TEXT);
     expect(await draft.getValue()).toBe(IME_TEXT);
     await agent.expectSubmitted(['box']);
+  },180_000);
+
+  it('submits a draft mirrored from the composer, and one edited in the terminal, exactly once on Send',async()=>{
+    const {agent,view,draft,open,box,holds}=await mirrored(undefined,true),{browser,terminal}=agent;
+    const submitted=['box'];
+    // The pane already holds `text`: Send may only move to its end and press Enter once, never type it again.
+    const send=async(text:string)=>{
+      const before=(await agent.keys()).length,button=await view.$('button[aria-label="Send to the agent"]');
+      await button.waitForEnabled({timeout:20_000});await button.click();
+      submitted.push(text);
+      await agent.waitFor(`SUBMIT ${text}`);
+      await holds('');
+      // Ctrl+E, then one Enter, which a bash read reports as CR or LF.
+      expect((await agent.keys()).slice(before)).toEqual(['5',expect.stringMatching(/^1[03]$/)]);
+      await agent.expectSubmitted(submitted);
+    };
+
+    agent.gui.stage='owned Send of a draft mirrored from the composer';
+    await draft.setValue('mirrored once');
+    await box('mirrored once');
+    await send('mirrored once');
+
+    agent.gui.stage='owned Send of a mirrored draft edited in the terminal';
+    await draft.setValue('edited in');
+    await box('edited in');
+    await open('Terminal');
+    await terminal.click();
+    await typeText(browser,' the terminal');
+    await box('edited in the terminal');
+    await open('Agent');
+    await holds('edited in the terminal');
+    await send('edited in the terminal');
   },180_000);
 });
