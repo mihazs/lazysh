@@ -114,7 +114,7 @@ pub struct Watcher {
     located: Option<PathBuf>,
     /// Check cost pending the next cooldown, consumed when the wait is scheduled.
     cost: Duration,
-    /// Codex's running reply, ahead of its rollout record.
+    /// Codex's running turn items, ahead of their rollout records.
     #[cfg(unix)]
     live: super::codex_live::Live,
 }
@@ -294,7 +294,7 @@ impl Watcher {
         Ok(self.diff(page, rewritten))
     }
 
-    /// The window with Codex's running reply after what the rollout holds.
+    /// The window with Codex's running items after what the rollout holds.
     #[cfg(unix)]
     fn with_live(&self, mut page: TranscriptPage) -> TranscriptPage {
         if matches!(page.activity, Some("working" | "waiting")) {

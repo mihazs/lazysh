@@ -1,9 +1,10 @@
-//! The growing reply of a running Codex turn, read from the app-server daemon its terminal uses (#1611).
+//! What a running Codex turn is doing, read from the app-server daemon its terminal uses (#1611).
 //!
-//! Codex writes a reply to the rollout only when it is complete; the daemon streams it in parts. This
+//! Codex writes a reply, a proposed plan, a reasoning summary or a command to the rollout only when it
+//! is complete; the daemon announces it as it starts and streams its text in parts. This
 //! client only reads: it never answers a server request, and it only joins a thread the daemon already
 //! runs. Any missing socket, refusal or unknown shape leaves the conversation as the rollout records it.
-use super::window::fit;
+use super::codex_conversation::canonical;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{
@@ -22,93 +23,189 @@ const UNLOADABLE_PROVIDER: &str = "lazysh-existing-only";
 const CLIENT: &str = "codex_app_server_daemon";
 const STEP: Duration = Duration::from_secs(2);
 const MAX_WIRE: usize = 8 * 1024 * 1024;
-/// Replies shown ahead of the rollout; with `MAX_REPLY` they stay inside a frame next to a full page.
-const MAX_REPLIES: usize = 2;
-// shortcut: a longer reply stops growing here until Codex records it; raise with the frame bound.
-const MAX_REPLY: usize = 32 * 1024;
+/// Items shown ahead of the rollout.
+const MAX_ITEMS: usize = 4;
+/// What they may add to a frame, so that it stays inside its bound next to a full page.
+const MAX_ADDED: usize = 384 * 1024;
+// shortcut: a longer text stops growing here until Codex records it; raise with the frame bound.
+const MAX_HELD: usize = 32 * 1024;
+const MAX_PARTS: usize = 32;
 
 #[derive(Default)]
-struct Replies {
+struct Items {
     revision: u64,
-    /// Message id as the rollout reader writes it, then the text so far.
-    texts: Vec<(String, String)>,
+    /// Message id as the rollout reader writes it, then the item in the shape the rollout records it.
+    held: Vec<(String, Value)>,
     closed: bool,
 }
 
-impl Replies {
-    /// The text of `item` in `turn`, replaced or extended. The id is the one the rollout reader gives the
-    /// recorded message, so the record takes this entry's place.
-    fn write(&mut self, turn: &Value, item: &Value, text: &Value, extend: bool) {
-        let (Some(turn), Some(item), Some(text)) = (turn.as_str(), item.as_str(), text.as_str())
+/// As much of `text` as fits in `room` bytes, cut between characters.
+fn clip(text: &str, room: usize) -> &str {
+    let mut end = text.len().min(room);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// A daemon item as the rollout will record it, so both read the same. `None` for an item that is not
+/// shown ahead of its record.
+fn recorded(item: &Value) -> Option<Value> {
+    let id = item["id"].as_str()?;
+    let held = |value: &Value| clip(value.as_str().unwrap_or_default(), MAX_HELD).to_owned();
+    Some(match item["type"].as_str()? {
+        "agentMessage" => json!({"type":"AgentMessage","id":id,
+            "content":[{"type":"text","text":held(&item["text"])}]}),
+        "plan" => json!({"type":"Plan","id":id,"text":held(&item["text"])}),
+        "reasoning" => {
+            let mut room = MAX_HELD;
+            let parts: Vec<&str> = item["summary"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(MAX_PARTS)
+                .map(|part| {
+                    let part = clip(part.as_str().unwrap_or_default(), room);
+                    room -= part.len();
+                    part
+                })
+                .collect();
+            json!({"type":"Reasoning","id":id,"summary_text":parts})
+        }
+        "commandExecution" => {
+            // The daemon gives one quoted line; the rollout records the argument list.
+            let argv: Vec<String> = shlex::split(item["command"].as_str()?)?
+                .iter()
+                .map(|argument| clip(argument, MAX_HELD).to_owned())
+                .collect();
+            let mut command = json!({"type":"CommandExecution","id":id,"command":argv});
+            // Output is added only once the command ended: a result marks the call as finished.
+            if item["status"] != "inProgress" {
+                command["status"] = item["status"].clone();
+                command["exit_code"] = item["exitCode"].clone();
+                command["aggregated_output"] = json!(held(&item["aggregatedOutput"]));
+            }
+            command
+        }
+        _ => return None,
+    })
+}
+
+impl Items {
+    /// Where the item of `turn` named as `item` is held, added as `item` when new. The id is the one the
+    /// rollout reader gives the recorded message, so the record takes this entry's place.
+    fn slot(&mut self, turn: &Value, item: Value) -> Option<&mut Value> {
+        let (turn, id) = (turn.as_str()?, item["id"].as_str()?);
+        let id = format!("{}:{turn}{id}", turn.len());
+        let index = match self.held.iter().position(|(known, _)| *known == id) {
+            Some(index) => index,
+            None => {
+                if self.held.len() == MAX_ITEMS {
+                    self.held.remove(0);
+                }
+                self.held.push((id, item));
+                self.held.len() - 1
+            }
+        };
+        self.revision += 1;
+        Some(&mut self.held[index].1)
+    }
+
+    /// An item of `turn` as the daemon now has it.
+    fn put(&mut self, turn: &Value, item: &Value) {
+        if let Some(item) = recorded(item) {
+            if let Some(held) = self.slot(turn, item.clone()) {
+                *held = item;
+            }
+        }
+    }
+
+    /// More text for part `part` of the item `id`, a daemon item of type `kind`.
+    fn extend(&mut self, turn: &Value, id: &Value, kind: &str, part: &Value, delta: &Value) {
+        let part = usize::try_from(part.as_u64().unwrap_or(0)).unwrap_or(MAX_PARTS);
+        let (Some(delta), Some(empty)) = (delta.as_str(), recorded(&json!({"type":kind,"id":id})))
         else {
             return;
         };
-        let id = format!("{}:{turn}{item}", turn.len());
-        let index = match self.texts.iter().position(|(known, _)| *known == id) {
-            Some(index) => index,
-            None => {
-                if self.texts.len() == MAX_REPLIES {
-                    self.texts.remove(0);
+        let Some(item) = self.slot(turn, empty).filter(|_| part < MAX_PARTS) else {
+            return;
+        };
+        let mut room = MAX_HELD;
+        let text = match kind {
+            "agentMessage" => &mut item["content"][0]["text"],
+            "plan" => &mut item["text"],
+            _ => {
+                let Some(parts) = item["summary_text"].as_array_mut() else {
+                    return;
+                };
+                let held: usize = parts.iter().filter_map(Value::as_str).map(str::len).sum();
+                if parts.len() <= part {
+                    parts.resize(part + 1, json!(""));
                 }
-                self.texts.push((id, String::new()));
-                self.texts.len() - 1
+                room -= held.min(room);
+                room += parts[part].as_str().map_or(0, str::len);
+                &mut parts[part]
             }
         };
-        let held = &mut self.texts[index].1;
-        if !extend {
-            held.clear();
-        }
-        let mut end = text.len().min(MAX_REPLY.saturating_sub(held.len()));
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        held.push_str(&text[..end]);
-        self.revision += 1;
+        let held = text.as_str().unwrap_or_default();
+        let grown = format!("{held}{}", clip(delta, room.saturating_sub(held.len())));
+        *text = json!(grown);
     }
 }
 
-fn lock(replies: &Mutex<Replies>) -> MutexGuard<'_, Replies> {
-    replies
+fn lock(items: &Mutex<Items>) -> MutexGuard<'_, Items> {
+    items
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Default)]
 pub(super) struct Live {
-    replies: Arc<Mutex<Replies>>,
+    items: Arc<Mutex<Items>>,
     stream: Option<UnixStream>,
     attempted: Option<Instant>,
 }
 
 impl Live {
-    /// Join or leave the daemon for the conversation recorded at `rollout`, and say how often the text
-    /// held for it has changed. It is joined only while the rollout says a turn is running.
+    /// Join or leave the daemon for the conversation recorded at `rollout`, and say how often the items
+    /// held for it have changed. It is joined only while the rollout says a turn is running.
     pub(super) fn follow(&mut self, rollout: &Path, running: bool) -> u64 {
         if !running {
             // Dropping closes the connection and forgets its text.
             *self = Self::default();
             return 0;
         }
-        let lost = self.stream.is_none() || lock(&self.replies).closed;
+        let lost = self.stream.is_none() || lock(&self.items).closed;
         if lost && self.attempted.is_none_or(|at| at.elapsed() >= STEP) {
             // A refusal is the ordinary case (no daemon, or a terminal that does not use it).
-            self.stream = join(rollout, &self.replies).ok();
+            self.stream = join(rollout, &self.items).ok();
             self.attempted = Some(Instant::now());
         }
-        lock(&self.replies).revision
+        lock(&self.items).revision
     }
 
-    /// Add the replies the rollout has not recorded yet; a recorded one is forgotten for good.
+    /// Add the items the rollout has not recorded yet; a recorded one is forgotten for good.
     pub(super) fn append(&self, messages: &mut Vec<Value>) {
-        let mut replies = lock(&self.replies);
-        replies
-            .texts
+        let mut items = lock(&self.items);
+        items
+            .held
             .retain(|(id, _)| !messages.iter().any(|message| message["id"] == **id));
-        for (id, text) in replies.texts.iter().filter(|(_, text)| !text.is_empty()) {
-            let mut message =
-                json!({"id":id,"role":"assistant","blocks":[{"type":"text","text":text}]});
-            fit(&mut message);
-            messages.push(message);
+        let mut room = MAX_ADDED;
+        for (id, item) in &items.held {
+            let Ok(Some(mut message)) = canonical(item, &Value::Null, false) else {
+                continue;
+            };
+            if let Some(blocks) = message["blocks"].as_array_mut() {
+                blocks.retain(|block| block["type"] == "tool_result" || block["text"] != "");
+                if blocks.is_empty() {
+                    continue;
+                }
+            }
+            message["id"] = json!(id);
+            if let Some(left) = room.checked_sub(message.to_string().len()) {
+                room = left;
+                messages.push(message);
+            }
         }
     }
 }
@@ -135,7 +232,7 @@ fn paginated(rollout: &Path) -> io::Result<bool> {
 }
 
 /// Connect to the daemon of the Codex home that holds `rollout` and subscribe to its thread.
-fn join(rollout: &Path, replies: &Arc<Mutex<Replies>>) -> io::Result<UnixStream> {
+fn join(rollout: &Path, items: &Arc<Mutex<Items>>) -> io::Result<UnixStream> {
     // `<home>/sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl`
     let sessions = rollout
         .ancestors()
@@ -191,19 +288,19 @@ fn join(rollout: &Path, replies: &Arc<Mutex<Replies>>) -> io::Result<UnixStream>
         return Err(refused());
     }
     {
-        let mut held = lock(replies);
+        let mut held = lock(items);
         held.closed = false;
-        // The reply already under way; a completed one is the rollout's to show.
+        // What is already under way; a completed item is the rollout's to show.
         let turn = &resumed["initialTurnsPage"]["data"][0];
         for item in turn["items"].as_array().into_iter().flatten() {
-            if item["type"] == "agentMessage" && item["completedAtMs"].is_null() {
-                held.write(&turn["id"], &item["id"], &item["text"], false);
+            if item["completedAtMs"].is_null() {
+                held.put(&turn["id"], item);
             }
         }
     }
     stream.set_read_timeout(None)?;
     let mut reader = stream.try_clone()?;
-    let replies = replies.clone();
+    let items = items.clone();
     std::thread::spawn(move || {
         while let Ok(message) = receive(&mut reader) {
             let params = &message["params"];
@@ -211,22 +308,20 @@ fn join(rollout: &Path, replies: &Arc<Mutex<Replies>>) -> io::Result<UnixStream>
             if !message["id"].is_null() || params["threadId"] != *thread {
                 continue;
             }
-            let item = &params["item"];
+            let (turn, id, delta) = (&params["turnId"], &params["itemId"], &params["delta"]);
+            let grow = |kind, part| lock(&items).extend(turn, id, kind, part, delta);
             match message["method"].as_str() {
-                Some("item/agentMessage/delta") => lock(&replies).write(
-                    &params["turnId"],
-                    &params["itemId"],
-                    &params["delta"],
-                    true,
-                ),
-                Some("item/started" | "item/completed") if item["type"] == "agentMessage" => {
-                    lock(&replies).write(&params["turnId"], &item["id"], &item["text"], false)
+                Some("item/agentMessage/delta") => grow("agentMessage", &Value::Null),
+                Some("item/plan/delta") => grow("plan", &Value::Null),
+                Some("item/reasoning/summaryTextDelta") => {
+                    grow("reasoning", &params["summaryIndex"])
                 }
+                Some("item/started" | "item/completed") => lock(&items).put(turn, &params["item"]),
                 Some("thread/closed") => break,
                 _ => {}
             }
         }
-        lock(&replies).closed = true;
+        lock(&items).closed = true;
     });
     Ok(stream)
 }
@@ -333,16 +428,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_long_reply_is_cut_between_characters_and_only_the_newest_replies_are_held() {
-        let mut replies = Replies::default();
-        let turn = json!("t");
-        let long = "a".repeat(MAX_REPLY - 1);
-        replies.write(&turn, &json!("m1"), &json!(long), false);
-        replies.write(&turn, &json!("m1"), &json!("\u{e9}tail"), true);
-        assert_eq!(replies.texts[0].1, long);
-        replies.write(&turn, &json!("m2"), &json!("two"), false);
-        replies.write(&turn, &json!("m3"), &json!("three"), false);
-        let held: Vec<_> = replies.texts.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(held, ["1:tm2", "1:tm3"]);
+    fn a_long_text_is_cut_between_characters_and_only_the_newest_items_are_held() {
+        let mut items = Items::default();
+        let (turn, none) = (json!("t"), Value::Null);
+        let long = "a".repeat(MAX_HELD - 1);
+        items.extend(&turn, &json!("m1"), "agentMessage", &none, &json!(long));
+        let tail = json!("\u{e9}tail");
+        items.extend(&turn, &json!("m1"), "agentMessage", &none, &tail);
+        assert_eq!(items.held[0].1["content"][0]["text"], json!(long));
+        // The bound is for the whole reasoning item, and a part far out is not made.
+        let part = |index: usize| json!(index);
+        items.extend(&turn, &json!("r"), "reasoning", &part(0), &json!(long));
+        items.extend(&turn, &json!("r"), "reasoning", &part(1), &json!("two"));
+        items.extend(
+            &turn,
+            &json!("r"),
+            "reasoning",
+            &part(MAX_PARTS),
+            &json!("far"),
+        );
+        assert_eq!(items.held[1].1["summary_text"], json!([long, "t"]));
+        for id in ["m2", "m3", "m4"] {
+            items.extend(&turn, &json!(id), "plan", &none, &json!(id));
+        }
+        let held: Vec<_> = items.held.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(held, ["1:tr", "1:tm2", "1:tm3", "1:tm4"]);
     }
 }
