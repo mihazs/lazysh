@@ -16,7 +16,7 @@ export type ConversationAgent = (typeof conversationAgents)[keyof typeof convers
 /** Records-only adapters whose records name the session (the session's directory or its UUID file name), or whose hook reports the file
  * itself (Antigravity), by the name their hook reports use.
  * Their records are shown read-only and labelled partial. A records-only adapter missing here has no id to tie a report to its records. */
-export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi-code', Droid: 'droid', Antigravity: 'antigravity-jsonl'} as const;
+export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi-code', Droid: 'droid', 'Qwen Code': 'qwen-code', Antigravity: 'antigravity-jsonl'} as const;
 export type RecordsAgent = (typeof recordsAgents)[keyof typeof recordsAgents];
 // Antigravity has no discovery: its records come by the reference of the file its hook reported.
 const discoveredAgents: readonly string[] = ['opencode', 'cline', ...Object.values(recordsAgents).filter(agent => agent !== 'antigravity-jsonl')];

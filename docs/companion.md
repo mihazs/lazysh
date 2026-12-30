@@ -745,9 +745,10 @@ lazysh-agent transcript --agent openclaw --path /home/user/.openclaw/agents/main
 | OpenClaw | 2026.12.19 | `agents/*/agent/openclaw-agent.sqlite` under `OPENCLAW_STATE_DIR`, else `~/.openclaw` | Prompts, replies, reasoning, tool calls and results, token counts, including compressed events. An event over 256 KiB or moved to cold archive shows as **Not shown**. |
 
 The database readers use the same read-only connection and row cursor as Hermes and OpenCode above; reopen
-from offset zero to see rows rewritten in place. All three are recorded history opened from Chat. None has a
-conversation view or a live session binding on the Agents page, and Zed, whose agent runs inside the editor, has no
-reader. Fixtures and how they were recorded:
+from offset zero to see rows rewritten in place. All three are recorded history opened from Chat. Qwen Code names each session file by the id its
+[hooks](agent-hooks.md) report, so the Agent view also shows that session's records, read-only and partial, for its tmux
+or Zellij pane. None has a conversation view or input, Crush and OpenClaw have no live session binding, and Zed, whose
+agent runs inside the editor, has no reader. Fixtures and how they were recorded:
 [owned sessions](../apps/agent/tests/fixtures/owned-sessions/README.md).
 
 ### Copilot CLI, Qoder IDE and Kimi CLI
@@ -761,7 +762,7 @@ These formats use the normal byte-cursor record paging contract:
 | `kimi` | `$KIMI_SHARE_DIR/sessions`, otherwise `~/.kimi/sessions` | `<workdir-key>/<session-id>/context.jsonl` |
 | `kimi-code` | `$KIMI_CODE_HOME/sessions`, otherwise `~/.kimi-code/sessions` | `<workspace>/<session-id>/agents/main/wire.jsonl` |
 
-`discover` names the session (`sessionId`) for `copilot`, `kimi`, `kimi-code` and `droid`, whose paths carry the id the agent's hooks report; the Agent view uses it to tie a hook-reported session to its records and shows them read-only. Other file-based adapters leave `sessionId` out, because nothing in their path names the session. This needs an updated companion; an older one shows the last reported state only.
+`discover` names the session (`sessionId`) for `copilot`, `kimi`, `kimi-code`, `droid` and `qwen-code`, whose paths carry the id the agent's hooks report; the Agent view uses it to tie a hook-reported session to its records and shows them read-only. Other file-based adapters leave `sessionId` out, because nothing in their path names the session. This needs an updated companion; an older one shows the last reported state only.
 
 Copilot support follows the official generated event schema associated with CLI `1.0.104-3`. It reads persisted user/assistant messages, completed thinking, executed tool calls and results. Ephemeral streaming deltas, subagent events carrying a parent tool-call identity, and hidden skill/inter-agent user-message sources are omitted. Tool requests embedded in assistant messages are not duplicated as additional executed tools. Only explicitly stored output-token counts are shown; the full usage event is ephemeral and is not guaranteed in the persisted log. Alternate configuration directories require an explicit discovery root.
 

@@ -14,6 +14,7 @@ The Agent view's reported-session binding and the manual transcript picker are d
 | GitHub Copilot CLI | Session-selected partial records | Persisted user/assistant text, thinking and executed tools ([tests](../../apps/agent/tests/additional_adapters.rs)) | Hidden sources, ephemeral deltas and subagents are omitted. |
 | Kimi CLI | Session-selected partial records | Context text, plaintext thinking and function tools ([tests](../../apps/agent/tests/additional_adapters.rs)) | This is legacy Kimi CLI, not Kimi Code; newer journals are tracked in #3562. |
 | Droid | Session-selected partial records | Visible persisted messages and tools ([tests](../../apps/agent/tests/droid_transcript.rs)) | Hidden messages stay hidden; active branches are not reconstructed. |
+| Qwen Code | Session-selected partial records | Prompts, replies, reasoning and tool calls ([tests](../../apps/agent/tests/owned_session_transcripts.rs)) | System records, sidechains and injected user turns are omitted; rewound turns stay. |
 
 Other transcript readers are available through the picker or explicit path; their presence does not establish a binding to a reported live Agent view session. Their known surfaces also need a vendor-by-vendor TUI audit.
 
