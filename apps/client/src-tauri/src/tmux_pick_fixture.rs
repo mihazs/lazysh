@@ -36,6 +36,26 @@ fn opencode_rows() -> Vec<String> {
     panic!("the recorded panel has no key hints");
 }
 
+/// The question panel Grok Build 1.0.116 drew: it marks the highlighted row by colour alone, so its rows read the same wherever the arrows are.
+const QUESTION: &str = include_str!("../../src/test/agentDialogs/grok-1.0.116-question.txt");
+
+fn question_rows() -> Vec<String> {
+    let rows: Vec<&str> = QUESTION.lines().collect();
+    let footer = rows
+        .iter()
+        .position(|row| row.contains("Enter:submit"))
+        .unwrap();
+    let top = rows[..footer]
+        .iter()
+        .rposition(|row| !row.trim_start().starts_with('┃'))
+        .unwrap()
+        + 1;
+    rows[top..=footer]
+        .iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect()
+}
+
 /// The rows of the dialog as the card reads them (its explaining text down to the footer), with the highlight on option `at`.
 fn dialog_rows(screen: &str, at: usize) -> Vec<String> {
     let screen = screen
@@ -81,7 +101,7 @@ fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
     for case in [
-        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow", "opencode",
+        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow", "opencode", "grok",
     ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
@@ -121,6 +141,7 @@ async fn probe(case: &str) {
     let recorded = match case {
         "overflow" => ASYNC_TEXT,
         "opencode" => opencode_panel(),
+        "grok" => QUESTION,
         _ => APPROVAL,
     };
     fs::write(&screen, recorded).unwrap();
@@ -189,7 +210,8 @@ async fn probe(case: &str) {
     let source = if case == "opencode" {
         json!({"agent":"opencode","path":"/owned/opencode.db","transcriptSessionId":"ses_owned","view":"conversation","inlineImages":false})
     } else {
-        json!({"agent":"codex","path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false})
+        let agent = if case == "grok" { "grok-acp" } else { "codex" };
+        json!({"agent":agent,"path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false})
     };
     let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
     let receipt = bound["receipt"].clone();
@@ -449,6 +471,26 @@ async fn probe(case: &str) {
             ready(&servers, "You chose option 1").await;
             refused(across(3, 0, true).await, "tmux_chat_screen");
             settled(expected).await;
+        }
+        // The recorded Grok Build question: its rows name no highlight, so the same block guards the move and the Enter.
+        "grok" => {
+            let seen = question_rows();
+            let moved = call(pick(1, &receipt, &source, 1, false, &seen))
+                .await
+                .unwrap();
+            assert_eq!(moved["nextOperation"], 2);
+            assert_eq!(log_until(&log, 2).await, ["READY", "DOWN 2"]);
+            ready(&servers, "Type your answer here").await;
+            call(pick(2, &receipt, &source, 0, true, &seen))
+                .await
+                .unwrap();
+            assert_eq!(log_until(&log, 3).await, ["READY", "DOWN 2", "CHOSE 2"]);
+            ready(&servers, "You chose option 2").await;
+            refused(
+                call(pick(3, &receipt, &source, 0, true, &seen)).await,
+                "tmux_chat_screen",
+            );
+            settled(vec!["READY".into(), "DOWN 2".into(), "CHOSE 2".into()]).await;
         }
         _ => unreachable!(),
     }

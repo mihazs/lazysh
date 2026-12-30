@@ -139,3 +139,15 @@ it('leaves the question to the background service card when that card holds it',
   act(() => publishDocked('s', 'opencode-form', false));
   expect(screen.getByRole('region')).toBeTruthy();
 });
+
+// Grok Build's question panel is read from cell colours too, so the same styled-screen pane serves it.
+it('answers a Grok Build question with Down, reads the highlighted row back, then presses Enter, and offers no Cancel', async () => {
+  await mount('grok-1.0.116-question.ansi', {moved: 'grok-1.0.116-question-moved.ansi', closed: 'grok-1.0.116-question-closed.ansi'}, {agent: 'Grok Build'});
+  await waitFor(() => expect(option('Green').disabled).toBe(false));
+  expect(option('Red').getAttribute('aria-current')).toBe('true');
+  expect(screen.queryByRole('button', {name: t('agentPickerCancel')})).toBeNull();
+  fireEvent.click(option('Green'));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: 1, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+  expect(answers[0].kind === 'pick' && answers[0].seen.join('\n')).toContain('Which colour should the marker be?');
+});
