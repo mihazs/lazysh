@@ -73,6 +73,14 @@ fn invalid() -> SshError {
 fn stale(message: impl ToString) -> SshError {
     SshError::new("zellij_chat_stale", message)
 }
+fn gone() -> SshError {
+    stale("The Zellij session of this agent is gone")
+}
+/// A write Zellij took prints nothing. 0.45.1 to 0.46.2 exit 0 without writing when the named session is gone and two or
+/// more others run, and print those instead.
+fn took(printed: &[u8]) -> bool {
+    printed.iter().all(u8::is_ascii_whitespace)
+}
 fn unconfirmed() -> SshError {
     SshError::new(
         "zellij_chat_uncertain",
@@ -157,7 +165,8 @@ fn other_row(
 }
 /// Zellij numbers terminal and plugin panes separately; this finds the live terminal pane `id` of a listing.
 fn live_pane(listing: &str, id: u32) -> Result<serde_json::Value> {
-    let panes: serde_json::Value = serde_json::from_str(listing).map_err(|_| invalid())?;
+    // A gone session can list the running ones and exit 0 instead of its panes.
+    let panes: serde_json::Value = serde_json::from_str(listing).map_err(|_| gone())?;
     let row = panes
         .as_array()
         .ok_or_else(invalid)?
@@ -352,8 +361,8 @@ async fn insert(session: &Session, lease: &AccessLease, target: &Target, text: &
         .await
         .map_err(|_| unconfirmed())?;
     match output.status {
-        Some(0) => Ok(()),
-        Some(NOT_LISTED) => Err(stale("The Zellij session of this agent is gone")),
+        Some(0) if took(&output.stdout) => Ok(()),
+        Some(0 | NOT_LISTED) => Err(gone()),
         Some(NOT_THE_AGENT) => Err(stale("The Zellij pane no longer runs this agent")),
         Some(NOT_RECEIVED) => Err(unconfirmed()),
         // Zellij's own refusal of the paste: it did not take the text.
@@ -418,7 +427,7 @@ pub(crate) async fn deliver(
         return Err(stale("The Zellij pane no longer shows this answer field"));
     }
     for (index, step) in steps.into_iter().enumerate() {
-        ssh::exec_for_access(session, step, lease)
+        let printed = ssh::exec_for_access(session, step, lease)
             .await
             .map_err(|error| match (index, error.kind()) {
                 // Zellij's own refusal of the first write, before the text left this host call.
@@ -427,6 +436,9 @@ pub(crate) async fn deliver(
                 }
                 _ => unconfirmed(),
             })?;
+        if !took(printed.as_bytes()) {
+            return Err(if index == 0 { gone() } else { unconfirmed() });
+        }
     }
     received(session, lease, target).await
 }
@@ -815,11 +827,13 @@ mod tests {
                 "{pane}"
             );
         }
-        for broken in ["", "{}", "not json"] {
-            assert_eq!(
-                ready(broken, &at(7)).unwrap_err().kind(),
-                "zellij_chat_invalid"
-            );
+        assert_eq!(
+            ready("{}", &at(7)).unwrap_err().kind(),
+            "zellij_chat_invalid"
+        );
+        // A session that went answers with nothing, or with the sessions that still run.
+        for gone in ["", "work-2 [Created 1s ago]\n"] {
+            assert_eq!(ready(gone, &at(7)).unwrap_err().kind(), "zellij_chat_stale");
         }
     }
     #[test]
@@ -1288,7 +1302,7 @@ mod tests {
             for step in steps(&target(agent), &input).unwrap() {
                 let output = run(&step);
                 assert!(
-                    output.status.success(),
+                    output.status.success() && took(&output.stdout),
                     "{step}: {}",
                     String::from_utf8_lossy(&output.stderr)
                 );
@@ -1337,6 +1351,47 @@ mod tests {
         }
         deliver(Input::pick_for_test(0, true));
         received(b"it's $(not run) -x\n--help\n\x1btwo\nlines\n\x1b[B\x1b[B2\n-x it's\n\x1b[1;2D\x1b[1;2C\x1d\x15\x05Lime\n");
+        // A session that is gone takes nothing, even while two longer-named ones run and Zellij exits 0: the write and the
+        // pane list are both told apart from a delivery, and no pane of another session is written.
+        for suffix in ["-2", "-3"] {
+            let other = run(&format!(
+                "zellij attach --create-background {}",
+                quote(&format!("{name}{suffix}"))
+            ));
+            assert!(other.status.success(), "{other:?}");
+        }
+        let ended = Target {
+            zellij_session: name[..name.len() - 1].into(),
+            ..target(agent)
+        };
+        let step = steps(
+            &ended,
+            &Input::Send {
+                text: "stray".into(),
+            },
+        )
+        .unwrap();
+        let output = run(&step[0]);
+        assert!(
+            !output.status.success() || !took(&output.stdout),
+            "{output:?}"
+        );
+        let listed = run(&list_command(&ended));
+        assert!(
+            !listed.status.success()
+                || ready(&String::from_utf8_lossy(&listed.stdout), &ended).is_err(),
+            "{listed:?}"
+        );
+        assert_ne!(run(&insert_command(&ended, "stray")).status.code(), Some(0));
+        for suffix in ["-2", "-3"] {
+            let session = quote(&format!("{name}{suffix}"));
+            let screen = run(&format!(
+                "zellij --session={session} action dump-screen --pane-id terminal_0"
+            ));
+            assert!(!String::from_utf8_lossy(&screen.stdout).contains("stray"));
+            run(&format!("zellij kill-session -- {session}"));
+        }
+        assert!(!std::fs::read_to_string(&out).unwrap().contains("stray"));
         // The screen read prints the viewport of the agent's own pane: a fixture Codex draws a question and the read gets its rows back.
         let draw = |script: &str| {
             let codex = temp.join("codex");
