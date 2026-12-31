@@ -206,8 +206,9 @@ spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the com
 receives the lifecycle event. CI also installs the pinned Claude Code 2.1.354 (win32 x64) and
 Gemini CLI 0.74.1, without an account and against a scripted loopback model, and each runs one
 print-mode turn through the hooks installed for a companion under that path: the session must
-read `done` with the prompt as its title. These two cases are verified only on the hosted runner
-(added, not yet run there). Gemini CLI withholds unlisted environment variables from hooks when it
+read `done` with the prompt as its title. These two cases, with the Codex, Droid and Copilot CLI
+ones, run only on the hosted runner and passed on `main` in
+[run 52986721063](https://github.com/mihazs/lazysh/actions/runs/52986721063/job/164061773817) (`49671d465`). Gemini CLI withholds unlisted environment variables from hooks when it
 detects a GitHub runner, so the case removes `GITHUB_SHA` for that turn. The Codex, Droid and
 Cursor CLI cases install, reuse, update and remove their commands in a `hooks.json` holding
 foreign values; CI also installs the pinned Codex 0.180.0 and Droid 1.41.0 CLIs, without an
@@ -219,7 +220,7 @@ CLI sessions or a real provider, their interactive interfaces, tool, permission 
 `pwsh`, Claude Code on a host without Git Bash, Codex and Droid interactive
 interfaces, their tool, permission and child events, the Cursor application, the real OpenCode, Cline
 and Amp CLIs on Windows (Bun stands for the plugin host), a non-elevated user, ReFS, FAT, a
-network drive, 32-bit and ARM64 Windows, and the Hooks panel against a real Windows companion (#1961). A directory handle has no durability barrier on
+network drive, and 32-bit and ARM64 Windows. A directory handle has no durability barrier on
 Windows, so the same no-atomic-compare-and-swap and no power-loss limits below apply.
 
 #### Discovery on a Windows host
@@ -251,8 +252,8 @@ commands to an identified Windows host through the same PowerShell adapter as it
 and applies Windows path rules to that host's profile roots; this is covered against a scripted SSH server.
 `tests/windows-installed-gui.test.ts` drives the panel of the installed Windows application against an
 owned Windows OpenSSH server and the companion its installer carries: it inspects, installs and removes
-OpenCode's hooks in a profile root. It runs in the Windows desktop job, which pull requests do not select;
-#1961 stays open until it has a green run.
+OpenCode's hooks in a profile root. It runs in the Windows desktop job, which pull requests do not select,
+and passed on `main` in [run 52986721063](https://github.com/mihazs/lazysh/actions/runs/52986721063/job/164061773817).
 
 Configuration is separate from live reporting. Provider disable settings,
 selected-layer overrides and Codex trust review still apply. Lazysh never
