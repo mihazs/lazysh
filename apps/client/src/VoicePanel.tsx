@@ -523,10 +523,10 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         <textarea
           rows={7}
           value={draft}
-          maxLength={65536}
           onChange={(event) => setDraft(event.target.value)}
         />
       </label>
+      {draft.length > 65536 && <p role="alert">{t('chatDraftTooLong')}</p>}
       <div className="tool-bar">
         <button
           disabled={!draft}
@@ -540,7 +540,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         </button>
         {sessionId && (
           <button
-            disabled={!draft}
+            disabled={!draft || draft.length > 65536}
             onClick={() =>
               window.dispatchEvent(
                 new CustomEvent("lazysh-prompt-draft", {

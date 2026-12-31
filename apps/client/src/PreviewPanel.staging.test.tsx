@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { invoke } from '@tauri-apps/api/core';
 import PreviewPanel from './PreviewPanel';
 
@@ -61,6 +62,22 @@ it('clears stale page and element context on later navigation without staging an
     expect(staged).toHaveBeenCalledTimes(2);
     expect((staged.mock.calls[1][0] as CustomEvent).detail.text).toContain('Page: /\nElement: (page)\nComment: Review the new page');
     expect(invoke).not.toHaveBeenCalledWith('write_stdin', expect.anything(), expect.anything());
+  } finally { window.removeEventListener('lazysh-prompt-draft', staged); }
+});
+
+it('keeps a pasted comment over the limit whole and refuses to stage it', async () => {
+  const staged = vi.fn();
+  window.addEventListener('lazysh-prompt-draft', staged);
+  try {
+    await loadPreview();
+    const comment = screen.getByLabelText('Comment'), pasted = 'x'.repeat(4_100);
+    await userEvent.click(comment);
+    await userEvent.paste(pasted);
+    expect(comment).toHaveProperty('value', pasted);
+    fireEvent.click(screen.getByRole('button', { name: 'Stage note in prompt' }));
+    expect(screen.getByRole('alert').textContent).toContain('within the field limits');
+    expect(comment).toHaveProperty('value', pasted);
+    expect(staged).not.toHaveBeenCalled();
   } finally { window.removeEventListener('lazysh-prompt-draft', staged); }
 });
 
