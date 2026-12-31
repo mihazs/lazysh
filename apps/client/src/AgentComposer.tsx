@@ -33,7 +33,7 @@ import {streamReceipt as makeStreamReceipt,streamRuntimeMatches,streamSettled,ty
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
 import AgentHeldDraft from './AgentHeldDraft';
-import {markMirrorDraftRisk,mirroredText,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
+import {boxShows,markMirrorDraftRisk,mirroredText,mirrorMayContainDraft,settleMirror,takeBackMirror,useInputMirror} from './useInputMirror';
 import {claudeDiscardProgress,claudeDiscardSeen,claudeMirroredPromptSeen,codexPromptLengthRefusal,codexPromptLengthRefusalRows,emptyAgentPromptSeen,rejectedCodexInput,readScreenBox,type RejectedCodexInput} from './agentInputLift';
 import {noPromptDigests,type PromptDigests} from './agentPromptDigests';
 import {tmuxStreamText} from './agentPromptChunks';
@@ -567,10 +567,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
       // Managed Claude must show its own positive empty-editor marker, not just a bare caret.
       const positiveClaude=backend!=='herdr'||agent!=='claude'||(!!candidateEmpty&&!!screen&&(!!readScreenBox(screen,'Claude Code').suggestion||!!candidateEmpty.at(-1)?.includes(' · ← for agents')));
       const emptySeen=streamed&&positiveClaude&&candidateEmpty;
-      const inPlace=backend==='tmux'&&agent==='claude';
+      // A trailing space or new line is not on the screen, so the host cannot prove it in place: the box is emptied and the draft sent as typed.
+      const inPlace=backend==='tmux'&&agent==='claude'&&text===text.trimEnd();
       // What the box must hold to be taken back: the draft the mirror wrote, or for a box it never writes, the text the composer took from it.
       const held=clearOnly?mirroredText(key):draft;
-      if(!takenBack&&!inPlace&&!emptySeen&&boxWriter&&screen&&box?.kind==='text'&&box.text===held){void takeBack(boxWriter,screen,box.text);return;}
+      if(!takenBack&&!inPlace&&!emptySeen&&boxWriter&&screen&&box?.kind==='text'&&held!==undefined&&boxShows(box.text,held)){void takeBack(boxWriter,screen,held);return;}
       if(streamed&&!emptySeen||!emptySeen&&(mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
       setMirrorBlocked(false);setStreamSaveFailed(false);streamDispatch.current=undefined;
       if(startupKey)setFirstAttempt(startupKey);
