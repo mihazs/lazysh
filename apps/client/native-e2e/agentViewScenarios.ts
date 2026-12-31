@@ -151,7 +151,8 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
 
     /** The codes the pane receives for a prompt sent as text and Enter, as the agent's key log records them; a paste's start and end markers each log their Escape. */
     const keyCodes=(text:string)=>Array.from(text,character=>String(character.codePointAt(0)));
-    const sentKeys=(text:string)=>opencode?['27',...keyCodes(text),'27']:keyCodes(text);
+    // Gemini CLI reads a CR that follows typed text closely as a new line, so it gets a paste like OpenCode.
+    const sentKeys=(text:string)=>opencode||flavour==='gemini'?['27',...keyCodes(text),'27']:keyCodes(text);
 
     it('shows a prompt sent from the Agent view once in the pane and as a turn of the conversation',async()=>{
       const agent=await start(),{browser,terminal}=agent;
