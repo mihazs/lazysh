@@ -801,7 +801,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       await installedCompanion(fixture,evidence);
       await agentBoardDecisions(fixture.directory);
       console.log('Owned companion board: real hook events rendered, device Allow and Deny returned to the waiting hooks (two of them in real Zellij and Herdr panes), the host-answered request printed no decision');
-      if(JSON.stringify(await publishedCompanion())!==JSON.stringify(evidence))throw new Error('Published Android companion nomination changed during acceptance');
+      if(JSON.stringify(await publishedCompanion(evidence.version))!==JSON.stringify(evidence))throw new Error('Published Android companion nomination changed during acceptance');
       console.log(`Owned packaged companion Install/reuse: public version=${evidence.version} sha256=${evidence.sha256}; installed bytes/version and staging cleanup verified`);
     }
     if(attachments) {

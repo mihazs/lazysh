@@ -282,6 +282,8 @@ export class SshFixture {
       if(options.companion || options.moshBinary) {
         if(!tools)environment=await privateEnvironment(directory,systemPath,[['XDG_CONFIG_HOME','config'],['XDG_DATA_HOME','data'],['XDG_CACHE_HOME','cache'],['LAZYSH_STATE_DIR','state'],['XDG_RUNTIME_DIR','runtime'],...(options.tmux?[['TMUX_TMPDIR','tmux'] as const]:[])]);
       }
+      // A release published mid-run must not replace the companion under test: a snapshot's due check installs it by default.
+      if(options.companion)await writeFile(join(directory,'state','auto-update.json'),'{"schemaVersion":1,"revision":1,"policy":"off"}',{mode:0o600,flag:'wx'});
       if(tools) {
         let bin='';
         for(const [name,binary] of [['herdr',tools.herdrBinary],['lazysh-agent',tools.agentBinary],['owned-terminal-receiver',tools.receiverBinary]])bin=await installOwnedBinary(directory,name,binary);
