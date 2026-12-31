@@ -98,7 +98,7 @@ fn android_gesture_command(
 ) -> Result<String> {
     display_size(width, height, "Invalid Android display size")?;
     let (subcommand, arguments) = gesture_arguments(action, width, height)
-        .ok_or_else(|| SshError::new("invalid_input", "Unsupported Android video action"))?;
+        .ok_or_else(|| SshError::new("invalid_input", "Unsupported Android touch action"))?;
     android_command(id, &format!("{subcommand} {arguments}"))
 }
 /// Runs a companion command line on the session's host: over SSH, or on this device.
@@ -270,7 +270,7 @@ pub async fn ios_device_action(
         })
         .await
 }
-/// Touch an Android device while its video is shown. The host refuses the gesture when the display
+/// Touch an Android device from its video or screenshot. The host refuses the gesture when the display
 /// no longer has the `width` x `height` the pointer was mapped from (rotation or resize).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // Native-injected lease plus the typed IPC fields.

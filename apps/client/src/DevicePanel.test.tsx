@@ -269,6 +269,58 @@ it("maps a touch on the Android video to the verified display and stops the vide
     vi.unstubAllGlobals();
   }
 });
+const olderCompanion = {
+  kind: "remote_command_failed",
+  message: "error: unrecognized subcommand 'tap'",
+};
+it.each([
+  { name: "the display rotated", failure: new Error("DeviceDimensionsChanged"), falls: false },
+  { name: "the companion is older", failure: olderCompanion, falls: true },
+])("sends a screenshot touch with the screenshot's size when $name", async ({ failure, falls }) => {
+  mockAndroid(androidVideoProbe);
+  await selectAndroid();
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "android_device_action") throw failure;
+    return base(command, args);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Capture screen" }));
+  const image = await screen.findByRole("img");
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  Object.defineProperties(image, {
+    getBoundingClientRect: { value: () => ({ left: 0, top: 0, width: 540, height: 960 }) },
+    setPointerCapture: { value: vi.fn() },
+  });
+  const input = screen.getByLabelText("Enable device input");
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Capture screen" })).toHaveProperty("disabled", false));
+  fireEvent.click(input);
+  try {
+    fireEvent.pointerDown(image, { clientX: 270, clientY: 480 });
+    fireEvent.pointerUp(image, { clientX: 270, clientY: 480 });
+    const action = { type: "tap", x: 540, y: 960 };
+    await vi.waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("android_device_action", {
+        sessionId: "ssh-video",
+        id: frame.id,
+        width: 1080,
+        height: 1920,
+        action,
+      }, expect.anything()),
+    );
+    if (falls) {
+      await vi.waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith("device_action", expect.objectContaining({ action }), expect.anything()),
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      return;
+    }
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "DeviceDimensionsChanged");
+    expect(input).toHaveProperty("disabled", true);
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "device_action")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 it("keeps video input off for a companion that reports a view-only probe", async () => {
   mockAndroid(androidVideoProbe);
   await selectAndroid();
