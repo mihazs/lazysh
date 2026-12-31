@@ -102,12 +102,19 @@ pub fn account_usage_worker() -> Option<std::process::ExitCode> {
 /// the window uncreated (`"create": false`); it is built here from the same config with that access.
 /// A build with the native terminal makes the window and its web view transparent, so a surface below the
 /// page shows through where the page paints nothing (#1331); the page paints everywhere else, as before.
+/// WebKitGTK also refuses a permission request that nothing answers, so the microphone that dictation's
+/// Record button opens is granted here (#13). A cross-origin frame such as a preview still cannot ask for it.
 #[cfg(target_os = "linux")]
 fn build_unspawned_windows(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::webview::{PermissionKind, PermissionResponse};
     let config = app.config();
     for window in config.app.windows.iter().filter(|window| !window.create) {
         tauri::WebviewWindowBuilder::from_config(app.handle(), window)?
             .enable_clipboard_access()
+            .on_permission_request(|_, kind| match kind {
+                PermissionKind::Microphone => PermissionResponse::Allow,
+                _ => PermissionResponse::Default,
+            })
             .transparent(cfg!(native_terminal_core))
             .build()?;
     }
@@ -541,4 +548,65 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("failed to start lazysh");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_window_tests {
+    use tauri::Manager;
+    use webkit2gtk::{SettingsExt, WebViewExt};
+
+    const PAGE: &str = "<script>navigator.mediaDevices.getUserMedia({audio:true}).then(
+        () => document.title = 'microphone:opened', error => document.title = 'microphone:' + error.name)</script>";
+
+    /// WebKit's mock capture device stands in for a microphone. This cannot be a WebDriver case:
+    /// WebKit grants an automated view the microphone whatever the application answers.
+    #[test]
+    #[ignore = "needs a display (xvfb-run)"]
+    fn the_bundled_window_grants_dictation_the_microphone() {
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        // WebKit keeps its data under this name; the mock identifier is empty.
+        context.config_mut().identifier = "app.lazysh.client.window-test".into();
+        context
+            .config_mut()
+            .app
+            .windows
+            .push(tauri::utils::config::WindowConfig {
+                create: false,
+                ..Default::default()
+            });
+        let (answered, answer) = std::sync::mpsc::channel();
+        let app = tauri::Builder::default()
+            .any_thread()
+            .setup(move |app| {
+                super::build_unspawned_windows(app)?;
+                let handle = app.handle().clone();
+                let window = app
+                    .get_webview_window("main")
+                    .expect("the configured window");
+                window.with_webview(move |webview| {
+                    let view = webview.inner();
+                    view.settings()
+                        .expect("settings")
+                        .set_enable_mock_capture_devices(true);
+                    view.connect_title_notify(move |view| {
+                        let title = view.title().unwrap_or_default();
+                        if let Some(outcome) = title.strip_prefix("microphone:") {
+                            let _ = answered.send(outcome.to_owned());
+                            handle.exit(0);
+                        }
+                    });
+                    view.load_html(PAGE, Some("https://lazysh.localhost/"));
+                })?;
+                Ok(())
+            })
+            .build(context)
+            .expect("the application");
+        let unanswered = app.handle().clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            unanswered.exit(1);
+        });
+        app.run_return(|_, _| {});
+        assert_eq!(answer.try_recv().as_deref(), Ok("opened"));
+    }
 }
