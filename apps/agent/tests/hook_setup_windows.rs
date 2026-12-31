@@ -51,6 +51,8 @@ const WHOLE_FILE_AGENTS: [record::Agent; 4] = [
 ];
 /// Spaces, a quote, `% ! ^ &`, a dollar sign and characters outside the ANSI code page.
 const COMPANION: &str = "Companion's 100% ! ^ & $ path é ✓.exe";
+/// The path refusals run on a plugin and on Copilot's `hooks/lazysh.json`.
+const REFUSAL_AGENTS: [record::Agent; 2] = [record::Agent::Opencode, record::Agent::Copilot];
 /// The JSON providers of this suite: Claude Code runs the executable itself (exec form), no shell involved.
 const JSON_AGENT: record::Agent = record::Agent::Claude;
 /// The providers that run a command line through a shell, each with a hooks file it does not own alone and the
@@ -212,37 +214,57 @@ fn owned_hook_files_install_reuse_update_and_remove_and_keep_the_replaced_files_
 
 #[test]
 fn a_junction_or_symbolic_link_in_the_profile_path_is_refused_before_anything_is_written() {
-    let mut fixture = Fixture::new(record::Agent::Opencode);
-    let real = fixture.root.path().join("real profile");
-    fs::create_dir(&real).unwrap();
-    let through_junction = fixture.root.path().join("by junction");
-    junction(&through_junction, &real);
-    let through_symlink = fixture.root.path().join("by symlink");
-    std::os::windows::fs::symlink_dir(&real, &through_symlink)
-        .expect("symbolic links need an elevated runner or Developer Mode");
-    for linked in [through_junction, through_symlink] {
-        fixture.target.profile = linked.clone();
-        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
-        // A link above the profile is a link in its path too.
-        fixture.target.profile = linked.join("below");
-        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+    for agent in REFUSAL_AGENTS {
+        let mut fixture = Fixture::new(agent);
+        let real = fixture.root.path().join("real profile");
+        fs::create_dir(&real).unwrap();
+        let through_junction = fixture.root.path().join("by junction");
+        junction(&through_junction, &real);
+        let through_symlink = fixture.root.path().join("by symlink");
+        std::os::windows::fs::symlink_dir(&real, &through_symlink)
+            .expect("symbolic links need an elevated runner or Developer Mode");
+        for linked in [through_junction, through_symlink] {
+            fixture.target.profile = linked.clone();
+            assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+            // A link above the profile is a link in its path too.
+            fixture.target.profile = linked.join("below");
+            assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+        }
+        assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
     }
-    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+}
+
+#[test]
+fn a_junction_in_place_of_the_provider_directory_is_refused_and_the_file_stays() {
+    for agent in REFUSAL_AGENTS {
+        let fixture = Fixture::new(agent);
+        fixture.apply_current(Action::Install);
+        let provider = fixture.provider();
+        let original = fs::read(&provider).unwrap();
+        let directory = provider.parent().unwrap();
+        let moved = fixture.root.path().join("moved provider directory");
+        fs::rename(directory, &moved).unwrap();
+        junction(directory, &moved);
+        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+        assert_eq!(fs::read(&provider).unwrap(), original);
+    }
 }
 
 #[test]
 fn an_alternate_data_stream_or_device_name_in_the_profile_path_is_refused() {
-    let mut fixture = Fixture::new(record::Agent::Opencode);
-    for name in [
-        "selected profile é:stream",
-        "selected profile é::$DATA",
-        "NUL.txt",
-        "trailing.",
-    ] {
-        fixture.target.profile = fixture.root.path().join(name);
-        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace", "{name}");
+    for agent in REFUSAL_AGENTS {
+        let mut fixture = Fixture::new(agent);
+        for name in [
+            "selected profile é:stream",
+            "selected profile é::$DATA",
+            "NUL.txt",
+            "trailing.",
+        ] {
+            fixture.target.profile = fixture.root.path().join(name);
+            assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace", "{name}");
+        }
+        assert!(!fixture.manifest().exists());
     }
-    assert!(!fixture.manifest().exists());
 }
 
 #[test]
@@ -311,17 +333,19 @@ fn a_foreign_grant_on_the_profile_directory_or_the_executable_is_refused() {
 
 #[test]
 fn a_provider_created_between_inspection_and_commit_is_preserved_and_never_replaced() {
-    let fixture = Fixture::new(record::Agent::Opencode);
-    let provider = fixture.provider();
-    let created = provider.clone();
-    let outcome = fixture.install_interrupted(move || {
-        fs::write(&created, "foreign plugin written during the commit").unwrap()
-    });
-    assert_eq!(outcome.status, "uncertain");
-    assert_eq!(
-        fs::read_to_string(&provider).unwrap(),
-        "foreign plugin written during the commit"
-    );
+    for agent in REFUSAL_AGENTS {
+        let fixture = Fixture::new(agent);
+        let provider = fixture.provider();
+        let created = provider.clone();
+        let outcome = fixture.install_interrupted(move || {
+            fs::write(&created, "foreign file written during the commit").unwrap()
+        });
+        assert_eq!(outcome.status, "uncertain");
+        assert_eq!(
+            fs::read_to_string(&provider).unwrap(),
+            "foreign file written during the commit"
+        );
+    }
 }
 
 #[test]
@@ -360,6 +384,7 @@ fn a_stage_name_and_other_names_that_alias_a_stream_or_a_directory_are_refused()
         "a\\b",
         "CON",
         "lazysh.js:$DATA",
+        "lazysh.json:$DATA",
         "dot.",
     ] {
         assert!(
