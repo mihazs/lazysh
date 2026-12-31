@@ -2,7 +2,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState,type RefObject} fr
 import type {RejectedCodexInput} from './agentInputLift';
 import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './access';
 import {isDatabaseAgent,transcriptAgents,type DatabaseAgentId,type TranscriptAgentId} from './transcriptSources';
-import {promptChunks,tmuxStreamText} from './agentPromptChunks';
+import {promptChunks,recordedPrompt,tmuxStreamText} from './agentPromptChunks';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
 import AgentComposerNotice from './AgentComposerNotice';
@@ -635,10 +635,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
             }
             onFailed?.('refused');return false;
           };
-          for(const chunk of promptChunks(body.text,SEND_BYTES)){
+          const prompt=recordedPrompt(source.agent,body.text);
+          for(const chunk of promptChunks(prompt,SEND_BYTES)){
             if(!ownsDraft())return await cancel();
             offset+=chunk.length;
-            const last=offset===body.text.length;
+            const last=offset===prompt.length;
             const reply=await inputCall({kind:'stage_prompt',text:chunk,start,last});
             if(last){const sealed=parseStreamDelivered(reply,operation,'stagedSha256');stagedDigest=sealed.digest;operation=sealed.nextOperation;}
             else operation=parseTerminalDelivered(reply,operation);

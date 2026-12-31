@@ -15,3 +15,8 @@ export function* promptChunks(text:string,maximum:number):Generator<string> {
 export const tmuxStreamText=(agent:string,text:string)=>agent==='claude'||agent==='codex'
   ||(agent==='opencode'||agent==='gemini')&&!!text&&!/^\s|\s$/u.test(text)
   ||agent==='grok-acp'&&!text.includes('\t');
+
+/** The text to stage, so the agent records exactly what was sent and its digest settles the receipt. Claude Code 2.1.354 composes
+ * accents, records a tab as four spaces and drops a short prompt's trailing whitespace.
+ * shortcut: it also removes zero-width characters; those stay, and such a prompt is left unconfirmed until that is recorded. */
+export const recordedPrompt=(agent:string,text:string)=>agent==='claude'&&text.trim()?text.normalize().replaceAll('\t','    ').trimEnd():text;
