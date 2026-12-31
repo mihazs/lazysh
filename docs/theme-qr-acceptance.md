@@ -58,6 +58,11 @@ media-capture decisions and WebView2 camera mapping. These source observations
 and manifest declarations do not establish successful permission/capture on
 any device. CSP allows only local/blob media and keeps existing remote-connect
 restrictions. Cross-origin preview frames have no camera permission delegation.
+WebKitGTK refuses a permission request that the application does not answer, so
+the Linux desktop window grants the camera to its own page
+([#5782](https://github.com/mihazs/lazysh/issues/5782)). The `native-linux` job
+opens WebKit's mock camera in that window and checks that a sandboxed
+cross-origin frame cannot.
 
 ## Acceptance status
 
@@ -108,8 +113,8 @@ Not executed, so unverified:
   rear availability, background and view-closure shutdown, signing, and the effect
   of the macOS camera entitlement (declared in `Entitlements.plist`, not
   exercised).
-- **Windows and Linux desktop.** WebView camera permission, capture and the
-  absent-device case. The desktop GUI QR image-scan row is tracked in
+- **Windows and Linux desktop.** WebView camera permission on Windows, capture
+  from a real camera and the absent-device case. The desktop GUI QR image-scan row is tracked in
   [#995](https://github.com/mihazs/lazysh/issues/995).
 - **Android emulator gaps.** Choosing a file inside the ordinary file chooser
   (DocumentsUI, [#1752](https://github.com/mihazs/lazysh/issues/1752)) and allowing

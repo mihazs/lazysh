@@ -103,7 +103,8 @@ pub fn account_usage_worker() -> Option<std::process::ExitCode> {
 /// A build with the native terminal makes the window and its web view transparent, so a surface below the
 /// page shows through where the page paints nothing (#1331); the page paints everywhere else, as before.
 /// WebKitGTK also refuses a permission request that nothing answers, so the microphone that dictation's
-/// Record button opens is granted here (#13). A cross-origin frame such as a preview still cannot ask for it.
+/// Record button opens (#13) and the camera that the theme QR scan opens (#5782) are granted here. A
+/// cross-origin frame such as a preview still cannot ask for either.
 #[cfg(target_os = "linux")]
 fn build_unspawned_windows(app: &tauri::App) -> tauri::Result<()> {
     use tauri::webview::{PermissionKind, PermissionResponse};
@@ -112,7 +113,7 @@ fn build_unspawned_windows(app: &tauri::App) -> tauri::Result<()> {
         tauri::WebviewWindowBuilder::from_config(app.handle(), window)?
             .enable_clipboard_access()
             .on_permission_request(|_, kind| match kind {
-                PermissionKind::Microphone => PermissionResponse::Allow,
+                PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
                 _ => PermissionResponse::Default,
             })
             .transparent(cfg!(native_terminal_core))
@@ -552,17 +553,48 @@ pub fn run() {
 
 #[cfg(all(test, target_os = "linux"))]
 mod linux_window_tests {
+    use std::io::{Read, Write};
     use tauri::Manager;
     use webkit2gtk::{SettingsExt, WebViewExt};
 
-    const PAGE: &str = "<script>navigator.mediaDevices.getUserMedia({audio:true}).then(
-        () => document.title = 'microphone:opened', error => document.title = 'microphone:' + error.name)</script>";
+    /// The app's page asks for each device and reports them with what its cross-origin frame got.
+    const PAGE: &str = r#"<script>
+        const frame = new Promise(resolve => onmessage = event => resolve(event.data));
+        const open = media => navigator.mediaDevices.getUserMedia(media).then(stream => {
+            stream.getTracks().forEach(track => track.stop());
+            return 'opened';
+        }, error => error.name);
+        (async () => {
+            const outcomes = [await open({audio: true}), await open({video: true}), await frame];
+            document.title = 'media:' + outcomes.join(' ');
+        })();
+    </script><iframe sandbox="allow-scripts allow-forms allow-same-origin" src="FRAME"></iframe>"#;
 
-    /// WebKit's mock capture device stands in for a microphone. This cannot be a WebDriver case:
-    /// WebKit grants an automated view the microphone whatever the application answers.
+    /// Another origin, in a frame sandboxed as `PreviewFrame.tsx` sandboxes a forwarded preview.
+    const FRAME: &str = "<script>navigator.mediaDevices.getUserMedia({video: true}).then(
+        () => 'opened', error => error.name).then(outcome => parent.postMessage(outcome, '*'))</script>";
+
+    /// Each call answers on a loopback port of its own, so the two pages have different origins.
+    fn serve(page: String) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let url = format!("http://{}/", listener.local_addr().expect("its address"));
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n{page}"
+                );
+            }
+        });
+        url
+    }
+
+    /// WebKit's mock capture devices stand in for a microphone and a camera. This cannot be a WebDriver
+    /// case: WebKit grants an automated view both whatever the application answers.
     #[test]
     #[ignore = "needs a display (xvfb-run)"]
-    fn the_bundled_window_grants_dictation_the_microphone() {
+    fn the_bundled_window_grants_only_its_own_page_the_microphone_and_camera() {
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         // WebKit keeps its data under this name; the mock identifier is empty.
         context.config_mut().identifier = "app.lazysh.client.window-test".into();
@@ -590,12 +622,13 @@ mod linux_window_tests {
                         .set_enable_mock_capture_devices(true);
                     view.connect_title_notify(move |view| {
                         let title = view.title().unwrap_or_default();
-                        if let Some(outcome) = title.strip_prefix("microphone:") {
+                        if let Some(outcome) = title.strip_prefix("media:") {
                             let _ = answered.send(outcome.to_owned());
                             handle.exit(0);
                         }
                     });
-                    view.load_html(PAGE, Some("https://lazysh.localhost/"));
+                    let page = PAGE.replace("FRAME", &serve(FRAME.into()));
+                    view.load_uri(&serve(page));
                 })?;
                 Ok(())
             })
@@ -607,6 +640,9 @@ mod linux_window_tests {
             unanswered.exit(1);
         });
         app.run_return(|_, _| {});
-        assert_eq!(answer.try_recv().as_deref(), Ok("opened"));
+        assert_eq!(
+            answer.try_recv().as_deref(),
+            Ok("opened opened NotAllowedError")
+        );
     }
 }
