@@ -18,12 +18,26 @@ pub(super) fn selection_error(
 ) -> SshError {
     *detail = error.detail.map(shared::Detail::as_str);
     *lookup = error.lookup;
-    // The hosted Android install fails to connect now and then; logcat keeps the cause the UI drops (#5638).
     #[cfg(all(target_os = "android", debug_assertions))]
     if let Some(kind) = error.io {
-        eprintln!("lazysh companion release connect: {kind:?}");
+        eprintln!("{}", connect_report(kind, ("api.github.com", 443)));
     }
     rejected()
+}
+
+// The hosted Android install is refused now and then; logcat keeps what the UI drops, with where the
+// publisher's name pointed at that moment (#5638).
+#[cfg(any(test, all(target_os = "android", debug_assertions)))]
+fn connect_report(kind: std::io::ErrorKind, publisher: (&str, u16)) -> String {
+    let addresses: Vec<_> = std::net::ToSocketAddrs::to_socket_addrs(&publisher)
+        .into_iter()
+        .flatten()
+        .map(|address| address.ip())
+        .collect();
+    format!(
+        "lazysh companion release connect: {kind:?} {} {addresses:?}",
+        publisher.0
+    )
 }
 
 // Codes contain only local classifications, never request or response text.
@@ -220,6 +234,14 @@ mod tests {
         assert!(runtime
             .block_on(publisher.select_release(target, Some("2.43.2")))
             .is_err());
+    }
+
+    #[test]
+    fn connect_report_names_the_error_and_the_resolved_addresses() {
+        assert_eq!(
+            connect_report(std::io::ErrorKind::ConnectionRefused, ("127.0.0.1", 443)),
+            "lazysh companion release connect: ConnectionRefused 127.0.0.1 [127.0.0.1]"
+        );
     }
 
     #[test]
