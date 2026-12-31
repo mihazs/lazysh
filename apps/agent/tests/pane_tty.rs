@@ -1,4 +1,5 @@
-//! A hook in a launched terminal reports the terminal its agent is attached to; one with no terminal reports none.
+//! A hook outside a multiplexer reports the terminal its agent is attached to: in a launched terminal always, in a
+//! shell the agent was typed into only while the agent's UI holds it.
 #![cfg(target_os = "linux")]
 #[path = "support/process.rs"]
 mod process;
@@ -11,8 +12,9 @@ use std::process::{Command, Stdio};
 const TERMINAL: &str = "0123456789abcdef0123456789abcdef";
 
 /// Runs `lazysh-agent ingest` as the child of a shell that leads a fresh terminal's session, in a terminal lazysh
-/// launched (`launched`) or not, and returns the shell's pid, the report's `paneTty` and the terminal's path.
-fn reported_tty(launched: bool) -> (u32, Value, String) {
+/// launched (`launched`) or not, with the terminal out of line editing (`raw`) or not and `pane` as `TMUX_PANE`, and
+/// returns the shell's pid, the report's `paneTty` and the terminal's path.
+fn reported_tty(launched: bool, raw: bool, pane: Option<&str>) -> (u32, Value, String) {
     let directory = tempfile::tempdir().unwrap();
     let payload = directory.path().join("payload.json");
     std::fs::write(
@@ -29,14 +31,18 @@ fn reported_tty(launched: bool) -> (u32, Value, String) {
     shell
         .args([
             "-c",
-            r#""$AGENT" ingest --agent claude < "$PAYLOAD"; status=$?; exit $status"#,
+            r#"if [ -n "$RAW" ]; then stty raw || exit 9; fi; "$AGENT" ingest --agent claude < "$PAYLOAD"; status=$?; exit $status"#,
         ])
         .env("AGENT", env!("CARGO_BIN_EXE_lazysh-agent"))
         .env("PAYLOAD", &payload)
         .env("LAZYSH_STATE_DIR", &state)
         .env_remove("TMUX_PANE")
         .env_remove("ZELLIJ_SESSION_NAME")
-        .env_remove("HERDR_ENV");
+        .env_remove("HERDR_ENV")
+        .env("RAW", if raw { "1" } else { "" });
+    if let Some(pane) = pane {
+        shell.env("TMUX_PANE", pane).env_remove("TMUX");
+    }
     if launched {
         shell.env("LAZYSH_TERMINAL", TERMINAL);
     } else {
@@ -68,16 +74,21 @@ fn reported_tty(launched: bool) -> (u32, Value, String) {
 
 #[test]
 fn a_hook_reports_the_terminal_and_process_group_of_the_agent_that_ran_it() {
-    let (pid, tty, path) = reported_tty(true);
-    let device = path.strip_prefix("/dev/").unwrap().to_owned();
-    assert_eq!(tty["device"], device);
-    // The shell leads its session, so its group is its pid.
-    assert_eq!(tty["pgrp"], pid);
-    assert!(tty["start"].as_u64().unwrap() > 0, "{tty}");
+    // A launched terminal, and an agent typed into a shell while its UI holds the terminal.
+    for (launched, raw) in [(true, false), (false, true)] {
+        let (pid, tty, path) = reported_tty(launched, raw, None);
+        let device = path.strip_prefix("/dev/").unwrap().to_owned();
+        assert_eq!(tty["device"], device);
+        // The shell leads its session, so its group is its pid.
+        assert_eq!(tty["pgrp"], pid);
+        assert!(tty["start"].as_u64().unwrap() > 0, "{tty}");
+    }
 }
 
 #[test]
-fn a_hook_outside_a_terminal_lazysh_launched_reports_no_terminal() {
-    let (_, tty, _) = reported_tty(false);
-    assert_eq!(tty, Value::Null);
+fn a_one_shot_run_or_a_multiplexer_pane_reports_no_terminal() {
+    // A terminal left in line editing is no agent UI: input written there would reach the shell afterwards.
+    assert_eq!(reported_tty(false, false, None).1, Value::Null);
+    assert_eq!(reported_tty(false, true, Some("%1")).1, Value::Null);
+    assert_eq!(reported_tty(true, true, Some("%1")).1, Value::Null);
 }

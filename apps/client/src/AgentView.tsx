@@ -91,6 +91,21 @@ function recheckDraft(binding: Binding, scope: string | undefined, observed?: st
 const paneAgents: Readonly<Record<string, string>> = {claude: 'Claude Code', codex: 'Codex'};
 const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.reference===right.reference && left.transcriptSessionId===right.transcriptSessionId && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId && left.report?.paneServer === right.report?.paneServer;
 
+/** A plain session has no pane to name. Its agent is the report whose `paneTty` the host proves to be the foreground of
+ * the session's own terminal (#1422); of one process's reports the newest, which the snapshot lists first. */
+async function typedAgentReport(invoke: ReturnType<typeof bindProtectedInvoke>, sessionId: string, reports: AgentSession[]) {
+  const tried = new Set<string>();
+  // shortcut: one host proof per agent process that names no pane, on every read; a batched command if hosts collect many.
+  for (const row of reports) {
+    const key = JSON.stringify(row.paneTty);
+    if (row.paneId !== null || !row.paneTty || row.processGone || tried.has(key)) continue;
+    tried.add(key);
+    const proof = await invoke<{bound?: unknown}>('pty_foreground_proof', {sessionId, agent: row.paneTty}).catch(() => undefined);
+    if (proof?.bound === true) return row;
+  }
+  return undefined;
+}
+
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes unconfirmed input; native actions use the bound or reviewed launch path. */
 export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, launchedTerminal, launchDraft, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenCompanionUpdate, onOpenTerminal,nativeCodexOffered=false}: {
@@ -239,7 +254,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         const own = zellijSession ? reports.filter(row => zellijPane(row.paneId)?.session === zellijSession) : launchedTerminal ? reports.filter(row => row.paneId === `lazysh:${launchedTerminal}`) : [];
         const pane = destination ? destination.destination.paneId : own.length === 1 ? own[0].paneId ?? undefined : undefined;
         const matching = pane === undefined ? [] : reports.filter(row => row.paneId === pane);
-        const row = matching.length===1 ? matching[0] : undefined;
+        const row = matching.length===1 ? matching[0]
+          : terminalInput?.backend==='pty' && !launchedTerminal ? await typedAgentReport(invoke, sessionId, reports) : undefined;
         const agent = row && conversationAgents[row.agent as keyof typeof conversationAgents];
         const recordsAgent = row && recordsAgents[row.agent as keyof typeof recordsAgents];
         let conversation:BoundConversation | undefined, records:BoundRecords | undefined;
@@ -249,7 +265,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           try {
             const found = await conversationSource(invoke, sessionId, (agent ?? recordsAgent)!, row.sessionId);
             // The report's own pane is the evidence for OpenCode; Claude Code and Codex also name it in the reported history.
-            if (found && (found.paneId === undefined || found.paneId === pane)) {
+            if (found && (found.paneId === undefined || found.paneId === row.paneId)) {
               const source = {path: found.path,...(found.reference ? {reference: true as const} : {}),...(found.transcriptSessionId ? {transcriptSessionId: found.transcriptSessionId} : {}),report:{sessionId:row.sessionId,agent:row.agent,paneId:pane,paneServer}};
               if (agent) conversation=Object.freeze({agent, ...source}); else if (recordsAgent) records=Object.freeze({agent: recordsAgent, ...source});
             }
@@ -334,7 +350,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     void bind();
     const timer = setInterval(() => void bind(), 5000);
     return () => {alive = false; request.current++; clearInterval(timer);};
-  }, [shown, sessionId, followsTmuxPane, paneServer, zellijSession, launchedTerminal, launchDraft, hostKey, herdrSession, invoke, access, directScope]);
+  }, [shown, sessionId, followsTmuxPane, paneServer, zellijSession, launchedTerminal, launchDraft, hostKey, herdrSession, terminalInput?.backend, invoke, access, directScope]);
   useEffect(()=>{
     if(!menu)return;
     if(!shown){setMenu(false);return;}
@@ -512,7 +528,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : followsTmuxPane && !selected && row?.paneId ? {kind:rmux?'rmux':'tmux',paneId:row.paneId,...row.paneServerInstance&&{serverInstance:row.paneServerInstance}}
     : zellij && zellij.session === zellijSession && sessions.filter(session => session.paneId === row?.paneId).length === 1 ? {kind:'zellij',session:zellij.session,pane:zellij.pane}
     : isLinked && selected?.conversation.herdr ? {kind:'herdr',pane:selected.conversation.herdr.paneId,terminal:selected.conversation.herdr.terminalId}
-    : launchedTerminal && !selected && row?.paneId===`lazysh:${launchedTerminal}` && row.paneTty && (kept?.agent==='claude'||kept?.agent==='codex') ? {kind:'pty',agent:row.paneTty} : undefined;
+    : !selected && row?.paneTty && row.paneId===(launchedTerminal ? `lazysh:${launchedTerminal}` : null) && (kept?.agent==='claude'||kept?.agent==='codex') ? {kind:'pty',agent:row.paneTty} : undefined;
   // A picked conversation has no destination to confirm under Herdr; under Zellij it takes input only through its own report's pane.
   const composerLabels = !guarded || kept?.agent==='cline' || startup&&proof?.kind!=='tmux' ? undefined : rmux ? (proof?.kind==='rmux' ? terminalInput : undefined) : terminalInput?.backend==='zellij' ? (proof?.kind==='zellij' ? terminalInput : undefined)
     : terminalInput?.backend==='pty' ? (proof?.kind==='pty' ? terminalInput : undefined)

@@ -1391,11 +1391,9 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                     event.pane_server_instance = lazysh_agent::pane_server_instance();
                     event.pane_server = Some(server);
                 }
-                // A terminal lazysh launched has no multiplexer to address, so its own terminal is the target.
-                if event.pane_id == pane
-                    && pane.as_deref().is_some_and(|id| id.starts_with("lazysh:"))
-                {
-                    event.pane_tty = lazysh_agent::pane_tty();
+                // With no multiplexer to address (a launched terminal or a plain shell), the agent's own terminal is the target.
+                if event.pane_id == pane {
+                    event.pane_tty = lazysh_agent::report_tty(pane.as_deref());
                 }
             };
             if !reported_history && matches!(agent, Agent::KimiCode) {

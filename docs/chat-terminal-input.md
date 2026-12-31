@@ -393,11 +393,17 @@ the macOS, Windows and iOS apps, and physical Android devices.
 
 ## Plain session PTY proof
 
-In a terminal **New agent** launched without a multiplexer, over SSH or as a local session on a Linux host, the Agent view's
-composer sends Claude Code and Codex prompts to the agent's own terminal ([#1422](https://github.com/mihazs/lazysh/issues/1422)).
-An agent typed by hand into a plain shell has no identity that ties its report to the terminal, so the composer offers no
-Send there. A dialog on the screen or a report that waits for an answer holds Send; these terminals take prompts only, with no
-dialog answers or Stop.
+In a terminal without a multiplexer, over SSH or as a local session on a Linux host, the Agent view's composer sends Claude
+Code and Codex prompts to the agent's own terminal ([#1422](https://github.com/mihazs/lazysh/issues/1422)). That covers a
+terminal **New agent** launched, whose report names it by `LAZYSH_TERMINAL`, and an agent typed by hand into a shell. A
+typed agent's report names no pane, so the Agent view asks the host to prove each such report's `paneTty` and binds the one
+that is the foreground of this session's terminal (of one process's reports, the newest, as after `/clear`). The companion
+records `paneTty` for a typed agent only while its terminal is out of line editing, so a one-shot `claude -p` or
+`codex exec`, whose terminal would keep the input for the shell, records none. So does a hook that runs before the agent's UI
+takes the terminal: Claude Code 2.1.354 binds from its first prompt typed in the terminal, not from its session start.
+A plain Mosh or ET shell offers no Send (below). A dialog on the screen or a report that waits for an answer holds Send;
+these terminals take prompts only, with no dialog answers or Stop. An agent started through a wrapper that leads its process
+group (a script, or a launcher that spawns the agent as a child) is not proven and gets no Send.
 
 A plain SSH shell and a local session have no multiplexer pane, so the session's own PTY is the only place input can go, and
 it reaches the agent only while the agent's process group is that PTY's foreground group. The `pty_foreground_proof` command
