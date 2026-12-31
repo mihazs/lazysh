@@ -203,7 +203,7 @@ def session(agent):
         return [r for r in records(".kimi/sessions/*/*/context.jsonl") if r["role"] != "_system_prompt"]
     if agent == "kimi-code":
         return [r for r in records(".kimi-code/sessions/*/*/agents/main/wire.jsonl")
-                if r["type"] in ("metadata", "permission.set_mode", "context.append_loop_event")
+                if r["type"] in ("metadata", "permission.set_mode", "context.append_loop_event", "file_history.tracked")
                 or r["type"] == "context.append_message" and r["message"].get("origin", {}).get("kind") == "user"]
     db = sqlite3.connect(f"{HOME}/.local/share/opencode/opencode.db")
     # A message's text and tool calls are in `session_part`; each row carries its own.

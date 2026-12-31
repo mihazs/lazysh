@@ -596,8 +596,9 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   OpenCode, Gemini CLI, Kimi Code, Kimi CLI, Pi, GitHub Copilot CLI and Grok Build against a scripted model, each editing,
   creating, deleting and renaming a file, are
   checked from the companion's projection to the cards ([recorder](reference/agent-file-edit-records/README.md)). Kimi
-  Code, Kimi CLI and Pi record nothing in a write result that says the file is new, so their new file is labelled as an
-  edit.
+  CLI and Pi record nothing that says a written file is new, so their new file is labelled as an edit. Kimi Code's write
+  result says nothing either, but its `file_history.tracked` record does: a `Write` of a file that record found missing
+  is a created card (`create`).
   In a Grok Build conversation, a write that Grok reports as creating the file is a created card, and a command that
   exited 0 is a shell card (`run_terminal_command`) that lists the files it changed.
   A completed Grok Build edit that records no diff, but whose input has `file_path` with `old_string` and `new_string` (or `content`), is

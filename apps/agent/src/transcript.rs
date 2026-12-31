@@ -380,15 +380,23 @@ fn read_page_options(
     Ok(page)
 }
 
-/// Drops the turns `/undo` removed, names the branch so a reader holding them starts over, and adds the
+/// Drops the turns `/undo` removed, names the branch so a reader holding them starts over, names a `Write`
+/// that made a new file `create` as the Grok reader does, and adds the
 /// goal and, once plan mode was used, the mode, which are the state of the whole journal, to the page that reaches its end.
 fn apply_kimi_journal(page: &mut TranscriptPage, journal: kimi_code_journal::Journal) {
-    page.messages.retain(|message| {
-        let offset = message["id"]
+    let offset = |message: &Value| {
+        message["id"]
             .as_str()
-            .and_then(|id| id.strip_prefix("record-")?.parse::<u64>().ok());
-        !offset.is_some_and(|at| journal.undone.iter().any(|range| range.contains(&at)))
+            .and_then(|id| id.strip_prefix("record-")?.parse::<u64>().ok())
+    };
+    page.messages.retain(|message| {
+        !offset(message).is_some_and(|at| journal.undone.iter().any(|range| range.contains(&at)))
     });
+    for message in &mut page.messages {
+        if offset(message).is_some_and(|at| journal.created.contains(&at)) {
+            message["blocks"][0]["name"] = "create".into();
+        }
+    }
     page.branch_id = journal
         .undone
         .last()

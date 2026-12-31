@@ -390,7 +390,7 @@
     },
     {
       "id": "call_3",
-      "name": "Write",
+      "name": "create",
       "text": "{\"content\":\"new file\\n\",\"path\":\"/tmp/proj/create.txt\"}",
       "type": "tool_use"
     },
