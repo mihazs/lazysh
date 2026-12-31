@@ -199,8 +199,9 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
       :{agent:conversation.agent,path:conversation.path,view:'conversation' as const,inlineImages:false,...(conversation.transcriptSessionId?{transcriptSessionId:conversation.transcriptSessionId}:{}),...(startup?{startup:true}:{})};
     return validTerminalSource(value)?Object.freeze(value):undefined;
   },[conversation.agent,conversation.path,conversation.transcriptSessionId,startup,fresh?.panePid]);
-  // The Herdr and Zellij commands know Claude Code and Codex only; any other agent never reaches them.
   const guarded=conversation.agent==='claude'||conversation.agent==='codex' ? conversation.agent : undefined;
+  // The stock Herdr and Zellij commands know Claude Code, Codex and Gemini CLI only; any other agent never reaches them.
+  const stockAgent=guarded ?? (conversation.agent==='gemini' ? conversation.agent : undefined);
   const automatic=!!proof && !!labels && proof.kind===labels.backend;
   const proofKey=JSON.stringify(proof);
   const proofCheck=useMemo(()=>automatic?proves(proof!):undefined,[automatic,proofKey]);
@@ -208,12 +209,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   const stock=useMemo<StockTarget|undefined>(()=>{
     const host=conversation.herdr;
     // Gemini CLI's Herdr conversation is read by reference, so its session id is the report's.
-    const agent=guarded ?? (conversation.agent==='gemini' ? conversation.agent : undefined);
-    return proof?.kind==='herdr' && host && host.paneId===proof.pane && host.terminalId===proof.terminal && agent
-      ? Object.freeze({herdrSession:host.herdrSession,pane:host.paneId,terminal:host.terminalId,agent,agentSessionId:conversation.report?.sessionId ?? conversation.path}) : undefined;
-  },[proofKey,conversation.herdr?.herdrSession,conversation.herdr?.paneId,conversation.herdr?.terminalId,guarded,conversation.agent,conversation.path,conversation.report?.sessionId]);
+    return proof?.kind==='herdr' && host && host.paneId===proof.pane && host.terminalId===proof.terminal && stockAgent
+      ? Object.freeze({herdrSession:host.herdrSession,pane:host.paneId,terminal:host.terminalId,agent:stockAgent,agentSessionId:conversation.report?.sessionId ?? conversation.path}) : undefined;
+  },[proofKey,conversation.herdr?.herdrSession,conversation.herdr?.paneId,conversation.herdr?.terminalId,stockAgent,conversation.path,conversation.report?.sessionId]);
   // A Zellij host takes input to the pane the agent's report names, and only while that pane still runs this agent.
-  const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
+  const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && stockAgent ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:stockAgent}) : undefined,[proofKey,stockAgent]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const questionPending=useQuestionCard(sessionId);
   const dialogOpen=useDialogOpen(sessionId);
@@ -232,7 +232,7 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
   // Gemini CLI's box is only emptied, at Send: a paste into it can fold into a placeholder or open its lists, and then it cannot be read back.
-  const clearOnly=backend==='tmux' && conversation.agent==='gemini';
+  const clearOnly=conversation.agent==='gemini';
   const boxWriter=useMemo(()=>!first && answer && control?.ready && (guarded || backend==='tmux' && (conversation.agent==='opencode' || conversation.agent==='grok-acp') || clearOnly) && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && (clearOnly || text===draft) && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end},...backend==='tmux' && !clearOnly && /[\n\t]/.test(draft) && {paste:true as const}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [first,answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);

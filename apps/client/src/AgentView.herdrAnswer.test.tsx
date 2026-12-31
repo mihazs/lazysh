@@ -774,6 +774,22 @@ describe('a Gemini CLI conversation in a Herdr pane',()=>{
     expect(calls('agent_reported_history_reference')).toEqual([]);
   });
 
+  it('opens its rewind list from the options: a paste, then Enter as its own key',async()=>{
+    gemini();
+    const answer=vi.mocked(invoke).getMockImplementation()!;
+    let shows='gemini-0.72.0-input-placeholder';
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='herdr_agent_screen')return dialogScreen(shows);
+      if(command==='herdr_agent_input')shows=(args as {input:{kind:string}}).input.kind==='insert'?'gemini-0.72.0-rewind-command':'gemini-0.72.0-rewind';
+      return answer(command,args);
+    });
+    await mount();await advance(3000);
+    fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Rewind to an earlier message'}));await vi.advanceTimersByTimeAsync(5000);});
+    expect(calls('herdr_agent_input').map(args=>withoutSeen((args as {input:object}).input))).toEqual([{kind:'insert',text:'/rewind'},{kind:'pick',rows:0,enter:true}]);
+    expect(screen.getByRole('region',{name:'Dialog in the terminal'})).toBeTruthy();
+  });
+
   it('is dropped when a newer report takes over the pane',async()=>{
     const state=gemini();
     await mount();await advance(400);

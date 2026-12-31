@@ -31,7 +31,8 @@ use crate::ssh::{self, quote, Result, Session, SshError};
 use crate::{
     app_lock::AccessLease,
     tmux_jump::chat::{
-        shows_once, AsyncOtherEditor, EditorCursor, Input, OtherEditKey, RewindKey, SEND_MAX,
+        gemini_clear, shows_once, AsyncOtherEditor, EditorCursor, Input, OtherEditKey, RewindKey,
+        SEND_MAX,
     },
 };
 use lazysh_common::codex_async_question::{
@@ -51,7 +52,7 @@ impl Target {
     pub(crate) fn valid(&self) -> bool {
         crate::multiplexer::validate_text(&self.zellij_session, 200, "").is_ok()
             && !self.zellij_session.starts_with('-')
-            && matches!(self.agent.as_str(), "claude" | "codex")
+            && matches!(self.agent.as_str(), "claude" | "codex" | "gemini")
     }
     fn action(&self, verb: &str) -> String {
         format!(
@@ -265,12 +266,16 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
             key: RewindKey::Cancel | RewindKey::KimiOpen,
             ..
         } => None,
+        // No Gemini CLI dialog takes a typed line.
+        Input::Type { .. } if target.agent == "gemini" => None,
         // A typed answer is one validated line: it goes in like a prompt, line and Enter.
         Input::Send { text } | Input::Type { text } => {
             // A multi-line prompt goes in as one bracketed paste, so its newlines are not Enter; a line is typed.
             // Codex takes a line typed just before its Enter as a paste and keeps the Enter as a new line, and leaves literal
             // /status keys in its editor; a bracketed paste is submitted by the Enter after it (checked on Codex 0.180.0).
+            // Gemini CLI takes its message as a paste too, as on tmux and Herdr.
             let verb = if text.contains(['\n', '\t'])
+                || target.agent == "gemini"
                 || (target.agent == "codex"
                     && (matches!(input, Input::Send { .. }) || text.trim_end() == "/status"))
             {
@@ -296,6 +301,17 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
             "send-keys {pane} {}",
             input.dialog_keys().join(" ").to_lowercase()
         ))]),
+        Input::Clear { lines, .. } if target.agent == "gemini" => {
+            let bytes = gemini_clear(*lines).into_iter().map(|key| match key {
+                "C-u" => "21",
+                "C-k" => "11",
+                _ => "127",
+            });
+            Some(vec![target.action(&format!(
+                "write {pane} {}",
+                bytes.collect::<Vec<_>>().join(" ")
+            ))])
+        }
         Input::Clear { .. } => Some(vec![target.action(&format!(
             "write {pane} {}",
             [
@@ -427,6 +443,10 @@ pub(crate) async fn deliver(
         return Err(stale("The Zellij pane no longer shows this answer field"));
     }
     for (index, step) in steps.into_iter().enumerate() {
+        // Gemini CLI reads an Enter that arrives with the text as a new line (#5483).
+        if index > 0 && target.agent == "gemini" {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
         let printed = ssh::exec_for_access(session, step, lease)
             .await
             .map_err(|error| match (index, error.kind()) {
@@ -672,6 +692,56 @@ mod tests {
     }
     fn seen(screen: &str) -> Vec<String> {
         screen.lines().map(str::to_owned).collect()
+    }
+    #[tokio::test]
+    async fn a_gemini_pane_takes_its_rewind_paste_and_keys_and_a_message_with_its_enter_apart() {
+        let gemini = Target {
+            agent: "gemini".into(),
+            ..target()
+        };
+        assert!(gemini.valid());
+        assert!(runs_agent(
+            "node /usr/lib/node_modules/.bin/gemini",
+            "gemini"
+        ));
+        let keys = |input: Input| steps(&gemini, &input).map(|steps| steps.join("; "));
+        let zellij = "zellij --session='it'\\''s' action";
+        assert_eq!(
+            keys(Input::pick_for_test(0, true)),
+            Some(format!("{zellij} send-keys --pane-id terminal_7 enter"))
+        );
+        assert_eq!(
+            keys(Input::Send { text: "hi".into() }),
+            Some(format!(
+                "{zellij} paste --pane-id terminal_7 -- 'hi'; {zellij} write --pane-id terminal_7 13"
+            ))
+        );
+        // Gemini CLI's Ctrl+U stops at the start of a line, so Backspace and Ctrl+K join the lines.
+        assert_eq!(
+            keys(Input::Clear {
+                lines: 2,
+                end: true,
+                paste: false
+            }),
+            Some(format!(
+                "{zellij} write --pane-id terminal_7 21 127 21 127 11 11 11 11"
+            ))
+        );
+        // No Gemini CLI dialog takes a typed line.
+        assert_eq!(keys(Input::Type { text: "x".into() }), None);
+
+        let access = crate::ssh::test_support::unlocked_access();
+        let lease = crate::ssh::test_support::ready_lease(&access);
+        let fixture = ssh::guard_admission_fixture(lease.clone()).await;
+        let listing = r#"[{"id":7,"is_plugin":false,"exited":false,"is_held":false,"pane_command":"node /usr/bin/gemini"}]"#;
+        fixture.script_sequence(&[(listing, 0), ("", 0), ("", 0), (listing, 0)]);
+        let started = tokio::time::Instant::now();
+        let send = Input::Send { text: "hi".into() };
+        deliver(&fixture.session, &lease, &gemini, &send)
+            .await
+            .unwrap();
+        // Gemini CLI reads an Enter that arrives with the text as a new line (#5483).
+        assert!(started.elapsed() >= std::time::Duration::from_millis(200));
     }
     #[tokio::test]
     async fn async_question_keys_reach_only_a_codex_pane_that_still_shows_the_rows_and_caret() {
