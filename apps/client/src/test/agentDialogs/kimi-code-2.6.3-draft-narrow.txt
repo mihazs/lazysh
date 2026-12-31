@@ -1,0 +1,12 @@
+ ╭──────────────────────────────────────╮
+ │ > list the files of the project      │
+ │   and then explain what the          │
+ │   config loader does with them       │
+ │                                      │
+ │     see                              │
+ │   https://example.test/a/very/long   │
+ │   /path/that/does/not/fit/on/one/r   │
+ │   ow/of/a/narrow/pane/at/all         │
+ ╰──────────────────────────────────────╯
+ mock-model  /tmp/proj
+                    context: 1% (80/125k)

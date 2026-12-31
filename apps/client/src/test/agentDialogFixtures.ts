@@ -411,6 +411,7 @@ export const fixtures: readonly Fixture[] = [
   choice('kimi-code-2.11.0-approval', 'Kimi Code', '2.11.0', 'approval', 'caution', 4, 0),
   choice('kimi-code-2.12.0-approval-edit', 'Kimi Code', '2.12.0', 'approval', 'caution', 4, 0),
   unknown('kimi-code-2.12.0-approval-clipped-narrow', 'Kimi Code', '2.12.0'), // a command longer than the panel: it scrolls
+  none('kimi-code-2.6.3-draft-narrow', 'Kimi Code', '2.6.3', 'Kimi Code: the prompt a rewind puts back in the input box of a 42 column pane'),
   none('opencode-input-wrapped-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   none('opencode-input-wrapped-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   unknown('permission', 'Claude Code', 'unrecorded'),
