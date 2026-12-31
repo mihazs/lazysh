@@ -818,12 +818,15 @@ actual('actual Windows installed GUI holds a Windows display power request only 
       await trustHostKey(browser, server.fingerprint);
       // The connected window opens on Connections, where the header still has Workspace tools; the wide Agent board covers it.
       const control = '[data-settings-page="agents"]:not([hidden]) .keep-awake-control';
-      /** Flip the switch in Preferences > Agents, which must have been `from`, and close Preferences again. */
-      const toggle = async (from: boolean) => {
+      const openAgentPreferences = async () => {
         await press('button[aria-label="Workspace tools"]');
         const tools = await appear('[role="dialog"][aria-label="Workspace tools"]');
         await browser.click(await until('Preferences tool', () => browser.find(button('Preferences'), tools, 'xpath')));
         await press('[role="dialog"][aria-label="Preferences"] button[data-settings-target="agents"]');
+      };
+      /** Flip the switch in Preferences > Agents, which must have been `from`, and close Preferences again. */
+      const toggle = async (from: boolean) => {
+        await openAgentPreferences();
         const box = await appear(`${control} input[type="checkbox"]:not([disabled])`);
         expect(await browser.property(box, 'checked')).toBe(from);
         await browser.click(box);
@@ -846,7 +849,15 @@ actual('actual Windows installed GUI holds a Windows display power request only 
       await holds(0);
       await stays(0);
       await showWindow(hwnd, 9);
-      await holds(1);
+      await holds(1).catch(async error => {
+        // Why nothing was asked again shows only in the document and in Preferences.
+        const page = await browser.script('return [document.hasFocus(), document.visibilityState]');
+        await connections();
+        await openAgentPreferences();
+        const status = await browser.script(`return window.document.querySelector('.keep-awake-control')?.textContent`);
+        console.error(`Windows installed GUI keep-awake after restore: ${JSON.stringify({ page, status })}`);
+        throw error;
+      });
 
       await connections();
       await holds(0);
