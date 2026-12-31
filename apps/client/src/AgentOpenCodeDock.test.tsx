@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {fireEvent, render, screen, within} from '@testing-library/react';
+import {describe, expect, it, vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
 import type {AgentSession} from './AgentPanel';
 import {bindProtectedInvoke, captureAccess} from './access';
-import {chatFollowAccess} from './test/chatFollowAccess';
-import {tmuxChatReply} from './test/tmuxChat';
+import {advance, calls, mountDock, useAgentViewHarness} from './test/agentViewHarness';
+import {tmuxPaneReply} from './test/tmuxChat';
 vi.mock('@tauri-apps/api/core', async original => ({...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn()}));
 
 const hash = 'a'.repeat(64);
@@ -19,32 +19,15 @@ const report = (extra: Partial<AgentSession> = {}): AgentSession => ({sessionId:
 function host(state: {requests: unknown[]; running?: boolean; available?: boolean; pane?: string; reports?: unknown[]; reply?: unknown}) {
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === 'opencode_service_list') return {schemaVersion: 1, service: {available: state.available ?? true, shape: 'v2'}, running: state.running ?? false, requests: state.requests};
-    if (command === 'tmux_chat') {
-      const reply = await tmuxChatReply(command, args) as {destination?: object};
-      return state.pane && reply.destination ? {...reply, destination: {...reply.destination, paneId: state.pane}} : reply;
-    }
+    if (command === 'tmux_chat') return tmuxPaneReply(command, args, state.pane);
     if (command === 'agent_snapshot') return {schemaVersion: 1, sessions: state.reports ?? [report()]};
     if (command === 'opencode_service_reply' || command === 'opencode_service_abort') return state.reply ?? {schemaVersion: 1, accepted: true};
     throw new Error(`Unexpected ${command}`);
   });
 }
-const calls = (name: string) => vi.mocked(invoke).mock.calls.filter(([command]) => command === name).map(([, args]) => args);
-const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
-async function mount(row: AgentSession | undefined = report(), shown = true) {
-  const lease = captureAccess();
-  render(<AgentOpenCodeDock sessionId="ssh" shown={shown} row={row} access={lease} invoke={bindProtectedInvoke(lease)} />);
-  // The listing renders at the end of the first step; the card takes a moment more before it answers a tap.
-  await advance(0);
-  await advance(500);
-}
+const mount = (row: AgentSession | undefined = report(), shown = true) => mountDock(AgentOpenCodeDock, row, shown);
 const dock = () => screen.getByRole('region', {name: 'OpenCode requests'});
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.mocked(invoke).mockReset();
-  chatFollowAccess();
-  Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'visible'});
-});
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+useAgentViewHarness();
 
 describe('a permission request', () => {
   it('is answered through the service for exactly the listed request, after the pane and session are checked again', async () => {

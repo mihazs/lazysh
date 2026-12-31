@@ -256,6 +256,11 @@ enum Command {
         #[arg(long)]
         no_sandbox: bool,
     },
+    /// Answer the approval or question a Codex turn waits on, and interrupt it, through its app-server daemon.
+    CodexService {
+        #[command(subcommand)]
+        command: lazysh_agent::transcript::codex_service::Command,
+    },
     /// Answer OpenCode permission requests and question forms, and stop a turn, through its loopback background service.
     OpencodeService {
         #[command(subcommand)]
@@ -973,6 +978,9 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         }
         Command::Listeners(options) => lazysh_agent::listeners::run(&options)?,
         Command::OpencodeService { command } => Some(lazysh_agent::opencode_service::run(command)?),
+        Command::CodexService { command } => {
+            Some(lazysh_agent::transcript::codex_service::run(command)?)
+        }
         Command::Review(arguments) => {
             lazysh_agent::review::run(arguments, &mut io::stdout().lock())?;
             None

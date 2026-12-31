@@ -20,6 +20,7 @@ mod codex_large;
 mod codex_lineage;
 #[cfg(unix)]
 mod codex_live;
+pub mod codex_service;
 mod conversation;
 mod cursor;
 mod database;

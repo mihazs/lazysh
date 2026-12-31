@@ -13,6 +13,12 @@ export function tmuxChatReply(_command:string,args:unknown) {
   return Promise.resolve(action.kind==='snapshot'?tmuxChatSnapshot:action.kind==='bind'?tmuxChatBound:action.kind==='release'?{kind:'released'}:action.input?.kind==='cycle_mode'?{...delivered,mode:tmuxChatMode.landed}:delivered);
 }
 
+/** The same replies, with the pane this terminal shows being `pane` when it has changed. */
+export async function tmuxPaneReply(command:string,args:unknown,pane?:string) {
+  const reply=await tmuxChatReply(command,args) as {destination?:object};
+  return pane&&reply.destination?{...reply,destination:{...reply.destination,paneId:pane}}:reply;
+}
+
 export function tmuxChatReaderSource(agent:TranscriptAgentId,selector='database-session') {
   // Gemini CLI has only a conversation view.
   return isDatabaseAgent(agent)?{...tmuxChatSource,agent,transcriptSessionId:selector}:{...tmuxChatSource,agent,...(agent==='gemini'?{view:'conversation' as const}:{})};
