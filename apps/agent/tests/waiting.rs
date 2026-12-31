@@ -10,7 +10,8 @@ fn run(directory: &Path, args: &[&str], input: &Value) -> Value {
             .args(args)
             .env("LAZYSH_STATE_DIR", directory)
             // The developer's own running Codex sessions must not show up as rows.
-            .env("CODEX_HOME", directory),
+            .env("CODEX_HOME", directory)
+            .env("COPILOT_HOME", directory),
         &serde_json::to_vec(input).unwrap(),
     );
     assert!(
