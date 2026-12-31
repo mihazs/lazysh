@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Locator,type Page} from '@playwright/test';
 import {dialogScreen} from '../src/test/agentDialogScreens';
 import {openAgentView,persistedAgentDraft,restoreAgentView} from './fixtures/agentViewHost';
 
@@ -23,35 +23,54 @@ for(const agent of ['claude','codex'] as const)test(`sends the first ${agent} pr
   expect(await page.evaluate(()=>window.agentViewDesign.submitted.length)).toBe(1);
 });
 
-test('keeps the same native field, focus, caret and draft when the process reports its conversation',async({page})=>{
-  const view=await openAgentView(page,{agent:'claude',fresh,messages:[],box:''});
+/** A fresh pane's editor with an unsent draft, the caret inside it, and a mark that only this element carries. */
+async function typedDraft(page:Page,agent:'claude'|'codex') {
+  const view=await openAgentView(page,{agent,fresh,messages:[],box:''});
   const field=view.getByRole('textbox',{name:'Draft for this terminal'});
   await field.fill('owned unsent draft');
   await field.evaluate((element:HTMLTextAreaElement)=>{element.dataset.same='1';element.focus();element.setSelectionRange(5,5);});
-  await page.evaluate(()=>window.agentViewDesign.reportFresh());
-  await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
-  await expect.poll(()=>page.evaluate(boundToConversation),{timeout:15000}).toBe(true);
+  return {view,field,send:view.getByRole('button',{name:'Send to the agent'})};
+}
+async function expectKept(field:Locator) {
   await expect(field).toHaveValue('owned unsent draft');
   await expect(field).toBeFocused();
   expect(await field.evaluate((element:HTMLTextAreaElement)=>[element.dataset.same,element.selectionStart,element.selectionEnd])).toEqual(['1',5,5]);
+}
+async function reportAndBind(page:Page) {
+  await page.evaluate(()=>window.agentViewDesign.reportFresh());
+  await expect.poll(()=>page.evaluate(boundToConversation),{timeout:15000}).toBe(true);
+}
+
+test('keeps the same native field, focus, caret and draft when the process reports its conversation',async({page})=>{
+  const {view,field}=await typedDraft(page,'claude');
+  await reportAndBind(page);
+  await expect(view.getByText('No messages yet',{exact:true})).toBeVisible({timeout:15000});
+  await expectKept(field);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+});
+
+test('keeps the carried field, focus and caret while another program holds the pane foreground',async({page})=>{
+  const {field}=await typedDraft(page,'claude');
+  await reportAndBind(page);
+  for(const program of ['vim',undefined]){
+    const before=await page.evaluate(name=>{window.agentViewDesign.foreground(name);return window.agentViewDesign.paneReads;},program);
+    // Two reads: the first of them has been applied by the time the second starts.
+    await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.paneReads),{timeout:20000}).toBeGreaterThan(before+1);
+    await expectKept(field);
+  }
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
 
 test('keeps the same field, focus and caret while the report read fails, with Send held',async({page})=>{
-  const view=await openAgentView(page,{agent:'codex',fresh,messages:[],box:''});
-  const field=view.getByRole('textbox',{name:'Draft for this terminal'}),send=view.getByRole('button',{name:'Send to the agent'});
-  await field.fill('owned unsent draft');
-  await field.evaluate((element:HTMLTextAreaElement)=>{element.dataset.same='1';element.focus();element.setSelectionRange(5,5);});
+  const {view,field,send}=await typedDraft(page,'codex');
   await expect(send).toBeEnabled();
   await page.evaluate(()=>window.agentViewDesign.failReports(true));
   await expect(view.getByText('Rechecking the conversation. You can keep editing your draft.')).toBeVisible({timeout:15000});
   await expect(send).toBeDisabled();
-  await expect(field).toBeFocused();
-  expect(await field.evaluate((element:HTMLTextAreaElement)=>[element.dataset.same,element.selectionStart,element.selectionEnd])).toEqual(['1',5,5]);
+  await expectKept(field);
   await page.evaluate(()=>window.agentViewDesign.failReports(false));
   await expect(send).toBeEnabled({timeout:15000});
-  await expect(field).toBeFocused();
-  expect(await field.evaluate((element:HTMLTextAreaElement)=>element.dataset.same)).toBe('1');
+  await expectKept(field);
   expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
 });
 
