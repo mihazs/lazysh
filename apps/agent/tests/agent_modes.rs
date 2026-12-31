@@ -75,7 +75,7 @@ fn database(path: &Path, rows: &str) {
 #[test]
 fn each_recorded_agent_reports_its_mode_before_and_after_a_change() {
     let expected: Map<String, Value> = serde_json::from_str(EXPECTED).unwrap();
-    assert_eq!(expected.len(), 6);
+    assert_eq!(expected.len(), 7);
     for (agent, steps) in &expected {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
@@ -88,8 +88,8 @@ fn each_recorded_agent_reports_its_mode_before_and_after_a_change() {
                     fs::write(&path, head(&format!("{agent}.jsonl"), records)).unwrap();
                     chips(&state, agent, &path, &["--view", "conversation"])
                 }
-                "copilot" => {
-                    fs::write(&path, head("copilot.jsonl", records)).unwrap();
+                "copilot" | "qwen-code" => {
+                    fs::write(&path, head(&format!("{agent}.jsonl"), records)).unwrap();
                     chips(&state, agent, &path, &[])
                 }
                 "grok-acp" => {
