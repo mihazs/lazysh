@@ -10,6 +10,54 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.71.0] - 2026-12-31
+
+### New
+
+- **agents:** copy Codex Session status from the Agent view on tmux ([#5525](https://github.com/mihazs/lazysh/pull/5525))
+- **agents:** send from the Agent view to an agent New agent started without a multiplexer ([#5353](https://github.com/mihazs/lazysh/pull/5353))
+- **approvals:** the host also records the approval dialogs you answer from the Agent view ([#5767](https://github.com/mihazs/lazysh/pull/5767))
+- **agents:** search Claude Config, open its lists and switch Stats views in Agent view ([#5541](https://github.com/mihazs/lazysh/pull/5541))
+- **agents:** send prompts over 64 KiB to Gemini CLI and Grok Build on tmux ([#5523](https://github.com/mihazs/lazysh/pull/5523))
+- **rex:** bind agent reports and approvals on a Linux host to the exact Rex block they come from ([#5750](https://github.com/mihazs/lazysh/pull/5750))
+- **agents:** switch model and effort of an idle Kimi Code or Pi session from the Agent view ([#5580](https://github.com/mihazs/lazysh/pull/5580))
+- **rmux:** answer Codex follow-up questions in the Agent view on rmux ([#5520](https://github.com/mihazs/lazysh/pull/5520))
+- **agents:** rewind a Gemini CLI conversation from the Agent view ([#5254](https://github.com/mihazs/lazysh/pull/5254))
+- **agents:** show a Claude Code or OpenCode mode change made in the terminal at once ([#5657](https://github.com/mihazs/lazysh/pull/5657))
+- **agents:** show a failed MCP server in Grok Build conversations and Kimi Code records ([#5681](https://github.com/mihazs/lazysh/pull/5681))
+- **agents:** answer Claude Code 2.1.354's /add-dir and /release-notes in the Agent view ([#5734](https://github.com/mihazs/lazysh/pull/5734))
+- **agents:** rewind a Kimi Code conversation from the Agent view ([#5488](https://github.com/mihazs/lazysh/pull/5488))
+- **agents:** answer Grok Build's rewind panels from the Agent view ([#5481](https://github.com/mihazs/lazysh/pull/5481))
+- **agents:** show a Qwen Code session's records in the Agent view ([#5665](https://github.com/mihazs/lazysh/pull/5665))
+- **agents:** send from the Agent view on Zellij 0.46.1 and 0.46.2 ([#5600](https://github.com/mihazs/lazysh/pull/5600))
+- **agents:** write the Agent view draft into the Grok Build input box on tmux ([#5746](https://github.com/mihazs/lazysh/pull/5746))
+- **agents:** summarize a Claude Code conversation from the Agent view's rewind ([#5515](https://github.com/mihazs/lazysh/pull/5515))
+- **agents:** sign Codex in from the Agent view on managed Herdr and open its usage settings ([#5631](https://github.com/mihazs/lazysh/pull/5631))
+- **agents:** rewind and edit an earlier OpenCode prompt from the Agent view ([#5482](https://github.com/mihazs/lazysh/pull/5482))
+- **agents:** stop a running Grok Build turn from the Agent view on tmux ([#5706](https://github.com/mihazs/lazysh/pull/5706))
+- **agents:** show Cline approval and question dialogs in the Agent view ([#5478](https://github.com/mihazs/lazysh/pull/5478))
+
+### Fixed
+
+- **agents:** say when a new managed Herdr agent already took its first prompt, and keep it after a reload ([#5588](https://github.com/mihazs/lazysh/pull/5588))
+- **agents:** change a Codex model from the chip while a terminal is attached, without leaving /model in the draft ([#5757](https://github.com/mihazs/lazysh/pull/5757))
+- **agents:** show new files and shell deletes and renames in Grok Build conversations ([#5740](https://github.com/mihazs/lazysh/pull/5740))
+- **agents:** keep your unsent agent message after a reload when another window saved one first ([#5533](https://github.com/mihazs/lazysh/pull/5533))
+- **agents:** check an OpenCode model switch against its screen over rmux and in a plain terminal ([#5677](https://github.com/mihazs/lazysh/pull/5677))
+- **agents:** open a Grok Build conversation that holds a Not shown natively line ([#5678](https://github.com/mihazs/lazysh/pull/5678))
+- **agents:** edit and send a prompt taken from Gemini CLI's input box over tmux ([#5582](https://github.com/mihazs/lazysh/pull/5582))
+- **agents:** show an Antigravity /model pick before the next hook report ([#5762](https://github.com/mihazs/lazysh/pull/5762))
+- **agents:** offer Skip and Back on a long Codex follow-up draft ([#5628](https://github.com/mihazs/lazysh/pull/5628))
+- **agents:** do not refuse the next Herdr request as busy right after a reply ([#5760](https://github.com/mihazs/lazysh/pull/5760))
+- **agents:** send the first prompt to a Claude Code or Codex you typed into a tmux shell ([#5636](https://github.com/mihazs/lazysh/pull/5636))
+- **terminal:** follow a pane switch made inside Zellij in the composer at once ([#5764](https://github.com/mihazs/lazysh/pull/5764))
+- **agents:** keep Send enabled when a keyboard composition holds back a draft write retry ([#5692](https://github.com/mihazs/lazysh/pull/5692))
+- **agents:** answer Claude Code's folder trust page in a pane 32 columns wide ([#5766](https://github.com/mihazs/lazysh/pull/5766))
+- **agents:** submit Gemini CLI messages sent from the Agent view on tmux ([#5523](https://github.com/mihazs/lazysh/pull/5523))
+- **agents:** settle a Gemini CLI session when you press Esc on a running turn ([#5727](https://github.com/mihazs/lazysh/pull/5727))
+- **agents:** show an achieved Kimi Code goal, and keep a Grok Build conversation readable after /goal resume ([#5667](https://github.com/mihazs/lazysh/pull/5667))
+- **agents:** list an npm-installed Codex or Copilot CLI once on a Linux host ([#5743](https://github.com/mihazs/lazysh/pull/5743))
+
 ## [2.70.0] - 2026-12-30
 
 ### New
