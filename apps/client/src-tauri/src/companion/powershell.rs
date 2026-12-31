@@ -107,13 +107,15 @@ fn literal(value: &str) -> String {
     text.push('\'');
     text
 }
+/// Every script goes out quiet and with text output: Windows PowerShell 5.1 otherwise writes progress records
+/// ("Preparing modules for first use.") and errors to a redirected stderr as CLIXML, which the app would show.
 fn encode(script: &str) -> String {
-    let utf16 = script
+    let utf16 = format!("$ProgressPreference='SilentlyContinue'\n{script}")
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
     format!(
-        "powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand {}",
+        "powershell.exe -NoProfile -NonInteractive -InputFormat None -OutputFormat Text -EncodedCommand {}",
         STANDARD.encode(utf16)
     )
 }
@@ -375,13 +377,17 @@ mod tests {
         let (intro, encoded) = command.rsplit_once(' ').unwrap();
         assert_eq!(
             intro,
-            "powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand"
+            "powershell.exe -NoProfile -NonInteractive -InputFormat None -OutputFormat Text -EncodedCommand"
         );
         let bytes = STANDARD.decode(encoded).unwrap();
         let units = bytes
             .chunks(2)
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
-        char::decode_utf16(units).map(|c| c.unwrap()).collect()
+        let script: String = char::decode_utf16(units).map(|c| c.unwrap()).collect();
+        script
+            .strip_prefix("$ProgressPreference='SilentlyContinue'\n")
+            .expect("a script that lets PowerShell write progress records")
+            .to_owned()
     }
     fn host() -> Windows {
         Windows::parse(&answer("AMD64", SID, "C:\\Users\\o\\AppData\\Local")).unwrap()
@@ -402,6 +408,23 @@ mod tests {
                 let script = script(&command);
                 assert!(script.lines().any(|line| line == assignment), "{script}");
             }
+        }
+    }
+
+    #[test]
+    fn every_windows_command_keeps_powershell_from_writing_clixml() {
+        let line = "lazysh-agent snapshot";
+        let bootstrap = host().bootstrap("1.2.3", &"a".repeat(64), 1, "https://example.test/a");
+        for command in [
+            Windows::probe_command(),
+            host().command(line).unwrap(),
+            host().managed_command(line).unwrap(),
+            host().required(line, "missing", false).unwrap(),
+            host().namespace_command().unwrap(),
+            bootstrap.unwrap(),
+        ] {
+            // `script` requires the text output format and the silenced progress of every line.
+            script(&command);
         }
     }
 
@@ -503,7 +526,7 @@ mod tests {
         );
         let command = host().command(&line).unwrap();
         assert!(command.starts_with(
-            "powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand "
+            "powershell.exe -NoProfile -NonInteractive -InputFormat None -OutputFormat Text -EncodedCommand "
         ));
         assert!(
             command
@@ -947,6 +970,29 @@ mod native_tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Windows with cmd.exe and Windows PowerShell"]
+    fn real_windows_shells_report_a_failed_command_without_clixml() {
+        let state = tempfile::tempdir().unwrap();
+        // The progress record PowerShell writes while it prepares its modules on first use, then an error record.
+        let progress = encode("Write-Progress -Activity 'Preparing modules for first use.'\n[Console]::Error.WriteLine('lazysh-agent: command not found')\nexit 127");
+        let failure = encode("Write-Error 'owned failure'\nexit 1");
+        for shell in SHELLS {
+            let out = run(shell, &progress, &search(None), state.path());
+            assert_eq!(
+                text(&out.stderr),
+                "lazysh-agent: command not found",
+                "{shell:?}"
+            );
+            let out = run(shell, &failure, &search(None), state.path());
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains("owned failure") && !stderr.contains("CLIXML"),
+                "{shell:?}: {stderr}"
+            );
         }
     }
 

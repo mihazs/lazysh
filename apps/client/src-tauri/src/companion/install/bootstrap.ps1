@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+$ErrorActionPreference='Stop'
 $v=@VERSION@;$h=@SHA256@;$n=@BYTES@;$u=@URL@
 function J($o){$o|ConvertTo-Json -Compress -Depth 3}
 function S($s){J ([ordered]@{schemaVersion=1;event='stage';stage=$s})}
