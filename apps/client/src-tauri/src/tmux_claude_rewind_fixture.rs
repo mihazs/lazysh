@@ -71,10 +71,18 @@ async fn probe(recorded: &str, key: &str, text: Option<&str>, bytes: &[u8], misp
     let input =
         json!({"kind":"input","receipt":receipt,"source":source,"operation":1,"input":action});
     let reply = chat_fixture_call(&app, &lease, &child, input).await;
+    // A summary's context is pasted, and tmux 3.4 cannot say whether the pane takes a bracketed paste: nothing is written.
+    let unprovable = text.is_some()
+        && servers.direct(
+            "chat-a",
+            &["display-message", "-p", "-t", "%0", "#{bracket_paste_flag}"],
+        ) != "1";
     if misplaced {
         assert!(reply.unwrap_err().contains("tmux_chat_screen"));
+    } else if unprovable {
+        assert!(reply.unwrap_err().contains("tmux_chat_stale"));
     } else {
         assert_eq!(reply.expect(key)["nextOperation"], 2);
     }
-    chat_fixture_bytes(&log, if misplaced { b"" } else { bytes }).await;
+    chat_fixture_bytes(&log, if misplaced || unprovable { b"" } else { bytes }).await;
 }
