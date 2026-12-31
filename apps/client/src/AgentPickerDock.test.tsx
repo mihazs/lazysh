@@ -1118,6 +1118,16 @@ it('answers the safe first-run choices with one tap, as before', async () => {
   expect(screen.queryByRole('region', {name: t('agentPickerDangerTitle')})).toBeNull();
   await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
 });
+it.each([true, false])('answers the Codex new-model page only on a tap and offers no Cancel (fresh pane: %s)', async fresh => {
+  bind(false);
+  mount(onTmux(fixture('codex-0.180.0-new-model')), {agent: 'Codex', fresh});
+  await waitFor(() => expect(option('Try new model').disabled).toBe(false));
+  expect(screen.queryByRole('button', {name: t('agentPickerCancel')})).toBeNull();
+  expect(keys()).toEqual([]);
+  fireEvent.click(option('Try new model'));
+  await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
+});
+
 it('offers Cancel on a first-run page where Esc goes back', async () => {
   bind(false);
   mount(onTmux(fixture('codex-0.174.0-signin-other')), {fresh: true, agent: 'Codex'});

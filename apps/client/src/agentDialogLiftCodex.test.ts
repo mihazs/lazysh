@@ -280,6 +280,11 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
     const trust = dialog('codex-0.174.0-trust');
     expect([trust.title, trust.options.map(option => option.label)]).toEqual(['Folder access', ['Trust and continue', 'Back to Agent Command Center']]);
   });
+  it.each(['codex-0.180.0-new-model', 'codex-0.180.0-new-model-narrow'])('lifts the new-model startup page, where Esc confirms so there is no Cancel (%s)', name => {
+    const found = dialog(name);
+    expect([found.title, found.options.map(option => option.label), found.noCancel]).toEqual(['Meet GPT-6 Sol', ['Try new model', 'Use existing model'], true]);
+    expect(runsOn(onTmux(dialogScreen(name)), found.rows)).toBe(1);
+  });
   it('keeps the browser link and the API key field, which take text, out of the card', () => {
     expect(lift('codex-0.174.0-signin-url').kind).toBe('unliftable');
     expect(lift('codex-0.174.0-signin-apikey').kind).toBe('unliftable');
