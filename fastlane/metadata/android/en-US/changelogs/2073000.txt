@@ -1,0 +1,7 @@
+- edit and send the prompt a Kimi Code rewind puts back from the Agent view
+- approve or reject a Kimi Code tool call from the Agent view on tmux
+- copy Codex Session status from the Agent view on Herdr and Zellij
+- show Qwen Code's approval mode in the Agent view header
+- rewind a Gemini CLI conversation on Zellij and Herdr from the Agent view
+- resume a session from Codex's /resume list in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.73.0
