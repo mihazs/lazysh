@@ -13,11 +13,10 @@ fn recorded_gemini_turns_read_working_done_and_interrupted_with_their_start_time
     let directory = tempfile::tempdir().unwrap();
     let chat = directory
         .path()
-        .join("tmp/work/chats/session-2026-12-30T01-29-7cc9a006.jsonl");
+        .join(".gemini/tmp/work/chats/session-2026-12-30T01-29-7cc9a006.jsonl");
     std::fs::create_dir_all(chat.parent().unwrap()).unwrap();
-    let records: Vec<_> = include_str!("fixtures/gemini-turns/session.jsonl")
-        .split_inclusive('\n')
-        .collect();
+    let recorded = include_str!("fixtures/gemini-turns/session.jsonl");
+    let records: Vec<_> = recorded.split_inclusive('\n').collect();
     let hooks: Vec<Value> = include_str!("fixtures/gemini-turns/hooks.jsonl")
         .lines()
         .map(|line| {
@@ -83,12 +82,17 @@ fn recorded_gemini_turns_read_working_done_and_interrupted_with_their_start_time
         json!(["working", "working", "2026-12-30T01:30:06.937Z"])
     );
 
-    // Esc runs no hook, so the records alone say the turn stopped; the row's own state is #5567. Gemini takes the
-    // interrupted prompt out of the conversation, which leaves no turn for a clock to run on.
-    written("no record holds this");
-    let interrupted = read();
+    // Esc runs no hook, so the next snapshot settles the row from the records. The row's last report is the replay's,
+    // so the recorded "Request cancelled." notice is retimed to follow it.
+    let now = chrono::Utc::now().to_rfc3339();
+    std::fs::write(&chat, recorded.replace("2026-12-30T01:30:12.941Z", &now)).unwrap();
+    // Gemini takes the interrupted prompt out of the conversation, which leaves no turn for a clock to run on.
     assert_eq!(
-        (&interrupted[1], &interrupted[2]),
-        (&json!("stopped"), &json!("2026-12-30T01:29:59.947Z"))
+        read(),
+        json!(["done", "stopped", "2026-12-30T01:29:59.947Z"])
+    );
+    assert_eq!(
+        session(directory.path(), id).unwrap()["summary"],
+        "Turn interrupted"
     );
 }
