@@ -172,7 +172,7 @@ Every other provider (Kimi Code, Grok Build, Antigravity) keeps the
 unbound print-only template (`binaryBinding: unboundTemplate`, `managedSetupSupported: false`),
 `hooks status` answers `HooksAclUnsupported` and `install` and `remove` refuse: a Windows path
 is never quoted as a POSIX command, and those providers are not yet qualified to run a
-path with spaces (tracked in #1959). The additive `readiness` of `hooks status` reports its
+path with spaces (tracked in #1527). The additive `readiness` of `hooks status` reports its
 local-event fact as `notChecked` on Windows: the event store has no owner or link-count
 admission there, so it is not read.
 
@@ -203,7 +203,9 @@ stay, and the file keeps the DACL it had), repeat the owner, Everyone-grant, har
 symbolic-link and profile-grant refusals on it, and run the installed handler through a
 fixture launcher that spawns `command` with `args` and no shell, with a companion path holding
 spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the companion
-receives the lifecycle event. CI also installs the pinned Claude Code 2.1.354 (win32 x64) and
+receives the lifecycle event. The owner, Everyone-grant, hard-link, symbolic-link,
+profile-grant, junction, stream-name and concurrent-edit cases run on the Claude Code, Gemini
+CLI, Codex, Droid and Cursor CLI files alike. CI also installs the pinned Claude Code 2.1.354 (win32 x64) and
 Gemini CLI 0.74.1, without an account and against a scripted loopback model, and each runs one
 print-mode turn through the hooks installed for a companion under that path: the session must
 read `done` with the prompt as its title. These two cases, with the Codex, Droid and Copilot CLI
@@ -211,7 +213,8 @@ ones, run only on the hosted runner and passed on `main` in
 [run 52986721063](https://github.com/mihazs/lazysh/actions/runs/52986721063/job/164061773817) (`49671d465`). Gemini CLI withholds unlisted environment variables from hooks when it
 detects a GitHub runner, so the case removes `GITHUB_SHA` for that turn. The Codex, Droid and
 Cursor CLI cases install, reuse, update and remove their commands in a `hooks.json` holding
-foreign values; CI also installs the pinned Codex 0.180.0 and Droid 1.41.0 CLIs, without an
+foreign values, as the Gemini CLI case does in its `settings.json`; removal keeps the event
+names Lazysh added for these four, with empty arrays (only Claude Code's are deleted); CI also installs the pinned Codex 0.180.0 and Droid 1.41.0 CLIs, without an
 account and against a scripted loopback model, and each runs the installed hooks of a
 companion under that path until the session reads `done` (Codex with its hook trust bypassed
 for that one turn). The Cursor CLI launcher is a fixture that repeats its bundle's PowerShell

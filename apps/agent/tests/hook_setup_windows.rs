@@ -51,11 +51,22 @@ const WHOLE_FILE_AGENTS: [record::Agent; 4] = [
 ];
 /// Spaces, a quote, `% ! ^ &`, a dollar sign and characters outside the ANSI code page.
 const COMPANION: &str = "Companion's 100% ! ^ & $ path é ✓.exe";
-/// The JSON providers of this suite: Claude Code runs the executable itself (exec form), no shell involved.
+/// Claude Code, the provider whose launcher runs the executable itself (exec form), no shell involved.
 const JSON_AGENT: record::Agent = record::Agent::Claude;
-/// The providers that run a command line through a shell, each with a hooks file it does not own alone and the
-/// dialect its preview names.
-const SHELL_AGENTS: [(record::Agent, &str, &str); 3] = [
+/// The providers whose JSON file lazysh shares with its owner: each with values lazysh does not own, one of them
+/// under an event lazysh also hooks, and the dialect its preview names.
+const JSON_AGENTS: [(record::Agent, &str, &str); 5] = [
+    (
+        JSON_AGENT,
+        r#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"notify done"}]}]}}"#,
+        "shell-free-exec",
+    ),
+    // Not `BeforeAgent`: the launcher case runs that event's first handler.
+    (
+        record::Agent::Gemini,
+        r#"{"model":{"name":"pro"},"hooks":{"AfterAgent":[{"hooks":[{"type":"command","command":"notify done"}]}]}}"#,
+        "powershell",
+    ),
     (
         record::Agent::Codex,
         r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"notify done"}]}]}}"#,
@@ -72,8 +83,14 @@ const SHELL_AGENTS: [(record::Agent, &str, &str); 3] = [
         "powershell",
     ),
 ];
-/// A settings file with values lazysh does not own, one of them an event lazysh also hooks.
-const FOREIGN: &str = "{ \"model\": \"opus\", \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"notify done\"}]}]} }\n";
+fn foreign(agent: record::Agent) -> &'static str {
+    JSON_AGENTS.iter().find(|(a, ..)| *a == agent).unwrap().1
+}
+/// `whole_file` providers and every JSON one: the admission rules hold for each.
+fn with_json_agents(whole_file: &[record::Agent]) -> impl Iterator<Item = record::Agent> + '_ {
+    let json = JSON_AGENTS.iter().map(|(agent, ..)| *agent);
+    whole_file.iter().copied().chain(json)
+}
 
 fn icacls(path: &Path, args: &[&str]) -> String {
     let output = Command::new("icacls")
@@ -106,7 +123,7 @@ impl Fixture {
         let companion = root.path().join(COMPANION);
         fs::write(&companion, b"MZ stand-in for the companion executable").unwrap();
         if !agent.is_whole_file() {
-            fs::write(profile.join(agent.provider_name()), FOREIGN).unwrap();
+            fs::write(profile.join(agent.provider_name()), foreign(agent)).unwrap();
         }
         Self {
             root,
@@ -212,42 +229,50 @@ fn owned_hook_files_install_reuse_update_and_remove_and_keep_the_replaced_files_
 
 #[test]
 fn a_junction_or_symbolic_link_in_the_profile_path_is_refused_before_anything_is_written() {
-    let mut fixture = Fixture::new(record::Agent::Opencode);
-    let real = fixture.root.path().join("real profile");
-    fs::create_dir(&real).unwrap();
-    let through_junction = fixture.root.path().join("by junction");
-    junction(&through_junction, &real);
-    let through_symlink = fixture.root.path().join("by symlink");
-    std::os::windows::fs::symlink_dir(&real, &through_symlink)
-        .expect("symbolic links need an elevated runner or Developer Mode");
-    for linked in [through_junction, through_symlink] {
-        fixture.target.profile = linked.clone();
-        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
-        // A link above the profile is a link in its path too.
-        fixture.target.profile = linked.join("below");
-        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+    for agent in with_json_agents(&[record::Agent::Opencode]) {
+        let mut fixture = Fixture::new(agent);
+        let real = fixture.target.profile.clone();
+        let contents = || {
+            let provider = fs::read(real.join(agent.provider_name())).ok();
+            (fs::read_dir(&real).unwrap().count(), provider)
+        };
+        let before = contents();
+        let through_junction = fixture.root.path().join("by junction");
+        junction(&through_junction, &real);
+        let through_symlink = fixture.root.path().join("by symlink");
+        std::os::windows::fs::symlink_dir(&real, &through_symlink)
+            .expect("symbolic links need an elevated runner or Developer Mode");
+        for linked in [through_junction, through_symlink] {
+            fixture.target.profile = linked.clone();
+            assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+            // A link above the profile is a link in its path too.
+            fixture.target.profile = linked.join("below");
+            assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace");
+        }
+        assert_eq!(contents(), before, "{}", agent.name());
     }
-    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
 }
 
 #[test]
 fn an_alternate_data_stream_or_device_name_in_the_profile_path_is_refused() {
-    let mut fixture = Fixture::new(record::Agent::Opencode);
-    for name in [
-        "selected profile é:stream",
-        "selected profile é::$DATA",
-        "NUL.txt",
-        "trailing.",
-    ] {
-        fixture.target.profile = fixture.root.path().join(name);
-        assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace", "{name}");
+    for agent in with_json_agents(&[record::Agent::Opencode]) {
+        let mut fixture = Fixture::new(agent);
+        for name in [
+            "selected profile é:stream",
+            "selected profile é::$DATA",
+            "NUL.txt",
+            "trailing.",
+        ] {
+            fixture.target.profile = fixture.root.path().join(name);
+            assert_eq!(fixture.inspect_error(), "InstallUnsafeNamespace", "{name}");
+        }
+        assert!(!fixture.manifest().exists());
     }
-    assert!(!fixture.manifest().exists());
 }
 
 #[test]
 fn a_foreign_owner_a_foreign_grant_a_link_or_a_hard_link_refuses_the_provider_file_unchanged() {
-    for agent in [record::Agent::Opencode, record::Agent::Copilot, JSON_AGENT] {
+    for agent in with_json_agents(&[record::Agent::Opencode, record::Agent::Copilot]) {
         let fixture = Fixture::new(agent);
         fixture.apply_current(Action::Install);
         let provider = fixture.provider();
@@ -295,7 +320,7 @@ fn a_foreign_owner_a_foreign_grant_a_link_or_a_hard_link_refuses_the_provider_fi
 
 #[test]
 fn a_foreign_grant_on_the_profile_directory_or_the_executable_is_refused() {
-    for agent in [record::Agent::Opencode, record::Agent::Copilot, JSON_AGENT] {
+    for agent in with_json_agents(&[record::Agent::Opencode, record::Agent::Copilot]) {
         let fixture = Fixture::new(agent);
         for (path, class) in [
             (fixture.target.profile.clone(), "InstallUnsafeNamespace"),
@@ -439,7 +464,7 @@ fn the_real_companion_previews_and_manages_the_qualified_providers_and_keeps_the
                     "{entry}"
                 );
             }
-            fs::write(profile.join("settings.json"), FOREIGN).unwrap();
+            fs::write(profile.join("settings.json"), foreign(JSON_AGENT)).unwrap();
         } else if agent == "copilot" {
             let handler = &preview["asset"]["hooks"]["Stop"][0];
             assert_eq!(handler["exec"], binary);
@@ -447,19 +472,14 @@ fn the_real_companion_previews_and_manages_the_qualified_providers_and_keeps_the
                 handler["args"],
                 serde_json::json!(["ingest", "--agent", "copilot"])
             );
-        } else if agent == "gemini" {
-            assert_eq!(preview["dialect"], "powershell");
-            assert!(preview["asset"]
-                .to_string()
-                .contains("ingest --agent gemini"));
-        } else if let Some((_, foreign, dialect)) =
-            SHELL_AGENTS.iter().find(|(name, ..)| name.name() == agent)
+        } else if let Some((name, foreign, dialect)) =
+            JSON_AGENTS.iter().find(|(name, ..)| name.name() == agent)
         {
             assert_eq!(preview["dialect"], *dialect, "{agent}");
             let asset = preview["asset"].to_string();
             let call = format!(" ingest --agent {agent}");
             assert!(asset.contains(&call), "{agent}: {asset}");
-            fs::write(profile.join("hooks.json"), foreign).unwrap();
+            fs::write(profile.join(name.provider_name()), foreign).unwrap();
         } else {
             assert!(
                 preview["asset"]
@@ -577,30 +597,32 @@ fn claude_hooks_install_reuse_update_and_remove_keep_foreign_values_and_the_file
     assert_eq!(fixture.apply_for(&second, Action::Remove).status, "removed");
     assert_eq!(
         settings(&fixture),
-        serde_json::from_str::<Value>(FOREIGN).unwrap()
+        serde_json::from_str::<Value>(foreign(JSON_AGENT)).unwrap()
     );
 }
 
 #[test]
-fn a_foreign_edit_of_the_claude_settings_during_the_commit_is_preserved_and_never_replayed() {
-    let fixture = Fixture::new(JSON_AGENT);
-    let provider = fixture.provider();
-    let edited = provider.clone();
-    // Windows may refuse the foreign write while the commit holds the file; then there is no race to survive.
-    let wrote = std::rc::Rc::new(std::cell::Cell::new(false));
-    let flag = wrote.clone();
-    let outcome = fixture.install_interrupted(move || {
-        flag.set(fs::write(&edited, "{\"model\":\"foreign concurrent edit\"}").is_ok())
-    });
-    if wrote.get() {
-        assert_eq!(outcome.status, "uncertain");
-        assert!(!outcome.provider_committed);
-        assert_eq!(
-            fs::read_to_string(&provider).unwrap(),
-            "{\"model\":\"foreign concurrent edit\"}"
-        );
-    } else {
-        assert_eq!(outcome.status, "configured");
+fn a_foreign_edit_of_a_json_provider_during_the_commit_is_preserved_and_never_replayed() {
+    for (agent, ..) in JSON_AGENTS {
+        let fixture = Fixture::new(agent);
+        let provider = fixture.provider();
+        let edited = provider.clone();
+        // Windows may refuse the foreign write while the commit holds the file; then there is no race to survive.
+        let wrote = std::rc::Rc::new(std::cell::Cell::new(false));
+        let flag = wrote.clone();
+        let outcome = fixture.install_interrupted(move || {
+            flag.set(fs::write(&edited, "{\"model\":\"foreign concurrent edit\"}").is_ok())
+        });
+        if wrote.get() {
+            assert_eq!(outcome.status, "uncertain", "{}", agent.name());
+            assert!(!outcome.provider_committed);
+            assert_eq!(
+                fs::read_to_string(&provider).unwrap(),
+                "{\"model\":\"foreign concurrent edit\"}"
+            );
+        } else {
+            assert_eq!(outcome.status, "configured", "{}", agent.name());
+        }
     }
 }
 
@@ -706,11 +728,21 @@ fn commands(value: &Value) -> Vec<String> {
     }
 }
 
+/// For these providers a removal keeps the event names it added, with empty arrays; only Claude Code's are deleted.
+fn without_empty_events(mut value: Value) -> Value {
+    if let Value::Object(fields) = &mut value {
+        fields.retain(|_, field| field.as_array().is_none_or(|items| !items.is_empty()));
+        for field in fields.values_mut() {
+            *field = without_empty_events(field.take());
+        }
+    }
+    value
+}
+
 #[test]
 fn shell_provider_hooks_install_reuse_update_and_remove_keep_foreign_values_and_the_files_acl() {
-    for (agent, foreign, _) in SHELL_AGENTS {
+    for (agent, foreign, _) in JSON_AGENTS.into_iter().skip(1) {
         let fixture = Fixture::new(agent);
-        fs::write(fixture.provider(), foreign).unwrap();
         let second = fixture.install_reuse_and_update(|companion| {
             let installed = commands(&settings(&fixture));
             assert!(
@@ -726,7 +758,10 @@ fn shell_provider_hooks_install_reuse_update_and_remove_keep_foreign_values_and_
             }
         });
         assert_eq!(fixture.apply_for(&second, Action::Remove).status, "removed");
-        assert_eq!(commands(&settings(&fixture)), ["notify done"]);
+        assert_eq!(
+            without_empty_events(settings(&fixture)),
+            serde_json::from_str::<Value>(foreign).unwrap()
+        );
     }
 }
 
