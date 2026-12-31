@@ -2088,7 +2088,8 @@ mod desktop {
 ))]
 mod tests {
     #[cfg(unix)]
-    use crate::ssh::test_support::{ready_lease, replacement_lease, unlocked_access};
+    use crate::ssh::test_support::replacement_lease;
+    use crate::ssh::test_support::{ready_lease, unlocked_access};
     pub(super) fn access_lease() -> crate::app_lock::AccessLease {
         crate::app_lock::AccessState::disabled()
             .lease(None)
@@ -2208,22 +2209,24 @@ mod tests {
         (connected, rx, pid)
     }
     #[cfg(unix)]
+    fn idle() -> portable_pty::CommandBuilder {
+        shell("exec sleep 120")
+    }
+    #[cfg(windows)]
+    fn idle() -> portable_pty::CommandBuilder {
+        let mut command = portable_pty::CommandBuilder::new("cmd.exe");
+        command.args(["/D", "/Q"]);
+        command
+    }
     #[tokio::test]
     async fn account_usage_gate_requires_adoption_current_access_and_live_local_session() {
         let state = LocalState::default();
         let access = unlocked_access();
         let lease = ready_lease(&access);
         let (event, mut output) = events();
-        let connected = desktop::start_with_access(
-            &state,
-            lease.clone(),
-            shell("exec sleep 120"),
-            80,
-            24,
-            event,
-        )
-        .await
-        .unwrap();
+        let connected = desktop::start_with_access(&state, lease.clone(), idle(), 80, 24, event)
+            .await
+            .unwrap();
         assert!(usage_session(&state, &connected.session_id, &lease).is_err());
         desktop::adopt(&state, &connected.session_id, &lease).unwrap();
         let cancellation = usage_session(&state, &connected.session_id, &lease).unwrap();
@@ -2504,14 +2507,35 @@ mod tests {
         desktop::disconnect(&state, &connected.session_id);
         closed(&mut rx).await;
     }
+    /// Prints `READY`, then `RAN:<line>` for each line, and only once Enter has ended it.
     #[cfg(unix)]
+    fn line_reporter() -> portable_pty::CommandBuilder {
+        shell("stty -echo; printf READY; while IFS= read -r line; do printf 'RAN:%s\\n' \"$line\"; done")
+    }
+    #[cfg(windows)]
+    fn line_reporter() -> portable_pty::CommandBuilder {
+        // `Read-Host` reads the console as UTF-16, so the code page cannot mangle the text.
+        let mut command = portable_pty::CommandBuilder::new("powershell.exe");
+        command.args([
+            "-NoLogo",
+            "-NoProfile",
+            "-Command",
+            "Write-Host READY; while ($true) { Write-Host ('RAN:' + (Read-Host)) }",
+        ]);
+        command
+    }
     #[tokio::test]
     async fn dictated_text_stays_a_draft_in_the_owned_pty_until_enter_arrives() {
         // The payloads are what `dictationInput` builds: the dictated line, plus `\r` only with auto-send on.
         let state = LocalState::default();
         let (event, mut rx) = events();
-        let connected=desktop::start(&state,shell("stty -echo; printf READY; while IFS= read -r line; do printf 'RAN:%s\\n' \"$line\"; done"),80,24,event).await.unwrap();
-        until(&mut rx, "READY").await;
+        let connected = desktop::start(&state, line_reporter(), 80, 24, event)
+            .await
+            .unwrap();
+        // PowerShell starts slower than the 5 seconds a bare shell needs.
+        until_within(&mut rx, "READY", Duration::from_secs(60)).await;
+        // A Unix PTY ends each line with CR LF; ConPTY redraws its screen with cursor movements.
+        let end = if cfg!(windows) { "" } else { "\r\n" };
         desktop::write(
             &state,
             &connected.session_id,
@@ -2526,7 +2550,7 @@ mod tests {
             "dictation without Enter must not reach the shell as a command"
         );
         desktop::write(&state, &connected.session_id, "\r".into(), access_lease()).unwrap();
-        until(&mut rx, "RAN:echo 世界\r\n").await;
+        until(&mut rx, &format!("RAN:echo 世界{end}")).await;
         desktop::write(
             &state,
             &connected.session_id,
@@ -2534,7 +2558,7 @@ mod tests {
             access_lease(),
         )
         .unwrap();
-        until(&mut rx, "RAN:pwd\r\n").await;
+        until(&mut rx, &format!("RAN:pwd{end}")).await;
         desktop::disconnect(&state, &connected.session_id);
         closed(&mut rx).await;
     }
