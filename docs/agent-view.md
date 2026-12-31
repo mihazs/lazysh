@@ -1512,7 +1512,7 @@ The same two confirmations work on tmux and in a managed Herdr pane whose runnin
 
 On tmux the restore page also offers Claude's two summaries, read from 2.1.354 screens recorded by `docs/reference/agent-file-edit-records/rewind.py` (real Claude Code, scripted model, no sign-in):
 
-- **Summarize from here** and **Summarize up to here** need their own confirmation, and the card shows what each does to the conversation. An optional context of up to 80 characters is pasted into the highlighted row and read back from the pane before Enter; if it does not read back as typed, nothing is submitted.
+- **Summarize from here** and **Summarize up to here** need their own confirmation, and the card shows what each does to the conversation. An optional context of up to 80 characters is pasted into the highlighted row and read back from the pane before Enter; if it does not read back as typed, nothing is submitted. The context needs tmux 3.5 or later on the host, which can report that the pane takes a bracketed paste; an older tmux writes nothing and the view says so.
 - While Claude summarizes, and when it could not, the card has one action: Cancel (Esc). Nothing is compacted by a cancelled or failed summary. No key is sent twice.
 - A page taller than the pane cuts the code warning. **Show the full warning** presses PageDown; code restore is offered only once the whole warning is on screen.
 - **Cancel** on the restore page is Esc, which goes back to the list and drops a typed context. It appears when the page's footer is visible.

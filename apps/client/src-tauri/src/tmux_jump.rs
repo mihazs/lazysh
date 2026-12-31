@@ -586,6 +586,15 @@ impl Control {
         self.write(command).await?;
         self.block(budget).await
     }
+    /// tmux hands `load-buffer -w` to the most recently active client: a key that is bound to nothing and never reaches
+    /// a pane makes the terminal client that one. Fails on rmux and on a tmux without `send-keys -K`.
+    async fn touch_terminal(&mut self, budget: &mut usize) -> Result<()> {
+        if self.binary != Binary::Tmux {
+            return Err(unavailable());
+        }
+        let touch = format!("send-keys -K -c {} User999", self.identity.tty);
+        self.command(&touch, budget).await.map(drop)
+    }
     async fn client_rows(&mut self, format: &str, budget: &mut usize) -> Result<Vec<String>> {
         let command = match self.binary {
             Binary::Tmux => format!("list-clients -F '{format}'"),
@@ -1010,14 +1019,9 @@ async fn establish(
         if rows != ["1\t1"] {
             return Err(unavailable());
         }
-        // tmux hands `load-buffer -w` to the most recently active client, and this control client, newer than the
-        // terminal client's last key, would swallow the copy. A key that is bound to nothing and never reaches a pane
-        // makes the terminal client the newer one for good: control commands are not activity (#5526).
-        if control.binary == Binary::Tmux {
-            let touch = format!("send-keys -K -c {} User999", control.identity.tty);
-            // A refusal keeps the binding: navigation and Chat work without this.
-            let _ = control.command(&touch, &mut budget).await;
-        }
+        // This control client, newer than the terminal client's last key, would swallow the next copy. Control commands
+        // are not activity, so the touch holds (#5526). A refusal keeps the binding: navigation and Chat work without it.
+        let _ = control.touch_terminal(&mut budget).await;
         Ok::<_, SshError>(())
     };
     let result = tokio::select! {biased; _=lease.cancelled()=>None, result=tokio::time::timeout_at(deadline,operation)=>Some(result)};
@@ -1129,6 +1133,7 @@ fn spawn_actor(
                         error.kind(),
                         "tmux_chat_invalid"
                             | "tmux_chat_stale"
+                            | "tmux_chat_context_unavailable"
                             | "tmux_chat_screen"
                             | "tmux_chat_first_prompt_spent"
                             | "tmux_chat_stream_unavailable"
