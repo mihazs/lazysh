@@ -719,12 +719,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   }
   // The report of exactly that runtime (a tmux pane's process, a managed Herdr pane and terminal) takes the draft, and a committed first prompt's receipt, into its conversation.
   // The runtime names its own draft, so this also holds in a window opened only after the report. A managed Herdr terminal does not name
-  // its process: opened after the report, its receipt waits for the composer's process proof.
+  // its process: its receipt waits for the composer's process proof.
   const bound = reported ?? (!selected ? conversation : undefined);
   const runtime = bound?.herdr ?? (paneId && freshPid && bound?.report?.paneId===paneId ? {paneId,panePid:freshPid} : undefined);
   if(draftsReady && bound && runtime) {
     const from=draftKey(hostKey ?? sessionId,bound.agent,freshDraftName(runtime)),to=draftKey(hostKey ?? sessionId,bound.agent,bound.report?.sessionId??bound.path);
-    adoptDraft(from,to) || (!bound.herdr || !!promoted) && adoptFreshReceipt(from,to,{path:bound.path,reference:bound.reference===true});
+    adoptDraft(from,to) || !bound.herdr && adoptFreshReceipt(from,to,{path:bound.path,reference:bound.reference===true});
   }
   const listing=listed && !staleFreshHerdr;
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
