@@ -226,6 +226,12 @@ class TerminalImeEditor(
         owned = value.length
     }
 
+    /** The terminal got something else than what was typed (an armed Ctrl or Alt): the keyboard starts over, as xterm.js' editor does. */
+    fun forget() {
+        flush()
+        resetAndResync()
+    }
+
     /** The keyboard's connection closed while the view kept focus: what it was composing is committed as typed. */
     fun connectionClosed() {
         depth = 0

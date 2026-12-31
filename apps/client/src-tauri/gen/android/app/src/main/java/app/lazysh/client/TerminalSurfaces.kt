@@ -209,6 +209,11 @@ internal object TerminalSurfaces {
         (entries[id] ?: throw SurfaceUnavailable("native_surface_session")).relay.mark(ticket)
     }
 
+    /** The page sent what the keyboard typed as something else; a surface with no host view has no editor to reset. */
+    fun forgetInput(id: String) {
+        entries[id]?.host?.input?.forget()
+    }
+
     /** What the keyboard typed since the last call, once, in order; waits for the next input when there is none. */
     fun takeInput(id: String, deliver: (List<SurfaceInput>) -> Unit) {
         (entries[id] ?: throw SurfaceUnavailable("native_surface_session")).relay.take(deliver)

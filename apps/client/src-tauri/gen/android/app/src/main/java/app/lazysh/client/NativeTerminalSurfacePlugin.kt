@@ -53,7 +53,10 @@ class NativeTerminalSurfacePlugin(private val owner: Activity) : Plugin(owner) {
 
     /** Long poll: resolves with what the keyboard typed since the last call (a list of `text`, `key` and `preedit` events), once each. */
     @Command fun input(invoke: Invoke) = dispatchOnUi(invoke) { _, id, args ->
-        if (args.isNull("barrier")) {
+        if (args.optBoolean("forget")) {
+            TerminalSurfaces.forgetInput(id)
+            invoke.resolve()
+        } else if (args.isNull("barrier")) {
             TerminalSurfaces.takeInput(id) { events -> invoke.resolve(JSObject().apply { put("events", JSONArray(events.map(::eventJson))) }) }
         } else {
             TerminalSurfaces.markInput(id, args.getInt("barrier"))
