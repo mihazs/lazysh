@@ -357,7 +357,8 @@ final class MoshAppIntegrationTests: XCTestCase {
         const saved = (await invoke('list_hosts')).find(entry => entry.name === host);
         if (saved) await invoke('delete_host', {hostId: saved.id});
       }
-      """, arguments: ["port": port, "password": password, "fingerprint": fingerprint], in: nil, in: .page) { result in
+      """, arguments: ["port": port, "password": password, "fingerprint": fingerprint, "killSwitch": killSwitch],
+      in: nil, in: .page) { result in
       defer { completed.fulfill() }
       switch result {
       case .success(let value):
