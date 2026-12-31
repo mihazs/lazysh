@@ -457,6 +457,7 @@ fn read_records(
         match agent {
             TranscriptAgent::KimiCode => event_adapters::kimi_wire_session(&record, &mut session),
             TranscriptAgent::Copilot => event_adapters::copilot_session(&record, &mut session),
+            TranscriptAgent::QwenCode => event_adapters::qwen_code_session(&record, &mut session),
             _ => {}
         }
         next_offset += bytes as u64;

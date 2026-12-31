@@ -32,5 +32,12 @@
     {"records": 9, "session": {"mode": "manual"}, "chips": ["manual"]},
     {"records": 10, "session": {"mode": "yolo"}, "chips": ["yolo"]},
     {"records": 13, "session": {"mode": "auto"}, "chips": ["Auto"]}
+  ],
+  "qwen-code": [
+    {"records": 2, "session": {"mode": "default"}, "chips": ["Default"]},
+    {"records": 4, "session": {"mode": "auto-edit"}, "chips": ["auto-edit"]},
+    {"records": 6, "session": {"mode": "yolo"}, "chips": ["yolo"]},
+    {"records": 8, "session": {"mode": "plan"}, "chips": ["Plan mode"]},
+    {"records": 9, "session": {"mode": "default"}, "chips": ["Default"]}
   ]
 }
