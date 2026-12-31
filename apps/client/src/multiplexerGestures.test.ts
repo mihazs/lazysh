@@ -10,7 +10,7 @@ it('sends each tmux and Herdr action as its prefix followed by the default bindi
     ['\x02', 'n'], ['\x02', 'p'], ['\x02', 'o'], ['\x02', ':', 'select-pane -t :.-', '\r'], ['\x02', 'z'],
   ]);
   expect(['nextTab', 'previousTab', 'nextPane', 'previousPane', 'zoomPane'].map(action => multiplexerSteps('herdr', action as never, 'F12'))).toEqual([
-    ['\x1b[24~', 'n'], ['\x1b[24~', 'p'], ['\x1b[24~', 'l'], ['\x1b[24~', 'h'], ['\x1b[24~', 'z'],
+    ['\x1b[24~', 'n'], ['\x1b[24~', 'p'], ['\x1b[24~', '\t'], ['\x1b[24~', '\x1b[Z'], ['\x1b[24~', 'z'],
   ]);
 });
 
