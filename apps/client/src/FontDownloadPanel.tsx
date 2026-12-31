@@ -45,6 +45,6 @@ export default function FontDownloadPanel({busy,run}:{busy:boolean;run:(action:(
     {request.current && <button type="button" onClick={cancel} disabled={phase==='stopping'}>{t('fontDownloadCancel')}</button>}
     {!canDownloadFont() && <p>{t('fontDownloadUnavailable')}</p>}
     {phase!=='idle' && <p role="status">{t(({downloading:'fontDownloadProgress',saving:'fontDownloadSaving',stopping:'fontDownloadStopping',cancelled:'fontDownloadCancelled',downloaded:'fontDownloadComplete'} as const)[phase],{received:formatNumber(received),total:formatNumber(notoFont.bytes)})}</p>}
-    <details><summary>{t('fontDownloadLicense')}</summary><p>{t('fontDownloadSource')}</p><pre className="font-license">{license}</pre></details>
+    <details><summary>{t('fontDownloadLicense')}</summary><p>{t('fontDownloadSource')}</p><pre tabIndex={0} className="font-license">{license}</pre></details>
   </section>;
 }
