@@ -152,7 +152,8 @@ async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
 #[tokio::test]
 #[ignore = "requires owned OpenSSH and tmux 3.4+; Kimi Code draft writes reach only a pane that runs kimi"]
 async fn real_tmux_kimi_draft_is_written_only_to_a_pane_that_runs_kimi() {
-    for program in ["kimi", "cat"] {
+    // 2.11.0 and later run as `kimi-code`.
+    for program in ["kimi", "kimi-code", "cat"] {
         let f = Fixture::new().await;
         let servers = NamedServers::chat_a(&f);
         let (stand_in, log) = (f.dir.path().join(program), f.dir.path().join("typed"));
@@ -180,7 +181,7 @@ async fn real_tmux_kimi_draft_is_written_only_to_a_pane_that_runs_kimi() {
             write(1, json!({"kind":"clear_input","lines":1,"end":true})),
         )
         .await;
-        if program == "kimi" {
+        if program != "cat" {
             cleared.unwrap();
             chat_fixture_call(
                 &app,
