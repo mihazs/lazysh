@@ -520,3 +520,111 @@ fn only_a_tmux_pane_id_is_a_tmux_target() {
     assert!(tmux_pane(&target("zellij:work:3", None)).is_none());
     assert!(tmux_pane(&target("herdr:work:w1:p1", None)).is_none());
 }
+
+/// Claude Code 2.1.354 as recorded from the real binary (signed in nowhere, against a local stand-in model): each key the
+/// screen answers to shows the next screen. Typing `/model` shows nothing new until Enter.
+struct Recorded {
+    screen: String,
+    next: std::collections::VecDeque<(Key, String)>,
+}
+impl Pane for Recorded {
+    fn screen(&mut self) -> Result<Vec<String>> {
+        Ok(self.screen.lines().map(str::to_owned).collect())
+    }
+    fn key(&mut self, key: Key) -> Result<()> {
+        if key == Key::OpenModel {
+            return Ok(());
+        }
+        let (expected, screen) = self.next.pop_front().expect("one key too many");
+        assert_eq!(key, expected);
+        self.screen = screen;
+        Ok(())
+    }
+}
+macro_rules! recorded {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/claude-2.1.354-model-switch/",
+            $name,
+            ".txt"
+        ))
+    };
+}
+fn switch_on_recording(
+    next: Vec<(Key, String)>,
+    name: &str,
+    effort: Option<&str>,
+) -> (String, Option<String>) {
+    let models: Vec<Model> = ["Opus 5.6", "Sonnet 5.6"]
+        .into_iter()
+        .map(|name| Model {
+            id: name.to_owned(),
+            name: name.to_owned(),
+            section: Some("main"),
+            efforts: ["low", "medium", "high"]
+                .map(|id| Effort {
+                    id: id.to_owned(),
+                    name: None,
+                    description: None,
+                })
+                .into(),
+            ..Model::default()
+        })
+        .collect();
+    let mut pane = Recorded {
+        screen: recorded!("narrow-answered").to_owned(),
+        next: next.into(),
+    };
+    let outcome = drive(&mut pane, &models, pick(&models, name), effort).unwrap();
+    assert_eq!((outcome.result, outcome.reason), ("applied", None));
+    assert!(pane.next.is_empty(), "stopped early");
+    let observed = outcome.observed.unwrap();
+    (observed.model, observed.effort)
+}
+
+#[test]
+fn a_cached_conversation_is_asked_to_switch_model_and_the_switch_is_confirmed() {
+    // The recorded dialog with the highlight on another row, as Down leaves it.
+    let dialog = |row: &str| {
+        recorded!("dialog")
+            .replace("❯ 4.", "  4.")
+            .replace(&format!("  {row}."), &format!("❯ {row}."))
+    };
+    // The question is drawn under the answer to the switch before it, which must not be taken for this one's.
+    let earlier: Vec<&str> = recorded!("answered").lines().take(3).collect();
+    let asked = format!("{}\n{}", earlier.join("\n"), recorded!("switch-asked"));
+    let observed = switch_on_recording(
+        vec![
+            (Key::Enter, dialog("4")),
+            (Key::Down, dialog("5")),
+            (Key::Down, dialog("1")),
+            (Key::Down, dialog("2")),
+            (Key::SessionOnly, asked),
+            (Key::Enter, recorded!("answered").to_owned()),
+        ],
+        "Opus 5.6",
+        None,
+    );
+    assert_eq!(observed, ("Opus 5.6".into(), None));
+}
+
+#[test]
+fn a_phone_wide_pane_wraps_the_effort_line_and_the_answer_and_both_are_read() {
+    let medium = recorded!("narrow-dialog");
+    let high = medium.replace(
+        "◐ Medium effort (default) ←/→ to\n  adjust",
+        "● High effort ←/→ to adjust",
+    );
+    assert_ne!(high, medium);
+    let observed = switch_on_recording(
+        vec![
+            (Key::Enter, medium.to_owned()),
+            (Key::Right, high),
+            (Key::SessionOnly, recorded!("narrow-answered").to_owned()),
+        ],
+        "Sonnet 5.6",
+        Some("high"),
+    );
+    assert_eq!(observed, ("Sonnet 5.6".into(), Some("high".into())));
+}

@@ -1,0 +1,30 @@
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Sonnet 5.6 with high eff…
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   ~/work
+
+
+❯ first question
+
+● owned reply
+
+✻ Churned for 0s · done 6:37 PM
+
+❯ /model
+  ⎿  Set model to Sonnet 5.6 for this
+     session only with high effort
+
+
+
+
+
+
+
+
+
+                      ● high · /effort
+────────────────────────────────────────
+❯ 
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

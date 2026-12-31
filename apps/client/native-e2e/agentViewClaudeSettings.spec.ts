@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {copyFile,mkdir,readFile,readlink,readdir,realpath,writeFile} from 'node:fs/promises';
-import {createServer} from 'node:http';
 import {execFile} from 'node:child_process';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {expect,it,vi} from 'vitest';
 import {HerdrFixture,herdrTools,waitForHerdrAgent} from '../../../tests/support/androidHerdr';
+import {claudeStandIn} from './claudeStandIn';
 import {openManagedHerdrGui,ownedSshGui,typeText,withUiState} from './sshUi';
 
 // The installed Claude Code, signed in nowhere: its API is the stand-in below (#4788).
@@ -15,28 +15,6 @@ const fixture=ownedSshGui();
 const run=promisify(execFile);
 // Tall enough that the pane holds a whole card: at 40 columns Claude Code's Config list takes about a hundred rows.
 const HEIGHT=2500;
-
-/** Answers every turn with one short text, over the two response shapes Claude Code asks for. */
-function modelStandIn() {
-  const message={id:'msg_owned',type:'message',role:'assistant',model:'claude-owned',content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:1}};
-  const events=[{type:'message_start',message},
-    {type:'content_block_start',index:0,content_block:{type:'text',text:''}},
-    {type:'content_block_delta',index:0,delta:{type:'text_delta',text:'owned reply'}},
-    {type:'content_block_stop',index:0},
-    {type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:2}},
-    {type:'message_stop'}];
-  return createServer((request,response)=>{
-    let body='';request.on('data',chunk=>{body+=chunk;});request.on('end',()=>{
-      if(request.url?.startsWith('/v1/messages') && !request.url.includes('count_tokens') && body.includes('"stream":true')) {
-        response.writeHead(200,{'content-type':'text/event-stream'});
-        response.end(events.map(event=>`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
-      } else {
-        response.writeHead(200,{'content-type':'application/json'});
-        response.end(JSON.stringify({...message,content:[{type:'text',text:'owned reply'}],stop_reason:'end_turn',input_tokens:1}));
-      }
-    });
-  });
-}
 
 /** The terminal size the Claude process of this case sees, which is its Herdr pane. */
 async function paneSize(session:string) {
@@ -54,7 +32,7 @@ async function paneSize(session:string) {
 }
 
 it.skipIf(!managedBinary||!claudeBinary)('works Claude Code Settings from the Agent view of a managed Herdr pane at 100 and 40 columns',async()=>{
-  const api=modelStandIn();
+  const {server:api}=claudeStandIn();
   await new Promise<void>(done=>api.listen(0,'127.0.0.1',done));
   try {
     // SFTP as a real host has it, and the long command budget: the case outlasts the plain shell's 90 s.

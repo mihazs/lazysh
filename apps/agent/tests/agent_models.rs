@@ -226,6 +226,8 @@ fn claude_code_lists_the_models_of_its_own_catalog_with_the_efforts_of_each() {
     );
     assert_eq!(levels("claude-haiku-4-5-20251001"), Vec::<String>::new());
     assert_eq!(by_id("claude-opus-5-5")["section"], "main");
+    // What the transcript calls it after `/model`, which is how the app finds it again (#5798).
+    assert_eq!(by_id("claude-opus-5-5")["reportedAs"], "Opus 5.5");
     assert_eq!(by_id("claude-sonnet-4-6")["section"], "more");
     assert_eq!(by_id("claude-opus-5-5")["defaultEffort"], "medium");
     assert_eq!(

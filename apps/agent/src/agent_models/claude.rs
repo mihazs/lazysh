@@ -3,8 +3,10 @@
 //! Left and Right, press `s` ("for this session only"), and read the answer back from the screen.
 //!
 //! Never typed: `/model <id>` and `/effort <level>`. Both were observed (2.1.326) to overwrite the saved default in
-//! `~/.claude/settings.json`, and Enter in the dialog does the same; only `s` is session-only.
+//! `~/.claude/settings.json`, and Enter in the dialog does the same; only `s` is session-only. The one Enter after `s` answers
+//! the `Switch model?` question of a cached conversation, and keeps the switch session-only (observed 2.1.354).
 use super::multiplexers::{has_input_path, open};
+use super::screen::leave;
 use super::{
     config_dir, text, Capability, Change, Effort, Model, ModelAdapter, ModelAgent, ModelList,
     Observed, Outcome, Target,
@@ -188,6 +190,8 @@ fn model_of(entry: &Entry) -> Result<Model> {
         } else {
             "more"
         }),
+        // After `/model` the transcript names the model this way, not by its id, until the next reply.
+        reported_as: Some(text(&entry.name)?.to_owned()),
         default_effort: entry
             .runtime
             .as_ref()
@@ -432,8 +436,18 @@ fn idle(screen: &[String]) -> bool {
 }
 
 fn dialog_open(screen: &[String]) -> bool {
+    // 2.1.354 writes the footer's key in lower case, and a narrow pane wraps the footer anywhere.
+    let text = screen.iter().map(|line| line.trim()).collect::<Vec<_>>();
     screen.iter().any(|line| line.contains("Select model"))
-        && screen.iter().any(|line| line.contains("Esc to cancel"))
+        && text.join(" ").to_lowercase().contains("esc to cancel")
+}
+
+/// What Claude Code asks after `s` when the conversation is cached for the current model, with the highlight on yes.
+fn switch_asked(screen: &[String]) -> bool {
+    screen.iter().any(|line| line.trim() == "Switch model?")
+        && screen
+            .iter()
+            .any(|line| line.trim_start().starts_with("❯ 1. Yes, switch to "))
 }
 
 #[derive(Debug)]
@@ -491,7 +505,7 @@ fn parse_dialog(screen: &[String]) -> Option<Dialog> {
                 highlighted,
                 more: None,
             });
-        } else if line.contains(" effort") && line.contains("to adjust") {
+        } else if line.contains(" effort") && line.contains("←/→") {
             effort = body.split_whitespace().nth(1).map(str::to_lowercase);
         }
     }
@@ -501,19 +515,32 @@ fn parse_dialog(screen: &[String]) -> Option<Dialog> {
 /// What Claude Code printed after the `/model` just typed: the model it names and, when it says so, the effort.
 fn answer(screen: &[String]) -> Option<(String, Option<String>)> {
     let echo = screen.iter().rposition(|line| line.trim() == "❯ /model")?;
-    let line = screen[echo + 1..].iter().find_map(|line| {
-        line.trim_start()
-            .strip_prefix('⎿')
-            .map(str::trim)
-            .filter(|rest| rest.starts_with("Set model to ") || rest.starts_with("Kept model as "))
+    let below = &screen[echo + 1..];
+    let start = below.iter().position(|line| {
+        line.trim_start().strip_prefix('⎿').is_some_and(|rest| {
+            let rest = rest.trim_start();
+            rest.starts_with("Set model") || rest.starts_with("Kept model")
+        })
     })?;
+    // A narrow pane wraps the sentence onto indented lines, up to a blank line or the footer's effort.
+    let sentence = below[start..]
+        .iter()
+        .enumerate()
+        .take_while(|(at, line)| {
+            *at == 0 || (line.starts_with(' ') && !line.trim().is_empty() && !line.contains('·'))
+        })
+        .map(|(_, line)| line.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line = sentence.trim_start_matches('⎿').trim_start();
     let (name, effort) = if let Some(rest) = line.strip_prefix("Set model to ") {
         // A "Set model" line without "for this session only" may have written the default: never accepted.
         let (name, tail) = rest.split_once(" for this session only")?;
         (
             name,
             tail.strip_prefix(" with ")
-                .and_then(|tail| tail.strip_suffix(" effort")),
+                .and_then(|tail| tail.split_once(" effort"))
+                .map(|(effort, _)| effort),
         )
     } else {
         (line.strip_prefix("Kept model as ")?.trim(), None)
@@ -623,13 +650,20 @@ pub(super) fn drive<P: Pane>(
         }
     }
     pane.key(Key::SessionOnly)?;
-    let Some(screen) = wait(pane, WAIT, |screen| {
-        !dialog_open(screen) && answer(screen).is_some()
-    })?
-    else {
-        if dialog_open(&pane.screen()?) {
-            pane.key(Key::Escape)?;
-        }
+    // The confirmation is drawn under the answer to an earlier switch, so it is looked for first.
+    let answered = |screen: &[String]| {
+        !switch_asked(screen) && !dialog_open(screen) && answer(screen).is_some()
+    };
+    let mut after = wait(pane, WAIT, |screen| {
+        switch_asked(screen) || answered(screen)
+    })?;
+    if after.as_deref().is_some_and(switch_asked) {
+        // Still for this session only: the read-back below refuses anything else.
+        pane.key(Key::Enter)?;
+        after = wait(pane, WAIT, answered)?;
+    }
+    let Some(screen) = after else {
+        leave(pane, |screen| dialog_open(screen) || switch_asked(screen))?;
         return Ok(Outcome::refused("not_confirmed", None));
     };
     let (name, shown) = answer(&screen).expect("checked by the wait");
