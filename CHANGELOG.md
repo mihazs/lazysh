@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.72.0] - 2026-12-31
+
+### New
+
+- **agents:** list running Copilot CLI sessions that have no hook reports
+- **agents:** answer Codex approvals and questions from the Agent view through its app-server daemon
+
+### Fixed
+
+- **gestures:** move between all Herdr panes with the two-finger up and down swipes
+- **agents:** say that adding context to a Claude summary needs tmux 3.5 or later
+- **agents:** Copy all on the Codex status card asks for the clipboard once on tmux 3.4 and later
+- **agents:** show a long first prompt kept by New agent when the new agent has already reported
+
 ## [2.71.1] - 2026-12-31
 
 ### Fixed

@@ -1,0 +1,6 @@
+- list running Copilot CLI sessions that have no hook reports
+- answer Codex approvals and questions from the Agent view through its app-server daemon
+- move between all Herdr panes with the two-finger up and down swipes
+- say that adding context to a Claude summary needs tmux 3.5 or later
+- Copy all on the Codex status card asks for the clipboard once on tmux 3.4 and later
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.72.0
