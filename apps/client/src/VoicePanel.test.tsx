@@ -3,6 +3,7 @@ import { cleanupNativeMocks } from "./test/nativeCoreMock";
 import { installSpeechCapture } from "./test/speechCapture";
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { invoke } from '@tauri-apps/api/core';
 import VoicePanel from './VoicePanel';
 import {t,uiI18n} from './i18n/core';
@@ -439,4 +440,18 @@ it('retranslates retained overflow without repeating inference or discarding the
     await act(async()=>{await uiI18n.changeLanguage(locale);});expect(screen.getByText(t('voiceComposeTooLong'))).toBe(error);
     expect(speech.draft).toHaveProperty('value',prefix);expect(invoke).toHaveBeenCalledTimes(calls);
   }}finally{await act(async()=>{await uiI18n.changeLanguage('en');});}
+});
+
+it('keeps a pasted draft over the limit whole and refuses to stage it',async()=>{
+  vi.mocked(invoke).mockResolvedValue([]);
+  const listener=vi.fn();window.addEventListener('lazysh-prompt-draft',listener);
+  try {
+    render(<VoicePanel sessionId="ssh1" />);
+    const field=screen.getByLabelText('Dictation draft'),pasted='x'.repeat(65_600);
+    await userEvent.click(field);await userEvent.paste(pasted);
+    expect(field).toHaveProperty('value',pasted);
+    expect(screen.getByText('Shorten the draft to 65,536 characters before staging it.').getAttribute('role')).toBe('alert');
+    expect(screen.getByRole('button',{name:'Stage in terminal composer'})).toHaveProperty('disabled',true);
+    expect(listener).not.toHaveBeenCalled();
+  } finally {window.removeEventListener('lazysh-prompt-draft',listener);}
 });
