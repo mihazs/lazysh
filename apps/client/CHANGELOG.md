@@ -1,5 +1,52 @@
 # @lazysh/client
 
+## 2.72.0
+
+### Minor Changes
+
+- feat(agents): list running Copilot CLI sessions that have no hook reports
+
+  <details><summary>Details</summary>
+
+  On Linux hosts, a GitHub Copilot CLI session started in a terminal now appears on the Agents page without hooks, shows
+  when it waits for an approval or an answer, and goes away when its process exits. These rows are listed unless
+  Transcript discovery is off and offer no terminal input.
+
+  </details>
+- feat(agents): answer Codex approvals and questions from the Agent view through its app-server daemon
+
+  <details><summary>Details</summary>
+
+  When the Codex terminal uses the Codex app-server daemon, the Agent view shows the command or file change it wants approved, or the question it asks, and answers that exact request without typing into the terminal, on tmux, Herdr and Zellij. A request already answered or changed is refused, and Stop on the card interrupts that turn. It needs a host companion from this release on Linux or macOS. Without the daemon nothing changes.
+
+  </details>
+
+### Patch Changes
+
+- fix(gestures): move between all Herdr panes with the two-finger up and down swipes
+
+  <details><summary>Details</summary>
+
+  In Herdr, next and previous pane now send the prefix with Tab and Shift+Tab (Herdr's pane cycling) instead of l and h. They used to move only right and left, so a top and bottom split could not be crossed.
+
+  </details>
+- fix(agents): say that adding context to a Claude summary needs tmux 3.5 or later
+
+  <details><summary>Details</summary>
+
+  On an older host the refusal asked you to confirm the terminal destination again. Nothing is written there, as before.
+
+  </details>
+- fix(agents): Copy all on the Codex status card asks for the clipboard once on tmux 3.4 and later
+- fix(agents): show a long first prompt kept by New agent when the new agent has already reported
+
+  <details><summary>Details</summary>
+
+  On tmux, the kept text now reaches the message box when Claude Code or Codex reports before the Agent view sees the new
+  pane. It was only listed under New agent before. Nothing is sent until you press Send.
+
+  </details>
+
 ## 2.71.1
 
 ### Patch Changes
