@@ -158,6 +158,17 @@ it('reads the value of a highlighted setting without its arrows', async () => {
   expect(config?.rows[config.current].value).toBe('medium (default)');
 });
 
+// Claude Code 2.1.354 cuts both the footer and the value of an adjustable row at 40 columns; read as plain rows too.
+it('keeps the Config list of a narrow pane whose highlighted setting takes Left and Right', async () => {
+  for (const [name, value] of [['narrow-config-adjust', 'medium (aim for <10 agents…'], ['narrow-config-adjust-next', 'large (aim for <50 agents)…']]) {
+    const lifted = await read(name);
+    expect(lifted).toMatchObject({tab: 'Config', config: {focus: 'list', adjusts: true}});
+    expect(lifted?.config?.rows[lifted.config.current]).toMatchObject({label: 'Dynamic workflow size', value});
+    const {rows} = await recorded(name);
+    expect(readClaudeSettings(['▔'.repeat(40), ...rows])).toMatchObject({tab: 'Config', clipped: 'list'});
+  }
+});
+
 it.each([
   ['stats-tabs-overview', {focus: 'tabs', view: 'overview', range: 0}],
   ['stats-body-overview', {focus: 'body', view: 'overview', range: 0}],

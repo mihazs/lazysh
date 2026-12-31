@@ -7,8 +7,9 @@ type SettingsTab = typeof claudeSettingsTabs[number];
 
 export type ConfigRow = Readonly<{label: string; value: string; current: boolean}>;
 /** The Config list as Claude Code 2.1.326 (boxed search) and 2.1.354 draw it. `focus` is where the keyboard is: the tabs, the search box or the list.
- * A short pane draws a window of the list: `above` rows are scrolled off the top, `hidden` above and below together. */
-export type ClaudeConfig = Readonly<{focus: 'tabs' | 'search' | 'list'; query: string; rows: readonly ConfigRow[]; current: number; above: number; hidden: number; changeable: boolean; opens: boolean}>;
+ * A short pane draws a window of the list: `above` rows are scrolled off the top, `hidden` above and below together.
+ * `arrows`: this version changes a multi-value row with Left and Right (2.1.354); `adjusts`: the footer offers that on the highlighted row. */
+export type ClaudeConfig = Readonly<{focus: 'tabs' | 'search' | 'list'; query: string; rows: readonly ConfigRow[]; current: number; above: number; hidden: number; changeable: boolean; opens: boolean; arrows: boolean; adjusts: boolean}>;
 
 export const claudeStatsRanges = ['All time', 'Last 7 days', 'Last 30 days'] as const;
 /** The Stats tab: `body` means the keyboard is below the tab strip, where Left and Right switch views and `r` cycles the dates. A clipped pane may not show the dates. */
@@ -29,6 +30,8 @@ export type ClaudeSettingsScreen = Readonly<{
 export const isConfigSwitch = (row?: ConfigRow) => row?.value === 'on' || row?.value === 'off';
 /** A row Enter opens into its own list. */
 export const isConfigSubmenu = (row?: ConfigRow) => !!row?.value.endsWith(' ›');
+/** A row with several values that Left and Right step through: neither a switch nor a list. */
+export const isConfigChoice = (row?: ConfigRow) => !!row && !isConfigSwitch(row) && !isConfigSubmenu(row);
 
 /** 2.1.354 in a narrow pane: every setting takes two rows there, which text alone does not join, so these footers come with no rows to offer. */
 const narrowFooters = {tabs: '←/→ to switch · esc to close', search: '↑ to switch tabs · esc to go back'};
@@ -42,7 +45,7 @@ const configFooters = {
 const listFooter = /\/ to search · (?:Esc to close|esc(?: to(?: close)?)?)$/;
 const exitFooters = ['Esc to cancel', '←/→ to switch · esc to close'];
 /** How Claude Code 2.1.354 ends a card a narrow pane cuts off: more below (or, scrolled, above), or the Config list's footer cut short. */
-const cutListFooter = /^(?:space to toggle · \/ to search|\/ to search · enter to open) · esc(?: to(?: close)?)?$/;
+const cutListFooter = /^(?:space to toggle · \/ to search|\/ to search · enter to open|←\/→ to adjust · \/ to search) · esc(?: to(?: close)?)?$/;
 const moreBelow = /^↓ \d+ more$| ↓$/;
 
 /** 2.1.326 draws the search row inside a box, 2.1.354 bare. */
@@ -69,8 +72,8 @@ function readConfigRows(lines: readonly string[]) {
     else if (below && wrapped) rows[rows.length - 1].value += ` ${below}`;
     else {pending = undefined; wrapped = false;}
   }
-  // The highlighted row of a setting with several values is drawn as `‹ value ›`.
-  return {rows: rows.map(row => ({...row, value: row.value.replace(/^‹ (.*) ›$/, '$1')})), above, hidden, narrow};
+  // The highlighted row of a setting with several values is drawn as `‹ value ›`; a narrow pane cuts its end off.
+  return {rows: rows.map(row => ({...row, value: row.value.replace(/^‹ (.*?)(?: ›)?$/, '$1')})), above, hidden, narrow};
 }
 
 function readConfig(lines: readonly string[], search: number, tail: string, headerFocused?: boolean, styled?: readonly (readonly StyledRun[])[]): ClaudeConfig | undefined {
@@ -91,6 +94,7 @@ function readConfig(lines: readonly string[], search: number, tail: string, head
     focus, query: box === 'Search settings…' ? '' : box, rows, current, above, hidden,
     changeable: tail.includes('Enter/Space to change') || tail.includes('space to toggle'),
     opens: tail.includes('Enter/Space to change') || tail.includes('enter to open'),
+    arrows: !lines[search].includes('│'), adjusts: tail.includes('←/→ to adjust'),
   } : undefined;
 }
 
