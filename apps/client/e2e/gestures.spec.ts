@@ -41,7 +41,7 @@ async function swipe(page:Page,touch:Awaited<ReturnType<typeof touchscreen>>,dx:
 
 for(const [kind,expected] of [
   ['tmux',{steps:[['\x02','n'],['\x02','p'],['\x02','o'],['\x02',':','select-pane -t :.-','\r'],['\x02','z']],zellij:[]}],
-  ['herdr',{steps:[['\x02','n'],['\x02','p'],['\x02','l'],['\x02','h'],['\x02','z']],zellij:[]}],
+  ['herdr',{steps:[['\x02','n'],['\x02','p'],['\x02','\t'],['\x02','\x1b[Z'],['\x02','z']],zellij:[]}],
   ['zellij',{steps:[],zellij:['nextTab','previousTab','nextPane','previousPane','zoomPane'].map(action=>`zellij-work:${action}`)}],
 ] as const)test(`${kind}: default two-finger swipes change tabs and panes and a pinch zooms the pane`,async({page},testInfo)=>{
   await openHistoryWorkspace(page);

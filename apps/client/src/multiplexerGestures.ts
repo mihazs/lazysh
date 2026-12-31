@@ -37,11 +37,12 @@ export function prefixedSteps(prefix: string, ...steps: string[]): string[] {
 /**
  * Default key bindings after the prefix. tmux has no default previous-pane key,
  * so that action types the equivalent command at tmux's command prompt. Herdr
- * focuses panes by direction; next and previous move right and left.
+ * cycles with Tab and Shift+Tab: its h and l focus by direction and miss a
+ * pane above or below.
  */
 const prefixBindings: Record<'tmux' | 'herdr', Record<MultiplexerAction, readonly string[]>> = {
   tmux: {nextTab: ['n'], previousTab: ['p'], nextPane: ['o'], previousPane: [':', 'text:select-pane -t :.-', 'Enter'], zoomPane: ['z']},
-  herdr: {nextTab: ['n'], previousTab: ['p'], nextPane: ['l'], previousPane: ['h'], zoomPane: ['z']},
+  herdr: {nextTab: ['n'], previousTab: ['p'], nextPane: ['Tab'], previousPane: ['S-Tab'], zoomPane: ['z']},
 };
 export function multiplexerSteps(kind: PrefixKind, action: MultiplexerAction, prefix = storedPrefix(kind)): string[] {
   return prefixedSteps(prefix, ...prefixBindings[family(kind)][action]);

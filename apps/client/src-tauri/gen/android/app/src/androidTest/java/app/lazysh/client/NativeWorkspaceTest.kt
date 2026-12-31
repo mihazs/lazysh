@@ -3801,13 +3801,12 @@ class NativeWorkspaceTest {
             replaceNativeText(scenario, labelInput, renamed); closeSoftKeyboard()
             clickPath("$sectionPath//form//button[normalize-space(.)='Save Herdr workspace']")
             awaitDocument(scenario, "Herdr panel shows the renamed workspace", "$idle && ${summaries()}.some(x=>x.startsWith(${JSONObject.quote(renamed)})) && !${summaries()}.some(x=>x.startsWith(${JSONObject.quote(created)}))")
-            // Split the new workspace's only pane, then zoom it. The WebView case splits side by side: Herdr's next and previous pane
-            // (the two-finger up and down swipes below) focus right and left.
-            val side = if (native) "down" else "right"
+            // Split the new workspace's only pane top and bottom, then zoom it: the two-finger up and down swipes below must cycle
+            // between panes that have nothing to their left or right.
             awaitDocument(scenario, "the renamed workspace has one pane", "${paneIds(renamed)}.length===1")
             val pane = evaluate(scenario, "${paneIds(renamed)}[0]").trim('"')
             require(Regex("w[0-9]+:p[0-9]+").matches(pane)) { "Herdr panel pane id invalid" }
-            clickPath("${workspacePath(renamed)}//button[normalize-space(.)='Split $pane $side']")
+            clickPath("${workspacePath(renamed)}//button[normalize-space(.)='Split $pane down']")
             awaitDocument(scenario, "Herdr split adds a second pane", "$idle && ${paneIds(renamed)}.length===2 && ${paneIds(renamed)}.includes(${JSONObject.quote(pane)})")
             clickPath("${workspacePath(renamed)}//button[normalize-space(.)='Zoom $pane']")
             awaitDocument(scenario, "Herdr zoom settled without an error", "$idle && ${paneIds(renamed)}.length===2")

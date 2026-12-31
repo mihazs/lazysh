@@ -203,8 +203,8 @@ pane** and **Zoom multiplexer pane** actions work in all three multiplexers:
 Zellij through its CLI actions, tmux and Herdr by sending the prefix saved in
 their shortcut panel (Ctrl+b by default) and the default binding. tmux has no
 default previous-pane key, so that action types `select-pane -t :.-` at tmux's
-command prompt; Herdr focuses panes by direction, so next and previous move right
-and left. On a terminal without a multiplexer these actions report an error and
+command prompt; in Herdr they are Tab and Shift+Tab after the prefix, its
+default pane cycling, which reaches every pane of the tab in any layout. On a terminal without a multiplexer these actions report an error and
 send nothing. Zoom is a toggle in all three multiplexers, so pinching in or out
 zooms an unzoomed pane and restores a zoomed one. **Pinch in tmux, Herdr or
 Zellij** can also be set to **Resize terminal text** or **No action**.
