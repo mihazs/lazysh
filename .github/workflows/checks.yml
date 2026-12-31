@@ -902,7 +902,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.terminal_ios == 'true'
     runs-on: macos-latest
-    timeout-minutes: 130
+    timeout-minutes: 95
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
