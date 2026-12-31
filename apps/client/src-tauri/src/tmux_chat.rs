@@ -1769,13 +1769,12 @@ fn pasted<'a>(agent: &Agent, input: &'a Input) -> Option<&'a str> {
 
 /// Gemini CLI's Ctrl+U stops at the start of a line: Backspace joins that line to the one above, and Ctrl+K takes the rest of
 /// the caret's line and then joins the one below, so the box empties wherever the caret is.
-fn gemini_clear_keys(pane: &str, lines: u8) -> String {
+pub(crate) fn gemini_clear(lines: u8) -> Vec<&'static str> {
     let lines = usize::from(lines);
-    format!(
-        "send-keys -t {pane}{}{}",
-        " C-u BSpace".repeat(lines),
-        " C-k".repeat(2 * lines)
-    )
+    [["C-u", "BSpace"].repeat(lines), ["C-k"].repeat(2 * lines)].concat()
+}
+fn gemini_clear_keys(pane: &str, lines: u8) -> String {
+    format!("send-keys -t {pane} {}", gemini_clear(lines).join(" "))
 }
 
 /// Every payload byte is decoded once by tmux from `\ooo`, never read as a shell/control-line token.

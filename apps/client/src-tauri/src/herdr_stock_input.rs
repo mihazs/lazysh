@@ -20,7 +20,7 @@ use crate::{
     app_lock::AccessLease,
     host::CmdExec,
     ssh::{self, quote, Result, Session, SshError},
-    tmux_jump::chat::{Input, RewindKey, SEND_MAX},
+    tmux_jump::chat::{gemini_clear, Input, RewindKey, SEND_MAX},
 };
 use serde::Deserialize;
 
@@ -115,6 +115,19 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             "pane send-text {} \"$(printf '\\033[200~%s\\033[201~' {})\"",
             quote(&target.pane),
             quote(text)
+        ),
+        Input::Clear { lines, .. } if gemini => format!(
+            "pane send-keys {} {}",
+            quote(&target.pane),
+            gemini_clear(*lines)
+                .into_iter()
+                .map(|key| match key {
+                    "C-u" => "ctrl+u",
+                    "C-k" => "ctrl+k",
+                    _ => "backspace",
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
         ),
         Input::Clear { .. } => format!(
             "{verb} send-keys {} {}",
@@ -875,6 +888,16 @@ mod tests {
             "herdr --session 'it'\\''s' pane send-keys 'w2E:pF' esc"
         );
         assert_eq!(command(&gemini, &Input::Type { text: "x".into() }), None);
+        // Gemini CLI's Ctrl+U stops at the start of a line, so Backspace and Ctrl+K join the lines.
+        let clear = Input::Clear {
+            lines: 2,
+            end: true,
+            paste: false,
+        };
+        assert_eq!(
+            command(&gemini, &clear).unwrap(),
+            "herdr --session 'it'\\''s' pane send-keys 'w2E:pF' ctrl+u backspace ctrl+u backspace ctrl+k ctrl+k ctrl+k ctrl+k"
+        );
     }
     #[test]
     fn a_gemini_pane_is_proven_by_its_foreground_process_and_the_newest_report_naming_it() {

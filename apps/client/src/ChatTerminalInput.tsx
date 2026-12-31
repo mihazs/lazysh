@@ -40,7 +40,7 @@ type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex'|'gemini';agentSessionId:string}>;
 /** The agent pane of a Zellij session: the host writes to this pane only while it still runs this agent. */
-export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'}>;
+export type ZellijTarget=Readonly<{zellijSession:string;pane:number;agent:'claude'|'codex'|'gemini'}>;
 type FailureKey='chatTerminalInvalidReply'|'chatTerminalInvalidDraft'|'agentNoticeClaudeCollapsedPaste'|'chatTerminalInvalid'|'chatTerminalStale'|'chatTerminalBusy'|'chatTerminalStreamUnavailable'|'chatTerminalOneLineOnly'|'chatTerminalFirstPromptSpent'|'chatHerdrUnavailable'|'chatHerdrUncertain'|'chatHerdrBlocked'|'chatHerdrRejected'|'chatHerdrOffline'|'chatHerdrPromptRefused'|'agentPtyNotForeground'|'agentPtyGone'|'agentPtyUnverified'|'agentNoticeStopRefused';
 class InputFailure extends Error {constructor(readonly key:FailureKey,readonly raw?:string){super(key);}}
 /** The host read the pane again before a `pick` and it no longer shows the dialog the pick was read from: nothing was written, and the binding stands. */

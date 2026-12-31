@@ -445,6 +445,22 @@ function zellij(input:(args:unknown)=>unknown=()=>null) {
 }
 const mountZellij=(props:Partial<Parameters<typeof AgentComposer>[0]>={})=>mount({labels:zellijLabels,proof:zellijProof,...props});
 
+it.each(['zellij','herdr'] as const)('empties Gemini CLI’s box before sending an edited prompt to a %s pane',async backend=>{
+  const pane=paneScreen(dialogScreen('gemini-0.72.0-input-typed')),sent:unknown[]=[];
+  const press=(args:unknown)=>{
+    sent.push(args);
+    if((args as {input:{kind:string}}).input.kind==='clear_input')pane.show(dialogScreen('gemini-0.72.0-input-placeholder'));
+    return null;
+  };
+  const gemini={...mirrorOf(`/mirror/gemini-${backend}.jsonl`),agent:'gemini' as const};
+  if(backend==='zellij'){zellij(press);mountZellij({screen:pane.source,conversation:gemini});}
+  else{stockHerdr(press);mountStock({screen:pane.source,conversation:{...gemini,report:{...gemini.report,sessionId:stockConversation.path},herdr:stockHost}});}
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  await sendTyped('hello world');
+  const target=backend==='zellij'?{...zellijTarget,agent:'gemini'}:{...stockTarget,agent:'gemini'};
+  await waitFor(()=>expect(sent).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'send',text:'hello world'}].map(input=>({sessionId:'ssh',target,input}))));
+});
+
 it('sends to a Zellij pane through its own agent input with nothing to confirm, and stops it the same way',async()=>{
   zellij();mountZellij();
   expect(screen.queryByRole('button',{name:t('chatTerminalChoose')})).toBeNull();

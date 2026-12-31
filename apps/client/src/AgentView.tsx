@@ -516,7 +516,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : selected && !isLinked && terminalInput?.backend!=='tmux' ? undefined : terminalInput;
   // The followed agent of a Zellij pane: the agent's own report names the pane, the host proves the pane still runs the agent before every key,
   // and the pane's own viewport (not Zellij's composite screen) is what the dialog card reads.
-  const zellijAgent = useMemo<ZellijTarget | undefined>(() => proof?.kind === 'zellij' && (kept?.agent === 'claude' || kept?.agent === 'codex') ? Object.freeze({zellijSession: proof.session, pane: proof.pane, agent: kept.agent}) : undefined,
+  const zellijAgent = useMemo<ZellijTarget | undefined>(() => proof?.kind === 'zellij' && (kept?.agent === 'claude' || kept?.agent === 'codex' || kept?.agent === 'gemini') ? Object.freeze({zellijSession: proof.session, pane: proof.pane, agent: kept.agent}) : undefined,
     [proof?.kind === 'zellij' ? proof.session : undefined, proof?.kind === 'zellij' ? proof.pane : undefined, kept?.agent]);
   // The model chip's picker: the host lists the agent's models for this pane and switches one by typing into it, so the pane is named the way the
   // companion's own report names it: a tmux pane with its server, a Zellij pane (`zellij:<session>:<n>`) or the Herdr pane the conversation is linked to.
@@ -561,7 +561,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // Kimi Code's records are read-only; the one thing a tmux pane takes for them is its `/undo` picker, through a dialog-only input.
   const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && paneCommand === 'kimi' ? paneId : undefined;
   const kimiTarget = useMemo(() => kimiPane ? {paneId: kimiPane} : undefined, [kimiPane]);
-  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'gemini' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent)) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, records?.agent ?? kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();
