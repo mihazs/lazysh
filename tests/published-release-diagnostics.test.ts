@@ -1,7 +1,8 @@
 import {expect,test} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import type {request} from 'node:https';
-import {bytes,json,type Clock} from '../apps/client/published-native-e2e/release';
+import {createHash} from 'node:crypto';
+import {bytes,json,publishedCompanion,type Clock} from '../apps/client/published-native-e2e/release';
 
 type Reply={status:number;headers?:Record<string,string>;body?:string;error?:Error};
 // A controlled transport: the reader's own logic runs against a scripted reply, never the network.
@@ -111,4 +112,16 @@ test('a 429 is retried after a short wait',async()=>{
   const clock=virtual();
   expect(await json('releases/latest',transport({status:429},{status:200,body:'{"id":1}'}),clock)).toEqual({id:1});
   expect(clock.waits).toEqual([5000]);
+});
+
+test('a pinned companion is read from its own release after a newer one is published',async()=>{
+  const sha='a'.repeat(40),name='lazysh-1.2.3-linux-agent-x64.bin',digest='b'.repeat(64);
+  const manifest=JSON.stringify({schema:1,version:'1.2.3',sha,platforms:[{schema:1,target:'linux-agent-x64',version:'1.2.3',sha,signing:'unsigned',files:[{name,bytes:5,sha256:digest}]}]});
+  const release=(version:string)=>JSON.stringify({id:1,tag_name:`v${version}`,draft:false,prerelease:false,assets:[
+    {id:2,name:'release.json',size:manifest.length,digest:`sha256:${createHash('sha256').update(manifest).digest('hex')}`},
+    {id:3,name,size:5,digest:`sha256:${digest}`}]});
+  const replies:Record<string,string>={'releases/latest':release('1.2.4'),'releases/tags/v1.2.3':release('1.2.3'),'releases/assets/2':manifest,
+    'git/ref/tags/v1.2.3':JSON.stringify({ref:'refs/tags/v1.2.3',object:{type:'commit',sha}})};
+  const send=((url:URL,options:never,answer:never)=>(transport({status:200,body:replies[url.pathname.replace('/repos/mihazs/lazysh/','')]??''}) as Function)(url,options,answer)) as never;
+  expect(await publishedCompanion('1.2.3',send)).toEqual({releaseId:1,version:'1.2.3',source:sha,assetId:3,name,bytes:5,sha256:digest});
 });

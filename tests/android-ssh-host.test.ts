@@ -330,6 +330,16 @@ test.skipIf(process.env.LAZYSH_TEST_SSH_USER_NAMESPACE!=='1' || !process.env.LAZ
   await expect(stat(fixture.directory)).rejects.toMatchObject({code:'ENOENT'});
 },65_000);
 
+test.skipIf(process.env.LAZYSH_TEST_SSH_USER_NAMESPACE!=='1' || !process.env.LAZYSH_TEST_AGENT_BIN)('owned namespaced SSH holds the installed companion while a newer release is published',async()=>{
+  const bytes=await recordedCompanionBytes(process.env.LAZYSH_TEST_AGENT_BIN!),fixture=await SshFixture.start(undefined,{companion:true,privateTtyGroup:true});
+  try {
+    const parent=join(fixture.directory,'data/lazysh/companion'),path=join(parent,'lazysh-agent');
+    await mkdir(parent,{recursive:true,mode:0o700});await writeFile(path,bytes,{mode:0o700,flag:'wx'});
+    const read=await fixture.client(true,`'${path}' auto-update status`);
+    expect(JSON.parse(await read.finish('owned companion update policy',5000))).toMatchObject({policy:'off',nextCheckAt:null});
+  } finally {await fixture.stop();}
+},15_000);
+
 /** The namespaced SSH fixture with the current-source companion where the client installs it. */
 async function companionFixture(agent:string) {
   const bytes=await recordedCompanionBytes(agent),fixture=await SshFixture.start(undefined,{companion:true,privateTtyGroup:true});
