@@ -159,6 +159,7 @@ impl Session {
         worktree: Option<&Value>,
     ) -> Self {
         let mut session = Self::default();
+        // `Some(None)` is a cleared goal, which ends the search.
         let goal = newest_first.iter().find_map(|record| {
             let attachment = &record["attachment"];
             if record["type"] != "attachment" || attachment["type"] != "goal_status" {
@@ -168,14 +169,18 @@ impl Session {
                 .as_str()
                 .filter(|text| !text.trim().is_empty() && text.len() <= 16_384)?;
             let met = attachment["met"].as_bool()?;
+            // `sentinel` marks the command itself: unmet it sets the goal, met it is `/goal clear`.
+            if met && attachment["sentinel"] == true {
+                return Some(None);
+            }
             let mut goal =
                 json!({"objective": objective, "status": if met {"complete"} else {"active"}});
             if let Some(timestamp) = record["timestamp"].as_str().filter(|text| text.len() <= 64) {
                 goal["updatedAt"] = json!(timestamp);
             }
-            Some(goal)
+            Some(Some(goal))
         });
-        session.set("goal", goal);
+        session.set("goal", goal.flatten());
         let assistants = newest_first
             .iter()
             .filter(|record| record["type"] == "assistant");

@@ -627,7 +627,11 @@ pub(super) fn active_chain(records: &[(u64, Value)]) -> Result<(Vec<usize>, Opti
                 return Err(Error::InvalidEvent);
             }
             let record = &records[index].1;
-            if matches!(record["type"].as_str(), Some("user" | "assistant")) {
+            // A harness record (`isMeta`: a `/goal` kickoff, a `Stop` hook's feedback) waits for the reply to it, so the
+            // branch still ends at the message before.
+            if matches!(record["type"].as_str(), Some("user" | "assistant"))
+                && record["isMeta"] != true
+            {
                 if is_main(record) {
                     leaves.insert(index);
                 }
@@ -655,10 +659,10 @@ pub(super) fn active_chain(records: &[(u64, Value)]) -> Result<(Vec<usize>, Opti
     }
     chain.reverse();
     let mut chain = recover_parallel(records, &chain, &mut seen)?;
-    // A slash command run after the last reply hangs below the leaf and starts no turn.
-    let mut current = records
-        .iter()
-        .rposition(|(_, record)| record["subtype"] == "local_command");
+    // A slash command run after the last reply, and a goal's state recorded there, hang below the leaf and start no turn.
+    let mut current = records.iter().rposition(|(_, record)| {
+        record["subtype"] == "local_command" || record["attachment"]["type"] == "goal_status"
+    });
     let mut tail = Vec::new();
     while let Some(index) = current.filter(|index| seen.insert(*index)) {
         tail.push(index);

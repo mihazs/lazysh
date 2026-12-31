@@ -3,7 +3,7 @@ use super::{
     block, content, open_transcript, string, Error, Result, TranscriptAgent, TranscriptPage,
     MAX_LINE, MAX_PAGE,
 };
-use rusqlite::{limits::Limit, Connection, OpenFlags};
+use rusqlite::{limits::Limit, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
     io::Read,
@@ -61,6 +61,57 @@ pub(super) fn open_database_with_length(path: &Path, length: i32) -> Result<Conn
     connection.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN;")?;
     Ok(connection)
 }
+/// Puts the goal Codex holds for the thread over the one its rollout recorded. The rollout only says what a client asked
+/// for: a goal the agent completed with its own tool, and a cleared one, are known to `goals_1.sqlite` alone.
+pub(super) fn apply_codex_goal(page: &mut TranscriptPage, rollout: &Path) {
+    match codex_goal(rollout) {
+        Some(Some(goal)) => page.session.get_or_insert_with(|| json!({}))["goal"] = goal,
+        Some(None) => {
+            if let Some(Value::Object(session)) = &mut page.session {
+                session.remove("goal");
+            }
+        }
+        None => {}
+    }
+}
+
+/// `None` where the Codex home has no goal database, which leaves the rollout's word; `Some(None)` for a thread without
+/// a goal.
+// shortcut: a `CODEX_SQLITE_HOME` outside the Codex home is not followed and keeps the rollout's word; read the pane's
+// environment if one shows up.
+fn codex_goal(rollout: &Path) -> Option<Option<Value>> {
+    // `<home>/sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl`
+    let sessions = rollout.ancestors().nth(4)?;
+    if sessions.file_name()? != "sessions" {
+        return None;
+    }
+    let db = open_database(&sessions.parent()?.join("goals_1.sqlite")).ok()?;
+    let thread = super::codex_session_meta(rollout)?["id"]
+        .as_str()?
+        .to_owned();
+    let row = db
+        .query_row(
+            "SELECT objective,status,token_budget,tokens_used,time_used_seconds,updated_at_ms \
+             FROM thread_goals WHERE thread_id=?1 AND length(objective)<=16384 AND length(status)<=64",
+            [thread],
+            |row| {
+                let mut goal = json!({"objective":row.get::<_, String>(0)?,"status":row.get::<_, String>(1)?,
+                    "tokensUsed":row.get::<_, i64>(3)?,"timeUsedSeconds":row.get::<_, i64>(4)?});
+                if let Some(budget) = row.get::<_, Option<i64>>(2)? {
+                    goal["tokenBudget"] = json!(budget);
+                }
+                if let Some(updated) =
+                    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(row.get(5)?)
+                {
+                    goal["updatedAt"] = json!(updated.to_rfc3339());
+                }
+                Ok(goal)
+            },
+        )
+        .optional();
+    row.ok()
+}
+
 fn timestamp(seconds: f64) -> Result<String> {
     if !seconds.is_finite() {
         return Err(Error::InvalidEvent);
