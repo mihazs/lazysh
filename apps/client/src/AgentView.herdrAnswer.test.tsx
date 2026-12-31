@@ -615,14 +615,15 @@ describe('the first prompt of a managed Herdr runtime that has not reported',()=
     expect(kinds()).toEqual([]);
   });
 
-  it.each([['in its conversation',true],['away from a replaced process',false]] as const)('holds a first prompt whose report arrived while the app was closed %s',async(_,same)=>{
+  it.each([['closed','in its conversation',true,false],['closed','away from a replaced process',false,false],['open','in its conversation',true,true],['open','away from a replaced process',false,true]] as const)('holds a first prompt whose report arrived while the app was %s %s',async(_,__,same,open)=>{
     const host=fresh();
     await mount();await advance(3400);
     await fill();
     fireEvent.click(send());await advance(500);
-    cleanup();flushDrafts();
+    if(!open){cleanup();flushDrafts();}
     host.session=SESSION;host.waiting=false;if(!same)host.runtime='d'.repeat(64);
-    await mount();await advance(3400);await advance(3400);
+    if(!open)await mount();
+    await advance(3400);await advance(3400);
     const reported=draftKey('ssh','claude',SESSION);
     expect(readDraft(same?reported:stored())?.streamReceipt).toMatchObject({phase:'accepted',sha256:digest});
     expect(readDraft(same?stored():reported)).toBeUndefined();

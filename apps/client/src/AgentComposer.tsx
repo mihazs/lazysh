@@ -250,7 +250,10 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   useEffect(()=>{if(stream)markMirrorDraftRisk(key);},[stream,key]);
   const commitContext=useRef({key,stored,source,reference:conversation.reference===true,proof,draft,text,promptDigests,queueCount:queuedPrompts.length});commitContext.current={key,stored,source,reference:conversation.reference===true,proof,draft,text,promptDigests,queueCount:queuedPrompts.length};
   const canReadRuntime=shown&&!!control?.ready&&access.current();
-  const runtime=useMemo(()=>streamIdentity(source,conversation.reference===true,proof,canReadRuntime?control?.destination:undefined),[source,conversation.reference,proofKey,canReadRuntime,control?.destination]);
+  // On the render where the source changes, the input still reports the previous binding's destination: never pair the two.
+  const boundFor=useRef({destination:control?.destination,source});
+  if(boundFor.current.destination!==control?.destination)boundFor.current={destination:control?.destination,source};
+  const runtime=useMemo(()=>streamIdentity(source,conversation.reference===true,proof,canReadRuntime&&boundFor.current.source===source?control?.destination:undefined),[source,conversation.reference,proofKey,canReadRuntime,control?.destination]);
   async function beginCommit(digest:string,destination:TerminalDestination|undefined,ownsDraft:()=>boolean):Promise<false|(()=>void)> {
     const sameBinding=()=>{
       const context=commitContext.current;
@@ -396,8 +399,8 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,c
   // A command that opens a dialog writes no conversation record: the dialog it opened is all the echo there will be.
   const commandShown=dialogOpen && receipt?.phase==='accepted' && !!pickerCommand(conversation.agent,receipt.text);
   useEffect(()=>{if(commandShown&&!stream)setReceipt(undefined);},[commandShown,stream]);
-  // After a reload no view carries the fresh composer over. Only this binding's own process proof says the first prompt a fresh
-  // managed Herdr runtime committed is this conversation's: the receipt of a replaced process stays where it was.
+  // Only this binding's own process proof says the first prompt a fresh managed Herdr runtime committed is this
+  // conversation's: the receipt of a replaced process stays where it was.
   useEffect(()=>{
     const at=runtime?.herdr;
     if(fresh||!at)return;
