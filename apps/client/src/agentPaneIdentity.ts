@@ -1,7 +1,7 @@
 import type {AgentSession} from './AgentPanel';
 
 /** The companion writes this summary when an agent's session ends, so the pane no longer runs it. */
-const SESSION_ENDED='Session ended';
+export const SESSION_ENDED='Session ended';
 /** `tmux:<label>` or `rmux:<label>` of the server a display is attached to, the form the companion records as `paneServer`. */
 export const attachedPaneServer=(attached?:{kind:string;tmuxServer?:string}):string|undefined=>attached && (attached.kind==='tmux' || attached.kind==='rmux') ? `${attached.kind}:${attached.tmuxServer??'default'}` : undefined;
 /** An unscoped legacy report can belong to tmux, but never establishes an rmux server. Other explicit servers never match. */
