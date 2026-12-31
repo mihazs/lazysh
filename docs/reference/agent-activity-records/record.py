@@ -24,6 +24,7 @@ CALLS = {
         "read": [("Read", {"file_path": f"{PROJECT}/a.txt"})],
         "deep": [("Read", {"file_path": f"{PROJECT}/sub/b.txt"})],
         "shell": [("Bash", {"command": "echo two > o.txt", "description": "Say two"})],
+        "refused": [("Bash", {"command": "echo no > no.txt", "description": "Say no"})],
         "write": [("Write", {"file_path": f"{PROJECT}/n.txt", "content": "n"})],
         "edit": [("Edit", {"file_path": f"{PROJECT}/a.txt", "old_string": "alpha", "new_string": "beta"})],
     },
@@ -37,7 +38,7 @@ CALLS = {
 }[AGENT]
 # What is typed, in order.
 PROMPTS = {
-    "claude-code": ["@a.txt @sub/ look DO:say", "please DO:read", "go DO:deep", "now DO:shell", "make DO:write",
+    "claude-code": ["@a.txt @sub/ look DO:say", "please DO:read", "go DO:deep", "now DO:shell", "then DO:refused", "make DO:write",
                     "change DO:edit", "/demo-skill DO:say", "/compact", "SLOW DO:say", "BLOCKME DO:say"],
     "copilot-cli": ["hello DO:say", "please DO:read", "now DO:shell", "use DO:skill", "go DO:agent", "go DO:fail",
                     "/demo-skill DO:say"],
@@ -96,10 +97,12 @@ def claude_code():
 
     context = {"hookEventName": "PostToolUse", "additionalContext": "HOOKCONTEXT"}
     permit = {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}
+    refuse = {"hookEventName": "PermissionRequest", "decision": {"behavior": "deny", "message": "HOOKDENY"}}
     write(f"{HOME}/.claude/settings.json", json.dumps({"hooks": {
         "SessionStart": [on(hook("startmsg", reply(systemMessage="HOOKSTARTMSG"))), on(hook("startfail", "echo HOOKSTARTFAIL >&2; exit 1"))],
         "UserPromptSubmit": [on(hook("gate", "case $input in *SLOW*) sleep 5;; *BLOCKME*) echo HOOKPROMPTBLOCK >&2; exit 2;; esac"), timeout=1)],
-        "PermissionRequest": [on(hook("permit", reply(hookSpecificOutput=permit)))],
+        "PermissionRequest": [on(hook(
+            "permit", f"case $input in *no.txt*) {reply(hookSpecificOutput=refuse)};; *) {reply(hookSpecificOutput=permit)};; esac"))],
         "PostToolUse": [
             on(hook("stdout", "echo HOOKSTDOUT"), "Read"), on(hook("context", reply(hookSpecificOutput=context)), "Read"),
             on(hook("sysmsg", reply(systemMessage="HOOKSYSMSG")), "Read"), on(hook("softfail", "echo HOOKSOFTFAIL >&2; exit 1"), "Read"),
