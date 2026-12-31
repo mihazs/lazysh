@@ -2,7 +2,7 @@
 
 What the Claude Code and GitHub Copilot CLI screens draw for hooks, skills, loaded files and sub-agents, and which records
 they leave ([#5391](https://github.com/mihazs/lazysh/issues/5391)). Each was one interactive session of the real CLI in tmux,
-on 2026-12-28, inside a network-less sandbox with an empty home: the model behind it was a scripted stand-in, so no account
+on 2026-12-28 (Claude Code again on 2026-12-31, to add a refused `PermissionRequest`), inside a network-less sandbox with an empty home: the model behind it was a scripted stand-in, so no account
 was used. [`record.py`](record.py) is the whole session (hooks, skills and prompts) and [`record.sh`](record.sh) runs it, with what [`../agent-recording/`](../agent-recording/) shares with the other recorder.
 `claude-code.screen.txt` and `copilot-cli.screen.txt` are what the screens showed at the end. The trimmed sessions and the
 event lines the companion writes for them are in
@@ -21,7 +21,8 @@ The lists cover what these sessions recorded in the default screen, not the `ctr
 | `<hook> hook reported a problem` | `hook_blocking_error` | `hookProblem` |
 | `<hook> hook stopped Claude` | `hook_stopped_continuation` | `hookStopped` |
 | `UserPromptSubmit hook … timed out` | `hook_cancelled` with `timedOut` | `hookTimedOut` |
-| `Allowed by PermissionRequest hook` | `hook_permission_decision` | `hookAllowed`, or `hookDenied` for `deny` (not recorded) |
+| `Allowed by PermissionRequest hook` | `hook_permission_decision` with `allow` | `hookAllowed` |
+| `Denied by PermissionRequest hook` | `hook_permission_decision` with `deny` | `hookDenied`; the hook's reason is the refused call's result |
 | `Ran N stop hooks` with a failure, problem or stop | `system/stop_hook_summary` | one `hookFailed`, `hookProblem` or `hookStopped`; the `Stop` hooks' own records add no second line |
 | `UserPromptSubmit operation blocked by hook` | `system/informational` | `hookProblem` |
 | `Loaded N skills from <folder>` | `dynamic_skill` | `skillsLoaded` |

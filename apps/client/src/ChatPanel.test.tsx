@@ -208,7 +208,7 @@ it("draws the Not shown natively and compaction lines of a records view", async 
 
 // The lines the companion writes for the sessions recorded from each real CLI (`apps/agent/tests/agent_activity.rs`).
 it.each([
-  ["claude", "claude-code", ["Hook message · SessionStart:startup", "File read · a.txt", "Folder listed · sub", "Hook reported a problem · Stop", "Instructions loaded · sub/CLAUDE.md", "Skills loaded · sub/.claude/skills", "Skills available · deep-skill", "Allowed by hook · PermissionRequest", "Hook stopped the agent · PostToolUse:Edit", "File referenced · n.txt", "Skills restored · demo-skill", "Hook timed out · UserPromptSubmit"]],
+  ["claude", "claude-code", ["Hook message · SessionStart:startup", "File read · a.txt", "Folder listed · sub", "Hook reported a problem · Stop", "Instructions loaded · sub/CLAUDE.md", "Skills loaded · sub/.claude/skills", "Skills available · deep-skill", "Allowed by hook · PermissionRequest", "Denied by hook · PermissionRequest", "Hook stopped the agent · PostToolUse:Edit", "File referenced · n.txt", "Skills restored · demo-skill", "Hook timed out · UserPromptSubmit"]],
   ["copilot", "copilot-cli", ["Sub-agent finished · Look later (explore)", "Sub-agent failed · Doomed job (general-purpose)"]],
 ])("draws the recorded hook, skill and sub-agent lines of %s", async (agent, name, labels) => {
   const events = JSON.parse(readFileSync(`${process.cwd()}/../agent/tests/fixtures/agent-activity/${name}.events.json`, "utf8")) as object[];
