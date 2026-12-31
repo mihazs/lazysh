@@ -1820,7 +1820,7 @@ async function companionReadinessFixture(expected='Update companion',expectedOut
     .replaceAll('${workspaceElementVisible(panel)}',visible(scope))
     .replaceAll('${workspaceElementVisible("$panel > .tool-bar > button", true)}',visible(direct,true))
     .replaceAll('${JSONObject.quote(action)}',JSON.stringify(expected))
-    .replaceAll('${JSONObject.quote(before)}',JSON.stringify(expectedOutcome))
+    .replaceAll('${JSONObject.quote(if(reused) "installed" else "idle")}',JSON.stringify(expectedOutcome))
     .replaceAll('${JSONArray(phases)}',JSON.stringify(allowed('phases')))
     .replaceAll('${JSONArray(failures)}',JSON.stringify(allowed('failures')));
   const state={present:true,open:true,hidden:false,disabled:false,parentError:false,count:1,label:'Update companion',outcome:'installed',phase:'cleaningUp',failure:'none',hit:true,top:10,bottom:40};
