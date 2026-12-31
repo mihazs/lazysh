@@ -10,6 +10,14 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.71.1] - 2026-12-31
+
+### Fixed
+
+- **desktop:** local terminals show large output without stalling ([#5777](https://github.com/mihazs/lazysh/pull/5777))
+- **android:** drop a letter from the native keyboard editor after an armed Ctrl or Alt rewrites it
+- **tmux:** keep tab navigation working when one tmux read waits behind a slow one
+
 ## [2.71.0] - 2026-12-31
 
 ### New

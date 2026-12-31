@@ -1,5 +1,32 @@
 # @lazysh/client
 
+## 2.71.1
+
+### Patch Changes
+
+- fix(desktop): local terminals show large output without stalling ([#5777](https://github.com/mihazs/lazysh/pull/5777))
+
+  <details><summary>Details</summary>
+
+  Output from a local terminal was handed on about one small read every 10 ms when it arrived faster than it was drawn,
+  most visibly on macOS.
+
+  </details>
+- fix(android): drop a letter from the native keyboard editor after an armed Ctrl or Alt rewrites it
+
+  <details><summary>Details</summary>
+
+  On the native terminal engine the keyboard no longer keeps the typed letter, so a later Backspace or correction cannot erase text that the shell never received from it.
+
+  </details>
+- fix(tmux): keep tab navigation working when one tmux read waits behind a slow one
+
+  <details><summary>Details</summary>
+
+  On a slow link a tmux read that waited its turn could end the control connection, leaving the tab strip stale and Jump To unavailable until the terminal was attached again.
+
+  </details>
+
 ## 2.71.0
 
 ### Minor Changes
