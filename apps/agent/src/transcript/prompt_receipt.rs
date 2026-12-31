@@ -20,7 +20,16 @@ pub(super) fn empty_or_absent(value: &Value) -> bool {
     value.is_null() || value.as_array().is_some_and(Vec::is_empty)
 }
 
+/// Claude Code 2.1.354 records a paste over 800 characters or three lines as exactly one wrapper around the sent text.
+fn sole_paste(text: &str) -> Option<&str> {
+    let (id, rest) = text
+        .strip_prefix("\n\n<pasted_content id=\"")?
+        .split_once("\">\n")?;
+    rest.strip_suffix(&format!("\n</pasted_content id=\"{id}\">\n"))
+}
+
 pub(super) fn digest(text: &str) -> Option<String> {
+    let text = sole_paste(text).unwrap_or(text);
     let trimmed = text.trim();
     // Harness context, output, compaction and transformed paste wrappers are not exact prompts.
     if trimmed.is_empty()
@@ -67,6 +76,29 @@ pub(super) fn annotate(message: &mut Value, text: &str) {
     if block["type"] == "text" && block["text"].as_str() == Some(text) && block["card"].is_null() {
         if let Some(sha) = digest(text) {
             message["promptSha256"] = json!(sha);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::digest;
+
+    #[test]
+    fn only_one_whole_paste_wrapper_proves_the_text_inside_it() {
+        // The record shape of Claude Code 2.1.354.
+        let sent = "one\ntwo\nthree\nfour\n";
+        let recorded =
+            format!("\n\n<pasted_content id=\"8439\">\n{sent}\n</pasted_content id=\"8439\">\n");
+        assert!(digest(sent).is_some());
+        assert_eq!(digest(&recorded), digest(sent));
+        for other in [
+            "<pasted_content id=\"x\">words</pasted_content id=\"x\">".to_owned(),
+            recorded.replacen("8439", "1111", 1),
+            format!("typed{recorded}"),
+            format!("{recorded}{recorded}"),
+        ] {
+            assert_eq!(digest(&other), None, "{other}");
         }
     }
 }

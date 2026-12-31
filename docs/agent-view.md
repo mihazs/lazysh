@@ -235,7 +235,9 @@ digested and below its clipping limit). There is no second
 stored copy of the prompt. If this cannot be persisted, the staged input is cancelled
 before commit. A lost acknowledgement remains uncertain across reconnect or reload;
 Send and draft mirroring stay held until a new exact digest is observed in the
-verified latest conversation window. A new display binding also needs the same
+verified latest conversation window. Claude Code does not record every byte, so a streamed Claude prompt
+is staged as it records it: accents composed, each tab as four spaces and no trailing whitespace. Zero-width
+characters, which it also removes, are not covered and leave the draft held. A new display binding also needs the same
 known stable server identity to settle; otherwise the held draft is retained.
 Verified settlement clears only unchanged text, retaining later edits. The same
 draft retention and storage policy applies, and no transfer is automatically replayed.

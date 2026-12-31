@@ -310,7 +310,8 @@ in conversation history. The prompt and command are not included; synthetic part
 A Claude Code or Codex active-branch user message can carry an optional
 `promptSha256`: 64 lowercase hexadecimal digits for the SHA-256 of the complete
 persisted UTF-8 prompt before display clipping, without trimming, whitespace
-normalization or reordering. A Claude queued prompt can carry the same field before
+normalization or reordering. A Claude Code record that is exactly one `pasted_content` wrapper (2.1.354
+writes one for a paste over 800 characters or three lines) is digested as the text inside it. A Claude queued prompt can carry the same field before
 its text is cut to 4096 bytes. Unknown or transformed content, incomplete Codex items,
 and prompts whose source has multiple or non-text parts have no exact receipt.
 The field follows the message's existing stable ID in bounded pages and stream

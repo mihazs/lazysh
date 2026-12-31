@@ -19,7 +19,9 @@ for(const [agent,repeat,shape] of [['claude',90,'multiline'],['codex',18,'multil
     const send=view.getByRole('button',{name:'Send to the agent'});
     await expect(send).toBeEnabled();
     await send.click();
-    await expect.poll(()=>page.evaluate(expected=>window.agentViewDesign.submitted.length===1&&window.agentViewDesign.submitted[0]===expected,text)).toBe(true);
+    // Claude Code is sent the text it records: tabs as four spaces, no trailing whitespace.
+    const sent=agent==='claude'?text.replaceAll('\t','    ').trimEnd():text;
+    await expect.poll(()=>page.evaluate(expected=>window.agentViewDesign.submitted.length===1&&window.agentViewDesign.submitted[0]===expected,sent)).toBe(true);
     await expect(field).toHaveValue('');
     if(agent==='claude')await expect(view.getByText(/more bytes not shown/)).toBeVisible();
     const actions=await page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input').map(action=>action.input!.kind));
@@ -238,7 +240,7 @@ for(const transition of ['report recheck','hide the view'] as const)
     expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
     await send.click();
     await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted.length)).toBe(1);
-    expect(await page.evaluate(()=>window.agentViewDesign.submitted[0])).toBe(text);
+    expect(await page.evaluate(()=>window.agentViewDesign.submitted[0])).toBe(text.trimEnd());
   });
 
 test('keeps a dispatched prompt receipt through a report recheck until transcript proof arrives',async({page})=>{
@@ -265,7 +267,7 @@ test('keeps a dispatched prompt receipt through a report recheck until transcrip
     window.agentViewDesign.emit({type:'delta',gen:1,seq:2,upserts:[{id:message.id,rev:1,message}],drops:[]});
   },pending?.sha256);
   await expect(field).toHaveValue('');
-  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text.trimEnd()]);
 });
 
 test('a stale second native display cannot overwrite another display’s durable prompt receipt',async({page,context})=>{

@@ -72,8 +72,11 @@ function classify(source: string): Verdict {
 
 /** Whitespace is allowed verbatim, but transformed harness content cannot prove exact input. */
 export function isPlainReceiptText(text:string):boolean {
-  const verdict=classify(text);
-  return 'text' in verdict && verdict.text===text.trim() && !text.includes('<pasted_content');
+  // Claude Code records a long sent prompt as one paste wrapper; the companion digests its inside. A clipped one has no end.
+  const open=/^\n\n<pasted_content id="[^"\n]*">\n/.exec(text);
+  const sent=open?text.slice(open[0].length).replace(/\n<\/pasted_content id="[^"\n]*">\n$/,''):text;
+  const verdict=classify(sent);
+  return 'text' in verdict && verdict.text===sent.trim() && !sent.includes('<pasted_content');
 }
 
 /** User records shown as people wrote them, as one compact event, or dropped; redacted (empty) thinking is dropped too.
