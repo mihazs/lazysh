@@ -17,7 +17,7 @@ import kimiCodeTools from '../../agent/tests/fixtures/kimi-code-tools.projected.
 import recordedGoals from '../../agent/tests/fixtures/goals/projection.json';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
-import {draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
+import {clearDraft,draftKey,flushDrafts,paneDraftKey,readDraft,saveDraft} from './agentDrafts';
 import {attachmentFile} from './test/attachmentData';
 import {recordedCodexQuestionsPage} from '../e2e/fixtures/interactionPages';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -3755,12 +3755,12 @@ async function typeThenReport(draft:HTMLTextAreaElement,report:()=>void) {
 describe('a pane-scoped Claude startup',()=>{
   const sessionId='55a7bd46-3b79-4e5c-88aa-12c856f17436';
   function startupHost(){
-    const state={lifecycle:false,ordinaryReference:reference,reportOffline:false,paneCommand:'claude',destination:{...tmuxChatSnapshot.destination},witnessPane:tmuxChatSnapshot.destination.paneId,replaceDuringRead:false,refuseInput:false,noWitness:false};
+    const state={lifecycle:false,ordinaryReference:reference,reportOffline:false,paneCommand:'claude',freshPid:undefined as number|undefined,destination:{...tmuxChatSnapshot.destination},witnessPane:tmuxChatSnapshot.destination.paneId,replaceDuringRead:false,refuseInput:false,noWitness:false};
     const reportedAt='2026-11-09T10:00:00Z';
     vi.mocked(invoke).mockImplementation(async(command,args)=>{
       if(command==='tmux_chat'){
         const {action}=args as {action:{kind:string}};
-        if(action.kind==='snapshot')return {...tmuxChatSnapshot,paneCommand:state.paneCommand,destination:state.destination};
+        if(action.kind==='snapshot')return {...tmuxChatSnapshot,paneCommand:state.paneCommand,destination:state.destination,...(state.freshPid?{freshPid:state.freshPid}:{})};
         if(action.kind==='input'&&state.refuseInput)throw new Error('Unconfirmed write');
         return tmuxChatReply(command,args);
       }
@@ -3798,6 +3798,17 @@ describe('a pane-scoped Claude startup',()=>{
     expect(document.activeElement).toBe(draft);
     expect(draft).toMatchObject({value:'Keep this draft',selectionStart:2,selectionEnd:5});
     expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+  });
+
+  it('takes the first prompt a launch kept for this pane when the startup report is already there, without sending it',async()=>{
+    const state=startupHost(),kept=paneDraftKey('["ssh","tmux:default"]','claude',state.destination.paneId),long='A long first prompt\n'.repeat(200);
+    state.freshPid=77;
+    saveDraft(kept,{text:long});flushDrafts();
+    await mountTmux();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'}).value).toBe(long);
+    expect(readDraft(kept)).toBeUndefined();
+    expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+    clearDraft(draftKey('ssh','claude',sessionId));
   });
 
   it.each(['snapshot outage','wrong pane','no host proof'] as const)('does not read a startup conversation from %s',async failure=>{
@@ -4025,6 +4036,20 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
       await mount(terminal);
       expect(draftBox().value).toBe('typed here first');
       expect(readDraft(paneDraftKey(owner,'claude','%3'))?.text).toBe(long);
+    });
+
+    it.each([['its own process','claude',true],['a shell-run or replaced process','claude',false],['another agent','codex',true]])('is taken by a conversation reported before the view looked only for %s',async(_name,agent,direct)=>{
+      const {state,terminal}=freshHost();
+      state.lifecycle=true;
+      if(!direct)state.freshPid=undefined;
+      keep('%3',agent);
+      await mount(terminal);
+      await advance(2000);
+      const taken=agent==='claude'&&direct;
+      expect(draftBox().value).toBe(taken?long:'');
+      expect(readDraft(paneDraftKey(owner,agent,'%3'))?.text).toBe(taken?undefined:long);
+      expect(sent()).toEqual([]);
+      clearDraft(paneDraftKey(owner,agent,'%3'));clearDraft(draftKey('ssh','claude',sessionId));
     });
 
     it('goes with the conversation when the agent reports, still unsent',async()=>{
