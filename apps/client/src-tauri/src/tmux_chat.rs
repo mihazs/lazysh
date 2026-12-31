@@ -2075,12 +2075,26 @@ impl Pin {
         let (Some(pane), Some(job)) = (self.pane, self.job) else {
             return Ok(command);
         };
-        let test = format!(r#"awk '{{sub(/.*\) /,""); exit $6!={job}}}' /proc/{pane}/stat"#);
         bounded(format!(
             r#"if-shell "{}" {{ {command} }} {{ {gone} }}"#,
-            octal(test.as_bytes())
+            octal(job_test(pane, job).as_bytes())
         ))
     }
+}
+/// Succeeds only while `job` still has the terminal of `pane`. Linux reads `/proc`; macOS has none and asks `ps`.
+fn job_test(pane: u32, job: u32) -> String {
+    format!(
+        r#"if [ -r /proc/{pane}/stat ]; then awk '{{sub(/.*\) /,""); exit $6!={job}}}' /proc/{pane}/stat; else [ $(ps -o tpgid= -p {pane}) = {job} ]; fi"#
+    )
+}
+/// Leaves `<pane pid> <foreground process group of its terminal>` in `option`, for `run-shell` on the tmux host. The job's parent
+/// is the tmux server, so its own binary answers even off the job's PATH (`/proc` on Linux, `ps` where there is none, as on
+/// macOS). A failing job would print into the control stream, so it prints nothing and always succeeds.
+fn job_script(pane: &str, option: &str) -> String {
+    let script = format!(
+        r##"s=/proc/#{{pane_pid}}/stat; if [ -r $s ]; then j=$(awk '{{sub(/.*\) /,""); print $6}}' $s); t=/proc/$PPID/exe; else j=$(ps -o tpgid= -p #{{pane_pid}}); t=$(ps -o comm= -p $PPID); fi; "$t" set-option -p -t '{pane}' {option} "#{{pane_pid}} $((j))"; exit 0"##
+    );
+    format!("{{ {script}; }} >/dev/null 2>&1")
 }
 pub struct StartupProof {
     pane_pid: u32,
@@ -2323,18 +2337,13 @@ impl Control {
         Ok(pid.parse().ok().filter(|pid| *pid > 1 && direct))
     }
     /// The pane's shell and the other process group that owns its terminal: an agent typed at that shell's prompt. A control
-    /// client gets no output from a job, so the job leaves it in a pane option of its own, read and removed at once. It needs
-    /// Linux's `/proc` on the tmux host; anywhere else the option stays empty and there is no identity.
+    /// client gets no output from a job, so the job leaves it in a pane option of its own, read and removed at once. A host
+    /// with neither `/proc` nor a `ps` that answers leaves no identity.
     async fn shell_job(&mut self, pane: &str, budget: &mut usize) -> Result<Option<(u32, u32)>> {
         let option = format!("@lazysh_job_{}", uuid::Uuid::new_v4().simple());
-        // The job's parent is the tmux server, so its own binary answers even off the job's PATH. A failing job would print into
-        // the control stream, so it always succeeds.
-        let script = format!(
-            r##"j=$(awk '{{sub(/.*\) /,""); print $6}}' /proc/#{{pane_pid}}/stat) && /proc/$PPID/exe set-option -p -t '{pane}' {option} "#{{pane_pid}} $j"; exit 0"##
-        );
         let run = format!(
             r#"run-shell -t {pane} "{}""#,
-            octal(format!("{{ {script}; }} >/dev/null 2>&1").as_bytes())
+            octal(job_script(pane, &option).as_bytes())
         );
         if !self.command(&run, budget).await?.is_empty() {
             return Err(protocol());
@@ -4544,6 +4553,59 @@ pub(crate) const READER_FIXTURE_IDS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The job probe and its write guard against a real tmux server and real processes of the running OS: `/proc` on Linux,
+    /// `ps` on macOS.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires tmux on PATH"]
+    fn real_tmux_job_probe_names_the_program_typed_into_a_shell() {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s");
+        let tmux = |args: &[&str]| {
+            let output = std::process::Command::new("tmux")
+                .args(["-f", "/dev/null", "-S"])
+                .arg(&socket)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        let pane = |format: &str| tmux(&["display-message", "-p", "-t", "%0", format]);
+        let until = |running: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while (pane("#{pane_current_command}") == "sleep") != running {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        tmux(&["new-session", "-d", "--", "/bin/sh", "-i"]);
+        let shell: u32 = pane("#{pane_pid}").parse().unwrap();
+        tmux(&["send-keys", "-t", "%0", "sleep 60", "Enter"]);
+        until(true);
+        tmux(&["run-shell", "-t", "%0", &job_script("%0", "@job")]);
+        let row = pane("#{@job}");
+        let (named, job) = row.split_once(' ').expect("a shell and its job");
+        let job: u32 = job.parse().unwrap();
+        assert_eq!(named, shell.to_string());
+        assert_ne!(job, shell);
+        let guard = || {
+            tmux(&[
+                "if-shell",
+                "-t",
+                "%0",
+                &job_test(shell, job),
+                "display-message -p held",
+                "display-message -p gone",
+            ])
+        };
+        assert_eq!(guard(), "held");
+        tmux(&["send-keys", "-t", "%0", "C-c"]);
+        until(false);
+        assert_eq!(guard(), "gone");
+        tmux(&["kill-server"]);
+    }
     #[test]
     fn a_streamed_prompt_has_bounded_chunks_but_no_total_wire_ceiling() {
         let parse = |text: String| {
