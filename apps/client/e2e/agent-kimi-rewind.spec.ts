@@ -81,3 +81,31 @@ test('reaches a prompt older than the five listed without choosing one',async({p
   await expect(picker.getByRole('button',{name:'Say alpha'})).toBeVisible();
   expect(await sent(page)).toEqual(['kimi_open','pick -5 false']);
 });
+
+/** Kimi Code's approval panel as its pane draws it, with the highlight on row `at`. */
+const approval=(at:number)=>[rule,'   ▶ Run this command?','','   $ rm -rf build','',
+  ...['Approve once','Approve for this session','Reject','Reject with feedback'].map((label,index)=>`   ${index===at?'▶':' '} ${index+1}. ${label}`),
+  '','   ↑/↓ select · 1/2/3/4 choose · ↵ confirm',rule];
+
+test('answers a Kimi Code tool approval from the card, with a second tap for the session rule',async({page})=>{
+  const agent=await open(page);
+  await page.evaluate(({screens,idle})=>{
+    const draw=(rows:string[])=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
+    let selected=0;
+    window.agentViewDesign.onAction=action=>{
+      const input=action.input as {kind?:string;rows?:number;enter?:boolean}|undefined;
+      if(input?.kind==='pick'){selected+=input.rows!;draw(input.enter?idle:screens[selected]);}
+    };
+    draw(screens[0]);
+  },{screens:[0,1,2,3].map(approval),idle:box()});
+  const card=agent.getByRole('region',{name:'Dialog in the terminal'});
+  await expect(card.getByRole('heading',{name:'Run this command?'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Reject with feedback'})).toBeDisabled();
+  await expect(card).toContainText('Reject with feedback is typed in the terminal.');
+  await expect(card.getByRole('button',{name:/Cancel|Request stop/})).toHaveCount(0);
+  await card.getByRole('button',{name:'Approve for this session'}).click();
+  expect(await sent(page)).toEqual([]);
+  await card.getByRole('button',{name:'Choose and keep it'}).click();
+  await expect(card).toHaveCount(0);
+  expect(await sent(page)).toEqual(['pick 1 false','pick 0 true']);
+});

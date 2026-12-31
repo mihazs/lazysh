@@ -91,7 +91,7 @@ enum Agent {
     Crush,
     #[serde(rename = "openclaw")]
     OpenClaw,
-    /// Read-only records: it takes only the dialog keys of its `/undo` picker (the dialog view).
+    /// Read-only records: it takes only the dialog keys of its approvals and its `/undo` picker (the dialog view).
     #[serde(rename = "kimi-code")]
     KimiCode,
 }
@@ -101,6 +101,8 @@ fn present_selector<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Option<String>, D::Error> {
     String::deserialize(deserializer).map(Some)
 }
+/// Kimi Code 2.6.3 ran as `kimi`; 2.11.0 renames its process to this.
+const KIMI_CODE_PROGRAM: &str = "kimi-code";
 impl Agent {
     /// The program tmux names for a pane running this agent (`#{pane_current_command}`); only the agents with a recorded first-run corpus.
     fn pane_program(&self) -> Option<&'static str> {
@@ -312,7 +314,12 @@ fn input_guard_for(
         pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
     }
     if let Some(program) = program {
-        pane_checks.push(format!("#{{==:#{{pane_current_command}},{program}}}"));
+        let runs = |name: &str| format!("#{{==:#{{pane_current_command}},{name}}}");
+        pane_checks.push(if program == "kimi" {
+            format!("#{{||:{},{}}}", runs(program), runs(KIMI_CODE_PROGRAM))
+        } else {
+            runs(program)
+        });
     }
     if let Some(caret) = caret {
         pane_checks.extend([
@@ -2579,7 +2586,12 @@ impl Control {
                 budget,
             )
             .await?;
-        rows.into_iter().next().ok_or_else(protocol)
+        let name = rows.into_iter().next().ok_or_else(protocol)?;
+        Ok(if name == KIMI_CODE_PROGRAM {
+            "kimi".into()
+        } else {
+            name
+        })
     }
     /// Codex copies with `tmux load-buffer -w`, and a tmux that cannot be told which client is newest may give that to
     /// this control connection, which drops it. Send the new buffer on to the terminal client, whose OSC 52 asks for consent.

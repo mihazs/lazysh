@@ -1,0 +1,22 @@
+ ❯ RUN-EDIT go
+
+   Editing files
+
+
+
+
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+   ▶ Apply these edits?
+
+   +1 -1 /tmp/proj/a.txt
+      1 - alpha
+      1 + beta
+
+   ▶ 1. Approve once
+     2. Approve for this session
+     3. Reject
+     4. Reject with feedback
+
+   ↑/↓ select · 1/2/3/4 choose · ↵ confirm · ctrl+e preview
+ ──────────────────────────────────────────────────────────────────────────────────────────────────

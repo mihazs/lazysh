@@ -56,6 +56,30 @@ fn question_rows() -> Vec<String> {
         .collect()
 }
 
+/// The approval Kimi Code 2.11.0 drew, and the empty input box its `/undo` is typed into.
+const KIMI: &str = include_str!("../../../agent/tests/fixtures/kimi-2.11.0-approval.txt");
+const KIMI_IDLE: &str = include_str!("../../src/test/agentDialogs/kimi-code-2.6.3-idle.txt");
+
+/// The approval's rows as the card reads them (question down to the key hint), with the highlight on option `at`.
+fn kimi_rows(at: usize) -> Vec<String> {
+    let screen = KIMI
+        .replace("   ▶ 1.", "     1.")
+        .replace(&format!("     {at}. "), &format!("   ▶ {at}. "));
+    let rows: Vec<&str> = screen.lines().collect();
+    let first = rows
+        .iter()
+        .position(|row| row.trim() == "▶ Run this command?")
+        .unwrap();
+    let last = rows
+        .iter()
+        .position(|row| row.contains("↵ confirm"))
+        .unwrap();
+    rows[first..=last]
+        .iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect()
+}
+
 /// Codex 0.180.0's Session status panel in a real tmux pane, signed in with an API key.
 const STATUS: &str = include_str!("../../src/test/agentDialogs/codex-0.180.0-status-api-key.txt");
 
@@ -115,6 +139,7 @@ async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
         "grok",
         "copy",
         "copy-past-newer-client",
+        "kimi",
     ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
@@ -182,12 +207,21 @@ async fn probe(case: &str) {
         "opencode" => opencode_panel(),
         "grok" => QUESTION,
         "copy" | "copy-past-newer-client" => STATUS,
+        "kimi" => KIMI,
         _ => APPROVAL,
     };
     fs::write(&screen, recorded).unwrap();
+    // Kimi Code is told apart by the program its pane runs, so its stand-in runs under the name 2.11.0 and later give it.
+    let kimi = f.dir.path().join("kimi-code");
+    std::os::unix::fs::symlink("/bin/bash", &kimi).unwrap();
+    let shell = if case == "kimi" {
+        quote(kimi.to_str().unwrap())
+    } else {
+        "bash".into()
+    };
     let start = |copies: usize, screen: &Path| {
         format!(
-            "exec bash {} {} {} {copies}",
+            "exec {shell} {} {} {} {copies}",
             quote(script.to_str().unwrap()),
             quote(screen.to_str().unwrap()),
             quote(log.to_str().unwrap())
@@ -263,6 +297,8 @@ async fn probe(case: &str) {
     );
     let source = if case == "opencode" {
         json!({"agent":"opencode","path":"/owned/opencode.db","transcriptSessionId":"ses_owned","view":"conversation","inlineImages":false})
+    } else if case == "kimi" {
+        json!({"agent":"kimi-code","path":"","view":"dialog","inlineImages":false})
     } else {
         let agent = if case == "grok" { "grok-acp" } else { "codex" };
         json!({"agent":agent,"path":"/owned/rollout.jsonl","view":"conversation","inlineImages":false})
@@ -545,6 +581,61 @@ async fn probe(case: &str) {
                 "tmux_chat_screen",
             );
             settled(vec!["READY".into(), "DOWN 2".into(), "CHOSE 2".into()]).await;
+        }
+        // The recorded Kimi Code approval, on a dialog-only input: it answers only while the pane runs Kimi Code, under the
+        // new process name, and the same name opens `/undo` through the atomic guard.
+        "kimi" => {
+            let mut expected = vec!["READY".to_owned()];
+            let other = format!(
+                "exec bash {} {} {} 1",
+                quote(script.to_str().unwrap()),
+                quote(screen.to_str().unwrap()),
+                quote(log.to_str().unwrap())
+            );
+            respawn(&servers, &log, &mut expected, other, "Run this command?").await;
+            refused(
+                call(pick(1, &receipt, &source, 1, false, &kimi_rows(1))).await,
+                "tmux_chat_screen",
+            );
+            settled(expected.clone()).await;
+
+            respawn(
+                &servers,
+                &log,
+                &mut expected,
+                start(1, &screen),
+                "Run this command?",
+            )
+            .await;
+            call(pick(1, &receipt, &source, 1, false, &kimi_rows(1)))
+                .await
+                .unwrap();
+            logs(&log, &mut expected, &["DOWN 2"]).await;
+            ready(&servers, "▶ 2. Approve for this session").await;
+            call(pick(2, &receipt, &source, 0, true, &kimi_rows(2)))
+                .await
+                .unwrap();
+            logs(&log, &mut expected, &["CHOSE 2"]).await;
+            ready(&servers, "You chose option 2").await;
+            refused(
+                call(pick(3, &receipt, &source, 0, true, &kimi_rows(2))).await,
+                "tmux_chat_screen",
+            );
+            settled(expected.clone()).await;
+
+            let idle = f.dir.path().join("idle.txt");
+            fs::write(&idle, KIMI_IDLE).unwrap();
+            respawn(&servers, &log, &mut expected, start(1, &idle), "│ >").await;
+            let rows: Vec<&str> = KIMI_IDLE.lines().map(str::trim_end).collect();
+            let top = rows.iter().rposition(|row| row.contains('╭')).unwrap();
+            let bottom = rows.iter().rposition(|row| row.contains('╯')).unwrap();
+            call(
+                json!({"kind":"input","receipt":&receipt,"source":&source,"operation":3,
+                "input":{"kind":"rewind","key":"kimi_open","seen":&rows[top..=bottom]}}),
+            )
+            .await
+            .unwrap();
+            logs(&log, &mut expected, &["CHOSE 1"]).await;
         }
         // Copy all is one `c` to the panel the card was read from; the app's own terminal receives its OSC 52 write, once,
         // whether it or a control client that attached later was the newest when Codex copied.

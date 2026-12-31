@@ -27,10 +27,13 @@ export const claudeSignInMethodNarrow: readonly string[] = [
   '      Bedrock, Microsoft',
   '      Foundry, Google Vertex AI',
 ];
+/** Kimi Code's approval, recorded with the companion's model tests and read by both suites. */
+export const sharedAgentDialogName = 'kimi-code-2.11.0-approval';
 /** Captured terminal rows shared by the renderer and guard tests. */
 const capturedRows = (name: string) => {
   const directory = sharedGuardDialogName.test(name) ? sharedGuardDialogCaptures : join(testDirectory, 'agentDialogs');
-  return readFileSync(join(directory, `${name}.txt`), 'utf8').split('\n');
+  const file = name === sharedAgentDialogName ? join(testDirectory, '../../../agent/tests/fixtures/kimi-2.11.0-approval.txt') : join(directory, `${name}.txt`);
+  return readFileSync(file, 'utf8').split('\n');
 };
 export function dialogScreen(name: string): string[] {
   const rewind = rewindRestoreCapture(name);

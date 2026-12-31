@@ -1,7 +1,7 @@
 import {readdirSync} from 'node:fs';
 import {rewindRestoreNames} from './claudeRewindFrames';
 import type {Danger, DialogAgent} from '../agentDialogModel';
-import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScreens';
+import {sharedAgentDialogName, sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScreens';
 
 /** The registry of recorded screens: every capture in `src/test/agentDialogs` and the shared Herdr guard fixtures with the agent and version that drew it and what the dialog model must read from it. A vendor redraw
  * changes what a reader returns, so the test that walks this list fails before a user sees a card that disappeared; a screen added without an entry fails it too (`unregistered`).
@@ -408,6 +408,9 @@ export const fixtures: readonly Fixture[] = [
   choice('kimi-code-2.6.3-undo-newest', 'Kimi Code', '2.6.3', 'kimi-undo', 'caution', 5, 4),
   choice('kimi-code-2.6.3-undo-narrow-oldest', 'Kimi Code', '2.6.3', 'kimi-undo', 'caution', 5, 0),
   none('kimi-code-2.6.3-idle', 'Kimi Code', '2.6.3', 'Kimi Code: the empty input box `/undo` is typed into'),
+  choice('kimi-code-2.11.0-approval', 'Kimi Code', '2.11.0', 'approval', 'caution', 4, 0),
+  choice('kimi-code-2.12.0-approval-edit', 'Kimi Code', '2.12.0', 'approval', 'caution', 4, 0),
+  unknown('kimi-code-2.12.0-approval-clipped-narrow', 'Kimi Code', '2.12.0'), // a command longer than the panel: it scrolls
   none('opencode-input-wrapped-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   none('opencode-input-wrapped-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   unknown('permission', 'Claude Code', 'unrecorded'),
@@ -436,4 +439,4 @@ export const fixtures: readonly Fixture[] = [
 /** The files of the corpus that no entry names, and the entries whose file is missing: both mean the registry and the recorded screens no longer agree. */
 export const unregistered = (files: readonly string[], registry: readonly Fixture[] = fixtures) => files.filter(file => !registry.some(entry => `${entry.file}.txt` === file));
 export const missing = (files: readonly string[], registry: readonly Fixture[] = fixtures) => registry.filter(entry => !files.includes(`${entry.file}.txt`)).map(entry => entry.file);
-export const corpus = () => [...readdirSync('src/test/agentDialogs'), ...readdirSync(sharedGuardDialogCaptures).filter(file => sharedGuardDialogName.test(file.replace(/\.txt$/, ''))), ...rewindRestoreNames.map(name => `${name}.txt`)].filter(file => file.endsWith('.txt')).sort();
+export const corpus = () => [...readdirSync('src/test/agentDialogs'), ...readdirSync(sharedGuardDialogCaptures).filter(file => sharedGuardDialogName.test(file.replace(/\.txt$/, ''))), ...rewindRestoreNames.map(name => `${name}.txt`), `${sharedAgentDialogName}.txt`].filter(file => file.endsWith('.txt')).sort();
