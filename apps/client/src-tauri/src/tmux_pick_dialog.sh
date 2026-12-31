@@ -1,6 +1,6 @@
 #!/bin/bash
 # Test-only stand-in for an agent that has a list dialog open (tmux_pick_fixture.rs). It draws the recorded screen it is given
-# (the approval prompt of Codex 0.167.0, the permission panel of OpenCode 2.6.7 or the question panel of Grok Build 1.0.116, drawn in a real tmux pane), moves the `›` with Up and Down, logs Left and Right (the question dialog's page keys), and logs every key and the row
+# (the approval prompt of Codex 0.167.0, the permission panel of OpenCode 2.6.7, the question panel of Grok Build 1.0.116 or the approval of Kimi Code 2.11.0, drawn in a real tmux pane), moves the `›` (Kimi's `▶`) with Up and Down, logs Left and Right (the question dialog's page keys), and logs every key and the row
 # Enter takes. No provider, network or account is used.
 screen=$1 log=$2 copies=${3:-1} at=1
 # The status panel's right-aligned version, which the copy result (23 columns longer) takes the place of.
@@ -13,6 +13,9 @@ draw() {
       if [[ $line =~ ^(›|\ )\ ([0-9])\.\ (.*)$ ]]; then
         mark=' '; [[ ${BASH_REMATCH[2]} == "$at" ]] && mark='›'
         printf '%s %s. %s\r\n' "$mark" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+      elif [[ $line =~ ^\ \ \ (▶|\ )\ ([0-9])\.\ (.*)$ ]]; then
+        mark=' '; [[ ${BASH_REMATCH[2]} == "$at" ]] && mark='▶'
+        printf '   %s %s. %s\r\n' "$mark" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
       else
         printf '%s\r\n' "${line/"$version"/$result}"
       fi

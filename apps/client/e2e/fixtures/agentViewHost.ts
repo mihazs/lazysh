@@ -6,7 +6,7 @@ import {opencodeDiscovery,opencodePage,opencodeSession} from '../../src/test/ope
 export type AgentViewOptions={
   /** Restore an attached local tmux session instead of the synthetic SSH host. */
   local?:boolean;
-  /** `kimi-code` is read-only records in a pane that runs `kimi`. */
+  /** `kimi-code` is read-only records in a pane that runs `kimi-code`, the process name of Kimi Code 2.11.0 and later. */
   agent?:'claude'|'codex'|'opencode'|'gemini'|'kimi-code';
   messages:unknown[];
   state?:'working'|'needs_attention'|'done';
@@ -124,7 +124,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
             }
             if(action.input?.kind==='send'||action.input?.kind==='send_long'){design.submitted.push((design.box===options.suggestion?'':design.box)+action.input.text);redraw('');}
           }
-          if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'},...(options.fresh?{paneCommand:agent,freshPid}:{}),...(kimi?{paneCommand:'kimi'}:{})};
+          if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'},...(options.fresh?{paneCommand:agent,freshPid}:{}),...(kimi?{paneCommand:'kimi-code'}:{})};
           if(action.kind==='bind')return bound;
           if(action.kind==='release'){staged=undefined;stagedSealed=false;return {kind:'released'};}
           return {kind:'delivered',nextOperation:action.operation!+1};

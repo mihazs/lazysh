@@ -1,0 +1,21 @@
+ ❯ RUN-LONG go
+
+   Running commands
+
+ ──────────────────────────────────────────
+   ▶ Run this command?
+
+   cwd: /tmp/proj                          ┃
+   Dangerous: recursive delete             ┃
+   $ rm -rf build/step-01 && echo of the   │
+     long command that keeps going past    │
+     the width of a narrow pane of the     │
+     phone                                 │
+
+   ▶ 1. Approve once
+     2. Approve for this session
+     3. Reject
+     4. Reject with feedback
+
+   ↑/↓ select · 1/2/3/4 choose · ↵ confi...
+ ──────────────────────────────────────────

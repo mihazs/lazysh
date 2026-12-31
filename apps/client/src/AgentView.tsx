@@ -375,7 +375,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     || binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope));
   // Before the first check of a remembered binding its conversation is shown (and read), nothing else.
   const remembered=!reader && !selected && (herdrSession ? unchecked.current && !!linkedKept : binding.kind==='finding' && !!retained.current);
-  // A records-only adapter's records stay read-only: no composer and no header tools, which are for a conversation the view follows. Kimi Code alone gets the dock, for its rewind.
+  // A records-only adapter's records stay read-only: no composer and no header tools, which are for a conversation the view follows. Kimi Code alone gets the dock, for its approvals and rewind.
   const records=!selected && binding.kind==='partial' ? binding.records : undefined;
   // The composer's bound input also answers the open dialog. Before every key the pane is read again, and nothing is sent
   // unless the same reported session still needs the user, so a dialog answered in the terminal first gets no stray key.
@@ -558,8 +558,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if (zellijAgent) return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  // Kimi Code's records are read-only; the one thing a tmux pane takes for them is its `/undo` picker, through a dialog-only input.
-  const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && paneCommand === 'kimi' ? paneId : undefined;
+  // Kimi Code's records are read-only; a tmux pane takes only the answers to its approvals and its `/undo` picker, through a dialog-only input.
+  // 2.6.3 ran as `kimi`; 2.11.0 renames its process to `kimi-code`.
+  const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && (paneCommand === 'kimi' || paneCommand === 'kimi-code') ? paneId : undefined;
   const kimiTarget = useMemo(() => kimiPane ? {paneId: kimiPane} : undefined, [kimiPane]);
   const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);

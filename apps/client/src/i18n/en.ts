@@ -3036,6 +3036,7 @@ export const english = {
   agentPickerDangerOpenCodeRevert: "OpenCode also restores the files changed since this message. /redo brings both back. It will choose:",
   agentPickerDangerUndo: "This message and every later turn leave the conversation. The message goes back to Kimi Code's input box in the terminal: edit and send it there. No files are restored. It will undo from:",
   agentPickerAlwaysInTerminal: "Always allow cannot be chosen here.",
+  agentPickerFeedbackInTerminal: "Reject with feedback is typed in the terminal.",
   agentPickerInstallNote: "Update installs a new version of the agent. Nothing is installed until you confirm.",
   agentPickerInstallTitle: "Confirm an update",
   agentPickerInstall: "This runs the {{agent}} updater, which installs a new version. It will choose:",

@@ -61,6 +61,7 @@ export type AgentDialog = Readonly<{
 type Rule = Readonly<{agent: DialogAgent; id: string; when: RegExp; danger?: readonly (readonly [RegExp, Danger])[]; /** A dialog whose text says this raises its `caution` rows to `dangerous`. */ raises?: RegExp}>;
 export const rules: readonly Rule[] = [
   {agent: 'Kimi Code', id: 'kimi-undo', when: /^Select messages to undo$/, danger: [[/^/, 'caution']]},
+  {agent: 'Kimi Code', id: 'approval', when: /^(?:Run this command|Write this file|Apply these edits)\?$/},
   {agent: 'Claude Code', id: 'bypass-permissions', when: /Bypass Permissions mode/, danger: [[/^Yes, I accept/, 'dangerous']]},
   {agent: 'Claude Code', id: 'folder-trust', when: /^Accessing workspace|a project you created or one you trust/, danger: [[/^Yes, I trust/, 'caution']], raises: /can run code without asking|\.claude\/settings(?:\.local)?\.json|runs commands|MCP servers|pre-approves \d+ tool permissions?|These will apply without asking/},
   {agent: 'Claude Code', id: 'mcp-approval', when: /MCP servers? found in this project/, danger: [[/all future MCP servers/, 'dangerous'], [/^Use this MCP server|^Enable selected/, 'caution']]},
