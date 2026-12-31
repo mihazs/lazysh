@@ -97,17 +97,18 @@ function asset(release:Release,name:string):Asset {
   requirePublic(Number.isSafeInteger(value.id) && value.id>0 && Number.isSafeInteger(value.size) && value.size>0 && /^sha256:[0-9a-f]{64}$/.test(value.digest));
   return value;
 }
-export async function publishedCompanion():Promise<PublishedCompanion> {
+/** The latest release, or with `pinned` that exact one, so a release published meanwhile changes nothing. */
+export async function publishedCompanion(pinned?:string,send?:typeof request):Promise<PublishedCompanion> {
   assertDirectDriverEnvironment(process.env);
-  const release:Release=await json('releases/latest');
+  const release:Release=await json(pinned===undefined?'releases/latest':`releases/tags/v${pinned}`,send);
   requirePublic(release && Number.isSafeInteger(release.id) && !release.draft && !release.prerelease && /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(release.tag_name) && Array.isArray(release.assets) && release.assets.length<=32);
   const version=release.tag_name.slice(1),manifestAsset=asset(release,'release.json');
-  requirePublic(manifestAsset.size<=65_536);
-  const body=await bytes(new URL(`releases/assets/${manifestAsset.id}`,api),65_536,true);
+  requirePublic((pinned===undefined || version===pinned) && manifestAsset.size<=65_536);
+  const body=await bytes(new URL(`releases/assets/${manifestAsset.id}`,api),65_536,true,0,send);
   requirePublic(body.length===manifestAsset.size && `sha256:${sha256(body)}`===manifestAsset.digest);
   let manifest;
   try{manifest=JSON.parse(body.toString('utf8'));}catch{throw new Error('Public release manifest is not JSON');}
-  const reference=await json(`git/ref/tags/${release.tag_name}`);
+  const reference=await json(`git/ref/tags/${release.tag_name}`,send);
   requirePublic(manifest.schema===1 && manifest.version===version && /^[a-f0-9]{40}$/.test(manifest.sha) && reference.ref===`refs/tags/${release.tag_name}` && reference.object?.type==='commit' && reference.object.sha===manifest.sha && Array.isArray(manifest.platforms) && manifest.platforms.length<=32);
   const selected=manifest.platforms.filter((value:{target?:unknown})=>value?.target==='linux-agent-x64');
   requirePublic(selected.length===1);
