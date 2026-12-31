@@ -442,6 +442,21 @@ pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
     Some(json!({"id":format!("record-{offset}"),"role":role,"blocks":blocks}))
 }
 
+/// Qwen Code's approval mode (`plan`, `default`, `auto-edit`, `auto`, `yolo`): each prompt records it, and its
+/// permission snapshot records it again when it changes inside a turn, as after an approved plan.
+pub(super) fn qwen_code_session(record: &Value, session: &mut serde_json::Map<String, Value>) {
+    if record["isSidechain"] == true {
+        return;
+    }
+    let snapshot = &record["message"]["parts"][0]["partMetadata"]["qwen-code:permission-context"];
+    let prompt = &record["executionContext"]["approvalMode"];
+    if let Some(mode) =
+        super::session_info::label(prompt).or_else(|| super::session_info::label(snapshot))
+    {
+        session.insert("mode".to_owned(), json!(mode));
+    }
+}
+
 /// Qwen Code's chat file: one record per turn with Gemini-shaped `parts`. System records, sidechains and
 /// the user turns Qwen injects itself (reminders, notifications) are not conversation.
 pub(super) fn qwen_code(
