@@ -967,13 +967,14 @@ jobs:
           export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn --standalone $LAZYSH_IOS_SIMULATOR_ID"
           cargo +1.96.1 test --locked --no-fail-fast --target aarch64-apple-ios-sim
       # The one renderer test that reads the simulator's own fonts (#5350); it needs no GPU. Then the device probe (#1336):
-      # its test asserts the app's 2 s budget and prints the `probe cost:` lines.
+      # its test asserts the app's 2 s budget and prints the `probe cost:` lines. No --standalone here: such a spawn runs
+      # without launchd_sim, so the probe reaches no Metal service and finds no adapter.
       - name: Draw emoji and CJK with the iOS simulator's fonts and report what the device probe costs
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         working-directory: ${{ runner.temp }}/lazysh-herdr-native/terminal-renderer-wgpu
         timeout-minutes: 20
         run: |
-          export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn --standalone $LAZYSH_IOS_SIMULATOR_ID"
+          export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn $LAZYSH_IOS_SIMULATOR_ID"
           sh "$GITHUB_WORKSPACE/.github/scripts/retry-zig-fetch.sh" cargo +1.96.1 test --locked --target aarch64-apple-ios-sim --lib apple_fonts -- --nocapture
           cargo +1.96.1 test --locked --target aarch64-apple-ios-sim --test probe_cost -- --nocapture
       # An executable built for macOS would link and pass on this host and say nothing about iOS. Cargo is told not to colour its output: CI sets CARGO_TERM_COLOR=always, which breaks the match.
