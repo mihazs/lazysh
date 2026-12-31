@@ -93,6 +93,8 @@ pub(crate) struct Binding {
 struct Request {
     lease: AccessLease,
     action: Action,
+    /// Sent when the actor takes the request up: the caller's deadline starts again there.
+    started: oneshot::Sender<()>,
     reply: oneshot::Sender<Result<Reply>>,
     _permit: Option<chat::Permit>,
 }
@@ -1083,6 +1085,7 @@ fn spawn_actor(
             let Request {
                 lease,
                 action,
+                started,
                 mut reply,
                 _permit,
             } = request;
@@ -1094,6 +1097,7 @@ fn spawn_actor(
                 continue;
             }
             let (deadline, mut budget) = bounds(&action);
+            let _ = started.send(());
             let operation = async {
                 let target = match action {
                     Action::Chat(action) => {
@@ -1244,6 +1248,7 @@ impl Binding {
         action: Action,
         permit: Option<chat::Permit>,
     ) -> Result<Reply> {
+        let (started, start) = oneshot::channel();
         let (reply, response) = oneshot::channel();
         let (deadline, _) = bounds(&action);
         lease.with_current(|| {
@@ -1257,12 +1262,24 @@ impl Binding {
                 .try_send(Request {
                     lease: lease.clone(),
                     action,
+                    started,
                     reply,
                     _permit: permit,
                 })
                 .map_err(|_| unavailable())
         })??;
-        tokio::select! {biased; _=cancel.changed()=>Err(unavailable()), _=lease.cancelled()=>Err(unavailable()), result=tokio::time::timeout(deadline,response)=>result.map_err(|_|unavailable())?.map_err(|_|unavailable())? }
+        // Leaving a running operation retires the stream, so the wait behind another request has its own bound.
+        let answer = async {
+            // A dropped sender means the actor answered or retired without starting: the reply says which.
+            let _ = tokio::time::timeout(deadline, start)
+                .await
+                .map_err(|_| unavailable())?;
+            tokio::time::timeout(deadline, response)
+                .await
+                .map_err(|_| unavailable())?
+                .map_err(|_| unavailable())?
+        };
+        tokio::select! {biased; _=cancel.changed()=>Err(unavailable()), _=lease.cancelled()=>Err(unavailable()), result=answer=>result }
     }
 }
 fn bounds(action: &Action) -> (Duration, usize) {
@@ -1285,6 +1302,7 @@ pub(crate) fn start_with_revoked_queue_fixture(
         .try_send(Request {
             lease: lease.clone(),
             action: Action::Navigation(None),
+            started: oneshot::channel().0,
             reply: old_reply,
             _permit: None,
         })
@@ -1472,35 +1490,63 @@ pub async fn tmux_jump(
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// A control stream that delivers one chunk (if any) and then ends.
-    struct EndingWire(Option<Vec<u8>>);
-    impl Wire for EndingWire {
+    /// A control stream that delivers the queued chunks and ends once no sender is left.
+    struct FakeWire {
+        chunks: mpsc::UnboundedReceiver<Vec<u8>>,
+        /// Set to answer each tree or client read one second after it is written.
+        answers: Option<mpsc::UnboundedSender<Vec<u8>>>,
+    }
+    impl Wire for FakeWire {
         fn start(&mut self) -> BoxFuture<'_, Result<Vec<u8>>> {
             Box::pin(async { Ok(vec![]) })
         }
-        fn write<'a>(&'a mut self, _: &'a [u8]) -> BoxFuture<'a, Result<()>> {
+        fn write<'a>(&'a mut self, bytes: &'a [u8]) -> BoxFuture<'a, Result<()>> {
+            if let Some(answers) = &self.answers {
+                let row = if bytes.starts_with(b"list-panes") {
+                    "$0|owned|@0|0|shell|0|0|%0|0||sh|1"
+                } else {
+                    "1|/dev/owned|$0|@0|0|%0"
+                };
+                let _ = answers.send(format!("%begin 1 2 3\n{row}\n%end 1 2 3\n").into_bytes());
+            }
             Box::pin(async { Ok(()) })
         }
         fn eof(&mut self) -> BoxFuture<'_, Result<()>> {
             Box::pin(async { Ok(()) })
         }
         fn read(&mut self) -> BoxFuture<'_, Read> {
-            Box::pin(async { self.0.take().map_or(Read::End, Read::Data) })
+            Box::pin(async {
+                let Some(chunk) = self.chunks.recv().await else {
+                    return Read::End;
+                };
+                if self.answers.is_some() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                Read::Data(chunk)
+            })
         }
         fn close(&mut self) -> BoxFuture<'_, ()> {
             Box::pin(async {})
         }
     }
+    fn fake_control(wire: FakeWire) -> Control {
+        let identity = Identity {
+            pid: 1,
+            tty: "/dev/owned".into(),
+        };
+        Control::new(Box::new(wire), identity, Binary::Tmux)
+    }
     /// The event UUIDs reported after a control stream that produced `output` ended.
     async fn reported_losses(output: Option<&str>, cancelled: bool) -> Vec<String> {
-        let control = Control::new(
-            Box::new(EndingWire(output.map(|text| text.as_bytes().to_vec()))),
-            Identity {
-                pid: 1,
-                tty: "/dev/owned".into(),
-            },
-            Binary::Tmux,
-        );
+        let (chunk, chunks) = mpsc::unbounded_channel();
+        if let Some(text) = output {
+            chunk.send(text.as_bytes().to_vec()).unwrap();
+        }
+        drop(chunk);
+        let control = fake_control(FakeWire {
+            chunks,
+            answers: None,
+        });
         let reports = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = reports.clone();
         let (_cancel, cancellation) = watch::channel(cancelled);
@@ -1558,6 +1604,32 @@ mod tests {
                 assert!(uuid::Uuid::parse_str(&id).is_ok_and(|parsed| parsed.to_string() == id));
             }
         }
+    }
+    /// Each read takes two of the three seconds, so the second caller's reply lands four seconds after it asked.
+    #[tokio::test]
+    async fn a_read_queued_behind_a_slow_one_keeps_the_stream() {
+        let access = crate::app_lock::AccessState::default();
+        access.initialize(true, true, String::new()).unwrap();
+        access.authorize(access.generation().unwrap()).unwrap();
+        let lease = crate::ssh::test_support::ready_lease(&access);
+        let (answers, chunks) = mpsc::unbounded_channel();
+        let control = fake_control(FakeWire {
+            chunks,
+            answers: Some(answers),
+        });
+        let (_cancel, cancellation) = watch::channel(false);
+        let binding = start(control, cancellation.clone());
+        let (mut first, mut second) = (cancellation.clone(), cancellation);
+        let (first, second) = tokio::join!(
+            binding.call(&lease, &mut first, None),
+            binding.call(&lease, &mut second, None),
+        );
+        assert_eq!(first.unwrap().sessions.len(), 1);
+        assert_eq!(second.map(|snapshot| snapshot.sessions.len()).ok(), Some(1));
+        assert!(
+            binding.is_live(),
+            "a queued read retired the control stream"
+        );
     }
     #[test]
     fn marked_completion_does_not_misclassify_ambiguous_dispatch_as_safe_rejection() {
