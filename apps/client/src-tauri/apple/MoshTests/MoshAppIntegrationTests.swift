@@ -97,6 +97,8 @@ final class MoshAppIntegrationTests: XCTestCase {
     let port = try XCTUnwrap(environment["LAZYSH_TERMINAL_FIXTURE_PORT"].flatMap(Int.init))
     let fingerprint = try XCTUnwrap(environment["LAZYSH_TERMINAL_FIXTURE_FINGERPRINT"])
     let password = try XCTUnwrap(environment["LAZYSH_TERMINAL_FIXTURE_PASSWORD"])
+    // The same session against an app built with the native terminal kill switch off (terminal-ios builds it).
+    let killSwitch = environment["LAZYSH_TERMINAL_KILL_SWITCH"] == "off"
     let view = try loadedTerminalWebView()
     // A tap makes the web view first responder. Script input does not, and xterm.js refuses input while
     // document.hasFocus() is false.
@@ -138,6 +140,18 @@ final class MoshAppIntegrationTests: XCTestCase {
       };
       const surface = () => document.querySelector('[data-terminal-surface=native]');
       const rows = () => [...document.querySelectorAll('.terminal-canvas .xterm-rows > div')].map(row => row.textContent);
+      // Workspace tools pages its controls: select the page that holds this one.
+      const showPage = element => {
+        const id = element.closest('.workspace-tools-page')?.id;
+        const tab = [...document.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-controls') === id);
+        if (tab?.getAttribute('aria-selected') === 'false') tab.click();
+      };
+      const toolsButton = async label => {
+        const tools = await waitFor('workspace tools', () => document.querySelector('[role=dialog]:has(.workspace-tools-content)'));
+        const control = await waitFor(label, () => [...tools.querySelectorAll('.workspace-tools-page button')].find(element => element.textContent.trim() === label));
+        showPage(control);
+        return tools;
+      };
       const inputStates = [];
       const sendInput = async (selector, data) => {
         const editor = await waitFor('terminal editor focus', () => {
@@ -270,9 +284,30 @@ final class MoshAppIntegrationTests: XCTestCase {
         await click('Connect');
         await waitFor('the pinned host key', () => document.querySelector('.fingerprint code')?.textContent === fingerprint);
         await click('Trust key and connect');
-        stage = 'show native terminal';
-        await waitFor('the native terminal surface', surface);
+        stage = killSwitch ? 'show xterm.js with the engine left out' : 'show native terminal';
+        await waitFor('the session terminal', killSwitch ? () => document.querySelector('.terminal-canvas .xterm-helper-textarea') : surface);
         button(document, 'Skip')?.click();
+        if (killSwitch) {
+          if (surface() || (await ipc.invoke('terminal_core_available')).available) throw new Error('The build kept the native engine');
+          // The fixture acknowledges its two lines in order; with the engine left out both go through xterm.js.
+          for (const kind of ['NATIVE', 'XTERM']) {
+            stage = 'type the ' + kind + ' line through xterm.js';
+            await sendInput('.xterm-helper-textarea', 'LAZYSH_IOS_' + kind);
+            await waitFor('acknowledgement', () => rows().some(row => row.includes('LAZYSH_IOS_ACK_' + kind)));
+          }
+          stage = 'read why the session runs xterm.js';
+          await click('Workspace tools');
+          await waitFor('kill switch reason', () => [...document.querySelectorAll('[role=note]')].find(note =>
+            note.textContent.includes('xterm.js: the native engine is disabled in this build')));
+          stage = 'read the disabled Native choice in Settings';
+          await click('Preferences', await toolsButton('Preferences'));
+          (await waitFor('terminal settings', () => document.querySelector('[data-settings-target="terminal"]'))).click();
+          await waitFor('the disabled Native choice', () =>
+            document.querySelector('#terminal-engine-native-off')?.textContent.includes('disabled in this build') &&
+            document.querySelector('input[name="terminal-engine"][value="native"]')?.disabled);
+          await click('Close Preferences');
+          return {passed: true};
+        }
         stage = 'type through native editor';
         window.fetch = observeRelease;
         console.warn = observeWarn;
@@ -280,12 +315,8 @@ final class MoshAppIntegrationTests: XCTestCase {
         await sendInput('[data-terminal-surface=native] [data-terminal-editor]', 'LAZYSH_IOS_NATIVE');
         stage = 'switch engines through workspace tools';
         await click('Workspace tools');
-        const tools = await waitFor('workspace tools', () => document.querySelector('[role=dialog]:has(.workspace-tools-content)'));
         const action = 'Switch this session to xterm.js';
-        const control = await waitFor(action, () => [...tools.querySelectorAll('.workspace-tools-page button')].find(element => element.textContent.trim() === action));
-        const page = control.closest('.workspace-tools-page');
-        const tab = [...tools.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-controls') === page.id);
-        if (tab?.getAttribute('aria-selected') === 'false') tab.click();
+        const tools = await toolsButton(action);
         handbackBefore = handbackState();
         await click(action, tools);
         stage = 'show xterm.js after switching';
@@ -305,9 +336,7 @@ final class MoshAppIntegrationTests: XCTestCase {
         await click('Workspace tools');
         const note = await waitFor('engine switch reason', () => [...document.querySelectorAll('[role=note]')].find(note =>
           note.textContent.includes('xterm.js: you switched this session from the native engine')));
-        const notePage = note.closest('.workspace-tools-page');
-        const noteTab = [...document.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-controls') === notePage?.id);
-        if (noteTab?.getAttribute('aria-selected') === 'false') noteTab.click();
+        showPage(note);
         await waitFor('visible engine switch reason', () => visible(note));
         return {passed: true};
       } catch (error) {
