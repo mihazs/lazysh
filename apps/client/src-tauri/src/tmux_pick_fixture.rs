@@ -104,8 +104,17 @@ fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
     for case in [
-        "answers", "dismiss", "pages", "twice", "replaced", "race", "overflow", "opencode", "grok",
+        "answers",
+        "dismiss",
+        "pages",
+        "twice",
+        "replaced",
+        "race",
+        "overflow",
+        "opencode",
+        "grok",
         "copy",
+        "copy-past-newer-client",
     ] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
@@ -133,6 +142,32 @@ async fn respawn(
     ready(servers, shows).await;
 }
 
+/// A control client attached now, after the terminal's last key and the app's own binding: the newest tmux knows.
+async fn newer_client(servers: &NamedServers<'_>) -> Process {
+    let client = Process(
+        servers
+            .command("chat-a")
+            .args(["-C", "attach-session", "-t", "recorded"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let pid = client.0.id().to_string();
+    timeout(Duration::from_secs(5), async {
+        while !servers
+            .direct("chat-a", &["list-clients", "-F", "#{client_pid}"])
+            .lines()
+            .any(|line| line == pid)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the newer control client attaches");
+    client
+}
+
 async fn probe(case: &str) {
     let f = Fixture::new().await;
     let servers = NamedServers::chat_a(&f);
@@ -146,7 +181,7 @@ async fn probe(case: &str) {
         "overflow" => ASYNC_TEXT,
         "opencode" => opencode_panel(),
         "grok" => QUESTION,
-        "copy" => STATUS,
+        "copy" | "copy-past-newer-client" => STATUS,
         _ => APPROVAL,
     };
     fs::write(&screen, recorded).unwrap();
@@ -511,8 +546,13 @@ async fn probe(case: &str) {
             );
             settled(vec!["READY".into(), "DOWN 2".into(), "CHOSE 2".into()]).await;
         }
-        // Copy all is one `c` to the panel the card was read from; the app's own terminal receives its OSC 52 write.
-        "copy" => {
+        // Copy all is one `c` to the panel the card was read from; the app's own terminal receives its OSC 52 write, once,
+        // whether it or a control client that attached later was the newest when Codex copied.
+        "copy" | "copy-past-newer-client" => {
+            let _newer = match case {
+                "copy" => None,
+                _ => Some(newer_client(&servers).await),
+            };
             let seen: Vec<String> = STATUS.lines().map(str::to_owned).collect();
             let copy = |operation| guarded(operation, &receipt, &source, "copy_status", &seen);
             let frames = || {
@@ -537,8 +577,7 @@ async fn probe(case: &str) {
             ready(&servers, "Sent Whole status").await;
             refused(call(copy(2)).await, "tmux_chat_screen");
             settled(vec!["READY".into(), "COPY".into()]).await;
-            // Once from the relay, and once more when tmux already picked the terminal client itself; the pane asks once.
-            assert!((1..=2).contains(&frames()), "{}", frames());
+            assert_eq!(frames(), 1, "one clipboard write per Copy all");
         }
         _ => unreachable!(),
     }

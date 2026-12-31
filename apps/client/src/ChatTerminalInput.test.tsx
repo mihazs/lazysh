@@ -115,6 +115,12 @@ it.each(['tmux_chat_invalid','tmux_chat_stale','tmux_chat_busy'])('retires UI au
   expect(screen.queryByRole('button',{name:t('chatTerminalSend')})).toBeNull();expect(screen.queryByText(t('chatTerminalUncertain'))).toBeNull();
   expect(actions().filter(action=>action.kind==='bind')).toHaveLength(1);expect(actions().filter(action=>action.kind==='input')).toHaveLength(1);expect(sent).not.toHaveBeenCalled();
 });
+it('names the tmux requirement when the host cannot paste a summary context',async()=>{
+  fixture();await confirm();
+  vi.mocked(invoke).mockImplementation((command,args)=>((args as {action:{kind:string}}).action.kind==='input')?Promise.reject({kind:'tmux_chat_context_unavailable',message:'Native detail'}):nativeReply(command,args));
+  fireEvent.click(screen.getByRole('button',{name:t('chatTerminalSend')}));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('chatTerminalContextUnavailable'));expect(screen.queryByText(t('chatTerminalUncertain'))).toBeNull();
+});
 it('keeps the binding and shows no failure when the host refuses a pick because the pane no longer shows its dialog',async()=>{
   let control:TerminalControl|undefined;
   fixture({onControl:value=>{control=value;}});await confirm();
