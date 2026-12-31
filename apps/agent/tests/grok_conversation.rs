@@ -814,3 +814,40 @@ fn a_failed_or_sign_in_mcp_server_is_a_line_and_a_healthy_startup_adds_nothing()
         ["user", "assistant", "user", "assistant"]
     );
 }
+
+#[test]
+fn a_command_that_exited_non_zero_is_a_failed_shell_call_with_its_exit_code() {
+    // The shape Grok Build records: `completed`, with the failure only in `rawOutput.exit_code`.
+    let ran = |id: &str, code: i64, said: &str| {
+        [
+            event(
+                "tool_call",
+                json!({"toolCallId":id,"title":"run_terminal_command"}),
+            ),
+            event(
+                "tool_call_update",
+                json!({"toolCallId":id,"status":"completed","content":[{"type":"content","content":{"type":"text","text":said}}],"rawOutput":{"type":"Bash","exit_code":code}}),
+            ),
+        ]
+    };
+    let [a, b] = ran("gone", 1, "rm: missing.txt: No such file\n");
+    let [c, d] = ran("fine", 0, "ok\n");
+    let page = run(&[prompt(0, "go"), a, b, c, d]);
+    for (index, name, status, text) in [
+        (
+            1,
+            "run_terminal_command",
+            "failed",
+            "Exit code 1\nrm: missing.txt: No such file\n",
+        ),
+        (2, "run_terminal_command", "completed", "ok\n"),
+    ] {
+        let blocks = &page["messages"][index]["blocks"];
+        assert_eq!(blocks[0]["name"], name);
+        assert_eq!(blocks[1]["text"], text);
+        for block in [&blocks[0], &blocks[1]] {
+            assert_eq!(block["status"], status);
+            assert!(block["isError"].is_null());
+        }
+    }
+}

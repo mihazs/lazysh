@@ -38,6 +38,11 @@ describe('AgentToolCard', () => {
     rerender(<AgentToolCard use={bash('rm -rf x')} result={{text: "The user doesn't want to proceed with this tool use.", isError: true}} live={false} />);
     expect(screen.getByText('Declined')).toBeTruthy();
   });
+  it('draws a recorded failed call as failed with its exit code, though its result carries no isError', () => {
+    render(<AgentToolCard use={{...bash('rm missing.txt'), status: 'failed'}} result={{text: 'Exit code 1\nrm: missing.txt: No such file'}} live={false} />);
+    expect(screen.getByText('Bash').closest('details')!.getAttribute('data-status')).toBe('error');
+    expect(screen.getByText(/Failed · exit code 1/)).toBeTruthy();
+  });
   it('shows what a running command has printed so far, without calling it done', () => {
     render(<AgentToolCard use={{...bash('make test'), output: 'building\n'}} live />);
     const card = screen.getByText('Bash').closest('details')!;
