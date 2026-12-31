@@ -1,6 +1,7 @@
 import {clip, limits, none, unliftable, type Lift} from './agentDialogLift';
 import {readCodexAsyncScreen} from './agentDialogLiftCodexAsync';
 import {liftCodexHooks} from './agentDialogLiftCodexHooks';
+import {liftCodexResume} from './agentDialogLiftCodexResume';
 import {liftFolderTrust} from './agentDialogLiftTrust';
 
 /** A read-only lift of the list dialog Codex has open, from the rows of the terminal screen (the Codex profile of `liftDialog`).
@@ -162,7 +163,7 @@ function liftStatus(lines: readonly string[], text: readonly number[]): Lift | u
 export function liftCodexDialog(screen: readonly string[]): Lift {
   const async = readCodexAsyncScreen(screen);
   if (async) return async.kind === 'choice' ? {kind: 'dialog', dialog: async.dialog} : unliftable;
-  const own = liftFolderTrust('codex', screen) ?? liftCodexHooks(screen);
+  const own = liftFolderTrust('codex', screen) ?? liftCodexHooks(screen) ?? liftCodexResume(screen);
   if (own) return own;
   const lines = screen.map(line => line.trimEnd());
   const text = lines.flatMap((line, index) => line ? [index] : []);
