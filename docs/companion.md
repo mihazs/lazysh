@@ -398,6 +398,17 @@ Codex records no queue, so Codex pages carry none.
 An older companion rejects the subcommand as a usage error (exit status 2), which a client
 treats as "update the host companion" and answers by polling `transcript` as before.
 
+### Codex daemon answers and Stop
+
+```sh
+lazysh-agent codex-service list      --session-id THREAD
+lazysh-agent codex-service reply     --session-id THREAD --id N --expected-hash HASH --decision accept|acceptForSession|decline|cancel
+lazysh-agent codex-service reply     --session-id THREAD --id N --expected-hash HASH --answer '{"question-id":"answer"}'
+lazysh-agent codex-service interrupt --session-id THREAD --turn-id TURN
+```
+
+Each command joins the Codex app-server daemon the same way the live stream does (the socket of the Codex home that holds the thread's rollout, only a thread the daemon already runs, never a cold resume), for one exchange. `list` prints `{"schemaVersion":1,"service":{"available":true},"turnId":…,"requests":[…]}` with the command and file-change approvals and questions the daemon replays to a joining client, or `"available":false` without a daemon or a running turn. `reply` answers one of them only while the daemon still replays it unchanged, and reports `{"accepted":true}` after the daemon announces it resolved; otherwise `{"accepted":false,"reason":…}` (`gone`, `changed`, `unsupported`, `invalid`, `unavailable`). `interrupt` sends `turn/interrupt` only while the named turn is the running one (`idle` otherwise). An answer typed in place of the choices is sent as Codex's terminal sends it (`None of the above`, `user_note: …`). Checked with Codex 0.180.0 (terminal UI, daemon and a local mock model provider): a command approval, a file-change approval, a question with a typed answer and an interrupt each closed the terminal's prompt. See [the Agent view card](agent-view.md#codex-daemon-card).
+
 ### Herdr event stream
 
 `lazysh-agent herdr-events --session NAME [--protocol 1]` keeps one command channel open

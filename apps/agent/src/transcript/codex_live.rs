@@ -2,8 +2,8 @@
 //!
 //! Codex writes a reply, a proposed plan, a reasoning summary, a command or a file change to the rollout
 //! only when it is complete; the daemon announces it as it starts and streams its text in parts. This
-//! client only reads: it never answers a server request, and it only joins a thread the daemon already
-//! runs. Any missing socket, refusal or unknown shape leaves the conversation as the rollout records it.
+//! reader only reads: it never answers a server request (`codex_service` does, when the person asks),
+//! and it only joins a thread the daemon already runs. Any missing socket, refusal or unknown shape leaves the conversation as the rollout records it.
 use super::codex_conversation::canonical;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -302,24 +302,26 @@ fn paginated(rollout: &Path) -> io::Result<bool> {
     Ok(serde_json::from_str::<Value>(&first)?["payload"]["history_mode"] == "paginated")
 }
 
-/// Connect to the daemon of the Codex home that holds `rollout` and subscribe to its thread.
-fn join(rollout: &Path, items: &Arc<Mutex<Items>>) -> io::Result<UnixStream> {
+/// The thread a rollout records.
+fn thread_of(rollout: &Path) -> io::Result<String> {
+    rollout
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.get(stem.len().checked_sub(36)?..))
+        .filter(|id| uuid::Uuid::parse_str(id).is_ok())
+        .map(str::to_owned)
+        .ok_or_else(refused)
+}
+
+/// Connect to the daemon of the Codex home that holds `rollout` and subscribe to `thread`, only if the
+/// daemon is running it. Returns what it said of the thread and its newest turn.
+pub(super) fn open(rollout: &Path, thread: &str) -> io::Result<(UnixStream, Value)> {
     // `<home>/sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl`
     let sessions = rollout
         .ancestors()
         .nth(4)
         .filter(|path| path.file_name().is_some_and(|name| name == "sessions"));
     let home = sessions.and_then(Path::parent).ok_or_else(refused)?;
-    let thread = rollout
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .and_then(|stem| stem.get(stem.len().checked_sub(36)?..))
-        .filter(|id| uuid::Uuid::parse_str(id).is_ok())
-        .ok_or_else(refused)?
-        .to_owned();
-    if !paginated(rollout)? {
-        return Err(refused());
-    }
     // The socket is a link to a short path, as a Unix socket name is bounded.
     let socket = std::fs::canonicalize(home.join("app-server-control/app-server-control.sock"))?;
     // The link's target is in a shared temporary directory: speak only to a socket this user made.
@@ -358,6 +360,16 @@ fn join(rollout: &Path, items: &Arc<Mutex<Items>>) -> io::Result<UnixStream> {
     {
         return Err(refused());
     }
+    Ok((stream, resumed))
+}
+
+/// Subscribe to the thread `rollout` records and hold what its running turn adds.
+fn join(rollout: &Path, items: &Arc<Mutex<Items>>) -> io::Result<UnixStream> {
+    let thread = thread_of(rollout)?;
+    if !paginated(rollout)? {
+        return Err(refused());
+    }
+    let (stream, resumed) = open(rollout, &thread)?;
     {
         let mut held = lock(items);
         held.closed = false;
@@ -437,12 +449,12 @@ fn frame(stream: &mut UnixStream, opcode: u8, payload: &[u8]) -> io::Result<()> 
     stream.write_all(&bytes)
 }
 
-fn send(stream: &mut UnixStream, message: &Value) -> io::Result<()> {
+pub(super) fn send(stream: &mut UnixStream, message: &Value) -> io::Result<()> {
     frame(stream, 1, message.to_string().as_bytes())
 }
 
 /// The next JSON message, answering pings on the way.
-fn receive(stream: &mut UnixStream) -> io::Result<Value> {
+pub(super) fn receive(stream: &mut UnixStream) -> io::Result<Value> {
     let mut message = Vec::new();
     loop {
         let mut head = [0; 2];
@@ -481,9 +493,14 @@ fn receive(stream: &mut UnixStream) -> io::Result<Value> {
 }
 
 /// One request and its result; notifications ahead of the response are already part of it.
-fn call(stream: &mut UnixStream, id: u64, method: &str, params: Value) -> io::Result<Value> {
+pub(super) fn call(
+    stream: &mut UnixStream,
+    id: u64,
+    method: &str,
+    params: Value,
+) -> io::Result<Value> {
     send(stream, &json!({"id":id,"method":method,"params":params}))?;
-    for _ in 0..256 {
+    for _ in 0..4096 {
         let mut message = receive(stream)?;
         if message["id"] == id && message["method"].is_null() {
             return message

@@ -237,6 +237,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const servicePermission = useDockedCard(sessionId, 'opencode-permission');
   // OpenCode's background service, when the host runs it, answers the same question from its own card.
   const serviceForm = useDockedCard(sessionId, 'opencode-form');
+  // Codex's app-server daemon, when the terminal uses it, answers its approval or question from its own card.
+  const daemonCard = useDockedCard(sessionId, 'codex-daemon');
   const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!blockingScreen || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
   const blockingAnswerer=useBlockingQuestionAnswerer(sessionId);
@@ -808,6 +810,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'||dialog.id==='claude-release-notes-version'||agent==='Claude Code'&&/enter to (?:select|confirm) · esc to go back$/.test(dialog.hint.join(' '))?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
+  if (daemonCard) return null;
   if(claudeRewind&&terminal)return <ClaudeRewindDock rows={screenRows} screen={terminal} sessionId={sessionId} guard={guard} control={control} answerable={answerable} onResult={(source,note)=>setRewindResult(note?{source,note}:undefined)}/>;
   if(blockingScreen&&terminal&&!ownCard&&(blockingSupported||blockingScreen.notes||blockingScreen.confirmation!==undefined||asyncOnly||!dialog))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={blockingSupported} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||blockingSupported&&!!blockingAnswerer),false)} reconnect={reconnect}/>;
   if(shown&&agent==='Codex'&&!ownCard&&codexNotesVisible(screenRows)&&!blockingScreen)return <DialogDock sessionId={sessionId} dialog={{id:'codex-blocking-unknown',title:t('chatQuestionTitle'),status:t('agentAsyncQuestionUnreadable'),children:<pre className="agent-dialog-screen">{questionScreen(agent,screenRows)}</pre>,actions:reconnect}}/>;

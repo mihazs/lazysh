@@ -18,7 +18,7 @@ import { bindProtectedInvoke, captureAccess, useAccessSnapshot } from './access'
 import {createPortal} from 'react-dom';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, startTransition, type MouseEvent } from "react";
 
-import {publishQuestionCard, useAnswerScreen, useDialogAnswerer, useBlockingQuestionAnswerer, useDockSlot, useTaskStopper} from './agentDialogAnswer';
+import {publishQuestionCard, useAnswerScreen, useDialogAnswerer, useDockedCard, useBlockingQuestionAnswerer, useDockSlot, useTaskStopper} from './agentDialogAnswer';
 import {ChatActivity,ChatCard,RecordedAsyncQuestionCard,parseActivity,parseCard,parseRecordedAsyncQuestions,type Activity,type Card,type RecordedAsyncQuestion} from './ChatInteraction';
 import {errorMessage, captureUiError, uiErrorText, LocalUiError, type UiErrorCause} from './i18n/localError';
 import {validateRecordedPage} from './recordedFollow';
@@ -423,8 +423,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(ids.size!==closedLocally.size)setClosedQuestions(ids.size?{source:cacheKey,ids}:undefined);
   },[cacheKey,closedLocally,answered,toolResults]);
   const unansweredQuestions = useMemo(() => timeline ? messages.flatMap(message => message.blocks).filter(block => block.card?.kind==='question' && block.id && !answered.has(block.id) && !toolResults.has(block.id) && !closedLocally?.has(block.id)) : [], [timeline, messages, answered, toolResults, closedLocally]);
-  // A question in an older window may have its answer on a later page.
-  const liveQuestions = nativeInput && !history.newer;
+  // A question in an older window may have its answer on a later page. While Codex's daemon card asks it, that card answers.
+  const daemonCard = useDockedCard(sessionId, 'codex-daemon');
+  const liveQuestions = nativeInput && !history.newer && !daemonCard;
   const pendingQuestion = liveQuestions && unansweredQuestions.length === 1 ? unansweredQuestions[0].id : undefined;
   const hasQuestionCard = liveQuestions && unansweredQuestions.length > 0;
   useEffect(() => {if(childReader)return;publishQuestionCard(sessionId, hasQuestionCard); return () => publishQuestionCard(sessionId, false);}, [sessionId, hasQuestionCard, childReader]);
