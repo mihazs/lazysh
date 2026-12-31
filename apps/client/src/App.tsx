@@ -2886,11 +2886,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <TerminalEngineNotice onOpenSettings={()=>setPreferences(true)}/>
         {active?.transportNotice && <div className="browser-banner" role="status">{active.transportNotice}</div>}
         {sessions.length > 0 && (
-          <div
-            className="session-tabs"
-            role="tablist"
-            aria-label={t("appTerminalConnections")}
-          >
+          <div className="session-tabs">
             {sessions.map((session) => (
               <div
                 className={`session-tab ${activeId === session.id ? "session-tab-active" : ""}`}
@@ -2898,6 +2894,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               >
                 <button
                   role="tab"
+                  id={`session-tab-${session.id}`}
                   aria-selected={activeId === session.id}
                   onClick={() => setActiveId(session.id)}
                 >
@@ -2923,6 +2920,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             >
               <Plus size={16} />
             </button>
+            {/* Owns the tabs by reference: a tab list may not contain the Disconnect and New connection buttons. Last, so tab positions stay. */}
+            <div role="tablist" aria-label={t("appTerminalConnections")} aria-owns={sessions.map((session) => `session-tab-${session.id}`).join(" ")} />
           </div>
         )}
         {active ? (

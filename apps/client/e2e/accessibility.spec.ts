@@ -9,7 +9,6 @@ import {workspaceControl} from './fixtures/workspaceControl';
 const themes:AppTheme[]=['forest','midnight','paper'];
 /** Findings that wait for a design decision in #5781. Only these rules on these elements are tolerated. */
 const known:Record<string,RegExp>={
-  'aria-required-children':/^\.session-tabs$/,
   'target-size':/toolbar-page-dot-/,
 };
 
@@ -36,6 +35,12 @@ for(const theme of themes)test(`${theme} connections, host editor and terminal p
   // The phone's host list is still open behind the closed editor.
   await openLocalTerminal(page,phone && !await page.getByRole('button',{name:'Open local terminal',exact:true}).isVisible());
   await expectAccessible(page,'terminal');
+  // The phone hides the strip while there is one session.
+  if(!phone)await expect(page.getByRole('tablist',{name:'Terminal connections'})).toMatchAriaSnapshot(`
+    - tablist "Terminal connections":
+      - /children: equal
+      - tab "Local terminal" [selected]
+  `);
   await page.getByRole('button',{name:'Switch terminal session',exact:true}).click();
   await expectAccessible(page,'session switcher');
   await page.keyboard.press('Escape');
