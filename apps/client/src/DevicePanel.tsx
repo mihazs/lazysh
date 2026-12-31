@@ -264,27 +264,40 @@ export default function DevicePanel({ sessionId }: { sessionId: string }) {
       });
       return;
     }
+    // The display size the pointer was mapped from: verified for video, else the shown screenshot's.
+    const display = continuous
+      ? androidDisplay
+      : frame && { width: frame.width, height: frame.height };
     if (
       platform === "android" &&
-      continuous &&
-      androidDisplay &&
+      display &&
       ["tap", "swipe"].includes(type || "")
     ) {
       try {
         await invoke("android_device_action", {
           sessionId,
           id,
-          ...androidDisplay,
+          ...display,
           action,
         });
+        return;
       } catch (error) {
-        // The host refuses once the display rotated or resized: the video no longer matches it.
-        setContinuous(false);
-        setAndroidVideoReady(false);
-        setAndroidDisplay(undefined);
-        throw error;
+        // A companion from before the guarded gesture keeps its unguarded screenshot touch.
+        const older =
+          !continuous &&
+          String((error as { message?: unknown }).message).startsWith(
+            "error: unrecognized subcommand",
+          );
+        if (!older) {
+          // The host refuses once the display rotated or resized: what is shown no longer matches it.
+          if (continuous) {
+            setContinuous(false);
+            setAndroidVideoReady(false);
+            setAndroidDisplay(undefined);
+          } else setNeedsScreenshot(true);
+          throw error;
+        }
       }
-      return;
     }
     return await invoke("device_action", {
       sessionId,
@@ -312,7 +325,8 @@ export default function DevicePanel({ sessionId }: { sessionId: string }) {
     return () => clearInterval(timer);
   }, [live, selected, platform, sessionId]);
   const start = useRef<
-    { x: number; y: number; time: number; id: string } | undefined
+    | { x: number; y: number; time: number; id: string; width: number; height: number }
+    | undefined
   >(undefined);
   return (
     <section className="tool-panel" aria-label={t('devicesTitle')}>
@@ -574,27 +588,44 @@ export default function DevicePanel({ sessionId }: { sessionId: string }) {
             )
               return;
             const rect = event.currentTarget.getBoundingClientRect();
+            const space = touchSpace ?? frame;
             const point = framePoint(
               event.clientX - rect.left,
               event.clientY - rect.top,
               rect.width,
               rect.height,
-              touchSpace ?? frame,
+              space,
             );
-            start.current = { ...point, time: Date.now(), id: selected };
+            start.current = {
+              ...point,
+              time: Date.now(),
+              id: selected,
+              width: space.width,
+              height: space.height,
+            };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerUp={(event) => {
             const began = start.current;
             start.current = undefined;
-            if (!began || began.id !== selected || !input || busy) return;
+            const space = touchSpace ?? frame;
+            // A live screenshot that rotated mid-gesture leaves the two ends in different spaces.
+            if (
+              !began ||
+              began.id !== selected ||
+              began.width !== space.width ||
+              began.height !== space.height ||
+              !input ||
+              busy
+            )
+              return;
             const rect = event.currentTarget.getBoundingClientRect();
             const end = framePoint(
               event.clientX - rect.left,
               event.clientY - rect.top,
               rect.width,
               rect.height,
-              touchSpace ?? frame,
+              space,
             );
             const swipe = Math.hypot(end.x - began.x, end.y - began.y) > 10;
             if (swipe && !device?.capabilities.swipe && !companion) return;
