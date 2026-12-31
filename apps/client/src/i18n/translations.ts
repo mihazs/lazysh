@@ -3048,6 +3048,7 @@ const translations = {
   agentPickerDangerOpenCodeRevert: ["O OpenCode também restaura os arquivos alterados desde esta mensagem. /redo traz os dois de volta. Será escolhido:", "OpenCode también restaura los archivos cambiados desde este mensaje. /redo recupera ambos. Se elegirá:"],
   agentPickerDangerUndo: ["Esta mensagem e todos os turnos depois dela saem da conversa. A mensagem volta para a caixa de entrada do Kimi Code no terminal: edite e envie por lá. Nenhum arquivo é restaurado. Será desfeito a partir de:", "Este mensaje y todos los turnos posteriores salen de la conversación. El mensaje vuelve al cuadro de entrada de Kimi Code en el terminal: edítelo y envíelo allí. No se restaura ningún archivo. Se deshará desde:"],
   agentPickerAlwaysInTerminal: ["Permitir sempre não pode ser escolhido aqui.", "Permitir siempre no se puede elegir aquí."],
+  agentPickerFeedbackInTerminal: ["Rejeitar com feedback é digitado no terminal.", "Rechazar con comentarios se escribe en la terminal."],
   agentPickerInstallNote: ["Atualizar instala uma nova versão do agente. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente. No se instala nada hasta que confirmes."],
   agentPickerInstallTitle: ["Confirme uma atualização", "Confirma una actualización"],
   agentPickerInstall: ["Isto executa o atualizador do {{agent}}, que instala uma nova versão. Será escolhido:", "Esto ejecuta el actualizador de {{agent}}, que instala una nueva versión. Se elegirá:"],
