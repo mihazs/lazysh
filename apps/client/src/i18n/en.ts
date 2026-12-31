@@ -2983,6 +2983,8 @@ export const english = {
   agentClaudePermissionsReadOnly: "Adding and removing rules or directories isn't available here yet.",
   agentClaudeConfigHidden: "Settings not shown here: {{count}}",
   agentClaudeConfigSaved: "Switching a setting changes Claude Code's own configuration right away.",
+  agentClaudeConfigPrevious: "Previous value of {{setting}}",
+  agentClaudeConfigNext: "Next value of {{setting}}",
   agentClaudeConfigSearch: "Search Claude settings",
   agentClaudeConfigSearchSubmit: "Search",
   agentClaudeStatsOverview: "Overview",

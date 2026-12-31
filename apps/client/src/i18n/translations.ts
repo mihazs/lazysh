@@ -2981,6 +2981,8 @@ const translations = {
   agentClaudePermissionsReadOnly: ["Ainda não é possível adicionar ou remover regras e diretórios por aqui.", "Todavía no se pueden añadir ni quitar reglas o directorios desde aquí."],
   agentClaudeConfigHidden: ["Configurações não mostradas aqui: {{count}}", "Ajustes que no se muestran aquí: {{count}}"],
   agentClaudeConfigSaved: ["Alternar uma configuração altera a configuração do próprio Claude Code na hora.", "Cambiar un ajuste modifica de inmediato la configuración del propio Claude Code."],
+  agentClaudeConfigPrevious: ["Valor anterior de {{setting}}", "Valor anterior de {{setting}}"],
+  agentClaudeConfigNext: ["Próximo valor de {{setting}}", "Valor siguiente de {{setting}}"],
   agentClaudeConfigSearch: ["Buscar nas configurações do Claude", "Buscar en los ajustes de Claude"],
   agentClaudeConfigSearchSubmit: ["Buscar", "Buscar"],
   agentClaudeStatsOverview: ["Visão geral", "Resumen"],

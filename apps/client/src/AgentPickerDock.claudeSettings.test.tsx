@@ -304,6 +304,34 @@ it('flips a switch on a narrow pane that wraps each value under its label', asyn
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it.each([
+  ['Next', 1],
+  ['Previous', -1],
+] as const)('steps a multi-value Config row to its %s value with one arrow, then returns to the tabs', async (name, step) => {
+  // Recorded with Right; the same screens stand for Left, which only has to send the other arrow.
+  const {sent} = await drive('adjust-search', ['adjust-list-first', 'adjust-list', 'adjust-list-next', 'adjust-tabs']);
+  expect(screen.getByText('Dynamic workflow size: large (aim for <50 agents)')).toBeTruthy();
+  await clickWhenReady(`${name} value of Dynamic workflow size`);
+  await waitFor(() => expect(screen.getByText('Dynamic workflow size: unrestricted')).toBeTruthy(), {timeout: 4000});
+  await waitFor(() => expect(sent()).toEqual([[1, false], [12, false], [step, false, 'across'], [-14, false]]), {timeout: 4000});
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('sends no arrow when the highlighted row does not offer to be adjusted', async () => {
+  const {sent} = await drive('adjust-search', ['adjust-list-first', 'config-list']);
+  await clickWhenReady('Next value of Dynamic workflow size');
+  await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy(), {timeout: 8000});
+  expect(sent()).not.toContainEqual([1, false, 'across']);
+});
+
+// A managed Herdr pane is read as plain rows, under the card's own top edge.
+it('keeps Close on a narrow plain-text card while the keyboard is on a row that takes Left and Right', async () => {
+  const {rows} = screenOf(await styledScreen('claude-settings/claude-2.1.354-settings-narrow-config-adjust.ansi', 40));
+  mountPicker(['▔'.repeat(40), ...rows]);
+  bindSettings(async () => true);
+  await waitFor(() => expect(button('Close settings').disabled).toBe(false));
+});
+
 it('leaves a scrolled Config list by counting the rows above it, then closes', async () => {
   const {sent} = await drive('clipped-config-list-scrolled', ['clipped-config-tabs', 'input-empty']);
   await clickWhenReady('Close settings');
