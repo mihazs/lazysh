@@ -22,6 +22,8 @@ export async function relaunchApp() { await terminateApp(); await launchApp(); }
  * test connects its own host) so hosts made by one test never reach the next.
  */
 export async function resetApp() {
+  // A wait that timed out mid-poll can leave the WebView selected, and clearing the app ends that ChromeDriver session (#5726).
+  await browser.switchContext('NATIVE_APP');
   await browser.execute('mobile: clearApp', {appId: APP_PACKAGE});
   await launchApp();
   await markGestureTourSeen();

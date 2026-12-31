@@ -1,8 +1,10 @@
+import {browser} from '@wdio/globals';
 import Home from './home.page';
 import ConnectDialog from './components/connect-dialog.component';
 import HostEditor from './components/host-editor.component';
 import HostsList from './components/hosts-list.component';
 import {grantPermission} from '../support/app';
+import {inWebView} from '../support/contexts';
 import {hostName, readEndpoint, type Endpoint, type HostKind} from '../support/hosts';
 
 /**
@@ -31,9 +33,29 @@ export async function fillAndConnect(name: string, endpoint: Endpoint, remember 
   await HostEditor.useTransport(endpoint.kind === 'mosh' ? 'mosh' : 'ssh');
   if (managedHerdrSession) await HostEditor.useManagedHerdr(managedHerdrSession);
   await HostEditor.saveHost();
+  await declineHostSetup(name);
   await HostsList.connectTo(name);
   await ConnectDialog.signIn(endpoint.privateKey, remember, chooseSession);
   const shown = await ConnectDialog.shownFingerprint();
   if (shown !== endpoint.fingerprint) throw new Error(`The host key shown for ${name} is not the one the fixture generated`);
   await ConnectDialog.trustHostKey();
+}
+
+/**
+ * Answers the first-connect "Set up this host" card (#3940) "Never" for the saved host called `name`, before it connects, as the
+ * instrumented cases do (`declineHostSetupScript` in PageDriver.kt). The card shows up once the host has answered its probe,
+ * and then takes terminal rows from whatever a case is reading (#5726).
+ */
+function declineHostSetup(name: string) {
+  return inWebView(() => browser.waitUntil(() => browser.execute(async (host: string) => {
+    const tauri = (window as unknown as {__TAURI_INTERNALS__: {invoke(command: string, args?: object, options?: object): Promise<unknown>}}).__TAURI_INTERNALS__;
+    const {nonce} = await tauri.invoke('app_lock_status') as {nonce?: string};
+    const hosts = await tauri.invoke('list_hosts', {}, {headers: nonce ? {'X-Lazysh-Access': nonce} : {}}) as {id: string; name: string}[];
+    const saved = hosts.find(entry => entry.name === host);
+    if (!saved) return false;
+    // The key `setupConsent` in `src/hostSetup.ts` reads.
+    const key = 'lazysh.host-setup-consent.v1';
+    localStorage.setItem(key, JSON.stringify({...JSON.parse(localStorage.getItem(key) ?? '{}'), [saved.id]: 'never'}));
+    return true;
+  }, name), {timeoutMsg: `The host ${name} was not saved, so its setup card could not be declined`}));
 }

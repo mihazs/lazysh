@@ -46,7 +46,8 @@ An owned SSH shell ends 90 seconds after it opens, so each smoke spec file conne
 
 Specs that need a host call `connectOwnedHost()` (`pageobjects/connect-owned-host.ts`) in a `before` hook and `resetApp()` in
 `after`. It adds a host named `e2e-<run nonce>-<label>` through the real editor, signs in with the fixture's generated key
-(pasted from the clipboard) and trusts the fingerprint only when it equals the generated one. The launcher starts the owned hosts
+(pasted from the clipboard) and trusts the fingerprint only when it equals the generated one. It first answers the host's
+"Set up this host" card "Never", so that the card cannot resize the terminal in the middle of a case. The launcher starts the owned hosts
 and forwards their ports with `adb reverse`; `LAZYSH_E2E_HOSTS=ssh,herdr,tmux` selects them (see the
 [README](../../apps/client/mobile-e2e/README.md)). The live `HERDR_*` and `TMUX*` variables are removed from the launcher while
 the fixtures run, so no child can reach a personal Herdr or tmux.
