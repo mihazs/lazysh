@@ -4090,6 +4090,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "web-push-native",
+ "webkit2gtk",
  "whisper-rs",
  "windows-sys 0.61.2",
  "zeroize",
