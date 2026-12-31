@@ -20,7 +20,7 @@ import {openWebPage} from './webPage';
 import ClaudeRewindDock from './ClaudeRewindDock';
 import {rule as claudeRule} from './agentDialogLift';
 import {askBlock} from './agentQuestionPage';
-import {claudeStatsRanges, isConfigSubmenu, isConfigSwitch, type ClaudeConfig, type ClaudeStats} from './claudeSettingsScreen';
+import {claudeStatsRanges, isConfigChoice, isConfigSubmenu, isConfigSwitch, type ClaudeConfig, type ClaudeStats} from './claudeSettingsScreen';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
 import type {AsyncOtherEditor,DialogAnswer, TerminalControl} from './ChatTerminalInput';
@@ -622,6 +622,17 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (await toRow(start, row) && await press(pick(0, true), config(now => onRow(now, label) && now.opens), now => !now)) end('idle');
   });
 
+  /** Steps a multi-value row of Claude's Config list with Left or Right (Claude Code saves it at once): into the list, to the row, one arrow, then back to the tabs. */
+  const adjustClaudeConfig = (row: number, step: 1 | -1) => claudeSettingsFlow(initial => !!initial.settingsConfig?.arrows && isConfigChoice(initial.settingsConfig.rows[row]), async ({initial, end, toRow, press, toTabs}) => {
+    const start = initial.settingsConfig!, {label} = start.rows[row];
+    // The value as the highlighted row draws it, which a narrow pane cuts off.
+    let before = '';
+    if (await toRow(start, row) &&
+      await press(pick(step, false, true), config(now => {before = now.rows[now.current]?.value; return onRow(now, label) && now.adjusts;}),
+        config(now => onRow(now, label) && now.rows[now.current].value !== before && unchanged(start, now, label))) &&
+      await toTabs()) end('idle');
+  });
+
   /** Puts `query` in Claude's own Config search box: Esc clears what it holds, then the text is typed (tmux). */
   const searchClaudeConfig = (query: string) => claudeSettingsFlow(initial => !!initial.settingsConfig && !!latest.current.control?.secretText, async ({end, read, press, toSearch}) => {
     if (!await toSearch()) return;
@@ -884,7 +895,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
           ? <label key={row.label} className="agent-dialog-row"><input type="checkbox" role="switch" aria-label={row.label} checked={row.value === 'on'} disabled={off} onChange={() => void toggleClaudeConfig(index)}/>{row.label}</label>
           : isConfigSubmenu(row)
             ? <button key={row.label} type="button" className="agent-dialog-row" disabled={off} onClick={() => void openClaudeConfig(index)}>{row.label}: {row.value}</button>
-            : <p key={row.label} className="agent-dialog-row">{row.label}: {row.value}</p>)}
+            : <div key={row.label} role="group" aria-label={row.label}>
+              <p className="agent-dialog-row">{row.label}: {row.value}</p>
+              {config.arrows && <div className="button-row">{([[-1, 'agentClaudeConfigPrevious'], [1, 'agentClaudeConfigNext']] as const).map(([step, name]) =>
+                <button key={step} type="button" aria-label={t(name, {setting: row.label})} disabled={off} onClick={() => void adjustClaudeConfig(index, step)}>{step < 0 ? '‹' : '›'}</button>)}</div>}
+            </div>)}
         {!!config.hidden && <p>{t('agentClaudeConfigHidden', {count: config.hidden})}</p>}
         <p>{t('agentClaudeConfigSaved')}</p>
       </> : stats ? <>
