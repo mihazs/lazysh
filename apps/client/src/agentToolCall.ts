@@ -72,7 +72,8 @@ const exit = /^Exit code (-?\d+)\b/;
 export function describeTool(use: ToolUse, result?: ToolResult): ToolCall {
   const name = use.name ?? '', kind = toolKind(name), input = toolInput(use);
   const text = result?.text ?? '';
-  let status: ToolStatus = result ? (result.isError ? 'error' : 'ok') : use.status === 'completed' ? 'ok' : use.status === 'failed' ? 'error' : 'running';
+  // A Grok Build result carries no `isError`: its call's recorded `failed` status is what says so.
+  let status: ToolStatus = result?.isError || use.status === 'failed' ? 'error' : result || use.status === 'completed' ? 'ok' : 'running';
   if (status === 'error' && refusal.test(text.trim())) status = 'denied';
   const code = status === 'error' ? exit.exec(text)?.[1] : undefined;
   return {kind, name, summary: summarize(kind, name, input), status, input, exitCode: code === undefined ? undefined : Number(code),
