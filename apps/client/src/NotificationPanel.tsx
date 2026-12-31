@@ -69,7 +69,9 @@ export function NotificationMonitor({ sessions }: { sessions: InboxSession[] }) 
             if (alerts.length && getInbox().notifications && await isPermissionGranted()) {
               for (const event of alerts) {
                 if (!valid() || !getInbox().notifications) break;
-                await invoke('notify_agent_attention', { sessionId: session.id, agent: event.agent, project: event.project || (event.reason ? t(reasonLabels[event.reason]) : ''), eventId: event.eventId });
+                // The title already says "Needs you", so a plain attention report names its project alone.
+                const what = event.reason && (event.reason !== 'attention' || !event.project) ? t(reasonLabels[event.reason]) : '';
+                await invoke('notify_agent_attention', { sessionId: session.id, agent: event.agent, project: [what, event.project].filter(Boolean).join(' · '), eventId: event.eventId });
               }
             }
             // The host's Herdr tells a blocked or finished agent at once, whatever page is shown; this poll stays the fallback.
