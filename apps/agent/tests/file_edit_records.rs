@@ -77,6 +77,49 @@ fn recorded_file_changes_reach_the_agent_view_as_tool_blocks() {
 }
 
 #[test]
+fn only_a_kimi_code_write_of_a_missing_file_is_named_create() {
+    let tracked = |path: &str, entry: Value| json!({"type":"file_history.tracked","agentId":"main","path":path,"entry":entry});
+    let event =
+        |event: Value| json!({"type":"context.append_loop_event","agentId":"main","event":event});
+    let step = || event(json!({"type":"step.begin"}));
+    let write = |id: &str, path: &str| {
+        event(
+            json!({"type":"tool.call","toolCallId":id,"name":"Write","args":{"path":path,"content":"x"}}),
+        )
+    };
+    let records = [
+        json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}),
+        step(),
+        tracked("old.txt", json!({"key":"file-history/a@v1"})),
+        write("existing", "/proj/old.txt"),
+        tracked("big.bin", json!({"key":null,"oversize":true})),
+        write("oversize", "/proj/big.bin"),
+        // A sub-agent's new file is tracked here, but its call is in the sub-agent's own journal.
+        tracked("sub.txt", json!({"key":null})),
+        step(),
+        write("later", "/proj/sub.txt"),
+        tracked("dir/new.txt", json!({"key":null})),
+        write("new", "/proj/dir/new.txt"),
+    ]
+    .map(|record| format!("{record}\n"))
+    .concat();
+    let directory = tempfile::tempdir().unwrap();
+    let journal = recorded_conversations::kimi_journal(directory.path(), &records);
+    // The last page starts after the record that says the file was missing.
+    let last = records.trim_end().rfind('\n').unwrap() + 1;
+    let names = |offset: u64| -> Vec<Value> {
+        read_page(&journal, TranscriptAgent::KimiCode, offset, 100)
+            .unwrap()
+            .messages
+            .iter()
+            .map(|message| message["blocks"][0]["name"].clone())
+            .collect()
+    };
+    assert_eq!(names(0), ["Write", "Write", "Write", "create"]);
+    assert_eq!(names(last as u64), ["create"]);
+}
+
+#[test]
 fn recorded_codex_housekeeping_records_draw_no_line() {
     for name in ["codex", "codex-shell"] {
         let path = Path::new(DIRECTORY).join(format!("{name}.jsonl"));

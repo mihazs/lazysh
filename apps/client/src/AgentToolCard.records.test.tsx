@@ -40,8 +40,7 @@ describe('file cards of recorded agent sessions', () => {
     ['claude-code', [edited, 'create Created /tmp/proj/create.txt +new file', ...removed]],
     ['opencode', [edited, 'create Created /tmp/proj/create.txt +new file', ...removed]],
     ['gemini', [edited, 'create Created /tmp/proj/create.txt +new file', ...removed]],
-    // Kimi Code's `Write` result does not say whether the file existed, so its new file reads as an edit.
-    ['kimi-code', ['failed edit /tmp/proj/edit.txt -missing +x', edited, 'edit /tmp/proj/create.txt +new file', ...removed]],
+    ['kimi-code', ['failed edit /tmp/proj/edit.txt -missing +x', edited, 'create Created /tmp/proj/create.txt +new file', ...removed]],
     ['codex', ['create Created /tmp/proj/create.txt +new file', 'delete Deleted /tmp/proj/delete.txt -obsolete', 'edit Edited /tmp/proj/edit.txt -beta +delta', 'rename Renamed /tmp/proj/rename.txt → /tmp/proj/renamed.txt']],
     ['codex-shell', ['changed edit.txt', 'changed create.txt', ...removed]],
     ['pi', [edited, 'edit /tmp/proj/create.txt +new file', ...removed]],
