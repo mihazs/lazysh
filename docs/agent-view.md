@@ -986,9 +986,12 @@ The dialog asks for, in this order:
    nothing), then starts the agent as the pane's own process with no prompt. The reply names the
    new pane, and the text is kept for that pane alone. When the view sees that pane as the exact
    fresh process of `claude` or `codex` (the pane's own pid, see the fresh native composer above),
-   the text moves once into that process's empty editor, never over a draft it already has. It is
-   never typed or sent by the launch: the first Send uses the same guarded streaming path as any
-   other long prompt, after any trust or login dialog is answered. A launch whose reply is lost
+   the text moves once into that process's empty editor, never over a draft it already has. When
+   the agent reported before the view could see it unreported (Claude Code's startup report), the
+   same process's conversation takes it into its draft instead; that first Send carries at most
+   64 KiB, so a longer text stays whole with Send off. It is never typed or sent by the launch:
+   the first Send of a fresh pane uses the same guarded streaming path as any other long prompt,
+   after any trust or login dialog is answered. A launch whose reply is lost
    is never repeated from the same review, and any text not yet claimed is listed in New agent to
    start again. A managed Herdr that this view can type into does the same for Claude Code and
    Codex, and also for a prompt over several lines, which a Herdr argument cannot take. The launch

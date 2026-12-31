@@ -700,10 +700,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     freshComposer.current={id:`composer:${named}:${claims.current}`,...runtime,agent,stored};
   }
   // A managed Herdr launch left its first prompt for the one runtime it made (pane and terminal): the first report of exactly that runtime takes it into its conversation once, never over a draft that conversation has, and never sends it.
-  const herdrClaims = useRef(0);
+  const reportClaims = useRef(0);
   const followedNow = recheckingHerdr ? linkedKept : selected;
   const reported = followedNow?.linked && followedNow.conversation.herdr && (followedNow.conversation.agent==='claude'||followedNow.conversation.agent==='codex') ? followedNow.conversation : undefined;
-  if(draftsReady && draftOwner && reported?.herdr && adoptDraft(paneDraftKey(draftOwner,reported.agent,herdrRuntimeId(reported.herdr.paneId,reported.herdr.terminalId)),draftKey(hostKey ?? sessionId,reported.agent,reported.path)))herdrClaims.current++;
+  if(draftsReady && draftOwner && reported?.herdr && adoptDraft(paneDraftKey(draftOwner,reported.agent,herdrRuntimeId(reported.herdr.paneId,reported.herdr.terminalId)),draftKey(hostKey ?? sessionId,reported.agent,reported.path)))reportClaims.current++;
   // The text waits for the agent's first report; until then say so, so a started pane is not taken for a lost prompt.
   const heldForReport = draftsReady && !!draftOwner && !!freshHerdr && !!readDraft(paneDraftKey(draftOwner,freshHerdr.agent,herdrRuntimeId(freshHerdr.pane,freshHerdr.terminal)))?.text;
   const anchor = freshComposer.current;
@@ -725,6 +725,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   if(draftsReady && bound && runtime) {
     const from=draftKey(hostKey ?? sessionId,bound.agent,freshDraftName(runtime)),to=draftKey(hostKey ?? sessionId,bound.agent,bound.report?.sessionId??bound.path);
     adoptDraft(from,to) || (!bound.herdr || !!promoted) && adoptFreshReceipt(from,to,{path:bound.path,reference:bound.reference===true});
+    // The agent can report before this view saw the pane unreported (Claude Code's startup report): the launch's first prompt still goes to that exact process.
+    if(draftOwner && !bound.herdr && (bound.agent==='claude'||bound.agent==='codex') && adoptDraft(paneDraftKey(draftOwner,bound.agent,runtime.paneId),to))reportClaims.current++;
   }
   const listing=listed && !staleFreshHerdr;
   if(shown&&nativeCodexOffered&&nativeCodex&&access.current())return <AgentNativeCodex hostSession={sessionId} initialFolder={viewFolder}
@@ -873,7 +875,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       holdSend={freshDialog || freshRechecking} hostTyping={modelPicker.pending} cwd={row?.project} onOpenTerminal={onShowTerminal} screen={freshConversation.fresh.terminalId?freshHerdrScreen:paneScreen} />}
     {/* Cline's composer gets no terminal labels, so its box is read and never written: the keys that edit it are unchecked (#5473). */}
     {kept && (reader || rechecking) && !selected?.history && <AgentComposer
-      key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${herdrClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
+      key={promoted?.id ?? `composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}:${reportClaims.current}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
       conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && childOpen !== 'conversation'} covered={childOpen === 'workflow'}
       rechecking={rechecking} labels={composerLabels} proof={proof} stage={!rmuxFamily && (!selected || isLinked)} prompts={prompts} queuedPrompts={queuedPrompts} promptDigests={promptDigests}
       onSubmitted={()=>setSubmission(value=>value+1)} onModeRead={setReadMode} holdSend={!!waiting && (rmux || proof?.kind==='pty' || waiting!=='unknown')} hostTyping={modelPicker.pending} running={turnWorking}
