@@ -561,7 +561,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // Kimi Code's records are read-only; the one thing a tmux pane takes for them is its `/undo` picker, through a dialog-only input.
   const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && paneCommand === 'kimi' ? paneId : undefined;
   const kimiTarget = useMemo(() => kimiPane ? {paneId: kimiPane} : undefined, [kimiPane]);
-  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'gemini' && tmux) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || (kept?.agent === 'gemini' || kept?.agent === 'grok-acp') && tmux) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, records?.agent ?? kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();

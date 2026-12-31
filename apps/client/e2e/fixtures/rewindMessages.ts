@@ -13,3 +13,12 @@ export async function expectNoRewindWhileWorking(open:(page:Page,state:'working'
   await agent.locator('[data-message-id="u-alpha"]').getByText('Say alpha').click();
   await expect(agent.getByRole('button',{name:'Edit and resend from here'})).toHaveCount(0);
 }
+/** Rewind from the options shows the agent's own list, inside the screen. */
+export async function expectListFromMenu(page:Page,agent:Locator){
+  await agent.getByRole('button',{name:'Agent view options'}).click();
+  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
+  const list=agent.getByRole('region',{name:'Dialog in the terminal'});
+  await expect(list.getByRole('button',{name:/Say bravo/})).toBeVisible();
+  const [bounds,view]=[(await list.boundingBox())!,page.viewportSize()!];
+  expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(view.width);
+}

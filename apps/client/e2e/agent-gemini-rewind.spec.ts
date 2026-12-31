@@ -1,6 +1,6 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openAgentView} from './fixtures/agentViewHost';
-import {editOf,expectNoRewindWhileWorking,rewindMessages} from './fixtures/rewindMessages';
+import {editOf,expectListFromMenu,expectNoRewindWhileWorking,rewindMessages} from './fixtures/rewindMessages';
 
 const width=36;
 const footer=' workspace (/directory)    sandbox';
@@ -51,12 +51,7 @@ test('edit from a message highlights it in Gemini\'s list and the chosen prompt 
 test('the options menu opens Gemini\'s list and presses nothing on it',async({page})=>{
   const agent=await open(page);
   await standIn(page);
-  await agent.getByRole('button',{name:'Agent view options'}).click();
-  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
-  const list=agent.getByRole('region',{name:'Dialog in the terminal'});
-  await expect(list.getByRole('button',{name:/Say bravo/})).toBeVisible();
-  const [bounds,view]=[(await list.boundingBox())!,page.viewportSize()!];
-  expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(view.width);
+  await expectListFromMenu(page,agent);
   expect(await inputs(page)).toEqual(['/rewind','0 Enter']);
   await expect(agent.getByRole('alert')).toHaveCount(0);
 });
