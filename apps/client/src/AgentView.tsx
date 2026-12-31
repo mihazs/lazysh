@@ -693,7 +693,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     [freshBound,freshName,paneId,freshPid,freshHerdr,terminalInput?.backend]);
   const freshDigests = useMemo(()=>latestPromptDigests({key:'fresh',messages:[],queued:[]}),[]);
   // The first report of the same process keeps the composer, so its field, focus and caret are the ones the person was typing in.
-  const freshComposer = useRef<{id:string;paneId:string;panePid?:number;terminalId?:string;agent:string;stored:string;reported?:boolean}|undefined>(undefined);
+  const freshComposer = useRef<{id:string;paneId:string;panePid?:number;terminalId?:string;agent:string;stored:string;reported?:boolean;session?:string}|undefined>(undefined);
   // The launch that started this very pane left its whole first prompt for it: moved once into the pane's own draft, never over one it has, and never sent from here.
   const claims = useRef(0);
   const draftsReady = useDraftHydration()==='ready';
@@ -714,8 +714,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const anchor = freshComposer.current;
   const reportedFresh = freshConversation || !anchor ? undefined
     : anchor.terminalId ? reported?.herdr?.paneId===anchor.paneId && reported.herdr.terminalId===anchor.terminalId && reported.agent===anchor.agent ? reported : undefined
-    : !selected && kept?.report && anchor.paneId===kept.report.paneId && anchor.panePid===freshPid && anchor.agent===kept.agent ? kept : undefined;
+    : !selected && kept?.report && anchor.paneId===kept.report.paneId && anchor.agent===kept.agent
+      // A read that names no process (another program holds the pane's foreground) is no evidence of another one: the same conversation keeps its editor.
+      && (anchor.panePid===freshPid || !freshPid && anchor.session===kept.report.sessionId) ? kept : undefined;
   const promoted = reportedFresh ? anchor : undefined;
+  if(promoted)promoted.session=reportedFresh?.report?.sessionId;
   if(!promoted && !freshConversation)freshComposer.current=undefined;
   // Decided once, at the first report: a later draft elsewhere never takes the text out from under the person typing.
   if(draftsReady && promoted && reportedFresh && !promoted.reported) {

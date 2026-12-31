@@ -3981,11 +3981,17 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
     expect(inputs()).toEqual([]);
   });
 
-  it('keeps the editor that was carried into the reported conversation while the report read fails',async()=>{
+  /** A draft typed before the first report, in the editor that report then carried into its conversation. */
+  async function carried() {
     const {state,terminal}=freshHost();
     await mount(terminal);
     const draft=draftBox();
     await typeThenReport(draft,()=>{state.lifecycle=true;});
+    return {state,draft};
+  }
+
+  it('keeps the editor that was carried into the reported conversation while the report read fails',async()=>{
+    const {state,draft}=await carried();
     state.offline='report';
     await advance(5000);
     expect(draftBox()).toBe(draft);
@@ -3993,6 +3999,16 @@ describe('a fresh pane started as the agent itself, before any report',()=>{
     await advance(5000);
     expect(draftBox()).toBe(draft);
     expect(document.activeElement).toBe(draft);
+  });
+
+  it('keeps the carried editor while the reported process is briefly not the foreground program of its pane',async()=>{
+    const {state,draft}=await carried();
+    state.freshPid=undefined;state.paneCommand='vim';
+    await advance(5000);
+    expectKept(draft);
+    state.freshPid=pid;state.paneCommand='claude';
+    await advance(5000);
+    expectKept(draft);
   });
 
   describe('the first prompt a launch kept for its new pane',()=>{
