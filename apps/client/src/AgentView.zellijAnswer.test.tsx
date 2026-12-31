@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import AgentView from './AgentView';
+import type {ComponentProps} from 'react';
 import {describe,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import {act,fireEvent,render,screen,within} from '@testing-library/react';
@@ -25,7 +26,7 @@ function zellij(host:Partial<Host>={}) {
   });
   return state;
 }
-const mount=async()=>{render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={{backend:'zellij',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);await advance(0);};
+const mount=async(terminal?:ComponentProps<typeof AgentView>['terminal'])=>{render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={{backend:'zellij',hostLabel:'host',terminalLabel:'work'}} terminal={terminal} onShowTerminal={()=>{}}/>);await advance(0);await advance(0);};
 const keys=()=>calls('zellij_agent_input').map(args=>withoutSeen((args as {input:object}).input));
 const target=(agent:'claude'|'codex')=>({zellijSession:'work',pane:7,agent});
 
@@ -54,6 +55,18 @@ describe('a dialog open in the pane of the agent followed in Zellij',()=>{
     await act(async()=>{fireEvent.click(within(dialog()).getByRole('button',{name:/^Yes, proceed/}));await vi.advanceTimersByTimeAsync(3000);});
     expect(keys()).toEqual([{kind:'pick',rows:0,enter:true}]);
     expect(calls('zellij_agent_input')[0]).toMatchObject({target:target('codex')});
+  });
+  it('sends one Copy all for the Codex status panel and hears the copy on the attached terminal, not on the pane read from the host',async()=>{
+    const host=zellij({agent:'Codex',state:'done',screen:dialogScreen('codex-0.180.0-status-api-key')});
+    let copied:()=>void=()=>{};
+    const attached={readRows:()=>[],readFaintRows:()=>[],viewport:()=>({top:0,rows:0,length:0,following:true}),
+      subscribe:(listener:(event:{type:'clipboard';text:string})=>void,types?:readonly string[])=>{if(types?.includes('clipboard'))copied=()=>listener({type:'clipboard',text:'status'});return {dispose:()=>{}};}};
+    host.press=()=>copied();
+    await mount(attached);await advance(3000);await advance(400);
+    const card=screen.getByRole('region',{name:'Session status'});
+    await act(async()=>{fireEvent.click(within(card).getByRole('button',{name:'Copy all'}));await vi.advanceTimersByTimeAsync(3000);});
+    expect(keys()).toEqual([{kind:'copy_status'}]);
+    expect(card.textContent).not.toContain('Nothing reached this device');
   });
   it('does not read the pane while the agent is working, and reads it when it stops',async()=>{
     const host=zellij({state:'working',screen:modelScreen(5)});
