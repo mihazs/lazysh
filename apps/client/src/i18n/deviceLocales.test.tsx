@@ -41,11 +41,11 @@ it('preserves the frame and exact coordinates/key/confirmation targets while onl
   await readDevice();fireEvent.click(screen.getByRole('button',{name:t('devicesCapture')}));const image=await screen.findByRole('img');
   pointerSurface(image,270,480);
   await cycleDeviceUi(()=>{expect(screen.getByRole('img')).toBe(image);expect(image.getAttribute('src')).toBe(`data:image/jpeg;base64,${deviceFrame.base64}`);expect(image.getAttribute('alt')).toBe(t('devicesScreen',{name:deviceRecord.name}));expect(screen.getByText(deviceInventory.warnings[0])).toBeTruthy();expect(screen.getByRole('button',{name:t('devicesHome')})).toHaveProperty('disabled',true);});
-  fireEvent.pointerDown(image,{clientX:145,clientY:260});fireEvent.pointerUp(image,{clientX:145,clientY:260});expect(vi.mocked(invoke).mock.calls.some(([command])=>command==='device_action')).toBe(false);
+  fireEvent.pointerDown(image,{clientX:145,clientY:260});fireEvent.pointerUp(image,{clientX:145,clientY:260});expect(vi.mocked(invoke).mock.calls.some(([command])=>command.endsWith('device_action'))).toBe(false);
   fireEvent.click(screen.getByLabelText(t('devicesEnableInput')));
   await cycleDeviceUi(()=>expect(screen.getByLabelText(t('devicesEnableInput'))).toHaveProperty('checked',true));
   fireEvent.pointerDown(image,{clientX:145,clientY:260});fireEvent.pointerUp(image,{clientX:145,clientY:260});
-  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('device_action',{sessionId:'device-host',devicePlatform:'android',id:deviceFrame.id,action:{type:'tap',x:540,y:960}},{headers:{'X-Lazysh-Access':'e'.repeat(64)}}));
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('android_device_action',{sessionId:'device-host',id:deviceFrame.id,width:1080,height:1920,action:{type:'tap',x:540,y:960}},{headers:{'X-Lazysh-Access':'e'.repeat(64)}}));
   await waitFor(()=>expect(screen.getByRole('button',{name:t('devicesHome')})).toHaveProperty('disabled',false));fireEvent.click(screen.getByRole('button',{name:t('devicesHome')}));
   await waitFor(()=>expect(invoke).toHaveBeenLastCalledWith('device_action',{sessionId:'device-host',devicePlatform:'android',id:deviceFrame.id,action:{type:'key',key:'home'}},expect.anything()));
   await waitFor(()=>expect(screen.getByRole('button',{name:t('devicesReboot')})).toHaveProperty('disabled',false));const before=vi.mocked(invoke).mock.calls.length;
