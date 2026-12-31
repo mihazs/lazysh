@@ -107,14 +107,21 @@ fn result_of(content: &Value) -> (String, bool) {
 /// The shown messages one recorded message becomes: its text and tool calls, then its tool results.
 fn display(index: usize, message: &Value) -> Vec<Value> {
     let role = message["role"].as_str();
-    if !matches!(role, Some("user" | "assistant")) || message["metadata"]["displayRole"] == "system"
-    {
+    if role == Some("system") || message["metadata"]["displayRole"] == "system" {
         return Vec::new();
     }
     let user = role == Some("user");
     let id = message["id"]
         .as_str()
         .map_or_else(|| format!("message-{index}"), str::to_owned);
+    if !matches!(role, Some("user" | "assistant")) {
+        // A role this reader does not know: its name alone, on a line every app version accepts.
+        return role
+            .and_then(super::unmapped_part)
+            .map(|part| json!({"id": id, "role": "assistant", "blocks": [part]}))
+            .into_iter()
+            .collect();
+    }
     let plain;
     let parts = match &message["content"] {
         Value::Array(parts) => parts.as_slice(),
@@ -159,7 +166,14 @@ fn display(index: usize, message: &Value) -> Vec<Value> {
                 result["isError"] = json!(failed || part["is_error"] == true);
                 results.push(result);
             }
-            _ => {}
+            Some("image") => blocks.push(block(
+                "image",
+                "Attachment: view in the host agent terminal".into(),
+                None,
+                None,
+            )),
+            Some(kind) => blocks.extend(super::unmapped_part(kind)),
+            None => {}
         }
     }
     let at = message["ts"]

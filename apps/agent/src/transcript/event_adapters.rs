@@ -459,6 +459,97 @@ pub(super) fn qwen_code_session(record: &Value, session: &mut serde_json::Map<St
 
 /// Qwen Code's chat file: one record per turn with Gemini-shaped `parts`. System records, sidechains and
 /// the user turns Qwen injects itself (reminders, notifications) are not conversation.
+/// A record of the chat itself; `qwen_code_entry` reads every other one.
+pub(super) fn qwen_turn(record: &Value) -> bool {
+    match record["type"].as_str() {
+        Some("assistant" | "tool_result") => true,
+        Some("user") => !matches!(
+            record["provenance"].as_str(),
+            Some("system" | "goal_runtime")
+        ),
+        _ => false,
+    }
+}
+
+/// `system` subtypes Qwen Code writes that its reopened conversation does not draw (0.33.1). It draws `slash_command`,
+/// `at_command`, `goal_state` and `rewind`, which are left out here so that they show.
+const QWEN_QUIET: [&str; 33] = [
+    "agent_bootstrap",
+    "agent_launch_prompt",
+    "agent_session_ready",
+    "attribution_snapshot",
+    "background_notification_delivery",
+    "background_task_completed",
+    "branch_checkpoint",
+    "custom_title",
+    "file_history_snapshot",
+    "generated_ui_state",
+    "goal_turn_end",
+    "input_rejected",
+    "memory_catalog_snapshot",
+    "microcompaction",
+    "omni_recall",
+    "parent_session",
+    "permission_context_snapshot",
+    "session_approval_mode",
+    "session_artifact_event",
+    "session_artifact_snapshot",
+    "session_automatic_memory",
+    "session_clear",
+    "session_execution_engine",
+    "session_model",
+    "session_recording_degraded",
+    "session_source",
+    "session_sources_snapshot",
+    "session_workflow_mode",
+    "tool_loop_end",
+    "turn_attempt",
+    "turn_result",
+    "ui_telemetry",
+    "user_text_elements",
+];
+
+/// Every other Qwen Code record: a label for what the screen may show and this reader does not map, with the
+/// text the record carries for the screen.
+pub(super) fn qwen_code_entry(record: &Value, offset: u64) -> Option<Value> {
+    if record["isSidechain"] == true {
+        return None;
+    }
+    let payload = &record["systemPayload"];
+    match (record["type"].as_str()?, record["subtype"].as_str()) {
+        // Injected turns are hidden, except the notices the screen draws.
+        ("user", Some(kind @ ("notification" | "cron"))) => {
+            labelled(record, kind, payload["displayText"].as_str()?, offset)
+        }
+        ("user", _) => None,
+        ("system", Some("chat_compression")) => Some(super::events::compacted(
+            &format!("record-{offset}"),
+            &record["timestamp"],
+        )),
+        ("system", Some(kind @ "slash_command")) => {
+            // The command as typed, then whatever it printed.
+            let shown = match payload["phase"].as_str() {
+                Some("invocation") if payload["hiddenInvocation"] != true => {
+                    payload["rawCommand"].as_str()?.to_owned()
+                }
+                Some("result") => {
+                    let items = payload["outputHistoryItems"].as_array()?;
+                    if items.is_empty() {
+                        return None;
+                    }
+                    let texts = items.iter().filter_map(|item| item["text"].as_str());
+                    texts.collect::<Vec<_>>().join("\n")
+                }
+                _ => return None,
+            };
+            labelled(record, kind, &shown, offset)
+        }
+        ("system", Some(kind)) if !QWEN_QUIET.contains(&kind) => unknown(record, kind, offset),
+        ("system", _) => None,
+        (kind, _) => unknown(record, kind, offset),
+    }
+}
+
 pub(super) fn qwen_code(
     record: &Value,
 ) -> Option<(&'static str, Vec<Value>, serde_json::Map<String, Value>)> {
@@ -466,14 +557,6 @@ pub(super) fn qwen_code(
         return None;
     }
     let role = match record["type"].as_str()? {
-        "user"
-            if matches!(
-                record["provenance"].as_str(),
-                Some("system" | "goal_runtime")
-            ) =>
-        {
-            return None
-        }
         "user" => "user",
         "assistant" => "assistant",
         "tool_result" => "tool",
@@ -517,6 +600,16 @@ pub(super) fn qwen_code(
                 None,
                 None,
             ));
+        } else if let Some(kind) = part.as_object().and_then(|part| {
+            // A part names its kind by its key.
+            part.keys().find(|key| {
+                !matches!(
+                    key.as_str(),
+                    "thought" | "thoughtSignature" | "partMetadata"
+                )
+            })
+        }) {
+            blocks.extend(super::unmapped_part(kind));
         }
     }
     let mut usage = serde_json::Map::new();

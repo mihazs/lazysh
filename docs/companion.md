@@ -765,7 +765,7 @@ lazysh-agent transcript --agent openclaw --path /home/user/.openclaw/agents/main
 
 | Agent | Checked release | Where discovery looks | What is read |
 | --- | --- | --- | --- |
-| Qwen Code | 0.31.0 | `projects/*/chats/*.jsonl` under `QWEN_RUNTIME_DIR`, else `QWEN_HOME`, else `~/.qwen` | Prompts, replies, reasoning, tool calls and results, token counts. System records, sidechains and injected user turns are omitted. It is the append stream, including rewound turns. |
+| Qwen Code | 0.31.0 | `projects/*/chats/*.jsonl` under `QWEN_RUNTIME_DIR`, else `QWEN_HOME`, else `~/.qwen` | Prompts, replies, reasoning, tool calls and results, token counts. A record or part it does not map shows as a label-only **Not shown natively** line (a slash command with the command and its output, a notice with its display text); bookkeeping system records, sidechains and other injected user turns are omitted. It is the append stream, including rewound turns. |
 | Crush | 1.1.0 | `projects.json` in `CRUSH_GLOBAL_DATA`, else `$XDG_DATA_HOME/crush`, else `~/.local/share/crush` (local app data on Windows), then each project's `crush.db` | Sessions without a parent: prompts, replies, reasoning, tool calls and results. A reply still being written is returned once it finishes. Crush records no per-message token counts. |
 | OpenClaw | 2026.12.19 | `agents/*/agent/openclaw-agent.sqlite` under `OPENCLAW_STATE_DIR`, else `~/.openclaw` | Prompts, replies, reasoning, tool calls and results, token counts, including compressed events. An event over 256 KiB or moved to cold archive shows as **Not shown**. |
 

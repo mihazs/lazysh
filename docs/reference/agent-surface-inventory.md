@@ -14,7 +14,7 @@ The Agent view's reported-session binding and the manual transcript picker are d
 | GitHub Copilot CLI | Session-selected partial records | Persisted user/assistant text, thinking and executed tools ([tests](../../apps/agent/tests/additional_adapters.rs)) | Hidden sources, ephemeral deltas and subagents are omitted. |
 | Kimi CLI | Session-selected partial records | Context text, plaintext thinking and function tools ([tests](../../apps/agent/tests/additional_adapters.rs)) | This is legacy Kimi CLI, not Kimi Code; newer journals are tracked in #3562. |
 | Droid | Session-selected partial records | Visible persisted messages and tools ([tests](../../apps/agent/tests/droid_transcript.rs)) | Hidden messages stay hidden; active branches are not reconstructed. |
-| Qwen Code | Session-selected partial records | Prompts, replies, reasoning and tool calls ([tests](../../apps/agent/tests/owned_session_transcripts.rs)) | System records, sidechains and injected user turns are omitted; rewound turns stay. |
+| Qwen Code | Session-selected partial records | Prompts, replies, reasoning and tool calls ([tests](../../apps/agent/tests/owned_session_transcripts.rs)) | Bookkeeping system records, sidechains and injected user turns are omitted; unmapped records are labelled; rewound turns stay. |
 
 Other transcript readers are available through the picker or explicit path; their presence does not establish a binding to a reported live Agent view session. Their known surfaces also need a vendor-by-vendor TUI audit.
 
@@ -29,7 +29,7 @@ Other transcript readers are available through the picker or explicit path; thei
 | Devin ATIF | [export](../../apps/agent/tests/atif_transcript.rs) | Explicit export, not live native session storage. |
 | Amp | [export](../../apps/agent/tests/amp_json_transcript.rs) | Explicit JSON export; no automatic native-cache discovery. |
 | Antigravity | [step records](../../apps/agent/tests/antigravity_transcript.rs) | Explicit records, not a live conversation; ACP interaction is tracked in #3207. |
-| Cline | No transcript reader in the current [reader list](../../apps/client/src/transcriptSources.ts) | Account-usage support does not establish Agent-view history. Its [`/model` dialogs](../ux/agent-model-effort-picker.md#why-cline-stays-read-only) and input box screens are recorded; its other TUI surfaces remain unverified. |
+| Cline | [Session files](../../apps/agent/tests/cline_conversation.rs), read through the Agent view binding | Recorded from 3.0.77: prompts, replies, thinking, tool calls and results. Text Cline injects itself is hidden. Its [`/model` dialogs](../ux/agent-model-effort-picker.md#why-cline-stays-read-only) and input box screens are recorded; its other TUI surfaces remain unverified. |
 
 ## Unknown records and surfaces, per adapter
 
@@ -49,7 +49,8 @@ What each reader does today with what the agent records. A **label** is a muted 
 | Kimi Code | A conversation loop event or part the reader does not know is labelled; the journal's other record types are its own bookkeeping | Not mapped | Not mapped | Recorded tool calls; a failed MCP server shown ([fixtures](../../apps/agent/tests/additional_adapters.rs)) | Not mapped |
 | Antigravity | Every record is listed with its source, type and status | Listed as recorded | Listed as recorded | Listed as recorded | Listed as recorded |
 | Devin ATIF export | The schema version is checked; an unknown step source refuses the export | Not in the schema | Not in the schema | Recorded tool calls | System steps hidden |
-| Cline | No transcript reader | Not mapped | Not mapped | Not mapped | Not mapped |
+| Cline | Label for an unknown role; an unknown part is labelled | Not mapped | Not mapped | Recorded tool calls only | Not mapped |
+| Qwen Code | Label for an unknown record type, `system` subtype or part | Unknown records labelled | Not mapped | Recorded tool calls only | `notification` and `cron` notices with display text, `slash_command` (with the command and what it printed), `at_command`, `goal_state` and `rewind` labelled; compaction shown |
 
 ### MCP server state
 
@@ -78,7 +79,7 @@ Which agents save a failed or sign-in MCP server in the history lazysh reads ([#
 | Cline | None; `logs/cline.log` only | Checked: 3.0.77, headless and the TUI, with an OpenAI-compatible provider and a placeholder key |
 | Cursor IDE, Qoder IDE, Amp, Antigravity, Devin | Unknown; no reader maps one | Not checked: each needs a vendor account or its IDE |
 
-A content part of an unknown type inside a known message shows as the same label inside that message, without its payload, in Claude Code, Codex, the Pi family, Droid, Cursor IDE, Amp, jcode, Kimi CLI, Hermes and Qoder IDE ([`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs)). Signatures, encrypted or redacted reasoning and `tool_reference` stay hidden. Kimi Code, Gemini CLI, Grok Build, Qwen Code and Devin ATIF read their parts with their own code and are not covered. Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
+A content part of an unknown type inside a known message shows as the same label inside that message, without its payload, in Claude Code, Codex, the Pi family, Droid, Cursor IDE, Amp, jcode, Kimi CLI, Hermes, Qoder IDE, Cline and Qwen Code ([`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs)). Signatures, encrypted or redacted reasoning and `tool_reference` stay hidden. Kimi Code, Gemini CLI, Grok Build and Devin ATIF read their parts with their own code and are not covered. Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
 
 ## Hook, skill and sub-agent bookkeeping
 

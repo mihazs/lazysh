@@ -337,3 +337,60 @@ fn hermes_amp_and_jcode_label_an_unknown_part() {
         assert_eq!(parts(&read_export(agent, &export)), MIXED, "{agent:?}");
     }
 }
+
+#[test]
+fn qwen_code_labels_what_it_does_not_know_and_keeps_bookkeeping_hidden() {
+    let messages = read(
+        TranscriptAgent::QwenCode,
+        &[
+            json!({"uuid":"1","type":"system","subtype":"ui_telemetry","systemPayload":{"v":"SECRET"}}),
+            json!({"uuid":"2","type":"system","subtype":"session_model","systemPayload":{"v":"SECRET"}}),
+            json!({"uuid":"3","type":"user","provenance":"system","message":{"parts":[{"text":"SECRET"}]}}),
+            json!({"uuid":"4","type":"user","provenance":"system","subtype":"notification","message":{"parts":[{"text":"SECRET"}]},"systemPayload":{"displayText":"Build finished"}}),
+            json!({"uuid":"5","type":"system","subtype":"slash_command","systemPayload":{"phase":"invocation","rawCommand":"/stats"}}),
+            json!({"uuid":"6","type":"system","subtype":"slash_command","systemPayload":{"phase":"result","outputHistoryItems":[{"type":"info","text":"2 turns"}]}}),
+            json!({"uuid":"7","type":"system","subtype":"slash_command","systemPayload":{"phase":"invocation","rawCommand":"SECRET","hiddenInvocation":true}}),
+            json!({"uuid":"8","type":"system","subtype":"chat_compression","systemPayload":{"v":"SECRET"}}),
+            json!({"uuid":"9","type":"system","subtype":"plugin_panel","systemPayload":{"v":"SECRET"}}),
+            json!({"uuid":"10","type":"future_record","data":"SECRET"}),
+            json!({"uuid":"11","type":"assistant","message":{"parts":[
+                {"text":"Searching"},
+                {"executableCode":{"code":"SECRET"}},
+                {"thoughtSignature":"SECRET"},
+            ]}}),
+        ],
+    );
+    assert_eq!(
+        lines(&messages),
+        [
+            "notification: Build finished",
+            "slash_command: /stats",
+            "slash_command: 2 turns",
+            "<compacted>",
+            "plugin_panel",
+            "future_record",
+            "assistant: Searching",
+        ]
+    );
+    assert_eq!(parts(&messages[6..]), ["text", "?executableCode"]);
+}
+
+#[test]
+fn a_cline_conversation_labels_an_unknown_part_and_role() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("s/s.messages.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let session = json!({"messages":[
+        {"id":"a","role":"assistant","content":mixed()},
+        {"id":"b","role":"user","content":[{"type":"image","source":{"data":"SECRET"}}]},
+        {"id":"c","role":"system","content":"SECRET"},
+        {"id":"d","role":"plugin","content":"SECRET"},
+    ]});
+    std::fs::write(&path, session.to_string()).unwrap();
+    let page = conversation(&path, TranscriptAgent::Cline, 50).unwrap();
+    assert!(!serde_json::to_string(&page).unwrap().contains("SECRET"));
+    assert_eq!(
+        parts(&page.messages),
+        ["text", "?server_tool_use", "image", "?plugin"]
+    );
+}

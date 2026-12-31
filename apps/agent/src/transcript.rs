@@ -744,6 +744,9 @@ fn normalize_options(
         {
             return event_adapters::pi_entry(record, offset)
         }
+        TranscriptAgent::QwenCode if !event_adapters::qwen_turn(record) => {
+            return event_adapters::qwen_code_entry(record, offset)
+        }
         // Qoder IDE writes Claude Code's record shape, so the same record types are bookkeeping.
         TranscriptAgent::QoderIde
             if !matches!(record["type"].as_str(), Some("system" | "session_meta"))
