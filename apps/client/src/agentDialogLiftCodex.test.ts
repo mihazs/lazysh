@@ -91,6 +91,25 @@ describe('liftCodexDialog on recorded Codex screens', () => {
     expect(lift('codex-resume').kind).toBe('unliftable');
   });
 
+  it('reads the /resume table of Codex 0.180.0 as a list of sessions, and only its one-line rows', () => {
+    const first = dialog('codex-0.180.0-resume');
+    expect(first).toMatchObject({id: 'codex-resume', title: 'Resume a previous session', body: [], highlighted: 0, listScroll: {previous: false, next: true}});
+    expect(first.options.slice(1, 3)).toEqual([{label: 'first prompt about tabs', detail: '3m ago'}, {label: 'numbered session 01', detail: '1h ago'}]);
+    expect(first.rows[0].trim()).toBe(first.title);
+    expect(runsOn(onTmux(dialogScreen('codex-0.180.0-resume')), first.rows)).toBe(1);
+    expect(dialog('codex-0.180.0-resume-narrow').listScroll).toEqual({previous: true, next: true});
+    expect(dialog('codex-0.180.0-resume-search').body).toEqual(['Search: session 1']);
+    // The position counter moves with the highlight and is not part of what tells one table from another.
+    const moved = dialogScreen('codex-0.180.0-resume').map(row => row.replace('  › 3m', '    3m').replace('    1h', '  › 1h').replace('1 / 25', '3 / 25'));
+    expect(dialog('codex-0.180.0-resume', moved)).toMatchObject({highlighted: 2, signature: first.signature});
+    expect(lift('codex-0.180.0-resume-comfortable').kind).toBe('unliftable');
+    // An expanded session (Ctrl+E) marks its row with `⌄` and draws its details under it.
+    expect(lift('codex-0.180.0-resume', dialogScreen('codex-0.180.0-resume').map(row => row.replace('›', '⌄'))).kind).toBe('unliftable');
+    // A table with output under it is history, and one without its highlight is not answered.
+    expect(lift('codex-0.180.0-resume', [...dialogScreen('codex-0.180.0-resume'), 'one', 'two', 'three']).kind).toBe('unliftable');
+    expect(lift('codex-0.180.0-resume', dialogScreen('codex-0.180.0-resume').map(row => row.replace('›', ' '))).kind).toBe('unliftable');
+  });
+
   it('refuses a list that is not numbered from 1, has no highlighted row or has two', () => {
     const rows = dialogScreen('codex-approval');
     expect(lift('x', rows.map(row => row.replace('› 1. Yes', '  1. Yes'))).kind).toBe('unliftable');

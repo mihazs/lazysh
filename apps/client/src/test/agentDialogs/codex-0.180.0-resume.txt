@@ -1,0 +1,23 @@
+ Resume a previous session
+
+ Filter:  Cwd  All    Status:  Active  Archived    Sort:  Updated  Created
+
+ Type to search
+
+  › 3m ago      explain the parser failure in the release script and list every file it touches
+    3m ago      first prompt about tabs
+    1h ago      numbered session 01
+    2h ago      numbered session 02
+    3h ago      numbered session 03
+    4h ago      numbered session 04
+    5h ago      numbered session 05
+    6h ago      numbered session 06
+    7h ago      numbered session 07
+    8h ago      numbered session 08
+    9h ago      numbered session 09
+    10h ago     numbered session 10
+    11h ago     numbered session 11
+  ↓ more
+────────────────────────────────────────────────────────────────────────────────────── 1 / 25 · 0% ─
+ enter resume   ^a archive   esc exit   ^c exit   tab focus   ←/→ option
+ ^o comfy   ^t preview   ^e exp   ↑/↓ browse

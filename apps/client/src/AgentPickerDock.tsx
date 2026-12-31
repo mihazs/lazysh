@@ -797,6 +797,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     : dialog?.id === 'claude-release-notes-version' ? ['agentPickerNotesAbove', 'agentPickerNotesBelow'] as const
     : dialog?.id === 'theme' ? ['agentPickerThemeAbove', 'agentPickerThemeBelow'] as const
     : dialog?.id === 'kimi-undo' ? ['agentPickerPromptAbove', 'agentPickerPromptBelow'] as const
+    : dialog?.id === 'codex-resume' ? ['agentCodexResumeAbove', 'agentCodexResumeBelow'] as const
     : ['agentPickerModelAbove', 'agentPickerModelBelow'] as const;
   const actions = [
     ...dialog?.listScroll?.previous ? [{id: 'list-previous', label: t(listAbove), disabled: busy, onClick: () => void answer('previous')}] : [],
@@ -805,7 +806,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
     ...dialog?.statusTabs && / u usage\b/.test(dialog.rows[dialog.rows.length-1]) ? [{id: 'usage', label: t('agentCodexUsageSettings'), onClick: () => {setUsageFailed(false); openWebPage(url => api.openWebUrl(url), codexUsageSettings).catch(() => setUsageFailed(true));}}] : [],
     ...dialog?.statusTabs && control?.copyStatus ? [{id: 'copy-status', label: t('agentCodexStatusCopy'), disabled: busy, onClick: () => void copyStatus()}] : [],
-    ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'||dialog.id==='claude-release-notes-version'||agent==='Claude Code'&&/enter to (?:select|confirm) · esc to go back$/.test(dialog.hint.join(' '))?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    ...dialog && !dialog.noCancel && !freshUpdate ? [{id: 'cancel', label: t(dialog.id==='claude-hook-events'||dialog.id==='claude-hook-matchers'||dialog.id==='codex-hook-list'||dialog.id==='claude-release-notes-version'||agent==='Claude Code'&&/enter to (?:select|confirm) · esc to go back$/.test(dialog.hint.join(' '))?'navigationBack':dialog.statusTabs?'agentCodexStatusClose':dialog.id==='codex-resume'?(dialog.body?.length?'agentCodexResumeClear':'agentCodexResumeClose'):'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
   if(claudeRewind&&terminal)return <ClaudeRewindDock rows={screenRows} screen={terminal} sessionId={sessionId} guard={guard} control={control} answerable={answerable} onResult={(source,note)=>setRewindResult(note?{source,note}:undefined)}/>;
