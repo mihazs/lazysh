@@ -199,8 +199,9 @@ Qualified by `apps/agent/tests/hook_setup_windows.rs` on a hosted Windows runner
 x86_64, NTFS, elevated), with the real `lazysh-agent.exe` and the real Bun launcher on a path
 with spaces, an apostrophe and non-ASCII characters. The junction, stream-name and
 commit-race refusals, and a junction in place of the provider file's directory, run on
-OpenCode's plugin and on Copilot's `hooks/lazysh.json`; the Copilot ones and the
-directory junction have no recorded hosted run yet. The Claude Code cases install, reuse,
+OpenCode's plugin and on Copilot's `hooks/lazysh.json`, and passed there in
+[run 53034117088](https://github.com/mihazs/lazysh/actions/runs/53034117088/job/164217585646)
+(`5bc43e6ee`). The Claude Code cases install, reuse,
 update and remove the exec-form groups in a `settings.json` that holds foreign values (they
 stay, and the file keeps the DACL it had), repeat the owner, Everyone-grant, hard-link,
 symbolic-link and profile-grant refusals on it, and run the installed handler through a
