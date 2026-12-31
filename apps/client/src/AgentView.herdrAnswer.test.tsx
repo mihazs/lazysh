@@ -326,6 +326,12 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
     expect(calls('herdr_agent_input')).toEqual([]);
     expect(within(card()).getByRole('status').textContent).toContain('Sent to the terminal');
   });
+  it.each([['a stock host',false,true],['a guarded host, whose guard has no key for it',true,false]] as const)('offers the Codex status Copy all on %s: %s',async(_name,guard,offered)=>{
+    herdr({agent:'codex',guard,screen:dialogScreen('codex-0.180.0-status-api-key')});
+    await mount();await advance(3000);await advance(400);
+    const status=screen.getByRole('region',{name:'Session status'});
+    expect(!!within(status).queryByRole('button',{name:'Copy all'})).toBe(offered);
+  });
   it('picks the free-text row and types the line as one literal write, which Herdr\'s prompt would refuse for a waiting agent',async()=>{
     herdr({messages:ask([color]),screen:dialogScreen('claude-2.1.354-question-single')});
     await mount();await advance(400);

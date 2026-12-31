@@ -294,6 +294,10 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
             key: RewindKey::Open | RewindKey::ClaudeOpen,
             ..
         } => Some(vec![target.action(&format!("write {pane} 27"))]),
+        // Copy all: Zellij hands Codex's OSC 52 write to the attached terminal, which asks before this device's clipboard.
+        Input::CopyStatus { .. } if status_card(&target.agent, input).is_some() => {
+            Some(vec![target.action(&format!("send-keys {pane} c"))])
+        }
         // Other side by side options (OpenCode's buttons) have no recorded Zellij dialog: they stay in the terminal.
         Input::Pick { across: true, .. } if status_card(&target.agent, input).is_none() => None,
         // Named keys, not bytes: Zellij writes an arrow as the pane's program asked for it (`ESC [ B`, or `ESC O B` in application mode).
@@ -408,7 +412,7 @@ pub(crate) async fn deliver(
         .filter(|_| target.valid() && input.validate().is_ok())
         .filter(|_| asked.is_none() || target.agent == "codex")
         .ok_or_else(invalid)?;
-    // Left and Right of the status card and every async question key go only to a pane that shows the rows they were chosen
+    // The status card's keys and every async question key go only to a pane that shows the rows they were chosen
     // from, once, right now.
     if let Some(seen) = status_card(&target.agent, input).or(asked) {
         if !shows_once(&screen(session, lease, target).await?.rows, seen) {
@@ -589,6 +593,14 @@ mod tests {
         assert_eq!(
             steps(&status, &across(false, 2)).unwrap(),
             ["zellij --session='it'\\''s' action send-keys --pane-id terminal_7 right right"]
+        );
+        let copy = Input::CopyStatus {
+            seen: vec!["  >_ Session status v0.175.0".into()],
+        };
+        assert!(steps(&target(), &copy).is_none());
+        assert_eq!(
+            steps(&status, &copy).unwrap(),
+            ["zellij --session='it'\\''s' action send-keys --pane-id terminal_7 c"]
         );
         // Codex keeps the Enter typed after a line as a new line (#4536) and opens /status only from a paste.
         for text in ["run the tests", "/status", "/status "] {
