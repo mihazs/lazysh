@@ -25,18 +25,24 @@ function bindSettings(answer: (action: DialogAnswer) => Promise<boolean>, suppor
   }));
 }
 
-afterEach(() => {act(() => publishComposerControl('s', undefined)); cleanup();});
-
-it('visits the verified intermediate Claude tab, opens Usage, and closes without Enter', async () => {
-  const status = await tabRows('status'), config = await tabRows('config', 40), usage = await tabRows('usage', 40);
-  const {screenOf: term, guard} = mountPicker(status);
-  const redraws = [config, usage, [...usage, '─'.repeat(40), '❯ ', '─'.repeat(40)]];
+/** Draws the next recorded screen for each key and keeps what was sent. */
+function redraw(term: {set: (rows: string[]) => void}, redraws: readonly string[][]) {
   const inputs: DialogAnswer[] = [];
   bindSettings(async action => {
     inputs.push(action);
     term.set(redraws[inputs.length - 1]);
     return true;
   });
+  return inputs;
+}
+
+afterEach(() => {act(() => publishComposerControl('s', undefined)); cleanup();});
+
+it('visits the verified intermediate Claude tab, opens Usage, and closes without Enter', async () => {
+  const status = await tabRows('status'), config = await tabRows('config', 40), usage = await tabRows('usage', 40);
+  const {screenOf: term, guard} = mountPicker(status);
+  const redraws = [config, usage, [...usage, '─'.repeat(40), '❯ ', '─'.repeat(40)]];
+  const inputs = redraw(term, redraws);
   expect(button('Status').getAttribute('aria-current')).toBe('true');
   await clickWhenReady('Usage');
   await waitFor(() => expect(button('Usage').getAttribute('aria-current')).toBe('true'));
@@ -83,16 +89,11 @@ it('shows the rules of a permission tab, moves to another one with a verified ar
   const [allow, ask, deny] = ['allow', 'ask', 'deny'].map(permissionRows);
   const {screenOf: term} = mountPicker(allow);
   const redraws = [ask, deny, ['❯ ']];
-  const inputs: DialogAnswer[] = [];
-  bindSettings(async action => {
-    inputs.push(action);
-    term.set(redraws[inputs.length - 1]);
-    return true;
-  });
-  expect(screen.getByText('Bash(npm run build)')).toBeTruthy();
+  const inputs = redraw(term, redraws);
+  expect(button('Remove Bash(npm run build)')).toBeTruthy();
   await clickWhenReady('Deny');
   await waitFor(() => expect(button('Deny').getAttribute('aria-current')).toBe('true'));
-  expect(screen.getByText('WebFetch(domain:example.com)')).toBeTruthy();
+  expect(button('Remove WebFetch(domain:example.com)')).toBeTruthy();
   await clickWhenReady('Close permissions');
   await waitFor(() => expect(screen.queryByRole('region', {name: 'Claude permissions'})).toBeNull());
   expect(inputs).toEqual([
@@ -100,6 +101,34 @@ it('shows the rules of a permission tab, moves to another one with a verified ar
     {kind: 'pick', rows: 1, enter: false, across: true, seen: ask},
     {kind: 'dismiss', seen: deny},
   ]);
+});
+
+it('opens Claude\'s delete page for a listed rule one verified arrow at a time, and confirms only after a second tap', async () => {
+  const tabs = permissionRows('allow');
+  const marked = (rule: string) => permissionRows('allow-list').map(row => row.replace('❯ ', '  ')).map(row => row.replace(`  ${rule}`, `❯ ${rule}`));
+  const removal = permissionRows('delete-allow-narrow');
+  const {screenOf: term} = mountPicker(tabs);
+  // From the tab strip the first Down only enters the list: the same row stays marked.
+  const entered = tabs.map(row => row.replace('↓ to navigate', '↑/↓ to navigate').replace('/ to search ·', '/ to search · enter to select ·'));
+  const redraws = [entered, marked('Bash(git status:*)'), marked('Bash(npm run build)'), removal,
+    removal.map(row => row.replace('    Yes, delete', '  ❯ Yes, delete').replace('  ❯ No, cancel', '    No, cancel')), marked('Read(~/notes/**)')];
+  const inputs = redraw(term, redraws);
+  await clickWhenReady('Remove Bash(npm run build)');
+  await waitFor(() => expect(inputs).toHaveLength(4), {timeout: 4000});
+  await waitFor(() => expect(button('Yes, delete').disabled).toBe(false), {timeout: 4000});
+  fireEvent.click(button('Yes, delete'));
+  expect(inputs).toHaveLength(4);
+  await clickWhenReady('Yes, choose it');
+  await waitFor(() => expect(inputs).toHaveLength(6), {timeout: 4000});
+  expect(inputs.map(input => input.kind === 'pick' && [input.rows, input.enter, input.seen])).toEqual([
+    [1, false, tabs], [1, false, entered], [1, false, redraws[1]], [0, true, redraws[2]], [-1, false, removal.slice(1)], [0, true, redraws[4].slice(1)],
+  ]);
+});
+
+it('lists the rules without a way to remove them where the host cannot move the highlight', () => {
+  mountPicker(permissionRows('allow'));
+  bindSettings(async () => true, false);
+  expect(button('Remove Bash(npm run build)').disabled).toBe(true);
 });
 
 it('keeps the permission tabs read-only where the host cannot move them', () => {
