@@ -2,6 +2,7 @@
 // same workloads (W0, W2 to W4, W9), decided by the rules of androidCompare.ts.
 // Usage: bun bench/linuxNativeBench.ts <app binary> <tauri-driver> <out.json> [repetitions]
 // Needs kwin_wayland, WebKitWebDriver, dbus-run-session and python3; everything runs in a private headless KWin with its own HOME.
+// W9_QUIET=1 sends no output before W9 (no W2 to W4), to tell what a pane costs from what output left free in a page.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -148,7 +149,7 @@ exec ${resolve(driver)} --port ${port} --native-port ${port + 1} --native-driver
         const grid = GRID;
         if (/libvulkan_radeon|libnvidia|libvulkan_intel/.test(read(`/proc/${app}/maps`))) gpu ||= /\/[^ \n]*lib(vulkan_radeon|nvidia|vulkan_intel)[^ \n]*/.exec(read(`/proc/${app}/maps`))![0];
         const fixtures: Record<string, string> = {};
-        for (const [workload, make] of STREAMS) {
+        for (const [workload, make] of process.env.W9_QUIET ? [] : STREAMS) {
           const stream = make(grid), file = join(root, `${workload}.bin`);
           writeFileSync(file, stream.data);
           fixtures[workload] = createHash('sha256').update(stream.data).digest('hex');
@@ -198,7 +199,7 @@ exec ${resolve(driver)} --port ${port} --native-port ${port + 1} --native-driver
 
   const tool = (...args: string[]) => { try { return execFileSync(args[0], args.slice(1), { encoding: 'utf8' }).trim(); } catch { return null; } };
   const record: EvidenceRecord = {
-    schema: 1, kind: 'android-engine-comparison', runId: `linux-${startedAt}`, label: 'Linux desktop, packaged app, private headless KWin',
+    schema: 1, kind: 'android-engine-comparison', runId: `linux-${startedAt}`, label: `Linux desktop, packaged app, private headless KWin${process.env.W9_QUIET ? ', no output before W9' : ''}`,
     startedAt, finishedAt: new Date().toISOString(),
     source: { commit: tool('git', 'rev-parse', 'HEAD'), dirty: tool('git', 'status', '--porcelain') !== '' },
     environment: {
