@@ -3351,6 +3351,39 @@ describe('coming back to a Herdr terminal whose focused pane was linked to a con
   });
 });
 
+describe('an agent typed into a plain shell',()=>{
+  const paneTty={device:'pts/7',pgrp:4211,start:99},elsewhere={device:'pts/8',pgrp:5000,start:12};
+  const typed=(sessionId:string,tty:typeof paneTty,agent='Claude Code')=>({...row(agent,null,'done'),sessionId,paneTty:tty});
+  // The host proves one record: the agent in the foreground of this session's own terminal.
+  async function shell(rows:ReturnType<typeof typed>[],foreground?:typeof paneTty) {
+    reportsHost(rows);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>{
+      if(command==='pty_foreground_proof')return {bound:(args as {agent:typeof paneTty}).agent.device===foreground?.device,reason:null};
+      if(command==='pty_agent_input')return {delivered:true,partial:false,reason:null};
+      return base(command,args,options);
+    });
+    render(<AgentView sessionId="ssh" shown tmux={false} terminalInput={{backend:'pty',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await advance(0);
+  }
+
+  it('binds the newest report of the process the host proves, and sends to its terminal',async()=>{
+    await shell([typed('other',elsewhere),typed('current',paneTty),typed('before-clear',paneTty),{...typed('gone',{...paneTty,pgrp:2}),processGone:true} as ReturnType<typeof typed>],paneTty);
+    expect(calls('pty_foreground_proof')).toEqual([{sessionId:'ssh',agent:elsewhere},{sessionId:'ssh',agent:paneTty}]);
+    expect(calls('agent_reported_history_reference')[0]).toEqual({sessionId:'ssh',agentSessionId:'current'});
+    fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'run the tests'}});await advance(0);
+    fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
+    expect(calls('pty_agent_input')).toEqual([{sessionId:'ssh',agent:paneTty,text:'run the tests',submit:true}]);
+  });
+
+  it('binds nothing while the host proves no report',async()=>{
+    await shell([typed('other',elsewhere)]);
+    expect(transcriptReads()).toEqual([]);
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(calls('pty_foreground_proof')).toHaveLength(1);
+  });
+});
+
 describe('a terminal that New agent started without a multiplexer',()=>{
   const identifier='0123456789abcdef0123456789abcdef';
   const view=()=><AgentView sessionId="ssh" shown tmux={false} launchedTerminal={identifier} onShowTerminal={()=>{}}/>;

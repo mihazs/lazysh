@@ -49,7 +49,7 @@ pub mod opencode_service;
 mod pane_server;
 mod pane_tty;
 pub use pane_server::{instance as pane_server_instance, pane_server};
-pub use pane_tty::{pane_tty, PaneTty};
+pub use pane_tty::{pane_tty, report_tty, PaneTty};
 mod child_wait;
 mod private_json;
 pub mod rejected_dialog;
@@ -384,13 +384,11 @@ impl Event {
         {
             return Err(Error::InvalidEvent);
         }
-        if self.pane_tty.as_ref().is_some_and(|tty| {
-            !tty.valid()
-                || !self
-                    .pane_id
-                    .as_deref()
-                    .is_some_and(|pane| pane.starts_with("lazysh:"))
-        }) {
+        if self
+            .pane_tty
+            .as_ref()
+            .is_some_and(|tty| !tty.valid() || !pane_tty::addressed_by_tty(self.pane_id.as_deref()))
+        {
             return Err(Error::InvalidEvent);
         }
         Ok(())
@@ -1516,12 +1514,7 @@ impl Store {
                     pgrp,
                     start: start as u64,
                 })
-                .filter(|tty| {
-                    tty.valid()
-                        && pane_id
-                            .as_deref()
-                            .is_some_and(|pane| pane.starts_with("lazysh:"))
-                }),
+                .filter(|tty| tty.valid() && pane_tty::addressed_by_tty(pane_id.as_deref())),
                 _ => None,
             };
             sessions.push(SessionSummary {
@@ -1875,6 +1868,18 @@ mod tests {
         assert_eq!(
             store.snapshot(10, now).unwrap().sessions[0].event.pane_tty,
             None
+        );
+        // A report that names no pane at all is an agent typed into a shell: its own terminal is its only address too.
+        event.pane_id = None;
+        event.pane_tty = Some(PaneTty {
+            device: "pts/4".into(),
+            pgrp: 4242,
+            start: 99,
+        });
+        store.ingest(&event, now).unwrap();
+        assert_eq!(
+            store.snapshot(10, now).unwrap().sessions[0].event.pane_tty,
+            event.pane_tty
         );
         // A multiplexer pane, a malformed device and a payload that names its own terminal are refused or dropped.
         for (pane, device) in [

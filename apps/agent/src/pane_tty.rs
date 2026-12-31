@@ -90,6 +90,45 @@ pub(crate) fn of(_: u32) -> Option<PaneTty> {
     None
 }
 
+/// Whether a report in `pane` can only be addressed by its own terminal: no multiplexer names a pane for it.
+pub(crate) fn addressed_by_tty(pane: Option<&str>) -> bool {
+    pane.is_none_or(|pane| pane.starts_with("lazysh:"))
+}
+
+/// Whether the terminal is out of line editing, as an interactive agent's UI holds it. A one-shot run typed at a shell
+/// (`claude -p`, `codex exec`) leaves it on, and input written there would wait for the shell to read it.
+#[cfg(target_os = "linux")]
+fn raw(device: &str) -> bool {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    let Ok(tty) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(format!("/dev/{device}"))
+    else {
+        return false;
+    };
+    let mut mode = std::mem::MaybeUninit::<libc::termios>::uninit();
+    // SAFETY: the descriptor is open, and `mode` is read only after tcgetattr filled it.
+    unsafe {
+        libc::tcgetattr(tty.as_raw_fd(), mode.as_mut_ptr()) == 0
+            && mode.assume_init().c_lflag & libc::ICANON == 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn raw(_: &str) -> bool {
+    false
+}
+
+/// The terminal to record for a report in `pane`. A terminal lazysh launched runs the command the person reviewed; a
+/// shell they typed the agent into (no pane at all) records it only while the agent's UI holds that terminal.
+pub fn report_tty(pane: Option<&str>) -> Option<PaneTty> {
+    addressed_by_tty(pane)
+        .then(pane_tty)
+        .flatten()
+        .filter(|tty| pane.is_some() || raw(&tty.device))
+}
+
 /// The terminal this hook's parent chain is attached to: absent off Linux, and where the chain has no terminal.
 pub fn pane_tty() -> Option<PaneTty> {
     #[cfg(target_os = "linux")]
