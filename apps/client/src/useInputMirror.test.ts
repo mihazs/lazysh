@@ -14,6 +14,11 @@ it.each([
   ['keeps an emptied draft when the box is unchanged since the last sync',text('hi'),'','hi',{last:'hi'}],
   ['does nothing when both agree',text('same'),'same','',{last:'same'}],
   ['reads nothing from a screen it cannot lift',{kind:'unknown'},'mine','',undefined],
+  ['keeps the space last written that the screen does not show',text('hi'),'hi ','hi ',{last:'hi '}],
+  ['keeps the new line last written that the screen does not show',text('hi'),'hi\n','hi\n',{last:'hi\n'}],
+  ['remembers a space deleted in the composer, to write the box without it',text('hi'),'hi','hi ',{last:'hi '}],
+  ['takes a box that shows the draft but for its space as holding what it shows',text('hi'),'hi ','',{last:'hi'}],
+  ['takes a new line typed in the terminal',text('hi\n'),'hi','hi',{set:'hi\n',last:'hi\n'}],
 ] as const)('%s',(_,box,draft,last,expected)=>{expect(mirrorStep(box,draft,last)).toEqual(expected);});
 
 it('never replaces the draft while the person is in the composer',()=>{
@@ -37,6 +42,11 @@ it.each([
   ['clears and pastes again for text deleted in the composer',[text('hello world'),{kind:'empty'}],'hello world','hello','clear 1 end,insert hello'.split(','),'synced'],
   ['writes nothing while the box shows a recalled history entry',[{kind:'text',text:'old',history:true}],'old','old more',[],'unreadable'],
   ['leaves text typed in the terminal while the suffix was pasted alone',[text('hello wor'),text('hello wor!')],'hello wor','hello world',['insert ld'],'skipped'],
+  ['reads a pasted space back as written',[text('hi'),text('hi')],'hi','hi ',['insert  '],'synced'],
+  ['pastes on after a space the screen does not show',[{kind:'text',text:'hi',caret:2},text('hi there')],'hi ','hi there',['insert there'],'synced'],
+  ['pastes on after a new line the reader drops',[text('hi'),text('hi\nthere')],'hi\n','hi\nthere',['insert there'],'synced'],
+  ['writes out a space deleted in the composer',[text('hi'),{kind:'empty'}],'hi ','hi',['clear 1 end','insert hi'],'synced'],
+  ['leaves text typed in the terminal after that space',[text('hi you')],'hi ','hi there',[],'skipped'],
 ] as const)('replaceBox %s',async(_,screens,last,draft,expected,outcome)=>{
   const calls:string[]=[];let index=0;
   const read=()=>screens[Math.min(index++,screens.length-1)] as InputBox;

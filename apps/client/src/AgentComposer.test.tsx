@@ -1826,6 +1826,24 @@ it('pastes only the added text when the composer continues the box, silently',as
   await waitFor(()=>expect(sendButton().disabled).toBe(false));expect(box().value).toBe('hello world');
 });
 
+// The screen shows no blank at the end of a row, so a box that holds `hello ` reads as `hello` (#5745).
+it('keeps the box in step across a pause at a space, and takes that draft back to send it',async()=>{
+  const pane=paneScreen(claudeBox('hello'));let held='hello';
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
+    if(input?.kind==='insert')pane.show(claudeBox(held+=input.text));
+    if(input?.kind==='clear_input'){held='';pane.show(claudeBox('Try "fix lint errors"'));}
+    return tmuxChatReply(command,args);
+  });
+  await bound({screen:pane.source,conversation:mirrorOf('/mirror/trailing.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello'));
+  for(const draft of ['hello ','hello world ']){type(draft);await afterSettle();expect(box().value).toBe(draft);}
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:' '},{kind:'insert',text:'world '}]);
+  expect(document.querySelector('.agent-composer-note')).toBeNull();
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(inputs().slice(2).map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'send',text:'hello world '}]));
+});
+
 it('clears from the end of the line when the box caret is in the middle of its text',async()=>{
   const pane=paneScreen(claudeBox('hello wXYor'),undefined,{x:10,y:2});emptiesOnClear(pane);
   mount({screen:pane.source,conversation:mirrorOf('/mirror/middle.jsonl')});

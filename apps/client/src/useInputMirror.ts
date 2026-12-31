@@ -27,6 +27,12 @@ const until = async (read: () => InputBox, wait: Wait, done: (box: InputBox) => 
   return false;
 };
 const textOf = (box: InputBox) => box.kind === 'text' ? box.text : '';
+/** Whether a box that reads `read` may hold `text`: the screen shows no blank at the end of a row, and some readers drop the blank rows at the end. */
+export const boxShows = (read: string, text: string) => {
+  if (read === text) return true;
+  const rows = read.split('\n'), lines = text.split('\n');
+  return rows.length <= lines.length && lines.every((line, index) => line.trimEnd() === (rows[index] ?? ''));
+};
 export type WriteOutcome = 'synced' | 'skipped' | 'stuck' | 'failed' | 'unreadable' | 'unverified';
 /** The most clear rounds (Ctrl+E, then Ctrl+U for each line and break) one write makes: each one removes at least a line, and a round that changes nothing is tried once more. */
 const clearRounds = 4;
@@ -79,7 +85,9 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
 }): Promise<WriteOutcome> {
   let box = read();
   if (box.kind === 'unknown' || box.kind === 'text' && box.history) return 'unreadable';
-  let shown = textOf(box);
+  // A reading that may be the text last written is taken as it, so the blanks the screen cannot show are not lost.
+  const held = (now: InputBox) => boxShows(textOf(now), last) ? last : textOf(now);
+  let shown = held(box);
   if (shown === text) return 'synced';
   if (shown !== last) return 'skipped';
   const claude=agent==='Claude Code', full=claude?claudeChunks(text):[text];
@@ -87,7 +95,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   const chunked=full.length>1;
   if(chunked&&box.kind==='text'&&box.caret===undefined)return 'unverified';
   const pasteChunks=async(prefix:string,parts:readonly string[]):Promise<WriteOutcome>=>{
-    const exact=(now:InputBox)=>now.kind==='text'&&!now.history&&now.text===prefix&&now.caret===prefix.length;
+    const exact=(now:InputBox)=>now.kind==='text'&&!now.history&&boxShows(now.text,prefix)&&now.caret===now.text.length;
     for(const [index,part] of parts.entries()){
       if(!current())return 'skipped';
       if((index>0||!!prefix)&&!exact(read()))return 'unverified';
@@ -98,7 +106,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
     }
     return 'synced';
   };
-  const atEnd = box.kind === 'text' && (box.caret === undefined || box.caret >= shown.length);
+  const atEnd = box.kind === 'text' && (box.caret === undefined || box.caret >= box.text.length);
   const suffix=text.slice(shown.length);
   // Grok Build takes the whole text every time: only the paste below is read back and undone.
   if (shown && atEnd && agent!=='Grok Build' && text.startsWith(shown) && !collapses(agent,suffix) && (!claude||!suffix.startsWith('\n'))) {
@@ -108,11 +116,11 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
       // A suffix starting in whitespace may be valid as part of the whole draft.
     } else {
       if (!await writer.insert(suffix)) return 'failed';
-      if (await until(read, wait, now => textOf(now) === text)) return 'synced';
+      if (await until(read, wait, now => boxShows(textOf(now), text))) return 'synced';
       // The box is not what was pasted: whatever it holds now is cleared and the whole text pasted, unless it was typed in.
       box = read();
       if (box.kind === 'unknown' || box.kind === 'text' && box.history) return 'unreadable';
-      shown = textOf(box);
+      shown = held(box);
       if (shown === text) return 'synced';
       if (!shown.startsWith(last) || !text.startsWith(shown)) return 'skipped';
       onBox?.(shown);
@@ -141,7 +149,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   // Grok Build's box is not read once it scrolls, fills a wrapped row or draws a command's argument hint, and Send takes a draft back only from a box it reads.
   if (agent==='Grok Build' && !await until(read, wait, now => now.kind === 'text') && read().kind === 'unknown')
     return await writer.clear(text.split('\n').length, true) && await until(read, wait, now => now.kind === 'empty') ? 'unverified' : 'stuck';
-  return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
+  return !inert || await until(read, wait, now => boxShows(textOf(now), text)) ? 'synced' : 'stuck';
 }
 
 /** Takes the mirrored draft back out of the box, only while the box holds exactly it, so an ordinary Send cannot double it. True once the box reads empty. */
@@ -161,8 +169,9 @@ export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck' | '
 export function mirrorStep(box: InputBox, draft: string, last: string, {typing = false, appeared = false} = {}): {set?: string; caret?: number; last: string; skipped?: true} | undefined {
   if (box.kind === 'unknown') return undefined;
   const text = box.kind === 'text' ? box.text : '';
-  if (text === draft) return {last: text};
-  if (text === last) return {last};
+  // `last` first: a blank deleted in the composer is still in the box, and is written out of it.
+  if (boxShows(text, last)) return {last};
+  if (boxShows(text, draft)) return {last: text};
   if (draft === '' || draft === last && text !== '' && !typing && (appeared || !draft.includes(text))) return {set: text, caret: box.kind === 'text' ? box.caret : undefined, last: text};
   return {last, skipped: true};
 }
@@ -231,7 +240,7 @@ export function useInputMirror({screen, agent, active: shown, mirrorKey, draft, 
       else if (box.kind==='text') attempted.add(now.mirrorKey);
       const previous = synced.get(now.mirrorKey);
       if (previous?.sent !== undefined) {
-        if (box.kind === 'unknown' || (box.kind === 'text' && (box.text === previous.text || box.text === previous.sent))) return;
+        if (box.kind === 'unknown' || (box.kind === 'text' && (boxShows(box.text, previous.text) || boxShows(box.text, previous.sent)))) return;
         setWritten(count => count + 1);
       }
       // Entered in the terminal: what both held is in the conversation now, so the draft goes as after a Send.
