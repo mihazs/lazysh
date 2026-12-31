@@ -73,6 +73,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'export', when: /^Export conversation$/},
   {agent: 'Claude Code', id: 'claude-settings', when: /^Settings$/},
   {agent: 'Claude Code', id: 'claude-permissions', when: /^Permissions$/},
+  {agent: 'Claude Code', id: 'claude-permission-delete', when: /^Delete (?:(?:allow|ask|deny) rule|(?:allowed|ask|denied) tool)\?$/, danger: [[/^Yes\b/, 'caution']]},
   {agent: 'Claude Code', id: 'hooks', when: /^Hooks$/},
   {agent: 'Claude Code', id: 'claude-hook-events', when: /^Hook events$/},
   {agent: 'Claude Code', id: 'claude-hook-matchers', when: /^[A-Z][A-Za-z]+ - Matchers$/},

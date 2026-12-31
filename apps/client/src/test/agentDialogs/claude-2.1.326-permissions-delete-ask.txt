@@ -1,0 +1,13 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Delete ask tool?
+
+     Bash(git push:*)
+     Any Bash command starting with git push
+     From user settings
+
+   Are you sure you want to delete this permission rule?
+
+     Yes
+   ❯ No
+
+   Enter to confirm · Esc to cancel

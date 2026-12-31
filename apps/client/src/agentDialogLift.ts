@@ -3,7 +3,7 @@ import {liftClaudeHooks} from './agentDialogLiftHooks';
 import {liftClaudeChangelog} from './agentDialogLiftChangelog';
 import {liftGithubApp} from './agentDialogLiftGithubApp';
 import {claudeSettingsTabs, readClaudeSettings, type ClaudeConfig, type ClaudeStats} from './claudeSettingsScreen';
-import {claudePermissionTabs, readClaudePermissions} from './claudePermissionsScreen';
+import {claudePermissionTabs, readClaudePermissions, readClaudeRuleDelete} from './claudePermissionsScreen';
 import type {StyledRun} from './terminalAdapter';
 import {claudeAskHeader} from './agentQuestionPage';
 
@@ -38,6 +38,8 @@ export type LiftedDialog = Readonly<{
   memory?: MemoryFocus;
   /** Claude Settings, Config tab: its rows and where the keyboard is, for the switches the card offers. */
   settingsConfig?: ClaudeConfig;
+  /** Claude's Allow, Ask or Deny rules as listed: `current` is the row `❯` is on (-1: none), `hidden` the pane's "N more" rows. */
+  permissionRules?: Readonly<{intro: readonly string[]; labels: readonly string[]; current: number; hidden: readonly string[]}>;
   /** Choosing a row only moves the highlight there, which shows its details; the key options act on it. */
   browse?: true;
   settingsStats?: ClaudeStats;
@@ -103,7 +105,12 @@ export const liftDialog = (screen: readonly string[], styled?: readonly (readonl
   if (permissions) return {kind: 'dialog', dialog: {
     id: 'claude-permissions', title: 'Permissions', body: permissions.body,
     options: claudePermissionTabs.map(label => ({label})), highlighted: permissions.tab, across: true,
-    hint: [], rows: permissions.rows, signature: JSON.stringify([permissions.tab, permissions.rows]),
+    hint: [], rows: permissions.rows, signature: JSON.stringify([permissions.tab, permissions.rows]), ...permissions.rules && {permissionRules: permissions.rules},
+  }};
+  const removal = readClaudeRuleDelete(screen);
+  if (removal) return {kind: 'dialog', dialog: {
+    id: 'claude-permission-delete', title: removal.title, body: removal.body, options: removal.options.map(label => ({label})), highlighted: removal.highlighted,
+    hint: [removal.hint], rows: removal.rows, signature: JSON.stringify([removal.title, removal.body]),
   }};
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;

@@ -1,0 +1,13 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Delete allowed tool?
+
+     Bash(npm run build)
+     The Bash command npm run build
+     From user settings
+
+   Are you sure you want to delete this permission rule?
+
+     Yes
+   ❯ No
+
+   Enter to confirm · Esc to cancel

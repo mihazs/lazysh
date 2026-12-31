@@ -586,6 +586,24 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     }
   });
 
+  /** Opens Claude's own "Delete rule?" page for one listed rule: one arrow at a time until `❯` is on it, then Enter. The page's card asks before anything is deleted. */
+  const removeClaudeRule = (index: number) => claudeSettingsFlow(initial => !!initial.permissionRules?.labels[index], async ({initial, end, read, press}) => {
+    const listed = JSON.stringify(initial.permissionRules!.labels);
+    const list = (now?: LiftedDialog) => JSON.stringify(now?.permissionRules?.labels) === listed ? now?.permissionRules : undefined;
+    for (let step = 0; step <= initial.permissionRules!.labels.length; step++) {
+      const pane = read(), current = list(pane)?.current;
+      if (!pane || current === undefined) return;
+      if (current === index) {
+        if (await press(pick(0, true), now => list(now)?.current === index, now => !now)) end('idle');
+        return;
+      }
+      // From the tab strip the first Down only enters the list: the same row stays marked, and a narrow pane redraws nothing.
+      const moved = await press(pick(index > current ? 1 : -1), now => list(now)?.current === current,
+        now => !!list(now) && JSON.stringify(now!.rows) !== JSON.stringify(pane.rows));
+      if (!moved && (step > 0 || current >= 0 || !list(read()))) return;
+    }
+  });
+
   /** Flips one on/off switch of Claude's Config list (Claude Code saves it at once): into the list, to the row, Enter, then back to the tabs. */
   const toggleClaudeConfig = (row: number) => claudeSettingsFlow(initial => isConfigSwitch(initial.settingsConfig?.rows[row]), async ({initial, end, toRow, press, toTabs}) => {
     const start = initial.settingsConfig!, {label, value} = start.rows[row], flipped = value === 'on' ? 'off' : 'on';
@@ -871,7 +889,12 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
           disabled={!typing || stats.range === undefined} onClick={() => void showClaudeStats({range})}>{t(statsRangeLabels[range])}</button>)}</div>
         <pre className="agent-dialog-screen">{dialog.body.join('\n')}</pre>
       </> : <>
-        {dialog.body.map((row, index) => <p key={index}>{row}</p>)}
+        {dialog.permissionRules ? <>
+          {dialog.permissionRules.intro.map((row, index) => <p key={index}>{row}</p>)}
+          {dialog.permissionRules.labels.map((label, index) => <button key={index} type="button" className="agent-dialog-row" disabled={off} onClick={() => void removeClaudeRule(index)}>
+            {t('agentClaudePermissionsRemove', {rule: label})}</button>)}
+          {dialog.permissionRules.hidden.map(row => <p key={row}>{row}</p>)}
+        </> : dialog.body.map((row, index) => <p key={index}>{row}</p>)}
         {permissions && <p>{t('agentClaudePermissionsReadOnly')}</p>}
       </>}</div>,
       options: dialog.options.map((option, index) => ({

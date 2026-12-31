@@ -1,0 +1,16 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Delete allowed tool?
+
+     Bash(git status:*)
+     Any Bash command starting
+     with git status
+     From user settings
+
+   Are you sure you want to
+   delete this permission rule?
+
+     Yes
+   ❯ No
+
+   Enter to confirm · Esc to
+   cancel
