@@ -375,6 +375,7 @@ pub async fn native_terminal_surface_input(
     app: AppHandle,
     session: String,
     barrier: Option<i32>,
+    forget: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     validate_session(&session)?;
     #[cfg(target_os = "android")]
@@ -382,13 +383,13 @@ pub async fn native_terminal_surface_input(
         call(
             &app,
             "input",
-            serde_json::json!({ "session": session, "barrier": barrier }),
+            serde_json::json!({ "session": session, "barrier": barrier, "forget": forget }),
         )
         .await
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, barrier);
+        let _ = (app, barrier, forget);
         Err("This build has no native terminal input.".into())
     }
 }

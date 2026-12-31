@@ -53,6 +53,18 @@ class TerminalImeEditorTest {
 
     private fun assertRemoteFollowsEditor() = assertEquals("the remote line is the editor text", editor.text, remote.line)
 
+    @Test fun aForgottenEditorDoesNotEraseForALetterSentAsSomethingElseAndTypesWhatWasStillComposing() {
+        editor.commitText("c", 1)
+        editor.setComposingText("ls", 1)
+        editor.forget()
+        assertEquals(listOf("c", "ls"), remote.sent)
+        assertEquals("", editor.text)
+        assertEquals(1, resyncs)
+        editor.deleteSurroundingText(2, 0)
+        editor.commitText("x", 1)
+        assertEquals(listOf("c", "ls", "x"), remote.sent)
+    }
+
     @Test
     fun theKeyboardCanDismissAfterPendingCompositionHasCommitted() {
         assertTrue(editor.canDismissKeyboard)

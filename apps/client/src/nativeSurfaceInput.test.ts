@@ -18,6 +18,7 @@ function shell() {
   let wake: (() => void) | undefined;
   const api = {
     markInput: vi.fn(async (_session: string, _ticket: number) => {}),
+    forgetInput: vi.fn(async (_session: string) => {}),
     takeInput: vi.fn(async () => {
       while (!batches.length) await new Promise<void>(resolve => { wake = resolve; });
       const next = batches.shift()!;
@@ -110,6 +111,21 @@ describe('Android surface input', () => {
     push([{type: 'text', text: 'a'}, {type: 'barrier', ticket}, {type: 'barrier', ticket}, {type: 'text', text: 'b'}]);
     await vi.waitFor(() => expect(core.inputs.map(({data}) => data)).toEqual(['a', '\r', 'b']));
     expect(action).toHaveBeenCalledOnce();
+    input.dispose();
+  });
+
+  it('makes the keyboard editor forget a letter an armed modifier sent as something else, and keeps the text that went as typed', async () => {
+    const {core, adapter, api, push, input} = await setup();
+    let armed = false;
+    adapter.setInputModifier(typed => armed ? '\x03' : typed);
+    push([{type: 'text', text: 'ls '}]);
+    await settle();
+    expect(api.forgetInput).not.toHaveBeenCalled();
+    armed = true;
+    push([{type: 'text', text: 'c'}]);
+    await settle();
+    expect(core.inputs.map(({data}) => data)).toEqual(['ls ', '\x03']);
+    expect(api.forgetInput.mock.calls).toEqual([['s1']]);
     input.dispose();
   });
 

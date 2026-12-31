@@ -244,12 +244,14 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     return true;
   }
 
+  /** True when an armed modifier sent something else than what was typed. */
   sendInput(data: string | Uint8Array, origin: TerminalInputOrigin) {
     // Typing clears the selection, as xterm.js' selection service does on user input; a terminal's reply is not typing.
     if (origin !== 'terminal-reply') this.clearSelection();
     // What the soft keyboard types takes the toolbar's armed Ctrl or Alt; a paste, a reply and a pointer's text do not.
     const typed = this.modifier && (origin === 'ime' || origin === 'keyboard') && typeof data === 'string' ? this.modifier(data) : data;
     this.send(() => this.bridge.input(typed, origin));
+    return typed !== data;
   }
 
   /** The native keyboard editor refused an edit: the terminal got nothing, so the person is told. */
