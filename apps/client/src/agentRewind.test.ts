@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import {describe, expect, it} from 'vitest';
+import {liftGrokDialog} from './agentDialogLiftGrok';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
-import {dismissRewind, readClaudeRewind, readRewind, readGeminiRewind, rewindClaude, rewindCodex, rewindGemini, rewindKimi, rewindOpenCode, stepsBack} from './agentRewind';
+import {dismissRewind, readClaudeRewind, readRewind, readGeminiRewind, rewindClaude, rewindCodex, rewindGemini, rewindGrok, rewindKimi, rewindOpenCode, stepsBack} from './agentRewind';
 import {readInputBox} from './agentInputLift';
 import {screenOf, styledScreen} from './test/openCodeScreens';
 import {liftKimiDialog} from './agentDialogLiftKimi';
@@ -302,6 +303,35 @@ describe('rewindOpenCode on screens recorded from OpenCode 2.6.7', () => {
     expect(readInputBox('OpenCode', rows).box).toEqual({kind: 'text', text: 'please change the file'});
     expect(await run([{rows, lift: liftOpenCodeDialog(rows)}])).toEqual({result: {ok: false, reason: 'draft'}, keys: []});
     expect(await run([await screen('timeline')])).toEqual({result: {ok: false, reason: 'busy'}, keys: []});
+  });
+});
+
+describe('rewindGrok on screens recorded from Grok Build 1.0.116', () => {
+  const styled = async (name: string) => {const {rows, styled} = screenOf(await styledScreen(`grok-1.0.116-rewind${name}.ansi`, 120)); return {rows, lift: liftGrokDialog(rows, styled)};};
+  const plain = (name: string) => {const rows = dialogScreen(`grok-1.0.116-input-${name}`); return {rows, lift: liftGrokDialog(rows)};};
+  /** `/rewind` opens the recorded list, its highlight on the newest turn; arrows show the recording with it one turn down. */
+  const run = async (expected?: string, first?: {rows: string[]; lift: ReturnType<typeof liftGrokDialog>}) => {
+    const idle = first ?? await styled('-idle'), list = await styled(''), moved = await styled('-moved'), keys: string[] = [];
+    let now = idle;
+    const result = await rewindGrok({read: async () => now, pause: async () => {}, answer: async key => {
+      if (key.kind === 'send') {keys.push(key.text); now = list;}
+      else if (key.kind === 'pick') {keys.push(`${key.rows}${key.enter ? ' Enter' : ''}`); now = moved;}
+      return true;
+    }}, expected);
+    return {result, keys};
+  };
+  it('opens the list with one command and presses nothing on it', async () => {
+    expect(await run()).toEqual({result: {ok: true, picker: true}, keys: ['/rewind']});
+  });
+  it('highlights the chosen turn without choosing it, also a row the list cuts short', async () => {
+    expect(await run('turn number 16 of the long list')).toEqual({result: {ok: true, picker: true}, keys: ['/rewind', '1']});
+    expect(await run('a very long prompt that will certainly not fit in a narrow pane because it keeps going on and on')).toEqual({result: {ok: true, picker: true}, keys: ['/rewind']});
+  });
+  it('leaves the highlight alone for a turn the list does not show', async () => {
+    expect(await run('turn number 1 of the long list')).toEqual({result: {ok: false, reason: 'screen'}, keys: ['/rewind']});
+  });
+  it.each([['typed', 'draft'], ['busy', 'busy'], ['unfocused-text', 'busy'], ['settings', 'busy']])('sends nothing over the %s input screen', async (name, reason) => {
+    expect(await run(undefined, plain(name))).toEqual({result: {ok: false, reason}, keys: []});
   });
 });
 

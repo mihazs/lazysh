@@ -566,7 +566,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && (paneCommand === 'kimi' || paneCommand === 'kimi-code') ? paneId : undefined;
   const kimiTarget = useMemo(() => kimiPane ? {paneId: kimiPane} : undefined, [kimiPane]);
   const [kimiInput, setKimiInput] = useState(0);
-  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'gemini' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent)) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'gemini' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent) || kept?.agent === 'grok-acp' && tmux) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, records?.agent ?? kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();
