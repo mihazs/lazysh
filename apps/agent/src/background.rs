@@ -20,12 +20,14 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    ffi::OsString,
     fs,
     io::Read,
     path::{Path, PathBuf},
 };
 
 const AGENT: &str = "Claude Code";
+const COPILOT: &str = "GitHub Copilot CLI";
 /// What the conversation tail must hold to find the last `turn_duration`.
 const TAIL: u64 = 256 * 1024;
 const MAX_ENTRIES: usize = 512;
@@ -88,9 +90,7 @@ fn read_entry(path: &Path) -> Option<Entry> {
         .strip_suffix(".json")?
         .parse()
         .ok()?;
-    let file = crate::transcript::open_transcript(path).ok()?;
-    let mut text = String::new();
-    file.take(MAX_ENTRY_BYTES).read_to_string(&mut text).ok()?;
+    let text = read_small(path)?;
     // The agent rewrites the file in place: a torn read is not an entry.
     let record: Value = serde_json::from_str(&text).ok()?;
     let status_at = record["statusUpdatedAt"]
@@ -107,6 +107,14 @@ fn read_entry(path: &Path) -> Option<Entry> {
         name: record["name"].as_str().map(str::to_owned),
         interactive: record["kind"] == "interactive",
     })
+}
+
+/// The start of one of an agent's own small record files.
+fn read_small(path: &Path) -> Option<String> {
+    let file = crate::transcript::open_transcript(path).ok()?;
+    let mut text = String::new();
+    file.take(MAX_ENTRY_BYTES).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 /// Whether the process the file names still runs. On Linux `procStart` is field 22 of `/proc/<pid>/stat`, which tells a
@@ -252,9 +260,9 @@ pub fn annotate(snapshot: &mut Snapshot, now: DateTime<Utc>) {
 }
 
 /// Adds a row for each running session that no hook reported (#2541). The only proof used is what the very process
-/// the inventory recognized holds: Claude Code's registry file for it (same PID and `/proc` start time), or the Codex
-/// rollout it keeps open for writing. Nothing is inferred from a name or a directory, and no pane or input target is
-/// attached. `limit` still bounds the rows.
+/// the inventory recognized holds: Claude Code's registry file for it (same PID and `/proc` start time), the Codex
+/// rollout it keeps open for writing, or the Copilot CLI session lock it keeps open. Nothing is inferred from a name or
+/// a directory, and no pane or input target is attached. `limit` still bounds the rows.
 pub fn add_discovered(snapshot: &mut Snapshot, live: &LiveAgents, limit: u8) {
     // shortcut: Linux only, where `/proc` shows the proof; read other platforms' records when they are captured.
     if !cfg!(target_os = "linux") {
@@ -264,6 +272,7 @@ pub fn add_discovered(snapshot: &mut Snapshot, live: &LiveAgents, limit: u8) {
         let rows = match process.agent.as_str() {
             AGENT => claude_row(process.pid).into_iter().collect(),
             "Codex" => codex_rows(process.pid),
+            COPILOT => copilot_rows(process.pid),
             _ => continue,
         };
         for row in rows {
@@ -323,13 +332,28 @@ fn discovered_row(entry: Entry) -> Option<SessionSummary> {
     )
 }
 
+/// Whether any argument the process was started with is one `excluded` names.
+fn started_with(process: &Path, excluded: impl Fn(&[u8]) -> bool) -> bool {
+    let command = fs::read(process.join("cmdline")).unwrap_or_default();
+    command.split(|byte| *byte == 0).any(excluded)
+}
+
+/// The descriptors a process has open, each with what it points at.
+fn open_files(process: &Path) -> impl Iterator<Item = (PathBuf, OsString)> {
+    fs::read_dir(process.join("fd"))
+        .into_iter()
+        .flatten()
+        .take(MAX_ENTRIES)
+        .flatten()
+        .filter_map(|entry| Some((fs::read_link(entry.path()).ok()?, entry.file_name())))
+}
+
 /// The threads a Codex terminal process has open: it appends each to its rollout through a descriptor it keeps.
 fn codex_rows(pid: u32) -> Vec<SessionSummary> {
     let process = PathBuf::from(format!("/proc/{pid}"));
     // shortcut: the app server keeps threads loaded after their terminal closed, so it proves no running session;
     // list its threads when it says which of them have a client.
-    let command = fs::read(process.join("cmdline")).unwrap_or_default();
-    if command.split(|byte| *byte == 0).any(|a| a == b"app-server") {
+    if started_with(&process, |a| a == b"app-server") {
         return Vec::new();
     }
     let Some(sessions) = own_directory(pid, "CODEX_HOME")
@@ -338,14 +362,8 @@ fn codex_rows(pid: u32) -> Vec<SessionSummary> {
     else {
         return Vec::new();
     };
-    let Ok(descriptors) = fs::read_dir(process.join("fd")) else {
-        return Vec::new();
-    };
-    descriptors
-        .take(MAX_ENTRIES)
-        .flatten()
-        .filter_map(|descriptor| {
-            let path = fs::read_link(descriptor.path()).ok()?;
+    open_files(&process)
+        .filter_map(|(path, descriptor)| {
             let name = path.file_name()?.to_str()?;
             if !path.starts_with(&sessions)
                 || !name.starts_with("rollout-")
@@ -353,10 +371,120 @@ fn codex_rows(pid: u32) -> Vec<SessionSummary> {
             {
                 return None;
             }
-            let info = process.join("fdinfo").join(descriptor.file_name());
+            let info = process.join("fdinfo").join(descriptor);
             writable(&fs::read_to_string(info).ok()?).then(|| codex_row(&path))?
         })
         .collect()
+}
+
+/// The sessions a Copilot CLI terminal process has open: it holds `inuse.<pid>.hold` in the directory of each.
+fn copilot_rows(pid: u32) -> Vec<SessionSummary> {
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    // A prompt run or a server for an editor or the SDK is not a session in a terminal.
+    if started_with(&process, |a| {
+        matches!(
+            a,
+            b"-p" | b"--prompt" | b"--acp" | b"--headless" | b"--server"
+        ) || a.starts_with(b"--prompt=")
+    }) {
+        return Vec::new();
+    }
+    let Some(sessions) = own_directory(pid, "COPILOT_HOME")
+        .or_else(|| config_dir("COPILOT_HOME", ".copilot"))
+        .and_then(|home| fs::canonicalize(home.join("session-state")).ok())
+    else {
+        return Vec::new();
+    };
+    let hold = format!("inuse.{pid}.hold");
+    open_files(&process)
+        .filter_map(|(path, _)| {
+            let session = path.parent()?;
+            (path.file_name()? == hold.as_str() && session.parent()? == sessions)
+                .then(|| copilot_row(session))?
+        })
+        .collect()
+}
+
+fn copilot_row(session: &Path) -> Option<SessionSummary> {
+    let workspace = session.join("workspace.yaml");
+    let text = read_small(&workspace)?;
+    if yaml_value(&text, "last_client_name")? != "github/cli" {
+        return None;
+    }
+    let project = yaml_value(&text, "cwd").filter(|cwd| Path::new(cwd).is_absolute())?;
+    // Written from the first prompt on.
+    let events = session.join("events.jsonl");
+    let (newest, (state, waiting)) = if events.exists() {
+        (events.as_path(), tail_state(&events, copilot_state)?)
+    } else {
+        (workspace.as_path(), (SessionState::Done, None))
+    };
+    unreported(
+        COPILOT,
+        session.file_name()?.to_str()?.to_owned(),
+        project,
+        state,
+        waiting,
+        fs::metadata(newest).ok()?.modified().ok()?.into(),
+        yaml_value(&text, "name").as_deref().and_then(Title::vendor),
+    )
+}
+
+/// A one-line string of Copilot's `workspace.yaml`, which quotes it only when YAML needs it.
+fn yaml_value(text: &str, key: &str) -> Option<String> {
+    let value = text
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix(": "))?;
+    if let Some(quoted) = value.strip_prefix('\'') {
+        return Some(quoted.strip_suffix('\'')?.replace("''", "'"));
+    }
+    match value.chars().next()? {
+        '"' => serde_json::from_str(value).ok(),
+        '|' | '>' => None,
+        _ => Some(value.to_owned()),
+    }
+}
+
+type State = (SessionState, Option<Waiting>);
+
+/// The state one Copilot event leaves its session in, when it says.
+fn copilot_state(record: &Value) -> Option<State> {
+    let working = (SessionState::Working, None);
+    let waits = |waiting| (SessionState::NeedsAttention, Some(waiting));
+    match record["type"].as_str()? {
+        "permission.requested" => Some(waits(Waiting::Approval)),
+        "permission.completed" => Some(working),
+        // Otherwise a sub-agent's records say nothing about the session's turn.
+        _ if !record["agentId"].is_null() => None,
+        "tool.execution_start" if record["data"]["toolName"] == "ask_user" => {
+            Some(waits(Waiting::Question))
+        }
+        "user.message"
+        | "assistant.turn_start"
+        | "tool.execution_start"
+        | "tool.execution_complete" => Some(working),
+        "assistant.turn_end" | "abort" | "session.shutdown" => Some((SessionState::Done, None)),
+        _ => None,
+    }
+}
+
+/// The newest state `of` reads in the tail of a session file. With none there the session is idle, unless the file is
+/// longer than the tail: only a running turn writes that much after its start.
+fn tail_state(path: &Path, of: impl Fn(&Value) -> Option<State>) -> Option<State> {
+    let bytes = read_tail(path, TAIL)?;
+    let unsaid = if bytes.len() as u64 == TAIL {
+        SessionState::Working
+    } else {
+        SessionState::Done
+    };
+    Some(
+        String::from_utf8_lossy(&bytes)
+            .lines()
+            .rev()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .find_map(|record| of(&record))
+            .unwrap_or((unsaid, None)),
+    )
 }
 
 /// Whether a `/proc/<pid>/fdinfo` entry is of a descriptor opened for writing; its `flags` are octal.
@@ -373,24 +501,17 @@ fn codex_row(path: &Path) -> Option<SessionSummary> {
     if meta["source"] != "cli" {
         return None;
     }
-    let bytes = read_tail(path, TAIL)?;
     // A rollout records no approval prompt, so a session waiting on one reads as working.
-    let state = String::from_utf8_lossy(&bytes)
-        .lines()
-        .rev()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|record| record["type"] == "event_msg")
-        .find_map(|record| match record["payload"]["type"].as_str()? {
-            "task_started" | "turn_started" => Some(SessionState::Working),
-            "task_complete" | "turn_complete" | "turn_aborted" => Some(SessionState::Done),
+    let (state, _) = tail_state(path, |record| {
+        if record["type"] != "event_msg" {
+            return None;
+        }
+        match record["payload"]["type"].as_str()? {
+            "task_started" | "turn_started" => Some((SessionState::Working, None)),
+            "task_complete" | "turn_complete" | "turn_aborted" => Some((SessionState::Done, None)),
             _ => None,
-        })
-        // Only a running turn writes more than the tail holds after its start.
-        .unwrap_or(if bytes.len() as u64 == TAIL {
-            SessionState::Working
-        } else {
-            SessionState::Done
-        });
+        }
+    })?;
     unreported(
         "Codex",
         meta["id"].as_str()?.to_owned(),

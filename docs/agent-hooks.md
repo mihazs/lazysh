@@ -384,9 +384,9 @@ the report intact without a label. This is informational and never authorizes in
 
 ### Sessions no hook reported
 
-On Linux, `lazysh-agent snapshot` also lists running Claude Code and Codex sessions that no hook reported, so a
-session started without the hooks or outside a multiplexer appears on the Agents page. It looks only at processes the
-inventory recognizes (same user, exact executable name):
+On Linux, `lazysh-agent snapshot` also lists running Claude Code, Codex and GitHub Copilot CLI sessions that no hook
+reported, so a session started without the hooks or outside a multiplexer appears on the Agents page. It looks only at
+processes the inventory recognizes (same user, exact executable name):
 
 - Claude Code: the registry file it keeps for that process, `sessions/<pid>.json` under the `CLAUDE_CONFIG_DIR` the
   process was started with (else the companion's, else `~/.claude`). That variable is the only one read from the
@@ -397,9 +397,14 @@ inventory recognizes (same user, exact executable name):
   a thread started in the terminal (not a sub-agent, `codex exec` or an editor). It shows working from the start of a
   turn to its end; a rollout records no approval prompt, so a session waiting on one also shows working. Threads held
   by `codex app-server` are not listed, because it keeps them loaded after their terminal closed.
+- GitHub Copilot CLI (checked with 1.0.129): each directory under `session-state/` of the process's `COPILOT_HOME`
+  (else the companion's, else `~/.copilot`) in which it holds `inuse.<pid>.hold` open. `workspace.yaml` there gives the
+  project and name, and `events.jsonl` the state, including an open approval or question. A process started with `-p`,
+  `--prompt`, `--acp`, `--headless` or `--server`, and a session last used by another client than the CLI, are not
+  listed.
 
-A row has the project directory and state, and no pane, so it never offers terminal input. A hook report of the same
-session wins, an exited process drops its row, and turning off Transcript discovery lists none. Other agents keep no
+A row has the project directory and state (with the name Claude Code or Copilot CLI gave the session), and no pane, so
+it never offers terminal input. A hook report of the same session wins, an exited process drops its row, and turning off Transcript discovery lists none. Other agents keep no
 such record that Lazysh reads, so they still need hooks, as do macOS and Windows hosts.
 
 `correlate::correlate` attaches a live process to a stored session only when the claim revalidates at use: the PID is
