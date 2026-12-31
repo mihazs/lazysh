@@ -808,6 +808,22 @@ The [rerun](benchmarks/terminal-engine-linux-desktop-20261228.json) used a build
 
 Native now takes less memory than xterm.js at every session count, against 679 and 998 MiB at five and ten before. Its growth is still the larger figure: the [rules](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) judge it worse at five sessions and equal within tolerance at ten, so #5337's `pssGrowthMiB` criterion is not met.
 
+#### Where the growth left comes from (#5337)
+
+One-off reads of the web process's `smaps` found almost all of the growth in WebKit's own allocator (`WKFastMalloc`), not in GPU or library mappings, and 10 to 23 MiB of it returned after 40 s idle, with either engine. `W9_QUIET=1` runs the benchmark with no output before W9 (W2 to W4 are left out), which separates what a pane costs from what earlier output left free in the page. Both runs below used a build of `49671d465` with `--features native-terminal` (the one for the run with no output was built without LTO, which changes only the Rust binary), the same machine, KWin and WebKitGTK as above, `MemorySwapMax=0` and a quiet host (one-minute load average 1 to 6): [as W9 runs](benchmarks/terminal-engine-linux-desktop-20261231.json), five repetitions, and [with no output first](benchmarks/terminal-engine-linux-desktop-20261231-quiet.json), three.
+
+| Metric (median) | xterm.js | Native | xterm.js, no output | Native, no output |
+| --- | ---: | ---: | ---: | ---: |
+| Memory (PSS), 1 session, MiB | 501 | 419 | 423 | 442 |
+| Memory (PSS), 5 sessions, MiB | 519 | 445 | 470 | 466 |
+| Memory (PSS), 10 sessions, MiB | 533 | 481 | 496 | 500 |
+| Growth from 1 to 5 sessions, MiB | 18 | 26 | 47 | 24 |
+| Growth from 1 to 10 sessions, MiB | 32 | 62 | 73 | 57 |
+
+The native engine grows about as much with output before W9 as without it, while xterm.js grows more than twice as much without. So the larger growth in W9 is not an extra cost of a native pane: the xterm.js page received the output of W2 to W4 and, most likely, fills the heap that left free before it asks for more, and the native page never got those bytes. Nothing native was removed.
+
+On the run as W9 runs, the [rules](#same-run-comparison-on-the-waydroid-lane-g14-g15-g16-idle) judge `pssGrowthMiB` equal at five and ten sessions and G15 met, so #5337's criterion holds. The equality rests on a wide tolerance: xterm.js's own growth ran from 14 to 47 MiB at five sessions and from 25 to 70 at ten, and native's medians are still the larger ones. The same run also meets G16 and every G14 rule it measures (input latency is not measured).
+
 ## Results
 
 | Workload | xterm DOM (desktop Chromium) | xterm optimized: WebGL addon, hardware GL | xterm canvas addon; WebGL software GL | Native candidate(s) | Winner (per device) |

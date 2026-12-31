@@ -1,0 +1,479 @@
+{
+ "schema": 1,
+ "kind": "android-engine-comparison",
+ "runId": "linux-2026-12-31T16:04:38.604Z",
+ "label": "Linux desktop, packaged app, private headless KWin, no output before W9",
+ "startedAt": "2026-12-31T16:04:38.604Z",
+ "finishedAt": "2026-12-31T16:17:21.695Z",
+ "source": {
+  "commit": "49671d4657c886efb13a527807ee7c58a87c5007",
+  "dirty": true
+ },
+ "environment": {
+  "device": {
+   "serial": "linux-desktop",
+   "cpu": "AMD Ryzen 9 5900X 12-Core Processor",
+   "threads": 24,
+   "kernel": "7.3.9-1-cachyos"
+  },
+  "appSha256": "4dd46909124eb2788b4fc2168c6e4d6201138daa07d5a017fe24332bdc50c796",
+  "gpuDriver": "/usr/lib/libvulkan_radeon.so",
+  "compositor": "kwin 6.8.4",
+  "webkit": "2.54.5",
+  "window": "1280×900 virtual output, scale 1",
+  "loadAverage": [
+   [
+    4.17,
+    5.09,
+    5.67
+   ],
+   [
+    5.88,
+    5.72,
+    5.84
+   ],
+   [
+    2.81,
+    4.67,
+    5.44
+   ],
+   [
+    1.66,
+    3.66,
+    4.97
+   ],
+   [
+    1.34,
+    2.88,
+    4.51
+   ],
+   [
+    1.26,
+    2.33,
+    4.1
+   ]
+  ]
+ },
+ "limits": "No input or output latency, frame pacing, idle frames, presentation time, energy or pixel check. A virtual output has no physical refresh. The host is shared with other work (see loadAverage).",
+ "acceptedRisk": [],
+ "arms": [
+  {
+   "adapter": "xterm",
+   "engine": "xterm",
+   "host": "released Linux app",
+   "gpu": "/usr/lib/libvulkan_radeon.so",
+   "page": {
+    "cols": 100,
+    "rows": 26,
+    "windowWidth": 1144,
+    "windowHeight": 768
+   },
+   "stream": {
+    "cols": 100,
+    "rows": 26,
+    "fixtures": {}
+   },
+   "notes": "throughputMiBs runs until the terminal answered a cursor report sent after the last byte (parse completion, not presentation); cpuMsPerMiB includes 1 s after it; correct is the reported cursor position, not the pixels."
+  },
+  {
+   "adapter": "native-wgpu",
+   "engine": "native",
+   "host": "released Linux app",
+   "gpu": "/usr/lib/libvulkan_radeon.so",
+   "page": {
+    "cols": 100,
+    "rows": 26,
+    "windowWidth": 1104,
+    "windowHeight": 688
+   },
+   "stream": {
+    "cols": 100,
+    "rows": 26,
+    "fixtures": {}
+   },
+   "notes": "throughputMiBs runs until the terminal answered a cursor report sent after the last byte (parse completion, not presentation); cpuMsPerMiB includes 1 s after it; correct is the reported cursor position, not the pixels."
+  }
+ ],
+ "measurements": [
+  {
+   "adapter": "xterm",
+   "workload": "W9",
+   "variant": "sessions-1",
+   "metric": "pssMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 422.6455078125,
+   "p95": 425.67509765625,
+   "min": 382.3623046875,
+   "max": 426.01171875,
+   "values": [
+    382.3623046875,
+    426.01171875,
+    422.6455078125
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W9",
+   "variant": "sessions-5",
+   "metric": "pssMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 469.6494140625,
+   "p95": 474.9369140625,
+   "min": 421.27734375,
+   "max": 475.5244140625,
+   "values": [
+    421.27734375,
+    475.5244140625,
+    469.6494140625
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W9",
+   "variant": "sessions-5",
+   "metric": "pssGrowthMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 47.00390625,
+   "p95": 49.26181640625,
+   "min": 38.9150390625,
+   "max": 49.5126953125,
+   "values": [
+    38.9150390625,
+    49.5126953125,
+    47.00390625
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W9",
+   "variant": "sessions-10",
+   "metric": "pssMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 495.8037109375,
+   "p95": 501.97802734375,
+   "min": 443.4677734375,
+   "max": 502.6640625,
+   "values": [
+    443.4677734375,
+    502.6640625,
+    495.8037109375
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W9",
+   "variant": "sessions-10",
+   "metric": "pssGrowthMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 73.158203125,
+   "p95": 76.3029296875,
+   "min": 61.10546875,
+   "max": 76.65234375,
+   "values": [
+    61.10546875,
+    76.65234375,
+    73.158203125
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W9",
+   "variant": "churn",
+   "metric": "pssChurnDriftMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": -45.4609375,
+   "p95": -38.841015625,
+   "min": -54.55078125,
+   "max": -38.10546875,
+   "values": [
+    -54.55078125,
+    -38.10546875,
+    -45.4609375
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W0",
+   "variant": "blink-on",
+   "metric": "idleCpuMsPerSecond",
+   "correct": true,
+   "unit": "ms CPU per s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 8.66377874041986,
+   "p95": 12.525957996284877,
+   "min": 8.644191768069685,
+   "max": 12.955089024714324,
+   "values": [
+    12.955089024714324,
+    8.644191768069685,
+    8.66377874041986
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W0",
+   "variant": "blink-on",
+   "metric": "idleWakeupsPerSecond",
+   "correct": true,
+   "unit": "1/s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 194.2283396502427,
+   "p95": 195.99073191878458,
+   "min": 193.93535488170608,
+   "max": 196.1865532819559,
+   "values": [
+    196.1865532819559,
+    194.2283396502427,
+    193.93535488170608
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W0",
+   "variant": "blink-off",
+   "metric": "idleCpuMsPerSecond",
+   "correct": true,
+   "unit": "ms CPU per s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 8.6582969795864,
+   "p95": 9.260792720145327,
+   "min": 8.638160736237085,
+   "max": 9.327736691318542,
+   "values": [
+    9.327736691318542,
+    8.638160736237085,
+    8.6582969795864
+   ]
+  },
+  {
+   "adapter": "xterm",
+   "workload": "W0",
+   "variant": "blink-off",
+   "metric": "idleWakeupsPerSecond",
+   "correct": true,
+   "unit": "1/s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 193.18408954627222,
+   "p95": 194.2293283991642,
+   "min": 192.99644506462008,
+   "max": 194.3454660494855,
+   "values": [
+    193.18408954627222,
+    192.99644506462008,
+    194.3454660494855
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W9",
+   "variant": "sessions-1",
+   "metric": "pssMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 442.1943359375,
+   "p95": 442.8921875,
+   "min": 442.1220703125,
+   "max": 442.9697265625,
+   "values": [
+    442.9697265625,
+    442.1943359375,
+    442.1220703125
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W9",
+   "variant": "sessions-5",
+   "metric": "pssMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 466.35546875,
+   "p95": 470.73505859375,
+   "min": 455.85546875,
+   "max": 471.2216796875,
+   "values": [
+    455.85546875,
+    466.35546875,
+    471.2216796875
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W9",
+   "variant": "sessions-5",
+   "metric": "pssGrowthMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 24.1611328125,
+   "p95": 28.60576171875,
+   "min": 12.8857421875,
+   "max": 29.099609375,
+   "values": [
+    12.8857421875,
+    24.1611328125,
+    29.099609375
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W9",
+   "variant": "sessions-10",
+   "metric": "pssMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 499.5595703125,
+   "p95": 505.85341796875,
+   "min": 432.3115234375,
+   "max": 506.552734375,
+   "values": [
+    432.3115234375,
+    506.552734375,
+    499.5595703125
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W9",
+   "variant": "sessions-10",
+   "metric": "pssGrowthMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": 57.4375,
+   "p95": 63.66630859375,
+   "min": -10.658203125,
+   "max": 64.3583984375,
+   "values": [
+    -10.658203125,
+    64.3583984375,
+    57.4375
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W9",
+   "variant": "churn",
+   "metric": "pssChurnDriftMiB",
+   "correct": true,
+   "unit": "MiB",
+   "runs": 3,
+   "samples": 3,
+   "p50": -39.5185546875,
+   "p95": -13.314843750000001,
+   "min": -52.001953125,
+   "max": -10.4033203125,
+   "values": [
+    -39.5185546875,
+    -52.001953125,
+    -10.4033203125
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W0",
+   "variant": "blink-on",
+   "metric": "idleCpuMsPerSecond",
+   "correct": true,
+   "unit": "ms CPU per s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 6.648052120728627,
+   "p95": 6.9618665834328946,
+   "min": 6.331644894694748,
+   "max": 6.996734857066702,
+   "values": [
+    6.996734857066702,
+    6.331644894694748,
+    6.648052120728627
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W0",
+   "variant": "blink-on",
+   "metric": "idleWakeupsPerSecond",
+   "correct": true,
+   "unit": "1/s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 124.53345774460145,
+   "p95": 177.94995526787858,
+   "min": 122.9759445592057,
+   "max": 183.8851216593538,
+   "values": [
+    122.9759445592057,
+    124.53345774460145,
+    183.8851216593538
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W0",
+   "variant": "blink-off",
+   "metric": "idleCpuMsPerSecond",
+   "correct": true,
+   "unit": "ms CPU per s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 6.315439587834469,
+   "p95": 8.1101054159396,
+   "min": 5.9880239520958085,
+   "max": 8.309512730173504,
+   "values": [
+    8.309512730173504,
+    6.315439587834469,
+    5.9880239520958085
+   ]
+  },
+  {
+   "adapter": "native-wgpu",
+   "workload": "W0",
+   "variant": "blink-off",
+   "metric": "idleWakeupsPerSecond",
+   "correct": true,
+   "unit": "1/s",
+   "runs": 3,
+   "samples": 3,
+   "p50": 122.1556886227545,
+   "p95": 195.85912400420193,
+   "min": 122.08741897955791,
+   "max": 204.04839460214055,
+   "values": [
+    204.04839460214055,
+    122.08741897955791,
+    122.1556886227545
+   ]
+  }
+ ]
+}
