@@ -3,10 +3,9 @@
 ▝▜██████▀  Opus 5.6 · API Usage Billing
  ▝▝   ▝▝   /tmp/proj
 
-  ⎿  SessionStart:startup says: HOOKSTARTMSG
-
 ∷ SessionStart:startup hook failed
   HOOKSTARTFAIL
+  ⎿  SessionStart:startup says: HOOKSTARTMSG
 
 ❯ @a.txt @sub/ look DO:say
   ⎿  Read a.txt (1 line)
@@ -20,19 +19,19 @@
 
 ● Done say.
 
-✻ Worked for 0s · done 10:03 PM
+✻ Sautéed for 0s · done 7:50 AM
 
 ❯ please DO:read
 
   Read 1 file
-  ⎿  PostToolUse:Read says: HOOKSYSMSG
 
 ∷ PostToolUse:Read hook failed
   HOOKSOFTFAIL
+  ⎿  PostToolUse:Read says: HOOKSYSMSG
 
 ● Done read.
 
-✻ Brewed for 0s · done 10:03 PM
+✻ Sautéed for 0s · done 7:50 AM
 
 ❯ go DO:deep
 
@@ -47,7 +46,7 @@
 
 ● Done deep.
 
-✻ Brewed for 0s · done 10:03 PM
+✻ Cogitated for 0s · done 7:50 AM
 
 ❯ now DO:shell
 
@@ -56,7 +55,19 @@
 
 ● Done shell.
 
-✻ Brewed for 0s · done 10:04 PM
+✻ Churned for 0s · done 7:50 AM
+
+❯ then DO:refused
+
+  Did not run 1 call
+  ⎿  $ echo no > no.txt
+  ⎿  Not run · permission denied
+     │ Reason: HOOKDENY
+  ⎿  Denied by PermissionRequest hook
+
+● Done refused.
+
+✻ Sautéed for 0s · done 7:50 AM
 
 ❯ make DO:write
 
@@ -69,7 +80,7 @@
 
 ● Done write.
 
-✻ Crunched for 0s · done 10:04 PM
+✻ Worked for 0s · done 7:50 AM
 
 ❯ change DO:edit
 
@@ -81,13 +92,13 @@
 ∷ PostToolUse:Edit hook stopped Claude
   HOOKHALT
 
-✻ Sautéed for 0s · done 10:04 PM
+✻ Sautéed for 0s · done 7:50 AM
 
 ❯ /demo-skill DO:say
 
 ● Done say.
 
-✻ Baked for 0s · done 10:04 PM
+✻ Churned for 0s · done 7:51 AM
 
 ❯ /compact
   ⎿  Compacted (ctrl+o to see full summary)
@@ -96,10 +107,10 @@
   ⎿  Loaded sub/CLAUDE.md
   ⎿  Referenced file sub/b.txt
   ⎿  Skills restored (demo-skill)
+  ⎿  SessionStart:compact says: HOOKSTARTMSG
 
 ∷ SessionStart:compact hook failed
   HOOKSTARTFAIL
-  ⎿  SessionStart:compact says: HOOKSTARTMSG
 
 ❯ SLOW DO:say
 
@@ -108,7 +119,7 @@
 
 ● Done say.
 
-✻ Cogitated for 1s · done 10:04 PM
+✻ Cooked for 1s · done 7:51 AM
 
 ∷ UserPromptSubmit operation blocked by hook:
   [/tmp/h/gate.sh]: HOOKPROMPTBLOCK
