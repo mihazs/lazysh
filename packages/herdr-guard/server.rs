@@ -831,10 +831,12 @@ impl HeadlessServer {
                                     .as_ref()
                                     .is_none_or(|authority| authority.session_ref.is_none())
                         });
+                    let untouched =
+                        crate::guarded_input::input_mark::untouched_since(pane, process.1);
                     if unreported && registry.first_prompt_spent(process)
                         || !still_agent()
                         || !runtime.visible_caret_snapshot().is_some_and(|snapshot| {
-                            positive_empty_prompt(snapshot, process.0, seen)
+                            positive_empty_prompt(snapshot, process.0, seen, untouched)
                         })
                     {
                         return Err("guard_prompt_refused");
@@ -853,14 +855,16 @@ impl HeadlessServer {
                     // Single actual queue admission; the PTY actor owns paste then delayed
                     // Enter, without another caller's keys entering between those parts.
                     // Success is an admission receipt, not a claim that the agent persisted it.
-                    runtime
-                        .queue_user_input_submission(
+                    // The paste and its Enter leave the proven editor empty, so they are not typing.
+                    crate::guarded_input::input_mark::keeping(pane, || {
+                        runtime.queue_user_input_submission(
                             frame,
                             bytes::Bytes::from_static(b"\r"),
                             std::time::Duration::from_millis(300),
                             None,
                         )
-                        .map_err(|_| "guard_prompt_refused")?;
+                    })
+                    .map_err(|_| "guard_prompt_refused")?;
                     registry.record_prompt_admission(client, characters, now);
                     return Ok(ResponseResult::GuardPromptCommitted {
                         prompt_sha256: digest,
@@ -952,10 +956,15 @@ impl HeadlessServer {
                     return Err("guard_stale");
                 }
             }
-            runtime
-                .try_send_bytes(bytes::Bytes::from(bytes))
-                .map_err(|_| "guard_uncertain")
-                .map(|()| ResponseResult::Ok {})
+            let send = || runtime.try_send_bytes(bytes::Bytes::from(bytes));
+            // A startup dialog takes its keys before the agent has an editor to type into.
+            if target.dialog_process.is_some() {
+                crate::guarded_input::input_mark::keeping(pane, send)
+            } else {
+                send()
+            }
+            .map_err(|_| "guard_uncertain")
+            .map(|()| ResponseResult::Ok {})
         });
         self.guard_finish_result(client, outcome);
     }

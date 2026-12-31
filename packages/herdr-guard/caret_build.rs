@@ -243,6 +243,11 @@ pub fn generate() {
         ],
         Some("pane.rs"),
     );
+    // Both ways a pane takes input record that someone typed (see input_mark.rs).
+    adapt(&out, "caret_pane.rs", |text| {
+        replace(text, "        self.io.try_send_bytes(bytes)\n", "        crate::guarded_input::input_mark::note(self.pane_id, &bytes);\n        self.io.try_send_bytes(bytes)\n");
+        replace(text, "        self.io\n            .queue_user_input_submission(text, enter, delay, deadline)", "        crate::guarded_input::input_mark::note(self.pane_id, &text);\n        self.io\n            .queue_user_input_submission(text, enter, delay, deadline)");
+    });
     generate_module(
         &root,
         &out,

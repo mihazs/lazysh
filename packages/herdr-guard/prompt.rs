@@ -182,14 +182,17 @@ fn recovery_caret(snapshot: &crate::pane::VisibleCaretSnapshot) -> VirtualCaret 
 
 /// Only positively empty pinned normal editors. A bare Claude mark with its
 /// virtual caret at column two can hide trailing blanks, so the bare mark
-/// needs the pinned empty-editor navigation affordance. At Claude 2.1.326,
-/// typing three spaces and going Home hides this footer hint; clearing restores it.
+/// needs a faint suggestion, the pinned empty-editor navigation affordance, or
+/// `untouched`: nobody typed since the agent started. At Claude 2.1.326,
+/// typing three spaces and going Home hides the footer hint; clearing restores it.
+/// At 2.1.354 the hint also leaves by itself about ten seconds after the start.
 /// Unlike the tmux logical-End flow we never assume a queued caret key was
 /// consumed just because the prior screen still looks unchanged.
 pub(crate) fn positive_empty_prompt(
     snapshot: crate::pane::VisibleCaretSnapshot,
     agent: super::protocol::DialogAgent,
     seen: &[String],
+    untouched: bool,
 ) -> bool {
     use super::{
         claude_mirrored_prompt::claude_mirrored_prompt,
@@ -229,7 +232,7 @@ pub(crate) fn positive_empty_prompt(
                 })
             });
             !snapshot.cursor.visible
-                && (ghost || empty_navigation)
+                && (ghost || empty_navigation || untouched)
                 && claude_mirrored_prompt(&rows, &ink, &inverses, seen, caret, "") == Some(true)
         }
         DialogAgent::Codex => {
@@ -293,34 +296,40 @@ mod tests {
             assert!(positive_empty_prompt(
                 snapshot(&styled, 2, true),
                 agent,
-                &seen
+                &seen,
+                false
             ));
             assert!(!positive_empty_prompt(
                 snapshot(ghost, 2, true),
                 agent,
-                &seen
+                &seen,
+                false
             ));
             assert!(!positive_empty_prompt(
                 snapshot(&styled, 2, false),
                 agent,
-                &seen
+                &seen,
+                false
             ));
             assert!(!positive_empty_prompt(
                 snapshot(&styled, 3, true),
                 agent,
-                &seen
+                &seen,
+                false
             ));
             assert!(!positive_empty_prompt(
                 snapshot(&styled, 2, true),
                 agent,
-                &seen[1..]
+                &seen[1..],
+                false
             ));
             let mut bare = seen.clone();
             bare[1] = mark.into();
             assert!(!positive_empty_prompt(
                 snapshot("\x1b[7m \x1b[27m", 2, true),
                 agent,
-                &bare
+                &bare,
+                false
             ));
         }
     }
@@ -332,22 +341,21 @@ mod tests {
         // at Home; only the empty navigation affordance is absent then.
         let rule = "─".repeat(100);
         let base = "  ⏵⏵ auto mode on (shift+tab to cycle)";
-        for (suffix, expected) in [
-            (
-                " · ← for agents                           ◐ medium · /effort",
-                true,
-            ),
-            (
-                "                                          ◐ medium · /effort",
-                false,
-            ),
+        let hint = " · ← for agents                           ◐ medium · /effort";
+        let gone = "                                          ◐ medium · /effort";
+        for (suffix, body, untouched, expected) in [
+            (hint, "", false, true),
+            (gone, "", false, false),
+            // The hint left by itself: only a pane nobody typed into is still empty.
+            (gone, "", true, true),
+            (gone, "typed", true, false),
         ] {
             let footer = format!("{base}{suffix}");
             let seen = vec![rule.clone(), "❯".into(), rule.clone(), footer.clone()];
             let snapshot = crate::pane::VisibleCaretSnapshot {
-                text: format!("\n{rule}\n❯\u{a0}\x1b[7m \x1b[0m\n{rule}\n{footer}"),
+                text: format!("\n{rule}\n❯\u{a0}{body}\x1b[7m \x1b[0m\n{rule}\n{footer}"),
                 cursor: crate::pane::TerminalCursorState {
-                    x: 2,
+                    x: 2 + body.len() as u16,
                     y: 2,
                     visible: false,
                     shape: 0,
@@ -357,7 +365,7 @@ mod tests {
                 bracketed_paste: true,
             };
             assert_eq!(
-                positive_empty_prompt(snapshot, DialogAgent::Claude, &seen),
+                positive_empty_prompt(snapshot, DialogAgent::Claude, &seen, untouched),
                 expected
             );
         }

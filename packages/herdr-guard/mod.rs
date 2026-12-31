@@ -10,6 +10,7 @@ mod codex_blocking_question;
 #[path = "../common/src/codex_empty_prompt.rs"]
 mod codex_empty_prompt;
 pub(crate) mod deadline;
+pub(crate) mod input_mark;
 pub(crate) mod prompt;
 pub(crate) mod protocol;
 pub(crate) mod session_generation;

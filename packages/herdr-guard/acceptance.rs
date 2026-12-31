@@ -1882,9 +1882,10 @@ ended=rejected and os.path.exists('allow-end')
 cleared=False
 def draw(*_):
     rule='─'*os.get_terminal_size().columns
-    if profile=='claude':
+    if profile.startswith('claude'):
         row='❯\u00a0\x1b[7m \x1b[0m'
-        footer='  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'
+        footer='  ⏵⏵ auto mode on (shift+tab to cycle)'
+        if profile=='claude':footer+=' · ← for agents'
         visibility='\x1b[?25l'
     else:
         row='› \x1b[2mAsk Codex to do anything\x1b[0m'
@@ -2347,6 +2348,85 @@ fn managed_prompt_streams_sealed_large_bytes_once_without_preseal_input() {
             assert_eq!(later["result"]["type"], "guard_prompt_committed", "{later}");
         }
     }
+}
+
+/// Claude Code drops the footer's `← for agents` hint by itself about ten seconds after it starts.
+/// The bare editor left behind is empty while nobody but the guard has typed into the pane.
+#[cfg(all(feature = "lazysh-managed", target_os = "linux"))]
+#[test]
+fn managed_bare_claude_editor_takes_prompts_only_while_nobody_has_typed() {
+    let mut fixture = Fixture::new();
+    let program = fixture.base.join("claude");
+    let editor = fixture.base.join("owned-bare.py");
+    write_owned_prompt_editor(&editor);
+    std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
+    let launch = format!("'{}' '{}' claude-bare", program.display(), editor.display());
+    fixture.start_with("left", &format!("{launch}; "));
+    let mut peer = Peer::attach(&fixture, "left", &"11".repeat(32));
+    let mut preparation = 0u64;
+    let mut send = |peer: &mut Peer, text: &str| {
+        preparation += 1;
+        let response = fixture.api(
+            "left",
+            "lazysh.guard.prepare",
+            json!({"boot":peer.ownership["boot"],"ownership":peer.ownership["ownership"],"preparation":preparation,"source":SOURCE,"prompt_agent":"claude"}),
+        );
+        let binding = response["result"]["guard"].clone();
+        assert!(binding.is_object(), "{response}");
+        let width = binding["target"]["viewport"]["width"].as_u64().unwrap() as usize;
+        let rule = "─".repeat(width);
+        let footer = "  ⏵⏵ auto mode on (shift+tab to cycle)";
+        let staged = peer.guarded_input(
+            &fixture,
+            "left",
+            &binding,
+            1,
+            json!({"kind":"stage_prompt","agent":"claude","text":text,"start":true,"last":true}),
+        );
+        assert_eq!(staged["result"]["type"], "guard_prompt_staged");
+        let commit = peer.guarded_input(
+            &fixture,
+            "left",
+            &binding,
+            2,
+            json!({"kind":"commit_prompt","seen":[&rule,"❯",&rule,footer]}),
+        );
+        (binding, commit)
+    };
+    let (binding, first) = send(&mut peer, "first");
+    assert_eq!(first["result"]["type"], "guard_prompt_committed", "{first}");
+    let mut expected = b"\x1b[200~first\x1b[201~\r".to_vec();
+    wait_bytes(&fixture, "left", &expected);
+    // The guard's own paste does not count as typing, so the reported conversation takes the next one.
+    let reported = fixture.api(
+        "left",
+        "pane.report_agent_session",
+        json!({"pane_id":binding["target"]["pane"],"source":"herdr:claude","agent":"claude",
+            "agent_session_id":"0199a213-81b0-7800-8e8a-8f6a8a5a2b1c","session_start_source":"startup"}),
+    );
+    assert!(reported.get("error").is_none(), "{reported}");
+    let (binding, second) = send(&mut peer, "second");
+    assert_eq!(
+        second["result"]["type"], "guard_prompt_committed",
+        "{second}"
+    );
+    expected.extend_from_slice(b"\x1b[200~second\x1b[201~\r");
+    wait_bytes(&fixture, "left", &expected);
+    // One typed blank looks exactly the same on screen.
+    let typed = fixture.api(
+        "left",
+        "pane.send_input",
+        json!({"pane_id":binding["target"]["pane"],"text":" ","keys":[]}),
+    );
+    assert!(typed.get("error").is_none(), "{typed}");
+    expected.extend_from_slice(b"\x1b[200~ \x1b[201~");
+    wait_bytes(&fixture, "left", &expected);
+    let (_, refused) = send(&mut peer, "third");
+    assert_eq!(
+        refused["error"]["code"], "guard_prompt_refused",
+        "{refused}"
+    );
+    assert_eq!(fixture.bytes("left"), expected);
 }
 
 struct TerminalClient {
