@@ -199,6 +199,8 @@ export const fixtures: readonly Fixture[] = [
   choice('codex-0.180.0-hook-events-trusted', 'Codex', '0.180.0', 'codex-hook-events', 'none', 8, 0),
   choice('codex-0.180.0-hook-list', 'Codex', '0.180.0', 'codex-hook-list', 'dangerous', 3, 0),
   choice('codex-0.180.0-hook-list-narrow', 'Codex', '0.180.0', 'codex-hook-list', 'dangerous', 3, 1),
+  choice('codex-0.180.0-new-model', 'Codex', '0.180.0', 'list', 'none', 2, 0),
+  choice('codex-0.180.0-new-model-narrow', 'Codex', '0.180.0', 'list', 'none', 2, 1),
   choice('codex-0.180.0-hook-list-trusted', 'Codex', '0.180.0', 'codex-hook-list', 'caution', 3, 0),
   choice('codex-0.174.0-trust', 'Codex', '0.174.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-0.174.0-update-narrow', 'Codex', '0.174.0', 'update', 'caution', 3, 0),

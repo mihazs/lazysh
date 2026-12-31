@@ -1064,6 +1064,24 @@ test(`answers the wrapped Codex sign-in choices through the first-run Agent card
   ]);
 });
 
+test('answers Codex’s new-model startup page from the first-run card, which has no Cancel',async({page})=>{
+  const wide=dialogScreen('codex-0.180.0-new-model');
+  await freshPane(page,'codex',wide);
+  await page.evaluate(selected=>{window.agentView.onKeys=input=>{
+    if(input.kind==='pick')window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${input.enter?'Ready':selected.join('\r\n')}`)]});
+  };},wide.map(row=>row.replace(/^› 1\./,'  1.').replace(/^ {2}2\./,'› 2.')));
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(card.getByRole('heading',{name:'Meet GPT-6 Sol',exact:true})).toBeVisible();
+  const existing=card.getByRole('button',{name:'Use existing model',exact:true});
+  await expect(existing).toBeEnabled();
+  await expect(card.getByRole('button',{name:'Cancel the dialog',exact:true})).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+  await existing.click();
+  await expect(card).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input').map(action=>(action as {input:{rows:number;enter:boolean}}).input).map(({rows,enter})=>[rows,enter])).toEqual([[1,false],[0,true]]);
+});
+
 test('signs in a freshly started Claude Code from its cards on a phone-width pane: the method, then the code in a masked field',async({page})=>{
   await freshPane(page,'claude',[...claudeSignInMethodNarrow]);
   await page.evaluate(code=>{
