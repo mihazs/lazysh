@@ -368,6 +368,9 @@ fn read_page_options(
     if matches!(agent, TranscriptAgent::KimiCode) {
         apply_kimi_journal(&mut page, kimi_code_journal::scan(path));
     }
+    if matches!(agent, TranscriptAgent::Codex) && !page.has_more {
+        database::apply_codex_goal(&mut page, path);
+    }
     if matches!(agent, TranscriptAgent::Copilot) && !page.has_more {
         if let Some(goal) = event_adapters::copilot_goal(path) {
             page.session.get_or_insert_with(|| json!({}))["goal"] = goal;

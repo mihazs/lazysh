@@ -1,0 +1,107 @@
+{
+ "schema": "CREATE TABLE thread_goals (\n    thread_id TEXT PRIMARY KEY NOT NULL,\n    goal_id TEXT NOT NULL,\n    objective TEXT NOT NULL,\n    status TEXT NOT NULL CHECK(status IN (\n        'active',\n        'paused',\n        'blocked',\n        'usage_limited',\n        'budget_limited',\n        'complete'\n    )),\n    token_budget INTEGER,\n    tokens_used INTEGER NOT NULL DEFAULT 0,\n    time_used_seconds INTEGER NOT NULL DEFAULT 0,\n    created_at_ms INTEGER NOT NULL,\n    updated_at_ms INTEGER NOT NULL\n)",
+ "steps": [
+  {
+   "step": "set",
+   "typed": "/goal Ship the fix",
+   "records": 8,
+   "row": {
+    "thread_id": "01a2cc56-b157-7bf1-b040-41d089eaa4a6",
+    "goal_id": "bfaaa128-470f-4c44-a5ce-ac6ea2b5035c",
+    "objective": "Ship the fix",
+    "status": "active",
+    "token_budget": null,
+    "tokens_used": 0,
+    "time_used_seconds": 0,
+    "created_at_ms": 1798724565319,
+    "updated_at_ms": 1798724565319
+   }
+  },
+  {
+   "step": "pause",
+   "typed": "/goal pause",
+   "records": 10,
+   "row": {
+    "thread_id": "01a2cc56-b157-7bf1-b040-41d089eaa4a6",
+    "goal_id": "bfaaa128-470f-4c44-a5ce-ac6ea2b5035c",
+    "objective": "Ship the fix",
+    "status": "paused",
+    "token_budget": null,
+    "tokens_used": 0,
+    "time_used_seconds": 3,
+    "created_at_ms": 1798724565319,
+    "updated_at_ms": 1798724568334
+   }
+  },
+  {
+   "step": "resume",
+   "typed": "/goal resume",
+   "records": 15,
+   "row": {
+    "thread_id": "01a2cc56-b157-7bf1-b040-41d089eaa4a6",
+    "goal_id": "bfaaa128-470f-4c44-a5ce-ac6ea2b5035c",
+    "objective": "Ship the fix",
+    "status": "active",
+    "token_budget": null,
+    "tokens_used": 0,
+    "time_used_seconds": 3,
+    "created_at_ms": 1798724565319,
+    "updated_at_ms": 1798724573340
+   }
+  },
+  {
+   "step": "update",
+   "typed": "/goal edit",
+   "records": 17,
+   "row": {
+    "thread_id": "01a2cc56-b157-7bf1-b040-41d089eaa4a6",
+    "goal_id": "bfaaa128-470f-4c44-a5ce-ac6ea2b5035c",
+    "objective": "Ship the release",
+    "status": "active",
+    "token_budget": null,
+    "tokens_used": 0,
+    "time_used_seconds": 6,
+    "created_at_ms": 1798724565319,
+    "updated_at_ms": 1798724576353
+   }
+  },
+  {
+   "step": "achieve",
+   "typed": null,
+   "records": 19,
+   "row": {
+    "thread_id": "01a2cc56-b157-7bf1-b040-41d089eaa4a6",
+    "goal_id": "bfaaa128-470f-4c44-a5ce-ac6ea2b5035c",
+    "objective": "Ship the release",
+    "status": "complete",
+    "token_budget": null,
+    "tokens_used": 13,
+    "time_used_seconds": 9,
+    "created_at_ms": 1798724565319,
+    "updated_at_ms": 1798724579372
+   }
+  },
+  {
+   "step": "set-again",
+   "typed": "/goal Keep it green",
+   "records": 22,
+   "row": {
+    "thread_id": "01a2cc56-b157-7bf1-b040-41d089eaa4a6",
+    "goal_id": "bfaaa128-470f-4c44-a5ce-ac6ea2b5035c",
+    "objective": "Keep it green",
+    "status": "active",
+    "token_budget": null,
+    "tokens_used": 13,
+    "time_used_seconds": 9,
+    "created_at_ms": 1798724565319,
+    "updated_at_ms": 1798724582460
+   }
+  },
+  {
+   "step": "clear",
+   "typed": "/goal clear",
+   "records": 27,
+   "row": null
+  }
+ ]
+}

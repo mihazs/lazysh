@@ -1,0 +1,32 @@
+[
+ {
+  "step": "set",
+  "typed": "/goal Ship the fix",
+  "records": 14
+ },
+ {
+  "step": "progress",
+  "typed": null,
+  "records": 19
+ },
+ {
+  "step": "update",
+  "typed": "/goal Ship the release",
+  "records": 24
+ },
+ {
+  "step": "achieve",
+  "typed": null,
+  "records": 28
+ },
+ {
+  "step": "set-again",
+  "typed": "/goal Keep it green",
+  "records": 32
+ },
+ {
+  "step": "clear",
+  "typed": "/goal clear",
+  "records": 36
+ }
+]

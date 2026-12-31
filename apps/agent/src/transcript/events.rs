@@ -217,11 +217,12 @@ fn event(record: &Value) -> Option<Value> {
     let attachment = &record["attachment"];
     match (record["type"].as_str()?, record["subtype"].as_str()) {
         ("attachment", _) => match attachment["type"].as_str()? {
-            // Each turn re-checks an unmet goal; only its setting (`sentinel`) and its reaching are events.
-            "goal_status" if attachment["met"] == true => Some(
+            // Each turn re-checks an unmet goal; only its setting and its reaching are events. A `sentinel` record is the
+            // command itself, and a met one is `/goal clear`, whose own output says so.
+            "goal_status" if attachment["met"] == true && attachment["sentinel"] != true => Some(
                 json!({"kind":"goalMet","text":clip(&attachment["condition"]).unwrap_or_default(),"detail":clip(&attachment["reason"])}),
             ),
-            "goal_status" if attachment["sentinel"] == true => {
+            "goal_status" if attachment["met"] != true && attachment["sentinel"] == true => {
                 Some(json!({"kind":"goal","text":clip(&attachment["condition"])?}))
             }
             "plan_mode" if attachment["isSubAgent"] != true => {

@@ -32,14 +32,19 @@ For [#2087](https://github.com/mihazs/lazysh/issues/2087): `goals.py` drives `/g
 the CLI stores after each step, into `apps/agent/tests/fixtures/goals/`.
 
 ```sh
-./record.sh opencode-goal ../../../apps/agent/tests/fixtures/goals   # the installed OpenCode 2.6.7
+./record.sh claude-code-goal ../../../apps/agent/tests/fixtures/goals   # the installed Claude Code 2.1.354
+./record.sh codex-goal ...                                           # the installed Codex 0.180.0
+./record.sh opencode-goal ...                                        # the installed OpenCode 2.6.7
 KIMI_DIR=~/tmp/kimi ./record.sh kimi-code-goal ...                   # holds `npm install @moonshot-ai/kimi-code` (2.11.1)
 GROK_DIR=~/tmp/grok ./record.sh grok-goal ...                        # holds the `grok` binary of 1.0.122
 ```
 
 The `grok` binary ships Brotli-compressed as `bin/grok.br` in npm `@xai-official/grok-linux-x64`. In Grok Build the
 pause is Ctrl+C: what is typed while a turn streams waits for it to end. Its evaluator and verifier sub-agent are scripted
-too. `recorded_goals.rs` compares what the companion reads with `projection.json`, which the client test renders.
+too, as is Claude Code's goal evaluator; Claude Code has no goal pause. The Codex 0.180.0 TUI sent `/goal <objective>` to
+the scripted model as a message and recorded no goal, so `codex-goal` makes a client's `thread/goal/set` and `clear`
+requests over `codex app-server`; the agent completes the goal with its own tool. Its recording also holds the thread's
+`goals_1.sqlite` row after each step. `recorded_goals.rs` compares what the companion reads with `projection.json`, which the client test renders.
 
 ## File changes, versions
 
