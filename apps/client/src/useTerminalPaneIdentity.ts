@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {bindProtectedInvoke,captureAccess,useAccessSnapshot} from './access';
 import {parseSnapshot} from './AgentPanel';
-import {attachedPaneServer,onServer,paneAgent} from './agentPaneIdentity';
+import {attachedPaneServer,onServer,paneAgent,SESSION_ENDED} from './agentPaneIdentity';
 import {conversationAgents} from './agentConversationSource';
 import {draftKey} from './agentDrafts';
 import {reportedSessionCounts} from './HerdrSessionDetails';
@@ -23,10 +23,12 @@ type Invoke=ReturnType<typeof bindProtectedInvoke>;
 type Read=(invoke:Invoke,sessionId:string,server:string|undefined,hostId:string,withAgent:boolean)=>Promise<Omit<Found,'sessionId'|'server'|'epoch'>>;
 
 const readReports=async(invoke:Invoke,sessionId:string)=>parseSnapshot(await invoke('agent_snapshot',{sessionId}));
-/** The stored Agent draft of the conversation the one report in `own` names, under the key the Agent composer uses for it (the agent's own session). The Agent view binds a pane only when exactly one report names it. */
+/** The stored Agent draft of the conversation the one report in `own` names, under the key the Agent composer uses for it (the agent's own session). The Agent view binds a pane only when exactly one report names it.
+ * A session that ended, or whose process is gone, no longer runs in the pane, so a reused pane id does not bring its draft back. */
 function reportDraft(own:readonly AgentSession[],hostId:string):string|null {
-  const kind=own.length===1?conversationAgents[own[0].agent as keyof typeof conversationAgents]:undefined;
-  return kind?draftKey(hostId,kind,own[0].sessionId):null;
+  const [row]=own;
+  const kind=own.length===1&&row.summary!==SESSION_ENDED&&!row.processGone?conversationAgents[row.agent as keyof typeof conversationAgents]:undefined;
+  return kind?draftKey(hostId,kind,row.sessionId):null;
 }
 const readTmux:Read=async(invoke,sessionId,server,hostId,withAgent)=>{
   const reports=withAgent?await readReports(invoke,sessionId):[];

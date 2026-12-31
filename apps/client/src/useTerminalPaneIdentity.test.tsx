@@ -124,6 +124,15 @@ it('names the Agent composer draft of the one conversation the verified tmux pan
   sessions=[report('Codex','%4','s3'),report('Claude Code','%4','s4')];focus();await settle();expect(text()).toBe('none');
   sessions=[report('Codex','%4','s3','tmux:other')];focus();await settle();expect(text()).toBe('none');
 });
+it('shares no draft of a session that ended or whose process is gone, so a shell in a reused pane does not get it back',async()=>{
+  let sessions:unknown[]=[];
+  vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions}:command==='tmux_chat'?at('%3'):undefined);
+  render(<Owner/>);
+  for(const gone of [{summary:'Session ended'},{processGone:true}]) {
+    sessions=[report('Claude Code','%3','s1')];focus();await settle();expect(text()).toBe(draftKey('host-a','claude','s1'));
+    sessions=[{...report('Claude Code','%3','s1'),...gone}];focus();await settle();expect(text()).toBe('none');
+  }
+});
 it('shares no draft outside tmux, with an agent the Agent view cannot bind, or when the reports cannot be read',async()=>{
   vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[report('Kiro','%3','s1')]}:command==='tmux_chat'?at('%3'):undefined);
   render(<Owner/>);await settle();expect(text()).toBe('none');
