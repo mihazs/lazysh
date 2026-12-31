@@ -14,8 +14,9 @@ import {liftFolderTrust} from './agentDialogLiftTrust';
  * A `request_user_input` question is the same list with its own footer: a `Question 1/2` row, the question, the options with `›` two columns
  * in, and `tab to add notes | enter to submit answer | esc to interrupt`. Enter submits the highlighted option and goes on to the next question;
  * Esc interrupts the turn instead of closing the dialog, so the card offers no Cancel. The notes box (Tab) is a text field and stays in the terminal. */
-/** Each captured footer says Enter takes the highlighted row and Esc leaves; another footer (a question with notes, a full-screen table) is not read. */
-const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/, /^ {2}enter continue · esc skip$/, /^ {2}enter confirm · esc skip$/];
+/** Each captured footer says Enter takes the highlighted row and what Esc does; another footer (a question with notes, a full-screen table) is not read.
+ * On the `enter/esc` one (the new-model startup page, `codex-0.180.0-new-model*.txt`) Esc takes the highlighted row too, so there is nothing to cancel. */
+const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/, /^ {2}enter continue · esc skip$/, /^ {2}enter confirm · esc skip$/, /^ {2}enter\/esc confirm · \^c quit$/];
 /** Codex 0.174.0's sign-in pages (`codex-0.174.0-signin*.txt`): `Welcome to Codex ...`, a question, options drawn as `> 1. Sign in with ChatGPT` (a `›` in some builds) with their description a row
  * below and a blank row between them, and `Press ...` footers. Only a page whose footer says Enter continues with the highlighted row is a list; the link and key pages take text or a browser. */
 const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) to \S.*$/, welcomeOption = /^([>›] | {2})(\d)\. (\S.*)$/;
@@ -255,7 +256,8 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
     return {label: clip(name), ...(note ? {detail: clip(note)} : {}), ...(remembers.test(name) ? {remember: true as const} : {})};
   });
   const hint = question ? [] : [lines[footer!].trim()];
+  const noCancel = question || hint[0].startsWith('enter/esc ');
   const listScroll = title === 'Select Model and Effort' && hint[0] === 'enter select · esc back' ? {previous: above, next: below} : undefined;
   return {kind: 'dialog', dialog: Object.freeze({title: clip(title), body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
-    ...(question ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), ...(listScroll ? {listScroll} : {}), signature: JSON.stringify([title, body, options, hint, question, listScroll]), rows: Object.freeze(lines.slice(start, last! + 1))})};
+    ...(noCancel ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), ...(listScroll ? {listScroll} : {}), signature: JSON.stringify([title, body, options, hint, question, listScroll]), rows: Object.freeze(lines.slice(start, last! + 1))})};
 }
