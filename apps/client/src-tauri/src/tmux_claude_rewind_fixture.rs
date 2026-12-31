@@ -80,7 +80,7 @@ async fn probe(recorded: &str, key: &str, text: Option<&str>, bytes: &[u8], misp
     if misplaced {
         assert!(reply.unwrap_err().contains("tmux_chat_screen"));
     } else if unprovable {
-        assert!(reply.unwrap_err().contains("tmux_chat_stale"));
+        assert!(reply.unwrap_err().contains("tmux_chat_context_unavailable"));
     } else {
         assert_eq!(reply.expect(key)["nextOperation"], 2);
     }

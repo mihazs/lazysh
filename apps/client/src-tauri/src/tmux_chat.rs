@@ -2102,6 +2102,12 @@ fn invalid() -> SshError {
 fn stale() -> SshError {
     SshError::new("tmux_chat_stale", "Confirm the terminal destination again")
 }
+fn context_unavailable() -> SshError {
+    SshError::new(
+        "tmux_chat_context_unavailable",
+        "Summary context needs tmux 3.5 or later",
+    )
+}
 /// The one prompt tmux 3.4 may type without bracketed-paste proof: a short printable line the editor cannot wrap or abbreviate.
 fn literal_first_prompt(text: &str) -> bool {
     !text.is_empty()
@@ -2575,12 +2581,9 @@ impl Control {
             .await?;
         rows.into_iter().next().ok_or_else(protocol)
     }
-    /// Codex copies with `tmux load-buffer -w`, and tmux forwards that to the session's most recently active client: this
-    /// control connection, which drops it. Send the new buffer on to the terminal client, whose OSC 52 asks for consent.
+    /// Codex copies with `tmux load-buffer -w`, and a tmux that cannot be told which client is newest may give that to
+    /// this control connection, which drops it. Send the new buffer on to the terminal client, whose OSC 52 asks for consent.
     async fn relay_codex_copy(&mut self, before: &[String], budget: &mut usize) -> Result<()> {
-        if self.binary != Binary::Tmux {
-            return Ok(());
-        }
         for _ in 0..20 {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             let rows = self
@@ -3934,6 +3937,23 @@ impl Control {
                         return Err(screen());
                     };
                     editor_cursor = Some(cursor);
+                    // The context is pasted, and tmux before 3.5 cannot say whether the pane takes a bracketed paste:
+                    // say that, not that the destination changed (#5771).
+                    if input.claude_context().is_some()
+                        && self
+                            .command(
+                                &format!(
+                                    "display-message -p -t {} '#{{bracket_paste_flag}}'",
+                                    bound.destination.pane_id
+                                ),
+                                budget,
+                            )
+                            .await?
+                            == [""]
+                    {
+                        self.chat = Some(bound);
+                        return Err(context_unavailable());
+                    }
                     bound.owner.check()?;
                     lease.check()?;
                 }
@@ -4067,11 +4087,23 @@ impl Control {
                         }
                     }
                     Input::CopyStatus { .. } => {
-                        let before = self.command(BUFFER_NAMES, budget).await?;
+                        // Made the newest client, the terminal gets the copy from tmux itself: relaying it too would
+                        // write it twice (#5770). Only a tmux that refuses the touch (rmux, before 3.4) needs the relay.
+                        // shortcut: a client that becomes active between the touch and Codex's copy takes it; the card
+                        // then says nothing arrived and Copy all can be pressed again.
+                        let relay = match self.touch_terminal(budget).await {
+                            Ok(()) => None,
+                            Err(_) if self.binary == Binary::Tmux => {
+                                Some(self.command(BUFFER_NAMES, budget).await?)
+                            }
+                            Err(_) => None,
+                        };
                         self.chat_dispatch(&bound, &input, editor_cursor, budget)
                             .await?;
                         // The key is sent: a relay that fails must not report it as unsent. The card says when nothing arrived.
-                        let _ = self.relay_codex_copy(&before, budget).await;
+                        if let Some(before) = relay {
+                            let _ = self.relay_codex_copy(&before, budget).await;
+                        }
                     }
                     _ => {
                         // Dispatch cutoff: after this write begins, cancellation cannot recall bytes.

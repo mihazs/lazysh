@@ -526,6 +526,7 @@ export const english = {
   chatTerminalStale: "The terminal destination changed. Confirm it again.",
   chatTerminalStreamUnavailable: "This tmux pane cannot verify bracketed paste. Your draft is kept here. Reconnect after using a tmux version or editor that supports verified paste.",
   chatTerminalOneLineOnly: "tmux 3.4 takes a first prompt here only as one line of up to 128 plain ASCII characters, with no space at either end. Your draft is kept here. Shorten it, then reconnect.",
+  chatTerminalContextUnavailable: "This host's tmux is older than 3.5, so context cannot be added to a summary. Nothing was written. Reconnect, then summarize without context.",
   chatTerminalFirstPromptSpent: "This agent already took a first prompt, so no second one is sent. Your draft is kept here. Check the Terminal until the agent reports its conversation.",
   chatTerminalBusy: "Another terminal input is in progress. Confirm the destination again before trying.",
   chatTerminalFallback: "Terminal input is not confirmed. Review the terminal before another attempt. Stage remains available.",
