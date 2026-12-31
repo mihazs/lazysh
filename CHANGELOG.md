@@ -10,6 +10,29 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.73.0] - 2026-12-31
+
+### New
+
+- **agents:** edit and send the prompt a Kimi Code rewind puts back from the Agent view
+- **agents:** approve or reject a Kimi Code tool call from the Agent view on tmux
+- **agents:** copy Codex Session status from the Agent view on Herdr and Zellij
+- **agents:** show Qwen Code's approval mode in the Agent view header
+- **agents:** rewind a Gemini CLI conversation on Zellij and Herdr from the Agent view
+- **agents:** resume a session from Codex's /resume list in the Agent view
+- **agents:** remove Claude Code permission rules from the Agent view
+
+### Fixed
+
+- **agents:** keep the agent's input box in step after a pause at a space or new line
+- **agents:** label a file Kimi Code creates as created in the Agent view
+- **devices:** refuse an Android screenshot touch after the device rotated or changed its screen size
+- **voice:** let dictation open the microphone in the Linux desktop app
+- **accessibility:** scroll the downloadable font licence with the keyboard
+- **agents:** keep Send usable when the agent in a managed Herdr pane is replaced before its first report
+- **agents:** show a failed Grok Build command as failed in the conversation
+- **agents:** show cleared and achieved Claude Code and Codex goals, and no blank view while one runs
+
 ## [2.72.0] - 2026-12-31
 
 ### New

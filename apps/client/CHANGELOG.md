@@ -1,5 +1,118 @@
 # @lazysh/client
 
+## 2.73.0
+
+### Minor Changes
+
+- feat(agents): edit and send the prompt a Kimi Code rewind puts back from the Agent view
+
+  <details><summary>Details</summary>
+
+  In a tmux pane, a draft in Kimi Code's input box shows in a field with Send to terminal. Drafts starting with `!`, or over 10 lines or 1000 characters, stay in the terminal.
+
+  </details>
+- feat(agents): approve or reject a Kimi Code tool call from the Agent view on tmux
+
+  <details><summary>Details</summary>
+
+  A Kimi Code approval (run a command, write or edit a file) is now a card with Approve once, Approve for this session (second
+  tap) and Reject. Reject with feedback, a panel that scrolls or cuts a line, and Kimi Code's other dialogs stay in the
+  terminal. Also fixes **Rewind to an earlier message** not being offered for Kimi Code 2.11.0 and later, whose process is
+  named `kimi-code`.
+
+  </details>
+- feat(agents): copy Codex Session status from the Agent view on Herdr and Zellij
+
+  <details><summary>Details</summary>
+
+  **Copy all** on the Session status card now also works on stock Herdr and Zellij, behind the same clipboard permission as on tmux. On Zellij the Codex pane's tab must be the one on screen. Managed Herdr and rmux do not offer it yet.
+
+  </details>
+- feat(agents): show Qwen Code's approval mode in the Agent view header
+
+  <details><summary>Details</summary>
+
+  The read-only Qwen Code view shows the mode the session records (Default, Plan mode, auto-edit, Auto or yolo). A change made with Shift+Tab or `/approval-mode` shows with the next prompt. Needs the updated companion on the host; an older one shows no chip.
+
+  </details>
+- feat(agents): rewind a Gemini CLI conversation on Zellij and Herdr from the Agent view
+
+  <details><summary>Details</summary>
+
+  **Rewind to an earlier message** and **Edit and resend from here** now work there, and the returned prompt can be edited and sent. A Gemini CLI pane on Zellij also takes messages and Stop from the Agent view.
+
+  </details>
+- feat(agents): resume a session from Codex's /resume list in the Agent view
+
+  <details><summary>Details</summary>
+
+  The table `/resume` opens is now a card of sessions: tap one to resume it, page with **More sessions above** and **below**, or close the list. Before, it was shown read-only.
+
+  </details>
+- feat(agents): remove Claude Code permission rules from the Agent view
+
+  <details><summary>Details</summary>
+
+  On tmux, the `/permissions` card lists the rules of its Allow, Ask and Deny tabs
+  with a Remove button each. It opens Claude Code's own delete page, which is now a
+  card on Claude Code 2.1.326 and 2.1.354; confirming it takes a second tap.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): keep the agent's input box in step after a pause at a space or new line
+
+  <details><summary>Details</summary>
+
+  A draft paused on a trailing space or line break is no longer refused as other text in the box, and Send is not held for it.
+
+  </details>
+- fix(agents): label a file Kimi Code creates as created in the Agent view
+
+  <details><summary>Details</summary>
+
+  The Agent view showed a new file written by Kimi Code as edited. Update the companion on the host to get the fix.
+
+  </details>
+- fix(devices): refuse an Android screenshot touch after the device rotated or changed its screen size
+
+  <details><summary>Details</summary>
+
+  A tap or swipe on a captured screen now carries that screen's size. When the display changed since the
+  capture, nothing is touched and input waits for a new capture. Each gesture reads the display size
+  first, so it takes a little longer. A host with an older companion keeps the previous behavior.
+
+  </details>
+- fix(voice): let dictation open the microphone in the Linux desktop app
+
+  <details><summary>Details</summary>
+
+  **Record speech** failed with a permission error on Linux, so no dictation engine could record there. The app's own window now gets the microphone when you start a recording; preview pages shown from a host still cannot ask for it.
+
+  </details>
+- fix(accessibility): scroll the downloadable font licence with the keyboard
+
+  <details><summary>Details</summary>
+
+  The licence text under Preferences, Appearance now takes keyboard focus, so it can be read without a pointer.
+
+  </details>
+- fix(agents): keep Send usable when the agent in a managed Herdr pane is replaced before its first report
+
+  <details><summary>Details</summary>
+
+  If the agent process was replaced while the app stayed open on the new-agent message box, the earlier first prompt no longer moves to the new conversation and no longer blocks Send there.
+
+  </details>
+- fix(agents): show a failed Grok Build command as failed in the conversation
+
+  <details><summary>Details</summary>
+
+  A command that exited non-zero now draws a failed card with its exit code, as does any other call Grok Build records as failed. Update both the app and the companion.
+
+  </details>
+
 ## 2.72.0
 
 ### Minor Changes
