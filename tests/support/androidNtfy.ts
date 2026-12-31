@@ -447,7 +447,7 @@ export function nativeFailureStage(failure:string) {
     ['Save owned default server','default_server_save'],['Owned TLS trust topic','trust_topic_action'],
     ['Owned trust topic field','trust_topic_field'],['Review owned TLS certificate','certificate_subscribe'],
     ['Certificate fingerprint review','certificate_review'],['Exact owned server certificate required','certificate_identity'],
-    ['Trust only the owned server certificate','certificate_trust'],['Actual native credential dialog required','native_dialog'],
+    ['Trust only the owned server certificate','certificate_trust'],['Owned distributor service running','distributor_service'],['Actual native credential dialog required','native_dialog'],
     ['Explicit notification permission','notification_permission'],['Real SDK challenge must confirm native state','challenge_confirmation'],
     ['Actual native display consent dialog required','display_dialog'],['Original lease commits native display consent','display_consent'],
     ['Actual bound-event notification required','event_notification'],['Actual private generic notification','notification_privacy'],

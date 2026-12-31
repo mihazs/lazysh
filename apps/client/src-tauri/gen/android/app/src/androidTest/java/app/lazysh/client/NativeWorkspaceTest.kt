@@ -9673,6 +9673,15 @@ class NativeWorkspaceTest {
             .text.replace(Regex("[^a-fA-F0-9]"),"").lowercase()
         assertTrue("Exact owned server certificate required",fingerprint==data.getString("ntfyFingerprint"))
         node(ntfyResource("trusted_certificate_action_trust"),"Trust only the owned server certificate").click()
+        // The distributor subscribes asynchronously after Trust and Back can cancel that. Without a subscription it runs
+        // no service and may not start one from the background, so the registration topic never gets a stream (#879).
+        val serviceDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10)
+        var serviceRunning=false
+        while(!serviceRunning && System.nanoTime()<serviceDeadline) {
+            serviceRunning=shellOutput("dumpsys activity services io.heckel.ntfy") { it.readBytes().toString(Charsets.UTF_8).contains("isForeground=true") }
+            if(!serviceRunning)Thread.sleep(50)
+        }
+        assertTrue("Owned distributor service running",serviceRunning)
         device.pressBack()
         val scenario=NativeActivityFixture.scenario
         awaitUnlockedWorkspace(scenario,"Owned ntfy native workspace")
