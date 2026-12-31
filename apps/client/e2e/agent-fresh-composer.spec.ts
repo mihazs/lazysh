@@ -277,7 +277,7 @@ test('shows the whole first prompt its launch kept for this pane, keeps it acros
   await expect(send).toBeEnabled();
   await send.click();
   await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted.length),{timeout:30000}).toBe(1);
-  expect(await page.evaluate(text=>window.agentViewDesign.submitted[0]===text,kept)).toBe(true);
+  expect(await page.evaluate(text=>window.agentViewDesign.submitted[0]===text,kept.trimEnd())).toBe(true);
 });
 
 test('leaves a first prompt kept for another pane out of this pane\'s editor',async({page})=>{

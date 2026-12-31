@@ -45,6 +45,10 @@ it('admits only canonical user prompt digests in active conversations and Claude
   expect(parse({...user,blocks:[...user.blocks,{type:'text',text:'extra'}]})).toBeUndefined();
   for(const injected of ['<task-notification>done</task-notification>','<pasted_content id="x">exact words</pasted_content id="x">','ordinary text<system-reminder>injected</system-reminder>'])
     expect(parse({...user,blocks:[{type:'text',text:injected}]})).toBeUndefined();
+  // Claude Code records a long sent prompt as one whole wrapper, whose end a clipped display loses.
+  const pasted='\n\n<pasted_content id="8439">\none\ntwo\nthree\nfour';
+  for(const text of [`${pasted}\n</pasted_content id="8439">\n`,pasted])expect(parse({...user,blocks:[{type:'text',text}]})).toBe(hash);
+  expect(parse({...user,blocks:[{type:'text',text:`typed${pasted}`}]})).toBeUndefined();
   const queue=[{text:'queued text',promptSha256:hash},{text:'legacy'}, {text:'malformed',promptSha256:42},{text:'<task-notification>done</task-notification>',promptSha256:hash}];
   expect(parseTranscript({...base,queued:queue}).queued?.map(entry=>entry.promptSha256)).toEqual([hash,undefined,undefined,undefined]);
   expect(parseTranscript({...base,agent:'codex',queued:queue}).queued?.every(entry=>entry.promptSha256===undefined)).toBe(true);

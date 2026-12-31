@@ -2297,6 +2297,14 @@ describe('a fresh managed Herdr runtime that has reported nothing',()=>{
     await expectNoSecondPrompt();
   });
 
+  it('stages the text Claude Code records, so the report can confirm a tabbed or decomposed prompt',async()=>{
+    managedStreamReply(digest,runtime);
+    mount({...options,conversation:freshOf(),screen:first()});
+    await settled();
+    await sendTyped('  cafe\u0301:\n\treturn 1\n\n');
+    await expectOneFirstPrompt('  caf\u00e9:\n    return 1',{agent:'claude',path:'',view:'fresh',inlineImages:false});
+  });
+
   it('keeps the full draft and says why when the running guard cannot take a first prompt',async()=>{
     managedStreamReply(digest,runtime,'old');
     mount({...options,conversation:freshOf(),screen:first()});
