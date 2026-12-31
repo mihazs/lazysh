@@ -452,6 +452,7 @@ test('every fixed native selector label retains a finite failure stage without p
   expect(nativeFailureStage('unrecognized-private-data')).toBe('other_native_failure');
   expect(nativeFailureStage('Owned default server')).toBe('default_server_preference');
   expect(nativeFailureStage('Save owned default server')).toBe('default_server_save');
+  expect(nativeFailureStage('java.lang.AssertionError: Owned distributor service running')).toBe('distributor_service');
 });
 
 test('dead-process delivery admits only a gone app in Doze with a new notification, and always leaves Doze',async()=>{
