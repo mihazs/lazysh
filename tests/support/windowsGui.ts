@@ -172,10 +172,28 @@ export const sameImage = (path: string | null, image: string) => path !== null &
 export const mainWindow = async (pid: number) =>
   Number(await powershell(`(Get-Process -Id ${Math.trunc(pid)}).MainWindowHandle.ToInt64()`));
 
-/** Minimize (6) or restore (9) a native window, as its own title bar would. */
+/**
+ * Minimize (6) a native window, or restore (9) it as a taskbar click does: foreground first, then restore. Windows lets
+ * a background process take the foreground only right after its own input, hence the Alt tap.
+ */
 export const showWindow = (hwnd: number, command: 6 | 9) => powershell(String.raw`
-$user32 = Add-Type -Namespace Lazysh -Name Window -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int command);'
-$null = $user32::ShowWindowAsync([IntPtr]::new(${Math.trunc(hwnd)}), ${command})`);
+$user32 = Add-Type -Namespace Lazysh -Name Window -PassThru -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int command);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+'@
+$window = [IntPtr]::new(${Math.trunc(hwnd)})
+if (${command} -eq 9) {
+  $user32::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+  $user32::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  $null = $user32::SetForegroundWindow($window)
+}
+$null = $user32::ShowWindowAsync($window, ${command})
+if (${command} -eq 9) {
+  for ($i = 0; $i -lt 50 -and $user32::GetForegroundWindow() -ne $window; $i++) { Start-Sleep -Milliseconds 100 }
+  if ($user32::GetForegroundWindow() -ne $window) { throw 'The restored window is not the foreground window' }
+}`);
 
 /** The entries `powercfg /requests` (elevated) lists under DISPLAY, each as its `[KIND] owner` line followed by its reason. */
 export function displayRequests(report: string) {
