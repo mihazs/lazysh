@@ -97,11 +97,14 @@ pub(super) struct Journal {
     pub mode: Option<String>,
     /// Byte ranges of the turns `/undo` removed from the conversation; the records stay in the file.
     pub undone: Vec<std::ops::Range<u64>>,
+    /// Byte offsets of the `Write` calls that made a new file. Their results do not say so.
+    pub created: std::collections::HashSet<u64>,
 }
 
 /// The goal its `goal.create`, `goal.update`, `goal.clear` and `forked` records leave, folded the way
 /// Kimi's own replay does, and the turns each `context.undone` record drops: everything from the
-/// `turn.prompt` of its `fromTurnId` up to itself. An oversized, unreadable or concurrently
+/// `turn.prompt` of its `fromTurnId` up to itself. A `file_history.tracked` record with no backup `key`
+/// means the file was missing just before the `Write` of the same step. An oversized, unreadable or concurrently
 /// rewritten journal reports nothing.
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(super) fn scan(path: &Path) -> Journal {
@@ -118,6 +121,8 @@ fn read(path: &Path) -> Option<Journal> {
     let mut goal: Option<Value> = None;
     let mut turns: Vec<(u64, u64)> = Vec::new();
     let mut undone = Vec::new();
+    let mut created = std::collections::HashSet::new();
+    let mut missing: Vec<String> = Vec::new();
     let mut permission = None;
     let mut plan = None;
     let mut next = 0;
@@ -138,6 +143,9 @@ fn read(path: &Path) -> Option<Journal> {
             b"context.undone",
             b"plan_mode.",
             b"permission.set_mode",
+            b"file_history.tracked",
+            b"step.begin",
+            b"\"Write\"",
         ]
         .iter()
         .any(|needle| contains(&line, needle))
@@ -189,6 +197,27 @@ fn read(path: &Path) -> Option<Journal> {
             }
             Some("plan_mode.enter") => plan = Some(true),
             Some("plan_mode.cancel" | "plan_mode.exit") => plan = Some(false),
+            // An oversized file also has no backup, but it exists.
+            Some("file_history.tracked")
+                if record["entry"]["key"].is_null() && record["entry"]["oversize"] != true =>
+            {
+                missing.extend(record["path"].as_str().map(str::to_owned));
+            }
+            Some("context.append_loop_event") => {
+                let event = &record["event"];
+                if event["type"] == "step.begin" {
+                    missing.clear();
+                } else if event["type"] == "tool.call" && event["name"] == "Write" {
+                    // The tracked path is relative to the working folder; the call's may be absolute.
+                    let target = event["args"]["path"].as_str().map(Path::new);
+                    let at = target
+                        .and_then(|target| missing.iter().position(|path| target.ends_with(path)));
+                    if let Some(at) = at {
+                        missing.swap_remove(at);
+                        created.insert(offset);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -202,7 +231,12 @@ fn read(path: &Path) -> Option<Journal> {
         Some(permission) => permission,
         None => "default".to_owned(),
     });
-    Some(Journal { goal, mode, undone })
+    Some(Journal {
+        goal,
+        mode,
+        undone,
+        created,
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
