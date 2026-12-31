@@ -123,8 +123,8 @@ export function readClaudeRewind(screen: readonly string[]): ClaudeRewind {
  * scrolls, so the chosen prompt is proved only once the highlight reaches it; a long one ends in `…`. */
 export async function rewindKimi({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Readonly<{read: Dependencies['read']; answer: (answer: DialogAnswer) => Promise<boolean>; pause?: Dependencies['pause']}>, steps?: number, expected?: string): Promise<Rewound> {
   const box = readKimiBox(await read());
-  if (typeof box === 'string') return {ok: false, reason: box === 'draft' ? 'draft' : 'busy'};
-  if (!await answer({kind: 'rewind', key: 'kimi_open', seen: box})) return {ok: false, reason: 'refused'};
+  if (box?.text !== '') return {ok: false, reason: box ? 'draft' : 'busy'};
+  if (!await answer({kind: 'rewind', key: 'kimi_open', seen: box.rows})) return {ok: false, reason: 'refused'};
   const settle = async (test: (dialog: LiftedDialog) => boolean) => {
     for (let attempt = 0; attempt < 60; attempt++) {const now = liftKimiDialog(await read()); if (now.kind === 'dialog' && test(now.dialog)) return now.dialog; await pause(150);}
     return undefined;

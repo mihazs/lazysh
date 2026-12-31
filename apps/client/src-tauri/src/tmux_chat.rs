@@ -91,7 +91,7 @@ enum Agent {
     Crush,
     #[serde(rename = "openclaw")]
     OpenClaw,
-    /// Read-only records: it takes only the dialog keys of its approvals and its `/undo` picker (the dialog view).
+    /// Read-only records: it takes only the dialog keys of its approvals and its `/undo` picker, and the draft of its input box (the dialog view).
     #[serde(rename = "kimi-code")]
     KimiCode,
 }
@@ -1488,7 +1488,12 @@ impl Input {
         if matches!(self, Self::CopyStatus { .. }) && source.agent != Agent::Codex {
             return Err(invalid());
         }
+        // Kimi Code's draft (the prompt a rewind puts back) is replaced in its box; `chat_dispatch` ties each write to the program.
+        let kimi_draft = source.is_dialog()
+            && source.agent == Agent::KimiCode
+            && matches!(self, Self::Insert { .. } | Self::Clear { .. });
         if source.view == View::Dialog
+            && !kimi_draft
             && !matches!(
                 self,
                 Self::Pick { .. }
@@ -1505,6 +1510,7 @@ impl Input {
             return Err(invalid());
         }
         if matches!(self, Self::Clear { .. })
+            && !kimi_draft
             && !matches!(
                 source.agent,
                 Agent::Claude | Agent::Codex | Agent::Opencode | Agent::Gemini | Agent::GrokAcp
@@ -2470,7 +2476,9 @@ impl Control {
             &target.pane_id,
             input.needs_bracket_proof(self.binary == Binary::Rmux),
             editor_cursor,
+            // Kimi Code's pane has no report: a shell it left behind must take neither a paste nor a key.
             if self.binary == Binary::Rmux
+                || bound.source.agent == Agent::KimiCode
                 || input.rewind_requires_program()
                 || matches!(input, Input::ClaudeRewind { .. })
             {
@@ -6274,9 +6282,9 @@ mod tests {
         }
     }
 
-    /// Kimi Code's records take no input but its `/undo` picker: typed into the empty box, then picked or left.
+    /// Kimi Code's records take no input but its `/undo` picker (typed into the empty box, then picked or left) and its box's draft.
     #[test]
-    fn kimi_code_takes_only_its_undo_picker_keys() {
+    fn kimi_code_takes_only_its_undo_picker_and_draft_keys() {
         let rows = |rows: &[&str]| rows.iter().map(|row| (*row).to_owned()).collect::<Vec<_>>();
         let idle = rows(&[" ╭────╮", " │ >  │", " ╰────╯"]);
         let open = |seen| Input::Rewind {
@@ -6310,6 +6318,19 @@ mod tests {
             Input::Dismiss { seen: picker },
         ] {
             assert!(input.validate_for(&source).is_ok());
+        }
+        // The draft a rewind puts back is cleared and pasted; only Enter on the box as read sends it.
+        let clear = Input::Clear {
+            lines: 2,
+            end: true,
+            paste: false,
+        };
+        let insert = Input::Insert { text: "hi".into() };
+        for input in [&clear, &insert] {
+            assert!(input.validate_for(&source).is_ok());
+            for agent in [Agent::Claude, Agent::Codex] {
+                assert!(input.validate_for(&dialog_source(agent)).is_err());
+            }
         }
         assert!(Input::Send { text: "hi".into() }
             .validate_for(&source)

@@ -23,6 +23,7 @@ import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
 import AgentCodexDock from './AgentCodexDock';
 import AgentFreshInput,{matchesFreshPane} from './AgentFreshInput';
+import AgentKimiComposer from './AgentKimiComposer';
 import AgentAntigravity from './AgentAntigravity';
 import AgentNativeCodex from './AgentNativeCodex';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
@@ -564,6 +565,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // 2.6.3 ran as `kimi`; 2.11.0 renames its process to `kimi-code`.
   const kimiPane = records?.agent === 'kimi-code' && tmux && terminalInput?.backend === 'tmux' && !herdrSession && !zellijSession && (paneCommand === 'kimi' || paneCommand === 'kimi-code') ? paneId : undefined;
   const kimiTarget = useMemo(() => kimiPane ? {paneId: kimiPane} : undefined, [kimiPane]);
+  const [kimiInput, setKimiInput] = useState(0);
   const rewindable = !childOpen && (kimiPane !== undefined || (kept?.agent === 'codex' || kept?.agent === 'claude' || kept?.agent === 'gemini' || kept?.agent === 'opencode' && tmux) && (tmux || !!zellijAgent || !!herdrAgent)) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId, records?.agent ?? kept?.agent);
@@ -860,8 +862,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={rmuxFamily?undefined:onShowTerminal} liveState={liveState} onSession={setInfo} folder={viewFolder}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {kimiTarget && terminalInput && <>
-      <AgentFreshInput sessionId={sessionId} agent="kimi-code" target={kimiTarget} labels={terminalInput} access={access} invoke={invoke}/>
+      <AgentFreshInput key={kimiInput} sessionId={sessionId} agent="kimi-code" target={kimiTarget} labels={terminalInput} access={access} invoke={invoke}/>
       <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent="Kimi Code" answerable guard={paneGuard}/>
+      {terminal && <AgentKimiComposer key={`${sessionId}:${kimiTarget.paneId}`} sessionId={sessionId} shown={shown && fresh} paneId={kimiTarget.paneId} screen={terminal} onRefused={() => setKimiInput(value => value + 1)}/>}
     </>}
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>

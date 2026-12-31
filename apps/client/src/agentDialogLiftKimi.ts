@@ -50,13 +50,23 @@ export function liftKimiDialog(screen: readonly string[]): Lift {
     signature: JSON.stringify([heading, options]), rows: Object.freeze(lines.slice(title, at + 2))})};
 }
 
-/** The rows of Kimi Code's empty input box at the foot of the screen, which `/undo` is typed into; `draft` when it holds text, `other` when there is no box. */
-export function readKimiBox(screen: readonly string[]): readonly string[] | 'draft' | 'other' {
+/** Kimi Code's input box as the last thing on the screen, only its status rows under it: the block the host compares before a key, and the draft in it.
+ * `text` is `undefined` for a draft the box folds into a `[paste #1 +11 lines]` token. A box scrolled past its rows or in shell mode (`!`) has another
+ * border and is not read at all. Text wraps at the box's columns less its margins (2.6.3); a row the next word would not have fitted on reads as wrapped. */
+export function readKimiBox(screen: readonly string[]): Readonly<{rows: readonly string[]; text: string | undefined}> | undefined {
   const lines = screen.map(line => line.trimEnd());
   const bottom = lastWhere(lines, line => /^╰─+╯$/.test(line.trim()));
-  if (bottom < 2 || lines.slice(bottom + 1).filter(Boolean).length > 3) return 'other';
+  if (bottom < 0 || lines.slice(bottom + 1).filter(Boolean).length > 3) return;
   const top = lastWhere(lines, (line, index) => index < bottom && /^╭─+╮$/.test(line.trim()));
   const inside = top < 0 ? [] : lines.slice(top + 1, bottom).map(line => line.trim());
-  if (!inside[0]?.startsWith('│ >')) return 'other';
-  return inside.length === 1 && /^│ >\s*│$/.test(inside[0]) ? lines.slice(top, bottom + 1) : 'draft';
+  if (!inside.length || !inside.every((row, index) => row.startsWith(index ? '│  ' : '│ >') && row.endsWith('│'))) return;
+  const parts = inside.map(row => row.slice(4, -1).trimEnd()), width = lines[bottom].trim().length - 8;
+  const text = parts.reduce((joined, part, index) => {
+    if (!index) return part;
+    const last = parts[index - 1], fill = last.length + 1 + part.split(' ')[0].length + (part.includes(' ') ? 1 : 0);
+    // A word longer than the box is split with nothing between its parts.
+    // shortcut: a word that exactly fills its row looks the same; the composer shows this reading before anything is written from it.
+    return joined + (last.length === width && !last.includes(' ') ? '' : fill > width ? ' ' : '\n') + part;
+  }, '').replace(/\n+$/, '');
+  return {rows: lines.slice(top, bottom + 1), text: /\[paste #\d+ (?:\+\d+ lines|\d+ chars)\]/.test(text) ? undefined : text};
 }
