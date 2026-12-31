@@ -462,9 +462,8 @@ fn tool_patch(update: &Value) -> Result<Value> {
     if update["content"].is_array() {
         patch["edit"] = edit_call(update);
     }
-    // Grok titles a command "Execute `…`", which names no tool; one that exited 0 is named so its card reads as a shell call.
     if update["rawOutput"]["type"] == "Bash" {
-        patch["shell"] = json!(update["rawOutput"]["exit_code"] == 0);
+        patch["exit"] = update["rawOutput"]["exit_code"].clone();
     }
     for field in ["content", "rawOutput"] {
         if let Some(value) = update.get(field).filter(|value| !value.is_null()) {
@@ -581,6 +580,8 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
         let edit = Some(&state["edit"]).filter(|edit| {
             edit.is_object() && state["kind"] == "edit" && state["status"] == "completed"
         });
+        // Grok titles a command "Execute `…`", which names no tool; one with an exit code is named so its card reads as a shell call.
+        let exit = state["exit"].as_i64();
         let mut call = match edit {
             Some(edit) => super::block(
                 "tool_use",
@@ -592,7 +593,7 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
                 "tool_use",
                 state["rawInput"].as_str().unwrap_or_default().into(),
                 Some(id.clone()),
-                Some(match (raw_edit(&state), state["shell"] == true) {
+                Some(match (raw_edit(&state), exit.is_some()) {
                     (true, _) => "edit".into(),
                     (_, true) => "run_terminal_command".into(),
                     _ => state["title"].as_str().ok_or(Error::InvalidEvent)?.into(),
@@ -606,7 +607,14 @@ fn reduce(actions: Vec<Action>) -> Result<Vec<Value>> {
             .filter(|_| edit.is_none())
             .cloned()
             .unwrap_or_default();
-        if let Some(status) = state["status"].as_str() {
+        // Grok records a command that exited non-zero as completed. The card reads the code off the output's first line;
+        // `isError` is not an option, since clients refuse it from Grok.
+        let failed = exit.filter(|code| *code != 0);
+        if let (Some(code), Some(first)) = (failed, output.first_mut()) {
+            let text = first["text"].as_str().unwrap_or_default();
+            first["text"] = json!(format!("Exit code {code}\n{text}"));
+        }
+        if let Some(status) = failed.map(|_| "failed").or(state["status"].as_str()) {
             call["status"] = json!(status);
             for block in &mut output {
                 block["status"] = json!(status);
