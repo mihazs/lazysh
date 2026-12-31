@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { document, evaluate, executedSteps, interpolate } from './support/workflowGraph';
@@ -104,6 +104,31 @@ test('the macOS rehearsal runs only when asked for and builds what the switch sa
     expect(built.includes('--features native-terminal')).toBe(mode === 'on');
     expect(checked.endsWith(`macos ${mode}`)).toBe(true);
   }
+});
+
+// The build step run with the host tools replaced: what reaches the Tauri CLI is what gets built.
+test('the iOS simulator job builds the app again with the switch off and without the engine, and drives that build', async () => {
+  const steps = (await document('.github/workflows/checks.yml')).jobs['terminal-ios'].steps as any[];
+  const [on, off] = ['ios-terminal-app', 'ios-kill-switch-app'].map(id => steps.find(step => step.id === id));
+  for (const step of [on, off]) {
+    const root = await directory();
+    const bin = join(root, 'node_modules', '.bin');
+    await Promise.all([bin, join(root, '.github', 'scripts'), join(root, 'apps', 'client', 'src-tauri')].map(path => mkdir(path, { recursive: true })));
+    const tools = { [join(bin, 'tauri')]: 'echo "$*" >> "$GITHUB_WORKSPACE/built"', [join(bin, 'brew')]: ':', [join(bin, 'bun')]: ':', [join(bin, 'zig')]: 'echo 0.16.0' };
+    await Promise.all(Object.entries(tools).map(async ([path, body]) => { await writeFile(path, `#!/bin/sh\n${body}\n`); await chmod(path, 0o755); }));
+    await writeFile(join(root, '.github', 'scripts', 'retry-zig-fetch.sh'), '"$@"\n');
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_WORKSPACE: root, ZIG: join(bin, 'zig'), LAZYSH_NATIVE_TERMINAL: step.env?.LAZYSH_NATIVE_TERMINAL ?? '' };
+    const run = await spawnText(root, ['bash', '-eo', 'pipefail', '-c', step.run], env);
+    expect(run.code, run.stderr).toBe(0);
+    const build = (await Bun.file(join(root, 'built')).text()).trim().split('\n').at(-1)!;
+    expect(build).toStartWith('ios build --target aarch64-sim');
+    expect(build.includes('--features native-terminal'), step.id).toBe(step === on);
+  }
+  const drive = steps.find(step => step.id === 'ios-kill-switch-ssh');
+  expect(off.env.LAZYSH_NATIVE_TERMINAL).toBe('off');
+  expect(drive.env.TEST_RUNNER_LAZYSH_TERMINAL_KILL_SWITCH).toBe('off');
+  expect(evaluate(drive.if, { steps: { 'ios-kill-switch-app': { outcome: 'skipped' } } })).toBe(false);
+  expect(evaluate(drive.if, { steps: { 'ios-kill-switch-app': { outcome: 'success' } } })).toBe(true);
 });
 
 test('the verdict is added to the job summary', async () => {

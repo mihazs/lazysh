@@ -169,7 +169,9 @@ disabled ("the native engine is disabled in this build") in Settings, Terminal e
    release builds the engine again, and the same check with `google on` confirms it.
 
 A macOS source build takes the same switch from the environment: `LAZYSH_NATIVE_TERMINAL=off bun run --cwd apps/client tauri build` (without
-`--features native-terminal`).
+`--features native-terminal`). An iOS source build does too, with `tauri ios build`; no iOS package is published. The `terminal-ios` CI job
+rehearses it: it builds the simulator app a second time with the switch off and asserts that a session which asks for Native runs in xterm.js
+over SSH and that Settings shows Native disabled (`gh workflow run checks --ref main -f areas=terminal_ios`).
 
 The pull request job `native-android-release-core` builds the Google release APK with the switch on and off and runs the same check, so a change to the
 release build configuration cannot silently break either side. It is a rehearsal of the build, not of a device: no APK runs anywhere in it.
