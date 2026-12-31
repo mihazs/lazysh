@@ -1,0 +1,4 @@
+- local terminals show large output without stalling
+- drop a letter from the native keyboard editor after an armed Ctrl or Alt rewrites it
+- keep tab navigation working when one tmux read waits behind a slow one
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.71.1
