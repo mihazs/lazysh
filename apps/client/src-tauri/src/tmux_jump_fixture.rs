@@ -3284,9 +3284,17 @@ async fn chat_input_probe() {
         let literal = format!("{agent}: literal 界");
         let delivered = chat_fixture_call(&app, &lease, &child, json!({"kind":"input","receipt":current["receipt"],"source":context,"operation":1,"input":{"kind":"send","text":literal}})).await.unwrap();
         assert_eq!(delivered, json!({"kind":"delivered","nextOperation":2}));
-        let stopped = chat_fixture_call(&app, &lease, &child, json!({"kind":"input","receipt":current["receipt"],"source":context,"operation":2,"input":{"kind":"request_stop"}})).await.unwrap();
+        expected.extend_from_slice(format!("{literal}\r").as_bytes());
+        chat_fixture_bytes(&outputs[0], &expected).await;
+        let stop = json!({"kind":"input","receipt":current["receipt"],"source":context,"operation":2,"input":{"kind":"request_stop"}});
+        // Grok Build is stopped only on its recorded running turn, which this pane does not draw.
+        if agent == "grok-acp" {
+            chat_fixture_rejected(&app, &lease, &child, stop, &outputs[0], &expected).await;
+            continue;
+        }
+        let stopped = chat_fixture_call(&app, &lease, &child, stop).await.unwrap();
         assert_eq!(stopped, json!({"kind":"delivered","nextOperation":3}));
-        expected.extend_from_slice(format!("{literal}\r\u{1b}").as_bytes());
+        expected.push(0x1b);
         chat_fixture_bytes(&outputs[0], &expected).await;
     }
     // OpenCode drops a short prompt written as a burst of keys, so its prompt arrives as one bracketed paste and Enter;
