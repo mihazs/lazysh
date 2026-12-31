@@ -1680,6 +1680,33 @@ for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','
     expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
   });
 
+test("resumes a session from Codex's /resume table with the arrows and Enter",async({page},info)=>{
+  const narrow=info.project.name==='phone';
+  await open(page);
+  const agent=await showAgent(page);
+  const table=dialogScreen(`codex-0.180.0-resume${narrow?'-narrow':''}`);
+  await page.evaluate(table=>{
+    const draw=(rows:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]});
+    window.agentView.onKeys=input=>{
+      if(input.kind==='send' && input.text==='/resume')setTimeout(()=>draw(table),0);
+      if(input.kind!=='pick')return;
+      const at=table.findIndex(row=>row.startsWith('  › '));
+      draw(input.enter?['› ']:table.map((row,index)=>index===at?row.replace('›',' '):index===at+Number(input.rows)?row.replace('    ','  › '):row));
+    };
+  },table);
+  await draftOf(page).fill('/resume');
+  await agent.getByRole('button',{name:'Send to the agent'}).click();
+  const dialog=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(dialog.getByRole('heading',{name:'Resume a previous session',exact:true})).toBeVisible({timeout:8000});
+  await expect(dialog.getByRole('button',{name:'More sessions below',exact:true})).toBeEnabled();
+  await expect(dialog.getByRole('button',{name:'Close the session list',exact:true})).toBeEnabled();
+  await dockFits(page,dialog);
+  await dialog.getByRole('button',{name:narrow?/^numbered session 18/:/^numbered session 01/}).click();
+  await expect(dialog).toHaveCount(0);
+  const sent=(await fixture(page)).inputs.filter(action=>action.kind==='input').map(action=>action.input);
+  expect(sent).toEqual([{kind:'send',text:'/resume'}, {kind:'pick',rows:2,enter:false,seen:expect.any(Array)}, {kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+});
+
 test('opens Codex Session status from the composer and moves tabs without Enter',async({page})=>{
   await open(page);
   const agent=await showAgent(page);

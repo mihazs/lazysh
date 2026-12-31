@@ -743,6 +743,25 @@ it('browses both ways in the Codex theme picker and confirms only an explicit ch
   expect(keys()).toEqual([1,-8,0].map(rows=>({kind:'pick',rows,enter:rows===0})));
 });
 
+it("answers Codex's /resume table from Agent view: pages it, then resumes the tapped session", async () => {
+  const first = fixture('codex-0.180.0-resume');
+  // Down past the window: the first two sessions scroll off and the highlight is on the row below the old window.
+  const next = [...first.slice(0, 6), '  ↑ more', ...first.slice(8, 19), '    12h ago     numbered session 12', '  › 13h ago     numbered session 13', ...first.slice(19)];
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    if (body.kind !== 'pick' || body.enter) screenOf.set(closed);
+    // The second move takes the highlight up to session 05.
+    else screenOf.set(body.rows > 0 ? next : next.map(row => row.replace('  › 13h', '    13h').replace('    5h', '  › 5h')));
+    return true;
+  }));
+  mount(first, {agent: 'Codex'});
+  expect(await screen.findByRole('button', {name: t('agentCodexResumeClose')})).toBeDefined();
+  await browsePicker(t('agentCodexResumeBelow'));
+  await chooseAndClose('numbered session 05');
+  expect(keys()).toEqual([{kind: 'pick', rows: 13, enter: false}, {kind: 'pick', rows: -8, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+});
+
 it.each([
   ['Claude Code', 'config', 'Auto-compact'],
   ['Claude Code', 'login', 'Select login method:'],

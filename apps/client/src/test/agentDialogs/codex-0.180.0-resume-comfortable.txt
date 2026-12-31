@@ -1,0 +1,39 @@
+ Resume a previous session
+
+ Filter:  Cwd  All    Status:  Active  Archived    Sort:  Updated  Created
+
+ Type to search
+
+  ↑ more
+    numbered session 02
+    2h ago         no branch
+
+    numbered session 03
+    3h ago         no branch
+
+    numbered session 04
+    4h ago         no branch
+
+    numbered session 05
+    5h ago         no branch
+
+    numbered session 06
+    6h ago         no branch
+
+    numbered session 07
+    7h ago         no branch
+
+    numbered session 08
+    8h ago         no branch
+
+    numbered session 09
+    9h ago         no branch
+
+  › numbered session 10
+    10h ago        no branch
+
+    numbered session 11
+  ↓ more
+──────────────────────────────────────────────────────────────────────────────────── 12 / 32 · 12% ─
+ enter resume   ^a archive   esc exit   ^c exit   tab focus   ←/→ option
+ ^o dense   ^t preview   ^e exp   ↑/↓ browse

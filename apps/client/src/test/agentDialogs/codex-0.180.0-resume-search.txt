@@ -1,0 +1,39 @@
+ Resume a previous session
+
+ Filter:  Cwd  All    Status:  Active  Archived    Sort:  Updated  Created
+
+ Search: session 1
+
+  › 10h ago     numbered session 10
+    11h ago     numbered session 11
+    12h ago     numbered session 12
+    13h ago     numbered session 13
+    14h ago     numbered session 14
+    15h ago     numbered session 15
+    16h ago     numbered session 16
+    17h ago     numbered session 17
+    18h ago     numbered session 18
+    19h ago     numbered session 19
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────── 1 / 10 · 100% ─
+ enter resume   ^a archive   esc clear   ^c exit   tab focus   ←/→ option
+ ^o comfy   ^t preview   ^e exp   ↑/↓ browse
