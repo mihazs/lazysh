@@ -347,15 +347,20 @@ it('hides read events by default, shows them on request and lists an event again
 const journalEntry = (n: number, reason: string, extra: Record<string, unknown> = {}) => ({ cursor: String(n), id: `0a3c6b3e-2f6e-4b7e-9c1a-${String(n).padStart(12, '0')}`, agent: 'Codex', sessionId: 'agent1', project: '/work', paneId: '%1', paneServer: null, reason, occurredAt: new Date(Date.now() - 5000 + n).toISOString(), ...extra });
 const journalPage = (events: unknown[], nextAfter: string) => ({ schemaVersion: 1, journalId: 'b714333f-82b1-4ee0-a383-6fd6dc1eca01', events, nextAfter, hasMore: false, prunedThrough: '0', gap: false });
 
-it('shows what a host journal recorded between two polls with a label each, notifies once per new question and never repeats a retried page', async () => {
+/** Monitors a host with system notifications on, past its empty first journal page, then reads `events` on the next poll. */
+async function poll(events: unknown[], nextAfter: string) {
   vi.mocked(isPermissionGranted).mockResolvedValue(true);
   updateInbox({ monitoring: true, notifications: true });
   let journal: unknown = journalPage([], '0');
   vi.mocked(invoke).mockImplementation(async command => command === 'agent_snapshot' ? { schemaVersion: 1, sessions: [] } : command === 'companion_event_journal' ? journal : undefined);
   render(<><NotificationMonitor sessions={sessions} /><NotificationPanel sessions={sessions} /></>);
   await waitFor(() => expect(getInbox().journals.host1?.after).toBe('0'));
-  journal = journalPage([journalEntry(1, 'question'), journalEntry(2, 'interrupted'), journalEntry(3, 'completion')], '3');
+  journal = journalPage(events, nextAfter);
   fireEvent.click(screen.getByRole('button', { name: 'Refresh inbox' }));
+}
+
+it('shows what a host journal recorded between two polls with a label each, notifies once per new question and never repeats a retried page', async () => {
+  await poll([journalEntry(1, 'question'), journalEntry(2, 'interrupted'), journalEntry(3, 'completion')], '3');
   await waitFor(() => expect(getInbox().rows).toHaveLength(3));
   for (const label of ['Asked a follow-up question', 'Interrupted', 'Finished']) expect(screen.getByText(label)).toBeTruthy();
   await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'notify_agent_attention')).toHaveLength(1));
@@ -363,6 +368,12 @@ it('shows what a host journal recorded between two polls with a label each, noti
   await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'companion_event_journal')).toHaveLength(3));
   expect(getInbox().rows).toHaveLength(3);
   expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'notify_agent_attention')).toHaveLength(1);
+});
+
+it('says in the system notification what happened, and names the project alone for a plain attention report', async () => {
+  await poll([journalEntry(1, 'failed'), journalEntry(2, 'approval'), journalEntry(3, 'attention'), journalEntry(4, 'host_restarted', { agent: 'Host', project: '', paneId: null })], '4');
+  await waitFor(() => expect(notified()).toHaveLength(4));
+  expect(notified().map(([, args]) => (args as { project: string }).project).sort()).toEqual(['/work', 'Blocked, waiting for approval · /work', 'Failed with an error · /work', 'The host restarted']);
 });
 
 it('keeps the snapshot inbox for a host whose companion predates the journal and asks it again only much later', async () => {
