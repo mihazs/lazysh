@@ -881,24 +881,14 @@ mod desktop {
         })
     }
     type PtyParts = (Process, Box<dyn Read + Send>, Box<dyn Write + Send>);
-    fn deliver(
+    pub(super) fn deliver(
         output: &mpsc::Sender<Result<Vec<u8>, String>>,
-        mut value: Result<Vec<u8>, String>,
+        value: Result<Vec<u8>, String>,
         stopped: &AtomicBool,
     ) -> bool {
-        loop {
-            if stopped.load(Ordering::SeqCst) {
-                return false;
-            }
-            match output.try_send(value) {
-                Ok(()) => return true,
-                Err(mpsc::error::TrySendError::Closed(_)) => return false,
-                Err(mpsc::error::TrySendError::Full(pending)) => {
-                    value = pending;
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-            }
-        }
+        // Wakes when the consumer takes a chunk; polling instead capped output at one read per interval, and macOS
+        // PTY reads are about 1 KiB. A stopped session drops its receiver, which ends the wait.
+        !stopped.load(Ordering::SeqCst) && output.blocking_send(value).is_ok()
     }
     pub(super) fn launch(
         command: CommandBuilder,
@@ -2611,6 +2601,33 @@ mod tests {
         ]);
         command
     }
+    #[test]
+    fn local_output_is_handed_on_as_soon_as_the_consumer_takes_the_last_chunk() {
+        use std::sync::atomic::AtomicBool;
+        let (output, mut taken) = tokio::sync::mpsc::channel(1);
+        let consumer = std::thread::spawn(move || {
+            let mut chunks = 0;
+            while taken.blocking_recv().is_some() {
+                // Keeps the one slot busy, so the reader has to wait for it.
+                std::thread::sleep(Duration::from_micros(100));
+                chunks += 1;
+            }
+            chunks
+        });
+        let started = std::time::Instant::now();
+        for _ in 0..2000 {
+            assert!(desktop::deliver(
+                &output,
+                Ok(vec![0; 16]),
+                &AtomicBool::new(false)
+            ));
+        }
+        drop(output);
+        assert_eq!(consumer.join().unwrap(), 2000);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
+    }
+
     #[tokio::test]
     async fn local_output_credits_reject_forgery_and_cancel_a_stalled_consumer() {
         for stop_all in [false, true] {
