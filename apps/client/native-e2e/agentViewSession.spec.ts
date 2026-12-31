@@ -92,3 +92,26 @@ it('shows the diff counts, the exit code and the plan of a turn that edits a fil
   for(const step of ['Edit the notes','Check the notes','Report back'])expect(await plan.getText()).toContain(step);
   await agent.expectSubmitted(['first question','change notes']);
 },300_000);
+
+it('answers a list dialog drawn in a real pane with arrows and Enter from the Agent view',async()=>{
+  const {agent,view}=await startSeeded(fixture),{browser}=agent;
+
+  agent.gui.stage='owned model list from the Agent view';
+  await sendFromView(agent,view,'model list');
+  const card=await view.$('section.agent-dialog[aria-label="Dialog in the terminal"]');
+  await card.waitForDisplayed({timeout:30_000,timeoutMsg:'The list dialog is not shown'});
+  expect(await card.getText()).toContain('Select model');
+  const before=await agent.keys();
+  const option=await card.$('button[aria-label="Opus 5.5"]');
+  await option.waitForEnabled({timeout:20_000});
+  await option.click();
+  // Two rows above the highlighted one: two Up arrows, read back, and only then Enter.
+  await agent.waitFor('PICKED 2');
+  await card.waitForExist({reverse:true,timeout:30_000,timeoutMsg:'The answered dialog is still shown'});
+  await browser.waitUntil(async()=>(await view.getText()).includes('Took row 2 of the model list.'),{timeout:30_000});
+  // The stand-in logs each arrow by its Escape and reads the rest of the sequence itself.
+  const sent=(await agent.keys()).slice(before.length);
+  // Enter reaches the stand-in's read as CR or LF.
+  expect([sent.slice(0,-1),['10','13'].includes(sent.at(-1)!)]).toEqual([['27','27'],true]);
+  await agent.expectSubmitted(['first question','model list']);
+},300_000);
