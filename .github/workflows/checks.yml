@@ -1839,6 +1839,13 @@ jobs:
           # A renamed module must not turn this step into a zero-test pass.
           cargo test --locked -p lazysh-common --lib tmux_server_instance:: -- --list | grep -c ': test$' | grep -Fx 2
           cargo test --locked -p lazysh-common --lib tmux_server_instance::
+      - name: Exercise the typed-agent job probe against a real macOS tmux server and ps
+        if: runner.os == 'macOS'
+        run: |
+          brew install tmux
+          case_name=tmux_jump::chat::tests::real_tmux_job_probe_names_the_program_typed_into_a_shell
+          cargo test --locked -p lazysh --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          cargo test --locked -p lazysh --lib "$case_name" -- --ignored --exact
       - name: Exercise native companion WAL admission and recovery
         run: bun run test:storage
       - name: Exercise managed hook setup against native macOS ACLs, links and replacement races
