@@ -53,7 +53,7 @@ What each reader does today with what the agent records. A **label** is a muted 
 
 ### MCP server state
 
-Which agents save a failed or sign-in MCP server in the history lazysh reads ([#5392](https://github.com/mihazs/lazysh/issues/5392)). "Checked" means a real CLI ran against a local stand-in model with one healthy server, one that exits at start and one that answers 401, and its saved session was searched. "None" means the history lazysh reads (for Crush and OpenClaw, which have no reader, the saved session) holds no server state. It does not cover other versions or signed-in vendor accounts.
+Which agents save a failed or sign-in MCP server in the history lazysh reads ([#5392](https://github.com/mihazs/lazysh/issues/5392)). "Checked" means a real CLI ran against a local stand-in model with one healthy server, one that exits at start and one that answers 401, and its saved session was searched. "None" means the history lazysh reads (for Cline, Crush and OpenClaw, which have no reader, the saved session) holds no server state. It does not cover other versions or signed-in vendor accounts.
 
 | Agent | Server state in the saved session | Basis |
 | --- | --- | --- |
@@ -75,6 +75,7 @@ Which agents save a failed or sign-in MCP server in the history lazysh reads ([#
 | Hermes | None; logs only | Checked: 0.19.0, `chat -q` |
 | jcode | None; log only | Checked: 1.12.0, `run` |
 | OpenClaw | None; screen and log only | Checked: 2026.12.23, `agent --local` |
+| Cline | None; `logs/cline.log` only | Checked: 3.0.77, headless and the TUI, with an OpenAI-compatible provider and a placeholder key |
 | Cursor IDE, Qoder IDE, Amp, Antigravity, Devin | Unknown; no reader maps one | Not checked: each needs a vendor account or its IDE |
 
 A content part of an unknown type inside a known message shows as the same label inside that message, without its payload, in Claude Code, Codex, the Pi family, Droid, Cursor IDE, Amp, jcode, Kimi CLI, Hermes and Qoder IDE ([`unknown_records.rs`](../../apps/agent/tests/unknown_records.rs)). Signatures, encrypted or redacted reasoning and `tool_reference` stay hidden. Kimi Code, Gemini CLI, Grok Build, Qwen Code and Devin ATIF read their parts with their own code and are not covered. Status lines around the prompt are covered in [the parity page](agent-view-parity.md#status-area-under-the-prompt-per-agent); a plug-in's own status line or panel that the agent never records cannot appear in the Agent view.
