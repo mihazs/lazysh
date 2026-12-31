@@ -6027,11 +6027,14 @@ class NativeWorkspaceTest {
         fun click(text: String) = onWebView().withElement(findElement(Locator.XPATH,
             "//section[contains(@class,'attachment-panel')]//button[normalize-space(.)='$text']"))
             .perform(webScrollIntoView()).perform(webClick())
-        fun pasteDraft(name: String) {
+        fun pasteImage() {
             instrumentation.runOnMainSync {clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, label, uri))}
             click("Paste clipboard image")
             // The summary guard keeps a file chosen earlier in the draft from satisfying this wait before the paste lands.
             awaitDocument(scenario, "large protected clipboard image staged without upload", "document.querySelectorAll('$panel input[type=checkbox]').length===1 && !document.querySelector('$panel input[readonly]') && !document.querySelector('$panel [role=alert]') && !document.querySelector('$panel .attachment-selected > summary')?.textContent.startsWith('lazysh-attachment-')")
+        }
+        fun pasteDraft(name: String) {
+            pasteImage()
             pasteOwnedText(scenario, destination, "./$name", label)
             closeSoftKeyboard()
             assertEquals("Exact owned relative upload path", "true", evaluate(scenario,
@@ -6089,6 +6092,25 @@ class NativeWorkspaceTest {
         // Only the remote shell can print this digest: it needs the expanded path of the uploaded bytes.
         awaitDocument(scenario, "the shell read the file behind the sent token", terminalScreenContains(digest.take(16)))
         println("lazysh composer token: [Image #1] sent as the uploaded host path; the host digest matches")
+        // An empty destination uploads to a private /tmp file; the shell waits for its path, typed without Enter.
+        val proof = terminalScreenContains("TMP_${digest.take(16)}")
+        sendOwnedCommand(scenario, "IFS= read -r p; eval \"set -- \$p\"; printf 'TMP_%s\\n' \"\$(sha256sum < \"\$1\" | cut -c1-16)\"; rm -- \"\$1\"", label)
+        sessionView(scenario, "Attach")
+        awaitDocument(scenario, "fresh attachment panel for the private upload", "document.querySelectorAll('$panel').length===1 && !document.querySelector('$panel input[readonly]')")
+        pasteImage()
+        click("Upload attachment")
+        val pathField = "document.querySelector('$panel input[readonly]')?.value"
+        awaitDocument(scenario, "private temporary upload completed", "Boolean($pathField?.startsWith(\"'/tmp/lazysh-\")) && !document.querySelector('$panel [role=alert]')")
+        val pasted = JSONTokener(evaluate(scenario, pathField)).nextValue() as String
+        click("Paste uploaded path")
+        sessionView(scenario, "Terminal")
+        awaitDocument(scenario, "the PTY echoed the pasted temporary path", terminalScreenContains(pasted))
+        Thread.sleep(2_000)
+        assertEquals("Pasting the path sends no Enter", "false", evaluate(scenario, proof))
+        // The composer's Send supplies the only Enter; eval ignores the comment it adds.
+        sendOwnedCommand(scenario, " #", label)
+        awaitDocument(scenario, "the shell read the file behind the pasted path", proof)
+        println("lazysh attachment paste: default private /tmp upload typed into the PTY without Enter; the host digest matches")
         println("lazysh manual attachment: large valid protected PNG uploaded; pre-existing destination rejected with SFTP Failure; closed SSH control recovered by manual reauthentication; original Mosh display selected")
     }
 
