@@ -396,6 +396,7 @@ export const fixtures: readonly Fixture[] = [
   choice('kimi-code-2.6.3-undo-newest', 'Kimi Code', '2.6.3', 'kimi-undo', 'caution', 5, 4),
   choice('kimi-code-2.6.3-undo-narrow-oldest', 'Kimi Code', '2.6.3', 'kimi-undo', 'caution', 5, 0),
   none('kimi-code-2.6.3-idle', 'Kimi Code', '2.6.3', 'Kimi Code: the empty input box `/undo` is typed into'),
+  none('kimi-code-2.6.3-draft-narrow', 'Kimi Code', '2.6.3', 'Kimi Code: the prompt a rewind puts back in the input box of a 42 column pane'),
   none('opencode-input-wrapped-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   none('opencode-input-wrapped-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   unknown('permission', 'Claude Code', 'unrecorded'),

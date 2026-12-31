@@ -114,6 +114,56 @@ async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
     }
 }
 
+/// Kimi Code reports nothing about its box, so only the program the pane runs stands between its draft and a shell it left behind.
+#[tokio::test]
+#[ignore = "requires owned OpenSSH and tmux 3.4+; Kimi Code draft writes reach only a pane that runs kimi"]
+async fn real_tmux_kimi_draft_is_written_only_to_a_pane_that_runs_kimi() {
+    for program in ["kimi", "cat"] {
+        let f = Fixture::new().await;
+        let servers = NamedServers::chat_a(&f);
+        let (stand_in, log) = (f.dir.path().join(program), f.dir.path().join("typed"));
+        fs::copy("/bin/cat", &stand_in).unwrap();
+        servers.recorded_pane(
+            "80",
+            "24",
+            &format!(
+                "stty raw -echo; printf '\\033[?2004hMODE_READY'; exec {} > {}",
+                quote(stand_in.to_str().unwrap()),
+                quote(log.to_str().unwrap())
+            ),
+        );
+        ready(&servers, "MODE_READY").await;
+        let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("kimi-config"));
+        let parent = f.neutral(&state, &lease).await;
+        let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
+        let source = json!({"agent":"kimi-code","path":"","view":"dialog","inlineImages":false});
+        let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
+        let write = |operation: u32, input: Value| json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":operation,"input":input});
+        let cleared = chat_fixture_call(
+            &app,
+            &lease,
+            &child,
+            write(1, json!({"kind":"clear_input","lines":1,"end":true})),
+        )
+        .await;
+        if program == "kimi" {
+            cleared.unwrap();
+            chat_fixture_call(
+                &app,
+                &lease,
+                &child,
+                write(2, json!({"kind":"insert","text":"edited prompt"})),
+            )
+            .await
+            .unwrap();
+            chat_fixture_bytes(&log, b"\x05\x15\x15\x15\x1b[200~edited prompt\x1b[201~").await;
+        } else {
+            assert!(cleared.unwrap_err().contains("tmux_chat_stale"));
+            chat_fixture_bytes(&log, b"").await;
+        }
+    }
+}
+
 /// Waits until the dialog log holds `added` after what it held before.
 async fn logs(log: &Path, expected: &mut Vec<String>, added: &[&str]) {
     expected.extend(added.iter().map(|line| (*line).to_owned()));
