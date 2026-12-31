@@ -9,7 +9,7 @@ vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import
 
 useAgentViewHarness();
 
-type Host={agent:'Claude Code'|'Codex';state:string;paneId:string;messages:unknown[];screen:string[];press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;listed:number;requests:unknown[];decided:unknown[];reports:unknown[]};
+type Host={agent:'Claude Code'|'Codex'|'Gemini CLI';state:string;paneId:string;messages:unknown[];screen:string[];press?:(input:{kind:string;rows?:number;enter?:boolean})=>void;listed:number;requests:unknown[];decided:unknown[];reports:unknown[]};
 /** The agent in Zellij pane 7 of the session `work` reports `needs_attention`; `screen` is what the host reads from that pane's viewport. */
 function zellij(host:Partial<Host>={}) {
   const state:Host={agent:'Claude Code',state:'needs_attention',paneId:'zellij:work:7',messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],screen:[],listed:0,requests:[],decided:[],reports:[],...host};
@@ -18,7 +18,7 @@ function zellij(host:Partial<Host>={}) {
     if(command==='agent_approvals')return {schemaVersion:1,requests:state.requests};
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
     if(command==='agent_reported_history_reference')return {schemaVersion:1,sessionId:'the-session',status:'available',reference:'4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedAt:'2026-11-09T10:00:00Z',paneId:state.paneId};
-    if(command==='agent_reported_conversation')return {schemaVersion:1,agent:state.agent==='Codex'?'codex':'claude',view:'active_branch',messages:state.messages,nextOffset:0,hasMore:false,activity:'waiting'};
+    if(command==='agent_reported_conversation')return {schemaVersion:1,agent:{'Claude Code':'claude',Codex:'codex','Gemini CLI':'gemini'}[state.agent],view:'active_branch',messages:state.messages,nextOffset:0,hasMore:false,activity:'waiting'};
     if(command==='zellij_agent_screen')return state.screen;
     if(command==='zellij_agent_input'){state.press?.((args as {input:{kind:string}}).input);return null;}
     throw new Error(`Unexpected ${command}`);
@@ -27,7 +27,7 @@ function zellij(host:Partial<Host>={}) {
 }
 const mount=async()=>{render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={{backend:'zellij',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);await advance(0);};
 const keys=()=>calls('zellij_agent_input').map(args=>withoutSeen((args as {input:object}).input));
-const target=(agent:'claude'|'codex')=>({zellijSession:'work',pane:7,agent});
+const target=(agent:'claude'|'codex'|'gemini')=>({zellijSession:'work',pane:7,agent});
 
 describe('a dialog open in the pane of the agent followed in Zellij',()=>{
   const dialog=()=>screen.getByRole('region',{name:'Dialog in the terminal'});
@@ -91,6 +91,17 @@ describe('a dialog open in the pane of the agent followed in Zellij',()=>{
     await act(async()=>{fireEvent.click(within(dialog()).getByRole('button',{name:/^Fable/}));await vi.advanceTimersByTimeAsync(3000);});
     expect(keys()).toEqual([]);
   });
+});
+
+it('opens Gemini CLI’s rewind list from the options of its Zellij pane: a paste, then Enter as its own key',async()=>{
+  const host=zellij({agent:'Gemini CLI',state:'done',screen:dialogScreen('gemini-0.72.0-input-placeholder')});
+  host.press=input=>{host.screen=dialogScreen(input.kind==='insert'?'gemini-0.72.0-rewind-command':'gemini-0.72.0-rewind');};
+  await mount();await advance(3000);
+  fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Rewind to an earlier message'}));await vi.advanceTimersByTimeAsync(5000);});
+  expect(keys()).toEqual([{kind:'insert',text:'/rewind'},{kind:'pick',rows:0,enter:true}]);
+  expect(calls('zellij_agent_input')[0]).toMatchObject({target:target('gemini')});
+  expect(screen.getByRole('region',{name:'Dialog in the terminal'})).toBeTruthy();
 });
 
 describe('the open question of the agent followed in Zellij',()=>{

@@ -254,12 +254,13 @@ not read. OpenCode is also written over guarded tmux using the same clear and br
 the start screen and in a session; other versions, and a permission prompt drawn over the
 box, were not captured.
 
-Gemini CLI's box is read, and on tmux it is only ever emptied, never written: a paste into it can fold into a
+Gemini CLI's box is read, and on tmux, Zellij and Herdr it is only ever emptied, never written: a paste into it can fold into a
 `[Pasted Text: N lines]` token or open the slash or `@` list, after which the box cannot be read back. **Send**
 on a draft taken from the box (the prompt a rewind returns, edited or not) empties the box while it still holds
 that text, then sends the draft; text typed in the terminal since holds the Send. Ctrl+U stops at the start of a
 line there, so each line takes Ctrl+U and Backspace, and Ctrl+K twice takes what is under the caret (checked on
-0.72.0, one line and several, with the caret at the end and in the middle). It is
+0.72.0, one line and several, with the caret at the end and in the middle). Zellij and Herdr send the same keys
+(checked on 0.74.1 with a three-line box, caret at the end, on Zellij 0.46.1 and Herdr 0.9.5). It is
 read in the normal, auto-accept and YOLO modes, between its `▄` and `▀` rows with the
 `workspace` footer directly below (a narrow pane drops some of its columns). The slash and `@` lists, shell mode, a
 `[Pasted Text: N lines]` token, a wrapped row filled to the last column and a hidden footer are not
@@ -1484,7 +1485,7 @@ Every agent below can rewind a conversation to an earlier prompt in its TUI and 
 is the one the TUI shows after that: the abandoned turns leave the view and the edited prompt and its answer take their place. Rewinding itself writes
 nothing in Claude Code, and the view cannot know about it until the prompt is sent again (the terminal shows the rewound screen meanwhile).
 Starting a rewind from the app ("Rewind to an earlier message" in the options, "Edit and resend from here" on a message) is the second slice
-([#4138](https://github.com/mihazs/lazysh/issues/4138)): Codex ([#4141](https://github.com/mihazs/lazysh/issues/4141)) drives its complete conversation rewind; Claude Code ([#4140](https://github.com/mihazs/lazysh/issues/4140)) opens and highlights its picker, leaving the restore decision to the terminal; OpenCode ([#4142](https://github.com/mihazs/lazysh/issues/4142), tmux) opens `/timeline` and leaves Revert to the person (see below). Gemini CLI ([#4143](https://github.com/mihazs/lazysh/issues/4143)) opens its list on tmux and leaves every choice to the card (see below). Kimi Code ([#4146](https://github.com/mihazs/lazysh/issues/4146)) opens its `/undo` picker (see below). Other agents do not yet have this app action.
+([#4138](https://github.com/mihazs/lazysh/issues/4138)): Codex ([#4141](https://github.com/mihazs/lazysh/issues/4141)) drives its complete conversation rewind; Claude Code ([#4140](https://github.com/mihazs/lazysh/issues/4140)) opens and highlights its picker, leaving the restore decision to the terminal; OpenCode ([#4142](https://github.com/mihazs/lazysh/issues/4142), tmux) opens `/timeline` and leaves Revert to the person (see below). Gemini CLI ([#4143](https://github.com/mihazs/lazysh/issues/4143), Zellij and Herdr in [#5486](https://github.com/mihazs/lazysh/issues/5486)) opens its list and leaves every choice to the card (see below). Kimi Code ([#4146](https://github.com/mihazs/lazysh/issues/4146)) opens its `/undo` picker (see below). Other agents do not yet have this app action.
 
 | Agent | TUI gesture | What it writes | How the Agent view reads it | Evidence |
 | --- | --- | --- | --- | --- |
@@ -1537,11 +1538,13 @@ On tmux the restore page also offers Claude's two summaries, read from 2.1.354 s
 
 #### Rewinding Gemini CLI from the app
 
-On tmux, **Rewind to an earlier message** and **Edit and resend from here** open Gemini's own list. The agent must be idle with an empty input box and no spinner, and the composer must hold no draft. The keys are a closed set: the app pastes `/rewind` into the box, reads the screen until the command list shows it, presses Enter as a key of its own (Gemini reads a CR that arrives with the text as a new line), and reads the screen until the list of prompts is there. Esc Esc is not used: its 500 ms window is too short for a slow link. **Edit and resend from here** then moves the highlight to the one visible prompt with exactly that text; a clipped, repeated or scrolled-out prompt is left to the card and the view says so. Nothing is selected: the prompt and what to restore are the card's buttons, and reverting code takes a second tap.
+On tmux, Zellij and Herdr, **Rewind to an earlier message** and **Edit and resend from here** open Gemini's own list. The agent must be idle with an empty input box and no spinner, and the composer must hold no draft. The keys are a closed set: the app pastes `/rewind` into the box, reads the screen until the command list shows it, presses Enter as a key of its own (Gemini reads a CR that arrives with the text as a new line), and reads the screen until the list of prompts is there. Esc Esc is not used: its 500 ms window is too short for a slow link. **Edit and resend from here** then moves the highlight to the one visible prompt with exactly that text; a clipped, repeated or scrolled-out prompt is left to the card and the view says so. Nothing is selected: the prompt and what to restore are the card's buttons, and reverting code takes a second tap.
 
-Gemini puts the chosen prompt back in its input box, and the composer takes it from there. Its box cannot be written from the app, so the edited prompt is sent from the terminal ([#5483](https://github.com/mihazs/lazysh/issues/5483)). The box is only read when the terminal reports true colour (`COLORTERM=truecolor`): without it Gemini draws no box edges, and the app presses nothing.
+Gemini puts the chosen prompt back in its input box, and the composer takes it from there. **Send** empties that box while it still holds the prompt, then sends the edited text ([Input box mirroring](#input-box-mirroring)). The box is only read when the terminal reports true colour (`COLORTERM=truecolor`): without it Gemini draws no box edges, and the app presses nothing.
 
 Real-session check (Gemini CLI 0.72.0 in a private 40-column tmux pane, a scratch `HOME`, a stand-in key and a local fake model endpoint; the app in Chromium at phone and desktop sizes, its guarded inputs run on the pane with the host's own "pane still shows these rows" rule): from three prompts, **Edit and resend from here** on the second sent `/rewind`, Enter and Up twice; choosing that prompt and then **Rewind conversation** on the card put it in the composer, and the file that turn had written stayed. The check found that a narrow pane drops columns of the footer under the box, which the reader now accepts.
+
+On Zellij and Herdr, checked with Gemini CLI 0.74.1 (Zellij 0.46.1 in a 50-column pane, Herdr 0.9.5 with the companion's hooks, a scratch `HOME`, a stand-in key and a local fake model endpoint): the app's host code ran every read and input over an owned sshd, and `rewindGemini` drove them outside the app's screens. **Edit and resend** on the second of three prompts, then **Rewind conversation**, left that prompt in the box; emptying the box and sending an edited prompt reached the model once. No phone or signed-in account took part.
 
 #### Rewinding Kimi Code from the app
 
@@ -2025,14 +2028,15 @@ Herdr take the same path. Before every key the host checks three things: the pan
 process of it is Gemini CLI (`herdr pane process-info`), and the newest companion report naming the pane is this session's,
 has not ended and its process is not known to be gone (`processGone`, Linux hosts only). Keys go through `herdr pane`
 commands. A message is one bracketed paste, then Enter as a second call, because Gemini CLI reads an Enter that arrives with
-the text as a new line. While the report says a dialog waits, no message or draft is written; dialogs are answered in the
+the text as a new line. While the report says a dialog waits, no message or draft is written; dialogs other than the two `/rewind` pages are answered in the
 terminal. The screen read is `herdr pane read`.
 
 Limits:
 
 - Gemini CLI reports from its first prompt, so a session with no prompt yet is not followed.
 - Gemini CLI 0.72.0 runs no hook on `/resume`: until the next prompt the view keeps the session from before it, and a
-  message sent then reaches the resumed one.
+  message sent then reaches the resumed one. A rewind asked then opens the resumed session's list, which the card shows
+  as it is (checked with Gemini CLI 0.74.1 on Herdr 0.9.5).
 - On a macOS host a Gemini CLI that was killed and started again in the same pane keeps the old report until its first
   prompt.
 
@@ -2044,6 +2048,9 @@ companion, a hook that runs in a Zellij pane reports `zellij:<session>:<pane>` (
 and `ZELLIJ_PANE_ID`; `TMUX_PANE` still wins when both exist). The Agent view of a terminal attached to
 that Zellij session follows the one report that names one of its panes, or lists them when several do, and
 a conversation another report also claims, or one of another session, gets no input.
+
+Claude Code, Codex and Gemini CLI panes take input. Gemini CLI's message is a bracketed `paste` and then, after a
+pause, Enter: it reads an Enter that arrives with the text as a new line.
 
 Send and Stop go through `zellij_agent_input`, one host call each, with the pane and the agent as typed
 fields (no key path and no free text besides the prompt). The host lists the session's panes as JSON and

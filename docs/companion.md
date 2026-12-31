@@ -892,7 +892,7 @@ recorded `model` and the prompt size (`tokens.input`) as `usage.usedTokens`; the
 view's tool cards know Gemini's tool names: `run_shell_command` is a command, `read_file` and `read_many_files` reads,
 `grep_search`, `glob` and `list_directory` searches, `web_fetch` and `google_web_search` fetches, and `replace` and
 `write_file` are edits shown as diff cards. Sending from the Agent view works
-on tmux only: Herdr and Zellij sends are Claude Code and Codex only. Fixtures are synthetic, built from the upstream
+on tmux, Zellij and Herdr. Fixtures are synthetic, built from the upstream
 `chatRecordingTypes.ts`; no real session was read: `apps/agent/tests/gemini_conversation.rs`.
 
 ### Grok ACP records
