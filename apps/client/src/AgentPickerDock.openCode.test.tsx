@@ -111,6 +111,14 @@ it('leaves a permission prompt to the card of the OpenCode service when that one
   expect(screen.getByRole('region', {name: t('agentPickerTitle')})).toBeTruthy();
 });
 
+it('leaves any dialog of the screen to the card of the Codex daemon while that one holds it', async () => {
+  act(() => publishDocked('s', 'codex-daemon', true));
+  await mountPermission();
+  expect(screen.queryByRole('region')).toBeNull();
+  act(() => publishDocked('s', 'codex-daemon', false));
+  expect(screen.getByRole('region', {name: t('agentPickerTitle')})).toBeTruthy();
+});
+
 const question = {moved: 'opencode-2.6.7-question-moved.ansi', closed: 'opencode-2.3.2-idle.ansi'};
 /** Waits for the option to be answerable, then taps it. */
 const tap = async (name: string) => {await waitFor(() => expect(option(name).disabled).toBe(false)); fireEvent.click(option(name));};

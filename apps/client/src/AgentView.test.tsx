@@ -2306,6 +2306,15 @@ describe('answering the open question of the agent',()=>{
       await click('Large');
       expect(sent()).toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2}]);
     });
+    it('leaves the question to the Codex daemon card when the daemon holds it, so it is asked once',async()=>{
+      await codex([single]);
+      const fallback=vi.mocked(invoke).getMockImplementation()!;
+      const field={key:'color',type:'string',title:'Color',required:true,options:[{value:'Blue',label:'Blue'}]};
+      vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='codex_service_list'?{schemaVersion:1,service:{available:true},turnId:'t1',requests:[{kind:'question',id:0,hash:'a'.repeat(64),fields:[field]}]}:fallback(command,args,options));
+      await bind();await advance(4000);await advance(500);
+      expect(within(screen.getByRole('region',{name:'Codex requests'})).getByRole('radio',{name:'Blue'})).toBeTruthy();
+      expect(within(card()).queryByRole('button',{name:'Blue'})).toBeNull();
+    });
     it('keeps an unsupported Codex multi-select read-only without terminal handoff',async()=>{
       await codex([multi]);await bind();await advance(400);
       expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Request stop']);

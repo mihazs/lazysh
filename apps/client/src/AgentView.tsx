@@ -21,6 +21,7 @@ import {agentSwitchShortcut,useCapturedShortcut} from './keyboard';
 import {focusedPane,type LinkedAgent} from './herdrPaneLink';
 import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
+import AgentCodexDock from './AgentCodexDock';
 import AgentFreshInput,{matchesFreshPane} from './AgentFreshInput';
 import AgentAntigravity from './AgentAntigravity';
 import AgentNativeCodex from './AgentNativeCodex';
@@ -414,6 +415,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const herdrAgent = useMemo<HerdrAgentTarget | undefined>(() => followed && selected && followedAgent ? {server: followed.herdrSession, pane: followed.paneId, terminal: followed.terminalId, agent: followedAgent, agentSessionId: followedSession!} : undefined,
     [followed?.herdrSession, followed?.paneId, followed?.terminalId, followedAgent, followedSession]);
   const herdrClaude = herdrAgent?.agent === 'claude' ? herdrAgent : undefined;
+  const herdrCodex = herdrAgent?.agent === 'codex' ? herdrAgent : undefined;
   const herdrGuard = useCallback(async () => !!herdrClaude && shown && access.current() && await herdrStillWaits(invoke, sessionId, herdrClaude) && access.current(), [herdrClaude, shown, access, invoke, sessionId]);
   // The dialog card reads the followed agent's screen when idle or its exact companion report names a question.
   const herdrView = useMemo(() => herdrAgent && hostScreen(async () => hostRead(await invoke('herdr_agent_screen', {sessionId, target: {herdrSession: herdrAgent.server, pane: herdrAgent.pane, terminal: herdrAgent.terminal, agent: herdrAgent.agent, agentSessionId: herdrAgent.agentSessionId}}))), [herdrAgent, invoke, sessionId]);
@@ -827,6 +829,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     </section>}
     {listing && !empty && <HerdrAgentsPanel sessionId={sessionId} herdrSession={herdrSession} visible={shown} navigation={navigation} onEnterHerdr={onEnterHerdr} onChooseSession={onChoose} />}
     {((!selected && tmux) || herdrClaude || zellijAgent) && <AgentApprovalDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} zellijSession={zellijAgent ? zellijSession : undefined} herdr={herdrClaude} access={access} invoke={invoke} />}
+    {((!selected && tmux) || herdrCodex || zellijAgent) && <AgentCodexDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} zellijSession={zellijAgent ? zellijSession : undefined} herdr={herdrCodex} access={access} invoke={invoke} />}
     {!selected && tmux && <AgentOpenCodeDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} access={access} invoke={invoke} />}
     {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (herdrReadable || herdrAsyncReadable)} asyncOnly={!herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onApproval={approvalRecorder(invoke, sessionId, herdrAgent.agentSessionId, herdrPaneIdentity(herdrAgent.server, herdrAgent.pane))} />}
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (zellijReadable || zellijAgent.agent==='codex' || quietReport)} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onApproval={approvalRecorder(invoke, sessionId, row.sessionId, row.paneId)} />}

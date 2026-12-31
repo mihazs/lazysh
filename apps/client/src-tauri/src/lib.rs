@@ -19,6 +19,7 @@ mod browser_watch;
 mod claude_rewind_fixture_data;
 mod clipboard;
 mod codex_native;
+mod codex_service;
 mod companion;
 mod companion_notifications;
 mod companion_settings;
@@ -340,6 +341,9 @@ pub fn run() {
                 agent_models::agent_models_list,
                 agent_models::agent_models_set,
                 agent_models::agent_codex_thread_open,
+                codex_service::codex_service_list,
+                codex_service::codex_service_reply,
+                codex_service::codex_service_interrupt,
                 opencode_service::opencode_service_list,
                 opencode_service::opencode_service_reply,
                 opencode_service::opencode_service_abort,
