@@ -2,6 +2,7 @@
 # Test-only stand-in for an agent TUI (tmux_agent_session_fixture.rs). It draws a prompt and a permission-mode line in
 # the pane it runs in, reads raw keys, appends Claude Code format records to a transcript and logs every submitted
 # prompt, answered question, interrupt and mode change to a second file. No provider, network or account is used.
+# A `model list` prompt opens Claude Code 2.1.326's `/model` list (`src/test/agentDialogs`): Up and Down move its highlight and Enter logs the row taken.
 # With a fifth argument it also acts as a reporting agent: it shows each prompt in its pane, logs every key it reads to
 # `$log.keys`, and a `hold ...` prompt keeps its turn running until `$log.release` exists or the next prompt is submitted, as a real agent
 # finishes or abandons its work when told something new. A `hold ...` prompt that contains `queue` also queues what is submitted during its turn the way Claude Code does (a `queue-operation` record and a line in the pane) and takes the oldest queued prompt as the next turn once the held one ends. A `background ...` or `subagent ...` prompt that contains `hold` keeps that work running until `$log.end` exists. The value `report` also runs the
@@ -16,7 +17,7 @@
 transcript=$1 log=$2 companion=$3 state=$4 report=$5
 modes=('manual mode on' 'accept edits on' 'plan mode on')
 next_due=0 next_sub_due=0
-mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 boxed=0 queued=()
+mode=0 buf='' pending='' picking=0 choice=4 asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 boxed=0 queued=()
 session=${transcript%.jsonl}
 opencode_session=ses_5f0c1d2e00aa
 fixed_session=5f0c1d2e-0000-4000-8000-0000000000aa prompts=0
@@ -76,6 +77,19 @@ ask() {
 # The dialog Claude Code draws for that call: the Agent view sends a digit only while the pane shows the question. The footer
 # is split so a phone's pane does not wrap it in the middle of a word.
 question_dialog() { printf '\r\n  Ask · Layout\r\n\r\n  Which layout?\r\n  ❯ 1. Flat\r\n    2. Nested\r\n\r\n  ↑/↓ to navigate · enter to select ·\r\n  esc to cancel\r\n'; }
+models=('Default (recommended)  Opus 5.5 · Best for everyday, complex tasks' 'Opus 5.5               For complex work and everyday tasks' 'Fable 5.2              For your toughest challenges' 'Sonnet 5.5 ✔           Most efficient for simpler tasks' 'Haiku 5.5              Fastest for quick answers')
+model_dialog() {
+  local rule index mark
+  rule=$(stty size); printf -v rule '%*s' "${rule#* }" ''
+  printf '\033[2J\033[H%s\r\n   Select model\r\n   Switch between Claude models.\r\n\r\n' "${rule// /▔}"
+  for index in "${!models[@]}"; do
+    mark=' '; ((index + 1 == choice)) && mark='❯'
+    printf '   %s %s.  %s\r\n' "$mark" "$((index + 1))" "${models[index]}"
+  done
+  printf '\r\n   Enter to set as default · s to use this session only · Esc to cancel\r\n'
+}
+# One arrow of an open list: the highlight stops at both ends.
+move_choice() { local next=$((choice + $1)); ((next >= 1 && next <= ${#models[@]})) && choice=$next; model_dialog; }
 answered() { record user "{\"role\":\"user\",\"content\":[{\"tool_use_id\":\"toolu_ask\",\"type\":\"tool_result\",\"content\":\"User has answered your questions: \\\"Which layout?\\\"=\\\"$1\\\".\"}]}"; }
 background() {
   record assistant '{"id":"msg_bg","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"toolu_bg","name":"Bash","input":{"command":"sleep 60","description":"Wait","run_in_background":true}}]}'
@@ -234,6 +248,7 @@ submit() {
     background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)); [[ $buf == *"until next"* ]] && { due=$((1 << 62)); next_due=1; } ;;
     'change notes') note CHANGED_NOTES; change_notes; text 'Changed the notes.'; hook Stop '' ;;
     box) boxed=1; text 'Answered: box'; hook Stop '' ;;
+    'model list') picking=1; model_dialog; hook Stop '' ;;
     *) tool; text "Answered: ${buf:0:40}"; hook Stop '' ;;
   esac
 }
@@ -293,6 +308,8 @@ while true; do
     while IFS= read -rsn1 -d '' -t 1 c; do csi+=$c; [[ $c == [@-~] ]] && break; done
     case $csi in
       Z) mode=$(((mode + 1) % 3)); note "MODE ${modes[$mode]}"; draw ;;
+      A) ((picking)) && move_choice -1 ;;
+      B) ((picking)) && move_choice 1 ;;
       200~) pasting=1 ;;
       201~) pasting=0; ((boxed)) && input_box ;;
     esac
@@ -301,6 +318,7 @@ while true; do
   if ((pasting)); then buf+=${key//$'\r'/$'\n'}; continue; fi
   # Enter reaches a bash read as CR or LF depending on the tty settings in force, so either byte submits.
   if [[ $key == $'\r' || $key == $'\n' ]]; then
+    if ((picking)); then picking=0; note "PICKED $choice"; draw; text "Took row $choice of the model list."; continue; fi
     if ((held && queueing)); then queue_prompt; else submit; fi
     buf=
     ((boxed)) && input_box
