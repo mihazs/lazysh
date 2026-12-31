@@ -1,5 +1,78 @@
 # @lazysh/agent
 
+## 2.71.0
+
+### Minor Changes
+
+- feat(rex): bind agent reports and approvals on a Linux host to the exact Rex block they come from ([#5750](https://github.com/mihazs/lazysh/pull/5750))
+
+  <details><summary>Details</summary>
+
+  A permission request from an agent in a Rex block now names that block, and a notification tap goes to the tab attached to it. A hook in a block no longer reports the Herdr pane or launched terminal that the Rex server was started from. Update the app and the host companion together. The Agent view does not follow an agent on a Rex tab yet, and there is no agent input there.
+
+  </details>
+- feat(agents): switch model and effort of an idle Kimi Code or Pi session from the Agent view ([#5580](https://github.com/mihazs/lazysh/pull/5580))
+
+  <details><summary>Details</summary>
+
+  In a tmux, Zellij or Herdr pane, the model chip now appears for an idle Kimi Code or Pi session with no hook setup.
+  The choice applies to that session only and leaves the saved default alone. A running turn, an approval or a draft
+  refuses the change. Update the companion on the host to use it.
+
+  </details>
+- feat(agents): show a failed MCP server in Grok Build conversations and Kimi Code records ([#5681](https://github.com/mihazs/lazysh/pull/5681))
+
+  <details><summary>Details</summary>
+
+  The Agent view names the MCP servers Grok Build recorded as failed to connect or waiting for sign-in, and the ones Kimi Code recorded as failed. A healthy startup adds nothing, and only server names leave the host. Update the app together with the host companion: an app without this change refuses a page that carries these lines. Pi, Oh My Pi, Senpi, OmO, Crush, Droid, Hermes, jcode and OpenClaw save no server state in the checked versions.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): change a Codex model from the chip while a terminal is attached, without leaving /model in the draft ([#5757](https://github.com/mihazs/lazysh/pull/5757))
+
+  <details><summary>Details</summary>
+
+  A Codex model or effort change was refused as if the agent were answering a prompt whenever the terminal reports its colours, and the Agent view could take the typed `/model` into the message draft. The host's companion needs this version for the first part.
+
+  </details>
+- fix(agents): show new files and shell deletes and renames in Grok Build conversations ([#5740](https://github.com/mihazs/lazysh/pull/5740))
+
+  <details><summary>Details</summary>
+
+  A file Grok Build created was labelled as edited, and files it deleted or renamed with a command drew no file list. The card now says created, and a command that succeeded lists the files it changed. Update both the app and the companion.
+
+  </details>
+- fix(agents): settle a Gemini CLI session when you press Esc on a running turn ([#5727](https://github.com/mihazs/lazysh/pull/5727))
+
+  <details><summary>Details</summary>
+
+  The session row no longer stays at "working" until the next prompt. It now shows "Turn interrupted".
+
+  </details>
+- fix(agents): show an achieved Kimi Code goal, and keep a Grok Build conversation readable after /goal resume ([#5667](https://github.com/mihazs/lazysh/pull/5667))
+
+  <details><summary>Details</summary>
+
+  Kimi Code removes a goal the moment it completes, so the Agent view never showed it as achieved. It now stays until the next goal. A Grok Build conversation could stop loading once a prompt cancelled before its reply was sent again, as /goal resume does.
+
+  </details>
+- fix(terminal): follow a pane switch made inside Zellij in the composer at once ([#5764](https://github.com/mihazs/lazysh/pull/5764))
+
+  <details><summary>Details</summary>
+
+  The Terminal composer draft now moves to the new pane as soon as you switch inside Zellij, instead of up to five seconds later. This needs Zellij 0.46.0 or later and an updated host companion.
+
+  </details>
+- fix(agents): list an npm-installed Codex or Copilot CLI once on a Linux host ([#5743](https://github.com/mihazs/lazysh/pull/5743))
+
+  <details><summary>Details</summary>
+
+  Where the npm package's `node` loader stays running as the parent of the native binary, the Agents page listed both. It now lists only the binary.
+
+  </details>
+
 ## 2.70.0
 
 No changes in this release.

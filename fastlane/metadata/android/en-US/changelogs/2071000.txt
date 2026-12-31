@@ -1,0 +1,7 @@
+- copy Codex Session status from the Agent view on tmux
+- send from the Agent view to an agent New agent started without a multiplexer
+- the host also records the approval dialogs you answer from the Agent view
+- search Claude Config, open its lists and switch Stats views in Agent view
+- send prompts over 64 KiB to Gemini CLI and Grok Build on tmux
+- switch model and effort of an idle Kimi Code or Pi session from the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.71.0

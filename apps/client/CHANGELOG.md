@@ -1,5 +1,283 @@
 # @lazysh/client
 
+## 2.71.0
+
+### Minor Changes
+
+- feat(agents): copy Codex Session status from the Agent view on tmux ([#5525](https://github.com/mihazs/lazysh/pull/5525))
+
+  <details><summary>Details</summary>
+
+  The Session status card has a new **Copy all** button. The copy asks for your permission in Agent view before it reaches this device's clipboard, as any clipboard request from a terminal program now does. The card is also recognized for Codex signed in with an API key. Herdr, Zellij and rmux do not offer Copy all yet.
+
+  </details>
+- feat(agents): send from the Agent view to an agent New agent started without a multiplexer ([#5353](https://github.com/mihazs/lazysh/pull/5353))
+
+  <details><summary>Details</summary>
+
+  Over SSH and in local sessions on a Linux host, Claude Code and Codex prompts now go to the agent's own terminal once the
+  host proves the agent is in its foreground. Otherwise nothing is sent and the draft is kept. Agents typed into a shell by
+  hand still have no Send.
+
+  </details>
+- feat(approvals): the host also records the approval dialogs you answer from the Agent view ([#5767](https://github.com/mihazs/lazysh/pull/5767))
+
+  <details><summary>Details</summary>
+
+  `lazysh-agent approval-history` now lists the Codex, OpenCode permission and Claude Code plan approvals answered from the dialog card (allow or deny), without the prompt's text. Update the companion on the host to get these entries.
+
+  </details>
+- feat(agents): search Claude Config, open its lists and switch Stats views in Agent view ([#5541](https://github.com/mihazs/lazysh/pull/5541))
+
+  <details><summary>Details</summary>
+
+  On tmux, the Claude Settings card types a query into Claude Code's own Config search box and cycles the Stats date range. Config rows that open a list have a button, with Back to return, and Stats offers Overview and Models. Narrow and short panes of Claude Code 2.1.354 keep their controls, where they were read-only or disabled before. Managed Herdr gets the switches and lists on wide panes, but not the Stats views or typing.
+
+  </details>
+- feat(agents): send prompts over 64 KiB to Gemini CLI and Grok Build on tmux ([#5523](https://github.com/mihazs/lazysh/pull/5523))
+
+  <details><summary>Details</summary>
+
+  As with Claude Code and Codex, the draft is staged, pasted once into the agent's empty input box and kept in the app until the conversation shows the exact text. It needs tmux 3.8 or later and an updated host companion. Gemini CLI drafts with whitespace at the start or end, and Grok Build drafts with tabs, stay in the app with an explanation, because those agents would change them.
+
+  </details>
+- feat(rex): bind agent reports and approvals on a Linux host to the exact Rex block they come from ([#5750](https://github.com/mihazs/lazysh/pull/5750))
+
+  <details><summary>Details</summary>
+
+  A permission request from an agent in a Rex block now names that block, and a notification tap goes to the tab attached to it. A hook in a block no longer reports the Herdr pane or launched terminal that the Rex server was started from. Update the app and the host companion together. The Agent view does not follow an agent on a Rex tab yet, and there is no agent input there.
+
+  </details>
+- feat(agents): switch model and effort of an idle Kimi Code or Pi session from the Agent view ([#5580](https://github.com/mihazs/lazysh/pull/5580))
+
+  <details><summary>Details</summary>
+
+  In a tmux, Zellij or Herdr pane, the model chip now appears for an idle Kimi Code or Pi session with no hook setup.
+  The choice applies to that session only and leaves the saved default alone. A running turn, an approval or a draft
+  refuses the change. Update the companion on the host to use it.
+
+  </details>
+- feat(rmux): answer Codex follow-up questions in the Agent view on rmux ([#5520](https://github.com/mihazs/lazysh/pull/5520))
+
+  <details><summary>Details</summary>
+
+  On a bound rmux 0.11 display you can open Codex's queued question, pick a choice, type your own answer, move between questions or skip one without leaving the Agent view. Other Codex and Claude dialogs stay held there, with your draft kept.
+
+  </details>
+- feat(agents): rewind a Gemini CLI conversation from the Agent view ([#5254](https://github.com/mihazs/lazysh/pull/5254))
+
+  <details><summary>Details</summary>
+
+  On tmux, **Rewind to an earlier message** and **Edit and resend from here** open Gemini's own list; you pick the prompt and what to restore there, and a choice that reverts code takes a second tap. The picked prompt comes back to the composer. A `/rewind` opened in the terminal is answered the same way, and Gemini's input box is now read in phone-wide panes.
+
+  </details>
+- feat(agents): show a Claude Code or OpenCode mode change made in the terminal at once ([#5657](https://github.com/mihazs/lazysh/pull/5657))
+
+  <details><summary>Details</summary>
+
+  The Agent view header now reads Claude Code's status line and OpenCode's model row from the pane, so Shift+Tab no longer
+  waits for the next prompt to show.
+
+  </details>
+- feat(agents): show a failed MCP server in Grok Build conversations and Kimi Code records ([#5681](https://github.com/mihazs/lazysh/pull/5681))
+
+  <details><summary>Details</summary>
+
+  The Agent view names the MCP servers Grok Build recorded as failed to connect or waiting for sign-in, and the ones Kimi Code recorded as failed. A healthy startup adds nothing, and only server names leave the host. Update the app together with the host companion: an app without this change refuses a page that carries these lines. Pi, Oh My Pi, Senpi, OmO, Crush, Droid, Hermes, jcode and OpenClaw save no server state in the checked versions.
+
+  </details>
+- feat(agents): answer Claude Code 2.1.354's /add-dir and /release-notes in the Agent view ([#5734](https://github.com/mihazs/lazysh/pull/5734))
+
+  <details><summary>Details</summary>
+
+  The redrawn directory field takes a path while it is empty, and adding the directory asks once more before trusting it. The changelog lists versions and pages through one version's notes. Searching the notes stays read-only terminal text.
+
+  </details>
+- feat(agents): rewind a Kimi Code conversation from the Agent view ([#5488](https://github.com/mihazs/lazysh/pull/5488))
+
+  <details><summary>Details</summary>
+
+  In a tmux pane, Rewind to an earlier message and Edit and resend from here open Kimi Code's own `/undo` picker as a card. Choosing a prompt asks for a second tap, removes it and every later turn, and leaves it in Kimi Code's input box in the terminal to edit and send. No files are restored.
+
+  </details>
+- feat(agents): answer Grok Build's rewind panels from the Agent view ([#5481](https://github.com/mihazs/lazysh/pull/5481))
+
+  <details><summary>Details</summary>
+
+  With `/rewind` open in a tmux pane, the Agent view shows Grok Build's list of turns and its confirmation as buttons. "Yes, and don't ask again" takes a second tap. Grok Build rewinds the conversation only, and puts the chosen prompt back in its own message box in the terminal.
+
+  </details>
+- feat(agents): show a Qwen Code session's records in the Agent view ([#5665](https://github.com/mihazs/lazysh/pull/5665))
+
+  <details><summary>Details</summary>
+
+  A tmux or Zellij pane whose Qwen Code hooks report a session now shows that session's recorded prompts, replies and tool calls, read-only and labelled partial. It needs the printed `lazysh-agent qwen-config` hooks and a companion with the Qwen Code reader.
+
+  </details>
+- feat(agents): send from the Agent view on Zellij 0.46.1 and 0.46.2 ([#5600](https://github.com/mihazs/lazysh/pull/5600))
+
+  <details><summary>Details</summary>
+
+  The composer, Stop, agent dialogs and Codex Session status now work on these releases, not only on 0.45.1. A message is no longer reported as sent when its Zellij session has gone while two or more other sessions run.
+
+  </details>
+- feat(agents): write the Agent view draft into the Grok Build input box on tmux ([#5746](https://github.com/mihazs/lazysh/pull/5746))
+
+  <details><summary>Details</summary>
+
+  Text typed in the Agent view now shows in Grok Build's own box without being submitted. A draft of four or more lines or with a tab, a box that would not be read back, a recalled prompt and a box behind the focused scrollback are left to Send or the terminal.
+
+  </details>
+- feat(agents): summarize a Claude Code conversation from the Agent view's rewind ([#5515](https://github.com/mihazs/lazysh/pull/5515))
+
+  <details><summary>Details</summary>
+
+  On tmux, **Summarize from here** and **Summarize up to here** can now be confirmed in the Agent view, with an optional context of up to 80 characters that is read back before it is submitted, and a running or failed summary can be cancelled. On a short pane, **Show the full warning** scrolls Claude's restore page so a code restore can be confirmed. A managed Herdr pane still offers only the restores.
+
+  </details>
+- feat(agents): sign Codex in from the Agent view on managed Herdr and open its usage settings ([#5631](https://github.com/mihazs/lazysh/pull/5631))
+
+  <details><summary>Details</summary>
+
+  - On a managed Herdr, Codex's first-run sign-in lists can be answered and the OpenAI API key is entered in a masked field that is never kept in a draft or transcript.
+  - The Codex Session status card has **Open usage settings**, which opens the ChatGPT usage page on this device.
+
+  </details>
+- feat(agents): rewind and edit an earlier OpenCode prompt from the Agent view ([#5482](https://github.com/mihazs/lazysh/pull/5482))
+
+  <details><summary>Details</summary>
+
+  On tmux, **Rewind to an earlier message** and **Edit and resend from here** open OpenCode's own `/timeline` and Message Actions as native cards. The app never chooses Revert: it takes one more tap that says OpenCode also restores the files changed since that message. The reverted prompt appears in the composer.
+
+  </details>
+- feat(agents): stop a running Grok Build turn from the Agent view on tmux ([#5706](https://github.com/mihazs/lazysh/pull/5706))
+
+  <details><summary>Details</summary>
+
+  The Agent view now shows **Request stop** while Grok Build runs a turn in tmux. It sends Ctrl+C, only while the terminal shows the
+  running turn and an empty prompt box; otherwise nothing is sent and the view says so. No default changed.
+
+  </details>
+- feat(agents): show Cline approval and question dialogs in the Agent view ([#5478](https://github.com/mihazs/lazysh/pull/5478))
+
+  <details><summary>Details</summary>
+
+  On tmux, a Cline CLI pane that its hooks have named now lists the tool approval and question it has open, and the folder trust and sign-in screens, as read-only cards. Nothing is sent to Cline; no default changed.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): say when a new managed Herdr agent already took its first prompt, and keep it after a reload ([#5588](https://github.com/mihazs/lazysh/pull/5588))
+
+  <details><summary>Details</summary>
+
+  A second first prompt for a new Claude Code or Codex in a managed Herdr pane is now refused before anything is staged, with a message that says why and keeps the draft. The unconfirmed prompt also follows the conversation when the agent reported while the app was closed. Both need the updated managed Herdr; an older one behaves as before.
+
+  </details>
+- fix(agents): change a Codex model from the chip while a terminal is attached, without leaving /model in the draft ([#5757](https://github.com/mihazs/lazysh/pull/5757))
+
+  <details><summary>Details</summary>
+
+  A Codex model or effort change was refused as if the agent were answering a prompt whenever the terminal reports its colours, and the Agent view could take the typed `/model` into the message draft. The host's companion needs this version for the first part.
+
+  </details>
+- fix(agents): show new files and shell deletes and renames in Grok Build conversations ([#5740](https://github.com/mihazs/lazysh/pull/5740))
+
+  <details><summary>Details</summary>
+
+  A file Grok Build created was labelled as edited, and files it deleted or renamed with a command drew no file list. The card now says created, and a command that succeeded lists the files it changed. Update both the app and the companion.
+
+  </details>
+- fix(agents): keep your unsent agent message after a reload when another window saved one first ([#5533](https://github.com/mihazs/lazysh/pull/5533))
+
+  <details><summary>Details</summary>
+
+  If another window already has text for the conversation your agent reports, the message box now keeps your own text, also after you reload that tab. The other draft stays under the message box, where you can open or discard it.
+
+  </details>
+- fix(agents): check an OpenCode model switch against its screen over rmux and in a plain terminal ([#5677](https://github.com/mihazs/lazysh/pull/5677))
+
+  <details><summary>Details</summary>
+
+  The Agent view now reads the model row under OpenCode's prompt box in these terminals too. It shows the model picked with `/models` in the TUI, and reports a switch from the app as not confirmed while the row still names another model or effort.
+
+  </details>
+- fix(agents): open a Grok Build conversation that holds a Not shown natively line ([#5678](https://github.com/mihazs/lazysh/pull/5678))
+
+  <details><summary>Details</summary>
+
+  The app refused the whole conversation with "Invalid transcript message." when Grok Build had recorded an update lazysh does not know.
+
+  </details>
+- fix(agents): edit and send a prompt taken from Gemini CLI's input box over tmux ([#5582](https://github.com/mihazs/lazysh/pull/5582))
+
+  <details><summary>Details</summary>
+
+  A prompt the composer took from that box, such as one a rewind returns, can now be edited and sent: **Send** empties the box first. A box showing ten rows of a longer draft is no longer read as the whole draft.
+
+  </details>
+- fix(agents): show an Antigravity /model pick before the next hook report ([#5762](https://github.com/mihazs/lazysh/pull/5762))
+
+  <details><summary>Details</summary>
+
+  On tmux, the Antigravity model badge now takes the model and effort from the footer under `agy`'s prompt box.
+  A pane under about 50 columns drops them from the footer, and the badge then shows the last hook report.
+
+  </details>
+- fix(agents): offer Skip and Back on a long Codex follow-up draft ([#5628](https://github.com/mihazs/lazysh/pull/5628))
+
+  <details><summary>Details</summary>
+
+  A follow-up question whose draft answer takes more than one line in Codex showed only "not recognized yet". The Agent view now shows the question and the draft, with Skip and the other navigation. It still does not submit or clear that draft.
+
+  </details>
+- fix(agents): do not refuse the next Herdr request as busy right after a reply ([#5760](https://github.com/mihazs/lazysh/pull/5760))
+
+  <details><summary>Details</summary>
+
+  Sending to an agent in Herdr could fail as "already in progress" when the app asked again the moment the previous request answered.
+
+  </details>
+- fix(agents): send the first prompt to a Claude Code or Codex you typed into a tmux shell ([#5636](https://github.com/mihazs/lazysh/pull/5636))
+
+  <details><summary>Details</summary>
+
+  An agent started at a shell prompt in tmux, with nothing reported yet, now shows the message box in the
+  Agent view and takes its first prompt, on Linux hosts. If that agent exits or is restarted in the same
+  shell, nothing is written to the new one.
+
+  </details>
+- fix(terminal): follow a pane switch made inside Zellij in the composer at once ([#5764](https://github.com/mihazs/lazysh/pull/5764))
+
+  <details><summary>Details</summary>
+
+  The Terminal composer draft now moves to the new pane as soon as you switch inside Zellij, instead of up to five seconds later. This needs Zellij 0.46.0 or later and an updated host companion.
+
+  </details>
+- fix(agents): keep Send enabled when a keyboard composition holds back a draft write retry ([#5692](https://github.com/mihazs/lazysh/pull/5692))
+
+  <details><summary>Details</summary>
+
+  On Zellij and stock Herdr panes, a failed write of the draft into the terminal followed by typing on a touch keyboard could leave Send disabled until you tapped elsewhere.
+
+  </details>
+- fix(agents): answer Claude Code's folder trust page in a pane 32 columns wide ([#5766](https://github.com/mihazs/lazysh/pull/5766))
+
+  <details><summary>Details</summary>
+
+  The page's footer wraps onto a second row in a pane that narrow, so the Agent view read it as unhandled and sent
+  nothing. It is now a card with the usual second tap. On managed Herdr this needs the updated guard too.
+
+  </details>
+- fix(agents): submit Gemini CLI messages sent from the Agent view on tmux ([#5523](https://github.com/mihazs/lazysh/pull/5523))
+
+  <details><summary>Details</summary>
+
+  On tmux, Send left the message unsubmitted in Gemini CLI's input box; Enter is now pressed on its own.
+
+  </details>
+
 ## 2.70.0
 
 ### Minor Changes
