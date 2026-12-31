@@ -187,11 +187,15 @@ it('switches between the terminal and the Agent view on the terminal\'s two-fing
   await waitFor(()=>expect(screen.queryByRole('region',{name:'Agent view'})).toBeNull());
 });
 
-it('opens New agent of a session with no multiplexer as a new terminal session tab that shows its Agent view',async()=>{
-  // The composer reads the agent's input box off the screen before a send: an empty one here.
+/** The composer reads the agent's input box off the screen before a send: an empty one here. */
+function emptyScreen() {
   const bare={...mocks.terminal},none=()=>({dispose(){}});
   onTestFinished(()=>{mocks.terminal=bare;});
   mocks.terminal={...bare,cols:80,rows:24,onWriteParsed:none,onResize:none,onScroll:none,onRender:none,buffer:{active:{type:'normal',length:0,baseY:0,viewportY:0,cursorX:0,cursorY:0,getLine:()=>undefined,getNullCell:()=>({})}}} as typeof bare;
+}
+
+it('opens New agent of a session with no multiplexer as a new terminal session tab that shows its Agent view',async()=>{
+  emptyScreen();
   mocks.api.connect.mockResolvedValue({sessionId:'plain-parent'});
   mocks.api.agentTerminal.mockResolvedValue({sessionId:'agent-child'});
   // Once the launch is made, the agent it started reports the identifier it exported, from the new terminal's host session only.
@@ -229,6 +233,26 @@ it('opens New agent of a session with no multiplexer as a new terminal session t
   await user.click(agent.getByRole('button',{name:'Send to the agent'}));
   await waitFor(()=>expect(mocks.invoke.mock.calls.filter(([command])=>command==='pty_agent_input').map(([,args])=>args)).toEqual([{sessionId:'agent-child',agent:{device:'pts/3',pgrp:4211,start:9},text:'run the tests',submit:true}]));
   expect(mocks.api.attachMultiplexer).not.toHaveBeenCalled();expect(mocks.api.attachTmux).not.toHaveBeenCalled();expect(mocks.api.write).not.toHaveBeenCalled();
+});
+
+it('offers Send in a plain shell to the agent the host proves is in its terminal',async()=>{
+  emptyScreen();
+  mocks.api.connect.mockResolvedValue({sessionId:'plain'});
+  const paneTty={device:'pts/3',pgrp:4211,start:9};
+  mocks.invoke.mockImplementation(async command=>{
+    switch(command) {
+      case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:'typed',agent:'Codex',project:'/work/app',state:'done',updatedAt:new Date().toISOString(),summary:'Done',paneId:null,eventCount:1,paneTty}]};
+      case 'pty_foreground_proof':return {bound:true,reason:null};
+      case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'typed',status:'available',reference:'4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedAt:new Date().toISOString(),paneId:null};
+      case 'agent_reported_conversation':return {schemaVersion:1,agent:'codex',view:'active_branch',messages:[],nextOffset:0,hasMore:false};
+      default:return false;
+    }
+  });
+  const user=await openConnection();await user.click(screen.getByRole('button',{name:'Connect'}));await screen.findByText('Live SSH terminal');
+  await user.click(within(screen.getByRole('group',{name:'Session view'})).getByRole('button',{name:'Agent'}));
+  const agent=within(await screen.findByRole('region',{name:'Agent view'}));
+  await user.type(await agent.findByRole('textbox',{name:'Draft for this terminal'}),'run the tests');
+  await waitFor(()=>expect(agent.getByRole('button',{name:'Send to the agent'})).toHaveProperty('disabled',false));
 });
 
 it.each(['enter','stale-pane','hidden','locked','wrong-server'] as const)('enters only the owned Agent view Herdr pane: %s',async outcome=>{
