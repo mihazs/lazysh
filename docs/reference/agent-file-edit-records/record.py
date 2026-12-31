@@ -69,6 +69,14 @@ if "gemini" in sys.argv:
 class Model(ScriptedModel):
     """The shared Anthropic and Chat Completions replies, plus the OpenAI Responses and Gemini endpoints."""
 
+    def openai_reply(self, item, id):
+        """One streamed OpenAI Responses reply holding `item`."""
+        response = {"id": id, "usage": {"input_tokens": 10, "output_tokens": 3, "total_tokens": 13}}
+        self.events(*[(e["type"], e) for e in (
+            {"type": "response.created", "response": {"id": id}},
+            {"type": "response.output_item.done", "output_index": 0, "item": item},
+            {"type": "response.completed", "response": response})])
+
     def do_POST(self):
         body = self.body()
         path = self.path.split("?")[0]
@@ -92,11 +100,7 @@ class Model(ScriptedModel):
                 item = {"type": "custom_tool_call", "id": f"ctc_{done}", "call_id": f"call_{done}", "name": call[0], "input": call[1]}
             else:
                 item = {"type": "function_call", "id": f"fc_{done}", "call_id": f"call_{done}", "name": call[0], "arguments": json.dumps(call[1])}
-            response = {"id": f"resp_{done}", "usage": {"input_tokens": 10, "output_tokens": 3, "total_tokens": 13}}
-            self.events(*[(e["type"], e) for e in (
-                {"type": "response.created", "response": {"id": response["id"]}},
-                {"type": "response.output_item.done", "output_index": 0, "item": item},
-                {"type": "response.completed", "response": response})])
+            self.openai_reply(item, f"resp_{done}")
         elif path.endswith("/chat/completions"):
             done = sum(m.get("role") == "tool" for m in body.get("messages", []))
             self.chat(body, step(body.get("tools"), done), DONE, done)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the `/goal` of OpenCode, Kimi Code or Grok Build against a scripted model and keep what each stores.
+"""Drive the `/goal` of Claude Code, Codex, OpenCode, Kimi Code or Grok Build against a scripted model and keep what each stores.
 
 Runs INSIDE the network-less sandbox record.sh builds. The server, its goal plugin and its database are real; only the
 model's replies, the goal reviewer's verdicts among them, are scripted. Stdlib only.
@@ -9,6 +9,7 @@ from http.server import ThreadingHTTPServer
 
 import record
 from record import HOME, PROJECT, URL, write
+from scripted_model import jsonl
 
 SERVER = "http://127.0.0.1:4096"
 USAGE = {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13}
@@ -270,10 +271,201 @@ def grok():
     tui.save("grok-goal", lambda r: True)
 
 
+class Messages(record.Model):
+    """Claude Code's replies wait for the driver; the evaluator of its goal, which has no tools, is answered at once."""
+
+    def do_POST(self):
+        body = self.body()
+        if not self.path.split("?")[0].endswith("/messages"):
+            return self.send("application/json", b'{"input_tokens":10}')
+        if body.get("tools"):
+            asked.put(None)
+            text = verdicts.get(timeout=60)["content"]
+        else:
+            done = "The release is out." in json.dumps(body["messages"])
+            text = json.dumps({"ok": done, "reason": "Scripted"})
+        try:
+            self.anthropic(body, None, text, 0)
+        except OSError:
+            pass  # an interrupt had already given up on this turn
+
+
+def claude():
+    env, _ = record.run("claude-code")
+    key = "sk-ant-api03-synthetic-owned-fixture-key-000000000000"
+    write(f"{HOME}/.claude.json", json.dumps({"hasCompletedOnboarding": True, "theme": "dark",
+          "customApiKeyResponses": {"approved": [key[-20:]], "rejected": []},
+          "projects": {PROJECT: {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}}))
+    env.update(ANTHROPIC_API_KEY=key, DISABLE_INSTALLATION_CHECKS="1", SHELL="/bin/sh")
+    write(f"{PROJECT}/note.txt", "synthetic\n")
+    serve(Messages)
+
+    def records():
+        # An attachment sits in the parent chain, so it stays; only the goal's keeps its content.
+        return [{**r, "attachment": {"type": r["attachment"]["type"]}}
+                if r["type"] == "attachment" and r["attachment"]["type"] != "goal_status" else r
+                for r in session_file(".claude/projects/*/*.jsonl")
+                if "uuid" in r and not r["type"].startswith("api-request")]
+
+    def state(r):
+        goal = r.get("attachment", {})
+        if goal.get("type") == "goal_status":
+            return goal["condition"], goal["met"], goal.get("sentinel", False)
+
+    tui = Tui(env, ["/opt/claude-code/bin/claude"], records, state)
+
+    def interrupt():
+        """Claude Code has no goal pause: Esc ends the turn and the goal stays."""
+        tui.key("Escape")
+        time.sleep(2)
+        say("Ignored: the turn was interrupted.")
+
+    def script():
+        tui.shows("❯")
+        tui.type("/goal Ship the fix")
+        asked.get(timeout=60)
+        tui.keep("set", "/goal Ship the fix", "Ship the fix", False, True)
+        say("Working on it.")
+        asked.get(timeout=60)
+        tui.keep("progress", None, "Ship the fix", False, False)
+        interrupt()
+        tui.type("/goal Ship the release")
+        asked.get(timeout=60)
+        tui.keep("update", "/goal Ship the release", "Ship the release", False, True)
+        say("The release is out.")
+        tui.keep("achieve", None, "Ship the release", True, False)
+        time.sleep(2)
+        tui.type("/goal Keep it green")
+        asked.get(timeout=60)
+        tui.keep("set-again", "/goal Keep it green", "Keep it green", False, True)
+        interrupt()
+        tui.type("/goal clear")
+        tui.keep("clear", "/goal clear", "Keep it green", True, True)
+
+    tui.run(script)
+    tui.save("claude-code-goal", lambda r: True)
+
+
+class Responses(record.Model):
+    """Codex's model calls wait for the driver; the result of its goal tool is answered at once."""
+
+    def do_POST(self):
+        items = self.body()["input"]
+        # Codex may add a note about the goal after the result, so the result is not always the last item.
+        if any(item["type"] == "custom_tool_call_output" for item in items[-2:]):
+            reply = {"content": "The release is out."}
+        else:
+            asked.put(None)
+            reply = verdicts.get(timeout=60)
+        id = f"resp_{time.time_ns()}"
+        self.openai_reply(reply if "type" in reply else {"type": "message", "id": f"msg_{id}", "role": "assistant",
+                          "content": [{"type": "output_text", "text": reply["content"]}]}, id)
+
+
+def codex():
+    """Over `codex app-server`, with the requests a client makes for `/goal`: the 0.180.0 TUI sent `/goal <objective>` to
+    this scripted model as a message and recorded no goal. Codex keeps the goal in `goals_1.sqlite`; its session file says
+    less, so each step holds both."""
+    env, _ = record.run("codex")
+    write(f"{PROJECT}/note.txt", "synthetic\n")
+    serve(Responses)
+
+    def records():
+        kept = []
+        for r in session_file(".codex/sessions/*/*/*/*.jsonl"):
+            payload = r["payload"]
+            if r["type"] == "session_meta":
+                payload.pop("base_instructions", None)
+            elif not (r["type"] == "event_msg" and payload["type"] in (
+                    "task_started", "task_complete", "item_completed", "thread_goal_updated")
+                    or r["type"] == "response_item"
+                    and payload.get("internal_chat_message_metadata_passthrough", {}).get("content_item_kinds") == ["user.goal"]):
+                continue
+            # The reader refuses a gap in the ordinals, so the records that stay are numbered again.
+            kept.append({**r, "ordinal": len(kept)})
+        return kept
+
+    def database():
+        return sqlite3.connect(f"{HOME}/.codex/goals_1.sqlite")
+
+    def stored():
+        """The thread's goal row, or None once there is none."""
+        rows = database().execute("SELECT * FROM thread_goals")
+        row = rows.fetchone()
+        return row and dict(zip((column[0] for column in rows.description), row))
+
+    server = subprocess.Popen(["/opt/bin/codex", "app-server"], cwd=PROJECT, env=env, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    replies = queue.Queue()
+    threading.Thread(target=lambda: [replies.put(json.loads(line)) for line in server.stdout], daemon=True).start()
+
+    def send(message):
+        server.stdin.write(json.dumps(message) + "\n")
+        server.stdin.flush()
+
+    def request(method, params):
+        send({"id": method, "method": method, "params": params})
+        while True:
+            reply = replies.get(timeout=60)
+            if reply.get("id") == method and "method" not in reply:
+                return reply["result"]
+
+    steps = []
+
+    def keep(step, typed, status):
+        until(lambda: (stored() or {}).get("status") == status, f"{step}: {status}")
+        time.sleep(3)  # the session file follows the database
+        steps.append({"step": step, "typed": typed, "records": len(records()), "row": stored()})
+
+    try:
+        request("initialize", {"clientInfo": {"name": "lazysh-recorder", "version": "1"},
+                               "capabilities": {"experimentalApi": True}})
+        send({"method": "initialized"})
+        thread = request("thread/start", {})["thread"]["id"]
+
+        def goal(action, **change):
+            # `user` is what makes Codex write down that a person, not the agent, changed the goal.
+            request(f"thread/goal/{action}", {"threadId": thread, "origin": "user", **change})
+
+        request("turn/start", {"threadId": thread, "input": [{"type": "text", "text": "hello"}]})
+        asked.get(timeout=60)
+        say("Hello.")
+        time.sleep(2)
+        goal("set", objective="Ship the fix")
+        asked.get(timeout=60)
+        keep("set", "/goal Ship the fix", "active")
+        goal("set", status="paused")
+        keep("pause", "/goal pause", "paused")
+        say("Ignored: the goal is paused.")
+        time.sleep(2)
+        goal("set", status="active")
+        asked.get(timeout=60)
+        keep("resume", "/goal resume", "active")
+        goal("set", objective="Ship the release")
+        keep("update", "/goal edit", "active")
+        # The agent reaches the goal the only way it can, with its own tool.
+        verdicts.put({"type": "custom_tool_call", "id": "ctc_goal", "call_id": "call_goal", "name": "exec",
+                      "input": 'text(await tools.goals__update_goal({status: "complete"}));'})
+        keep("achieve", None, "complete")
+        goal("set", objective="Keep it green", status="active")
+        asked.get(timeout=60)
+        keep("set-again", "/goal Keep it green", "active")
+        goal("set", status="paused")
+        say("Ignored: the goal is paused.")
+        time.sleep(2)
+        goal("clear")
+        keep("clear", "/goal clear", None)
+        schema, = database().execute("SELECT sql FROM sqlite_master WHERE name='thread_goals'").fetchone()
+        jsonl("/out/codex-goal.jsonl", records())
+        write("/out/codex-goal.json", json.dumps({"schema": schema, "steps": steps}, indent=1) + "\n")
+    finally:
+        server.kill()
+
+
 def main():
     agent = sys.argv[1].removesuffix("-goal")
     if agent != "opencode":
-        return {"kimi-code": kimi, "grok": grok}[agent]()
+        return {"claude-code": claude, "codex": codex, "kimi-code": kimi, "grok": grok}[agent]()
     env, _ = record.run("opencode")
     env["OPENCODE_PASSWORD"] = env["OPENCODE_SERVER_PASSWORD"] = "synthetic"
     write(f"{PROJECT}/note.txt", "synthetic\n")

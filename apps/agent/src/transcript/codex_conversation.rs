@@ -793,6 +793,7 @@ fn project_with_children(
 ) -> Result<TranscriptPage> {
     let mut page = project(history, limit, images, window)?;
     super::codex_children::attach(&mut page, path);
+    super::database::apply_codex_goal(&mut page, path);
     Ok(page)
 }
 

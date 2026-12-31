@@ -1,4 +1,116 @@
 {
+  "claude-code": [
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "updatedAt": "2026-12-31T13:39:47.726Z"
+      },
+      "step": "set"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "updatedAt": "2026-12-31T13:39:47.919Z"
+      },
+      "step": "progress"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "active",
+        "updatedAt": "2026-12-31T13:39:50.541Z"
+      },
+      "step": "update"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "complete",
+        "updatedAt": "2026-12-31T13:39:50.711Z"
+      },
+      "step": "achieve"
+    },
+    {
+      "goal": {
+        "objective": "Keep it green",
+        "status": "active",
+        "updatedAt": "2026-12-31T13:39:53.373Z"
+      },
+      "step": "set-again"
+    },
+    {
+      "goal": null,
+      "step": "clear"
+    }
+  ],
+  "codex": [
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "timeUsedSeconds": 0,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-31T13:42:45.319+00:00"
+      },
+      "step": "set"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "paused",
+        "timeUsedSeconds": 3,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-31T13:42:48.334+00:00"
+      },
+      "step": "pause"
+    },
+    {
+      "goal": {
+        "objective": "Ship the fix",
+        "status": "active",
+        "timeUsedSeconds": 3,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-31T13:42:53.340+00:00"
+      },
+      "step": "resume"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "active",
+        "timeUsedSeconds": 6,
+        "tokensUsed": 0,
+        "updatedAt": "2026-12-31T13:42:56.353+00:00"
+      },
+      "step": "update"
+    },
+    {
+      "goal": {
+        "objective": "Ship the release",
+        "status": "complete",
+        "timeUsedSeconds": 9,
+        "tokensUsed": 13,
+        "updatedAt": "2026-12-31T13:42:59.372+00:00"
+      },
+      "step": "achieve"
+    },
+    {
+      "goal": {
+        "objective": "Keep it green",
+        "status": "active",
+        "timeUsedSeconds": 9,
+        "tokensUsed": 13,
+        "updatedAt": "2026-12-31T13:43:02.460+00:00"
+      },
+      "step": "set-again"
+    },
+    {
+      "goal": null,
+      "step": "clear"
+    }
+  ],
   "grok": [
     {
       "goal": {
