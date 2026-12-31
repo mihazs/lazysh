@@ -45,8 +45,8 @@ impl StockTarget {
     }
 }
 
-/// The card a Left or Right pick was read from: only Codex's status tabs take side-by-side keys here (no Enter, no Space), and only
-/// while the pane still shows that card, which the caller reads again right before the key.
+/// The card a Left or Right pick, or Copy all, was read from: only Codex's status tabs take side-by-side keys (no Enter, no Space)
+/// and `c` here, and only while the pane still shows that card, which the caller reads again right before the key.
 pub(crate) fn status_card<'a>(agent: &str, input: &'a Input) -> Option<&'a [String]> {
     match input {
         Input::Pick {
@@ -55,7 +55,12 @@ pub(crate) fn status_card<'a>(agent: &str, input: &'a Input) -> Option<&'a [Stri
             space: false,
             seen,
             ..
-        } if agent == "codex" && !seen.is_empty() => Some(seen),
+        }
+        | Input::CopyStatus { seen }
+            if agent == "codex" && !seen.is_empty() =>
+        {
+            Some(seen)
+        }
         _ => None,
     }
 }
@@ -91,6 +96,10 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&target.pane),
             quote(&format!("{text}\r"))
         ),
+        // Copy all: Herdr hands Codex's OSC 52 write to the attached terminal, which asks before this device's clipboard.
+        Input::CopyStatus { .. } if status_card(&target.agent, input).is_some() => {
+            format!("{verb} send-keys {} c", quote(&target.pane))
+        }
         // Other side by side options (OpenCode's buttons) have no recorded Herdr dialog: they stay in the terminal.
         Input::Pick { across: true, .. } if status_card(&target.agent, input).is_none() => {
             return None
@@ -336,7 +345,7 @@ pub(crate) async fn deliver(
             "The agent is waiting for an answer in the terminal",
         ));
     }
-    // Left and Right go only to a pane that shows the status card they were chosen from, once, right now.
+    // The status card's keys go only to a pane that shows the card they were chosen from, once, right now.
     if let Some(seen) = status_card(&target.agent, input) {
         if !crate::tmux_jump::chat::shows_once(&screen(session, lease, target).await?.rows, seen) {
             return Err(refused(
@@ -581,6 +590,14 @@ mod tests {
         assert_eq!(
             command(&codex, &across(false, -1)).unwrap(),
             "herdr --session 'it'\\''s' agent send-keys 'w2E:pF' left"
+        );
+        let copy = Input::CopyStatus {
+            seen: vec!["  >_ Session status v0.175.0".into()],
+        };
+        assert_eq!(command(&target(), &copy), None);
+        assert_eq!(
+            command(&codex, &copy).unwrap(),
+            "herdr --session 'it'\\''s' agent send-keys 'w2E:pF' c"
         );
     }
     /// Left and Right go to the status card only while the live screen shows it once, as `deliver` checks right before the key.

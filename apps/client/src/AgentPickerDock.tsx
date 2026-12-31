@@ -215,8 +215,9 @@ function settingsKeys({screen, scoped, read, end, guard, control}: Pick<Settings
  * A dialog it cannot read exactly stays visible as a native read-only card; no guessed keys. */
 // The address Codex's own "u usage settings" opens (`tui/src/status/card.rs`).
 const codexUsageSettings = 'https://chatgpt.com/settings/usage';
-export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, managedFresh, onApproval}: {
+export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, managedFresh, onApproval, copies = terminal}: {
   sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean; managedFresh?: boolean;
+  /** The attached terminal, where a copy arrives: `terminal` itself unless that is a pane read from the host. */ copies?: ScreenSource;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
   /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
   /** The type of interaction reported by the agent, when available. */
@@ -775,7 +776,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const scope = () => latest.current.shown && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId;
     otherFlight.current = true; setPhase('sending'); setCopyMissing(false);
     let received = false, outcome: Phase = 'failed';
-    const subscription = screen.subscribe(() => {received = true;}, ['clipboard']);
+    const subscription = (copies ?? screen).subscribe(() => {received = true;}, ['clipboard']);
     try {
       await screen.readAgain?.();
       const now = readLift(screen, agent);
