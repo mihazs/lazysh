@@ -7,7 +7,7 @@ export type AgentViewOptions={
   /** Restore an attached local tmux session instead of the synthetic SSH host. */
   local?:boolean;
   /** `kimi-code` is read-only records in a pane that runs `kimi-code`, the process name of Kimi Code 2.11.0 and later. */
-  agent?:'claude'|'codex'|'opencode'|'gemini'|'kimi-code';
+  agent?:'claude'|'codex'|'opencode'|'gemini'|'grok-acp'|'kimi-code';
   messages:unknown[];
   state?:'working'|'needs_attention'|'done';
   /** The `session` object of the page: model, mode, context and where the agent works. */
@@ -131,7 +131,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           return {kind:'delivered',nextOperation:action.operation!+1};
         }
         case 'agent_reported_startup':return {schemaVersion:1,status:'missing'};
-        case 'agent_snapshot':if(offline)throw new Error('Report read unavailable');if(!reported)return {schemaVersion:1,sessions:[]};return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':kimi?'Kimi Code':agent==='gemini'?'Gemini CLI':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
+        case 'agent_snapshot':if(offline)throw new Error('Report read unavailable');if(!reported)return {schemaVersion:1,sessions:[]};return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':kimi?'Kimi Code':agent==='gemini'?'Gemini CLI':agent==='grok-acp'?'Grok Build':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
         case 'agent_reported_history_reference':if(!transcript)return {schemaVersion:1,sessionId:'design-thread',status:'missing'};return {schemaVersion:1,sessionId:'design-thread',status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'};
         case 'agent_transcripts':if(kimi)return {agent,schemaVersion:1,sessions:[{bytes:1,modifiedAt:'2026-12-01T10:00:00Z',name:'design-thread',path:kimiPath,sessionId:'design-thread'}],truncated:false};if(opencode)return opencodeDiscovery;throw new Error('Unexpected transcript discovery');
         case 'agent_transcript':if(kimi)return {agent,schemaVersion:1,view:'record_stream',nextOffset:1,hasMore:false,truncated:false,messages:options.messages};if(opencode)return {...opencodePage,messages:options.messages};throw new Error('Unexpected transcript read');

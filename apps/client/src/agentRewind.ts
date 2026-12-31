@@ -207,14 +207,47 @@ export async function rewindGemini({read, answer, pause = ms => new Promise(reso
   const page = await settle(now => now.kind === 'list');
   if (page?.kind !== 'list') return {ok: false, reason: 'screen'};
   if (expected === undefined) return {ok: true, picker: true};
-  const labels = page.dialog.options.map(option => normal(option.label)), target = labels.indexOf(normal(expected));
-  // A clipped, repeated or scrolled-out prompt cannot be proved from the list: leave the highlight where it is.
-  if (target < 0 || labels.lastIndexOf(normal(expected)) !== target) return {ok: false, reason: 'screen'};
-  const {highlighted, signature, rows} = page.dialog;
+  return highlightPrompt(page.dialog, label => normal(label) === normal(expected), answer,
+    async test => {const now = await settle(now => now.kind === 'list' && test(now.dialog)); return now?.kind === 'list' ? now.dialog : undefined;});
+}
+
+/** Moves the highlight of an open list to the one visible prompt that `matches`, without choosing it. */
+async function highlightPrompt({options, highlighted, signature, rows}: LiftedDialog, matches: (label: string) => boolean,
+  answer: (answer: Extract<DialogAnswer, {kind: 'pick'}>) => Promise<boolean>, settle: (test: (dialog: LiftedDialog) => boolean) => Promise<LiftedDialog | undefined>): Promise<Rewound> {
+  const found = options.flatMap((option, index) => matches(option.label) ? [index] : []);
+  // A repeated or scrolled-out prompt cannot be proved from the list: leave the highlight where it is.
+  if (found.length !== 1) return {ok: false, reason: 'screen'};
+  const [target] = found;
   if (target === highlighted) return {ok: true, picker: true};
   if (!await answer({kind: 'pick', rows: target - highlighted, enter: false, seen: rows})) return {ok: false, reason: 'refused'};
-  const moved = await settle(now => now.kind === 'list' && now.dialog.signature === signature && now.dialog.highlighted === target);
-  return moved ? {ok: true, picker: true} : {ok: false, reason: 'screen'};
+  return await settle(dialog => dialog.signature === signature && dialog.highlighted === target) ? {ok: true, picker: true} : {ok: false, reason: 'screen'};
+}
+
+/** Whether a list row, which may be cut with `…` or `...`, shows `prompt`. */
+const shows = (label: string, prompt: string) => {
+  const row = normal(label), text = normal(prompt), cut = /(?:…|\.\.\.)$/.exec(row);
+  return !!text && (row === text || !!cut && text.startsWith(row.slice(0, -cut[0].length).trimEnd()));
+};
+
+/** Grok Build 1.0.116: `/rewind`, sent from the idle, empty box, opens the list of turns (`src/test/agentDialogs/grok-1.0.116-rewind*`). Text and Enter go as one input, so the command never
+ * rests in the box, where the draft mirror would take it. The list is left to the native card: with `expected` the one row that shows it is highlighted, and nothing is chosen. */
+export async function rewindGrok({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Readonly<{
+  read: () => Promise<Readonly<{rows: readonly string[]; lift: Lift}>>; answer: (answer: DialogAnswer) => Promise<boolean>; pause?: (milliseconds: number) => Promise<void>;
+}>, expected?: string): Promise<Rewound> {
+  const first = await read();
+  // Under the box: a running turn offers Ctrl+C, and a focused scrollback, which would take the typed keys, offers Space.
+  const footer = first.rows.slice(lastWhere(first.rows, row => /^ {2}╰─/.test(row)) + 1);
+  if (first.lift.kind !== 'none' || footer.some(row => /Ctrl\+c:cancel|Space:prompt/.test(row))) return {ok: false, reason: 'busy'};
+  const box = readInputBox('Grok Build', first.rows).box;
+  if (box.kind !== 'empty') return {ok: false, reason: box.kind === 'text' ? 'draft' : 'busy'};
+  if (!await answer({kind: 'send', text: '/rewind'})) return {ok: false, reason: 'refused'};
+  const settle = async (test: (dialog: LiftedDialog) => boolean) => {
+    for (let attempt = 0; attempt < 60; attempt++) {const {lift} = await read(); if (lift.kind === 'dialog' && lift.dialog.title === 'Rewind to which turn?' && test(lift.dialog)) return lift.dialog; await pause(150);}
+    return undefined;
+  };
+  const page = await settle(() => true);
+  if (!page) return {ok: false, reason: 'screen'};
+  return expected === undefined ? {ok: true, picker: true} : highlightPrompt(page, label => shows(label, expected), answer, settle);
 }
 
 /** OpenCode's `/timeline` (2.6.7) lists the prompts newest first; Enter on one opens Message Actions. Its Revert undoes the conversation and restores the files with no further
@@ -244,8 +277,7 @@ export async function rewindOpenCode({read, answer, pause = ms => new Promise(re
     if (!page) return {ok: false, reason: 'screen'};
   }
   // A long prompt is cut with `…` in the list.
-  const label = normal(page.options[page.highlighted].label), prompt = normal(expected ?? '');
-  if (!prompt || label !== prompt && !(label.endsWith('…') && prompt.startsWith(label.slice(0, -1).trim()))) return {ok: false, reason: 'screen'};
+  if (!shows(page.options[page.highlighted].label, expected ?? '')) return {ok: false, reason: 'screen'};
   if (!await answer({kind: 'pick', rows: 0, enter: true, seen: page.rows})) return {ok: false, reason: 'refused'};
   return await settle('Message Actions') ? {ok: true, picker: true} : {ok: false, reason: 'screen'};
 }
