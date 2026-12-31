@@ -123,6 +123,12 @@ class TerminalInputView(
         super.onDetachedFromWindow()
     }
 
+    /** See [TerminalImeEditor.forget]. */
+    fun forget() {
+        editor.forget()
+        publish()
+    }
+
     private fun publish(selectionChanged: Boolean = true) {
         if (editor.inBatch) return
         connection?.publishExtractedText()

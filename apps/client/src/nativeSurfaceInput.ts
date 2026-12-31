@@ -151,7 +151,8 @@ export class SurfaceInput implements Disposable {
   }
 
   private apply(event: Exclude<Awaited<ReturnType<typeof nativeSurface.takeInput>>['events'][number], {type: 'barrier'}>) {
-    if (event.type === 'text') this.adapter.sendInput(event.text, 'ime');
+    // The editor still holds a letter the terminal never got: left there, a later erase or correction would take real text with it.
+    if (event.type === 'text') { if (this.adapter.sendInput(event.text, 'ime')) this.api.forgetInput(this.session).catch(noop); }
     else if (event.type === 'paste') this.adapter.paste(event.text);
     else if (event.type === 'key') this.key(event);
     else if (event.type === 'unapplied') this.adapter.editRefused({text: event.text, truncated: event.truncated});
