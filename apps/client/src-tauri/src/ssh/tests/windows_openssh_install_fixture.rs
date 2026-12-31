@@ -152,6 +152,23 @@ impl Drop for Running {
     }
 }
 
+/// #5719: what a failed case left running under the namespace is ended, so that the namespace can be removed.
+#[test]
+#[ignore = "requires Windows and the companion in LAZYSH_TEST_UPDATE_AGENT_BIN, and no managed companion on this machine"]
+fn a_dropped_namespace_ends_the_companion_left_running_under_it() {
+    let binary = std::env::var_os("LAZYSH_TEST_UPDATE_AGENT_BIN").unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let namespace = Namespace::claim();
+    let (root, executable) = (namespace.0.clone(), namespace.executable());
+    fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    fs::copy(binary, &executable).unwrap();
+    let mut left = Running::start(&executable, state.path());
+    assert!(left.alive(), "the companion did not stay running");
+    drop(namespace);
+    assert!(!root.exists(), "{} remains", root.display());
+    assert!(!left.alive(), "the companion is still running");
+}
+
 /// Everything one shell's cases share: the host, its release and the app's side of it.
 struct Case {
     name: &'static str,
