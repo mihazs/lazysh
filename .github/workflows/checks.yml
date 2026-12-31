@@ -1263,6 +1263,11 @@ jobs:
         run: bunx moon run parakeet-runtime:test-rust parakeet-runtime:lint parakeet-runtime:format-check
       - name: Check combined native voice startup and clean shutdown without models
         run: bunx moon run client-native:test-voice-interop-smoke
+      - name: Check that the bundled window grants dictation the microphone
+        run: |
+          case_name=linux_window_tests::the_bundled_window_grants_dictation_the_microphone
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          xvfb-run --auto-servernum cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
