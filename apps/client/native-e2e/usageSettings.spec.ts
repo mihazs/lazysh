@@ -15,7 +15,7 @@ const transcriptOf=(usage:Record<string,number>)=>JSON.stringify({type:'assistan
 const COUNTERS={input_tokens:120,output_tokens:12,cache_read_input_tokens:40};
 
 it('shows dated, refreshable and unknown usage from a real host and keeps the host usage settings independent',async()=>{
-  const {ssh}=await ownedCompanionSsh(fixture,undefined,{tmux:true,commands:{'ai-usagebar':'#!/bin/sh\nexec /usr/bin/cat "$XDG_CONFIG_HOME/quota.json"\n'}});
+  const {ssh}=await ownedCompanionSsh(fixture,undefined,{tmux:true,commands:{'ai-usagebar':'#!/bin/sh\necho read >>"$XDG_CONFIG_HOME/quota.reads"\nexec /usr/bin/cat "$XDG_CONFIG_HOME/quota.json"\n'}});
   const report=join(ssh.directory,'config/quota.json'),transcript=join(ssh.directory,'.claude/projects/owned-usage/usage.jsonl');
   await mkdir(join(ssh.directory,'config/lazysh'),{mode:0o700});
   await writeFile(join(ssh.directory,'config/lazysh/account-usage.toml'),'[context]\nenabled=false\n[notifications]\nenabled=false\n',{mode:0o600});
@@ -37,6 +37,8 @@ it('shows dated, refreshable and unknown usage from a real host and keeps the ho
   const click=async(scope:string,button:string)=>{const found=await (await browser.$(scope)).$(`button=${button}`);await found.waitForClickable({timeout:20_000});await found.click();};
   const account='section[aria-label="AI account usage"]',inspector='section[aria-label="Recorded token usage"]',settings='section[aria-label="Host companion settings"]';
   const hostFile=async(name:string)=>JSON.parse(await readFile(join(ssh.directory,'state',name),'utf8'));
+  /** How often the host has run its account usage helper. */
+  const quotaReads=async()=>(await readFile(join(ssh.directory,'config/quota.reads'),'utf8')).split('\n').length-1;
 
   /** The usage page starts empty each time it is opened, so the inspected path is typed again. */
   const openUsage=async()=>{
@@ -89,7 +91,9 @@ it('shows dated, refreshable and unknown usage from a real host and keeps the ho
     };
     const closeSettings=async()=>{await (await browser.$('button[aria-label="Close Preferences"]')).click();await (await browser.$(settings)).waitForDisplayed({reverse:true});};
     const turnOff=async(label:string,save:string,saved:string)=>{
-      const box=await (await (await browser.$(settings)).$(`label*=${label}`)).$('input');await box.waitForClickable({timeout:20_000});await box.click();
+      // Each group of switches appears once the host has answered its own read.
+      const field=await (await browser.$(settings)).$(`label*=${label}`);await field.waitForExist({timeout:30_000});
+      const box=await field.$('input');await box.waitForClickable({timeout:20_000});await box.click();
       await click(settings,save);await shows('Host companion settings',saved);
     };
     await openSettings();
@@ -119,6 +123,29 @@ it('shows dated, refreshable and unknown usage from a real host and keeps the ho
     await writeFile(report,quota(61,new Date(),'Owned plan'));
     await click(account,'Refresh');
     await shows('AI account usage','61%','Latest account data');
+
+    gui.stage='account quota switch stops account usage reads';
+    await agents.click();
+    await openSettings();
+    // sshd can refuse one of the panel's concurrent reads a session (#5797); Refresh host settings reads it again.
+    await browser.waitUntil(async()=>{
+      const text=await shown('Host companion settings');
+      if(text.includes('Allow account usage reads on this host'))return true;
+      const refresh=await (await browser.$(settings)).$('button=Refresh host settings');
+      if(text.includes('Failed to open channel')&&await refresh.isEnabled())await refresh.click();
+      return false;
+    },{timeout:30_000,interval:2_000,timeoutMsg:'The account usage switch was not offered'});
+    await turnOff('Allow account usage reads on this host','Save account usage switch','Account usage switch saved for new reads.');
+    expect(await hostFile('usage-collection.json')).toMatchObject({revision:1,accountQuotaEnabled:false});
+    await closeSettings();
+    await openUsage();
+    await writeFile(report,quota(77,new Date(),'Owned plan'));
+    const reads=await quotaReads();
+    expect(reads).toBeGreaterThan(0);
+    await click(account,'Refresh');
+    await shows('AI account usage','This host does not allow account usage reads');
+    expect(await quotaReads()).toBe(reads);
+    expect(await shown('AI account usage')).not.toContain('77%');
 
     gui.stage='port scan obeys the host switch';
     await workspaceAction(gui,'Preview');
