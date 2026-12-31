@@ -7321,72 +7321,86 @@ class NativeWorkspaceTest {
                     onWebView().withElement(findElement(Locator.CSS_SELECTOR, "$panel summary")).perform(webScrollIntoView()).perform(webClick())
                 val action = if (reused) "Update companion" else "Install companion"
                 val expected = if (reused) "reused" else "installed"
-                println("lazysh companion action: iteration=$expected boundary=beforeAction")
-                val selector = "$panel > .tool-bar > button"
-                val button = onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector))
-                // Espresso's nearest scroll can leave only the top edge visible below the new Setup row.
-                evaluate(scenario, "(document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'}), true)")
-                println("lazysh companion action: iteration=$expected boundary=afterScroll")
-                val companionReadinessObservation = """
-                    (()=>{const p=document.querySelector(${JSONObject.quote(panel)});
-                      const direct=Array.from(document.querySelectorAll(${JSONObject.quote("$panel > .tool-bar > button")}));
-                      const button=direct.length===1?direct[0]:null;
-                      const closed=(value,allowed)=>allowed.includes(value)?value:'unavailable';
-                      const coordinate=value=>Number.isFinite(value)?Math.max(-65535,Math.min(65535,Math.round(value))):null;
-                      const bounds=button?.getBoundingClientRect();
-                      const outcome=p?.getAttribute('data-install-outcome');
-                      return {
-                        expectedActionVisible:(${workspaceButtonVisible(panel, action)}),
-                        matchingExpectedActionEnabled:direct.some(x=>x.textContent===${JSONObject.quote(action)}&&!x.disabled),
-                        outcomeExpected:outcome===${JSONObject.quote(if(reused) "installed" else "idle")},
-                        panelPresent:!!p,panelVisible:!!p&&(${workspaceElementVisible(panel)}),detailsOpen:p?.open===true,
-                        directActionPresent:direct.length>0,
-                        directActionVisible:direct.length===1&&(${workspaceElementVisible("$panel > .tool-bar > button", true)}),
-                        actionBounds:bounds?{top:coordinate(bounds.top),bottom:coordinate(bounds.bottom),viewport:coordinate(innerHeight)}:null,
-                        directActionEnabled:!!button&&!button.disabled,
-                        labelKind:button?.textContent==='Install companion'?'install':button?.textContent==='Update companion'?'update':button?.textContent==='Installing…'?'busy':'other',
-                        outcome:closed(outcome,['idle','pending','failed','uncertain','installed','reused']),
-                        phase:closed(p?.getAttribute('data-install-phase'),${JSONArray(phases)}),
-                        failure:closed(p?.getAttribute('data-install-failure'),${JSONArray(failures)}),
-                        parentAgentErrorPresent:!!p?.closest('.agent-panel')?.querySelector('.agent-setup [role=alert]')
-                      };})()
-                """
-                awaitDocument(scenario, "owned companion $expected action ready", workspaceButtonVisible(panel, action) +
-                    " && Array.from(document.querySelectorAll('$panel > .tool-bar > button')).some(x=>x.textContent===${JSONObject.quote(action)}&&!x.disabled)" +
-                    " && document.querySelector('$panel')?.getAttribute('data-install-outcome')===${JSONObject.quote(if(reused) "installed" else "idle")}",
-                    observe = { remaining -> evaluate(scenario, companionReadinessObservation, remaining) })
-                println("lazysh companion action: iteration=$expected boundary=afterReady")
-                button.perform(webClick())
-                println("lazysh companion action: iteration=$expected boundary=afterClick")
-                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(245)
+                var before = if (reused) "installed" else "idle"
                 var phase = "unavailable"; var failure = "unavailable"; var outcome = "unavailable"; var reason = "unavailable"
                 var recheck = "none"
                 var lookup = "none"
                 var detail = "none"
                 var completedWithinBudget = false
-                while (true) {
-                    val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-                    if (remaining <= 0) break
-                    val sample = runCatching { JSONObject(evaluate(scenario, """
-                        (()=>{const p=document.querySelector('$panel');return {
-                          phase:p?.getAttribute('data-install-phase'),failure:p?.getAttribute('data-install-failure'),
-                          state:p?.getAttribute('data-install-outcome'),reason:p?.getAttribute('data-install-reason'),
-                          recheck:p?.getAttribute('data-install-recheck'),lookup:p?.getAttribute('data-install-lookup'),detail:p?.getAttribute('data-install-detail')};})()
-                    """, remaining.coerceAtMost(1_000))) }.getOrNull()
-                    if (sample != null) {
-                        phase = sample.optString("phase").takeIf { it in phases } ?: "unavailable"
-                        failure = sample.optString("failure").takeIf { it in failures } ?: "other"
-                        outcome = sample.optString("state").takeIf { it in setOf("idle", "pending", "failed", "uncertain", "installed", "reused") } ?: "unavailable"
-                        reason = sample.optString("reason").takeIf { it in setOf("none", "committedDurabilityUnknown", "commitResponseLost", "verificationUnavailable") } ?: "unavailable"
-                        detail = sample.optString("detail").takeIf { phase == "checkingRelease" && failure == "companion_release_unavailable" && it in selectionDetails } ?: "none"
-                        lookup = sample.optString("lookup").takeIf { phase == "checkingRelease" && failure == "companion_release_unavailable" && it in lookupSteps } ?: "none"
-                        recheck = sample.optString("recheck").takeIf { phase == "verifying" && failure == "companion_release_unavailable" && recheckPattern.matches(it) } ?: "none"
-                        if (outcome == expected || outcome == "failed" || outcome == "uncertain") {
-                            completedWithinBudget = System.nanoTime() < deadline
-                            break
+                // A runner can hand the guest a release address that refuses connections. netd caches it, so the app's own
+                // sub-second retries reuse it; only a press after api.github.com's 60 s TTL asks DNS again (#5638).
+                for (attempt in 1..3) {
+                    println("lazysh companion action: iteration=$expected boundary=beforeAction")
+                    val selector = "$panel > .tool-bar > button"
+                    val button = onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector))
+                    // Espresso's nearest scroll can leave only the top edge visible below the new Setup row.
+                    evaluate(scenario, "(document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'}), true)")
+                    println("lazysh companion action: iteration=$expected boundary=afterScroll")
+                    val companionReadinessObservation = """
+                        (()=>{const p=document.querySelector(${JSONObject.quote(panel)});
+                          const direct=Array.from(document.querySelectorAll(${JSONObject.quote("$panel > .tool-bar > button")}));
+                          const button=direct.length===1?direct[0]:null;
+                          const closed=(value,allowed)=>allowed.includes(value)?value:'unavailable';
+                          const coordinate=value=>Number.isFinite(value)?Math.max(-65535,Math.min(65535,Math.round(value))):null;
+                          const bounds=button?.getBoundingClientRect();
+                          const outcome=p?.getAttribute('data-install-outcome');
+                          return {
+                            expectedActionVisible:(${workspaceButtonVisible(panel, action)}),
+                            matchingExpectedActionEnabled:direct.some(x=>x.textContent===${JSONObject.quote(action)}&&!x.disabled),
+                            outcomeExpected:outcome===${JSONObject.quote(before)},
+                            panelPresent:!!p,panelVisible:!!p&&(${workspaceElementVisible(panel)}),detailsOpen:p?.open===true,
+                            directActionPresent:direct.length>0,
+                            directActionVisible:direct.length===1&&(${workspaceElementVisible("$panel > .tool-bar > button", true)}),
+                            actionBounds:bounds?{top:coordinate(bounds.top),bottom:coordinate(bounds.bottom),viewport:coordinate(innerHeight)}:null,
+                            directActionEnabled:!!button&&!button.disabled,
+                            labelKind:button?.textContent==='Install companion'?'install':button?.textContent==='Update companion'?'update':button?.textContent==='Installing…'?'busy':'other',
+                            outcome:closed(outcome,['idle','pending','failed','uncertain','installed','reused']),
+                            phase:closed(p?.getAttribute('data-install-phase'),${JSONArray(phases)}),
+                            failure:closed(p?.getAttribute('data-install-failure'),${JSONArray(failures)}),
+                            parentAgentErrorPresent:!!p?.closest('.agent-panel')?.querySelector('.agent-setup [role=alert]')
+                          };})()
+                    """
+                    awaitDocument(scenario, "owned companion $expected action ready", workspaceButtonVisible(panel, action) +
+                        " && Array.from(document.querySelectorAll('$panel > .tool-bar > button')).some(x=>x.textContent===${JSONObject.quote(action)}&&!x.disabled)" +
+                        " && document.querySelector('$panel')?.getAttribute('data-install-outcome')===${JSONObject.quote(before)}",
+                        observe = { remaining -> evaluate(scenario, companionReadinessObservation, remaining) })
+                    println("lazysh companion action: iteration=$expected boundary=afterReady")
+                    button.perform(webClick())
+                    println("lazysh companion action: iteration=$expected boundary=afterClick")
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(245)
+                    while (true) {
+                        val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+                        if (remaining <= 0) break
+                        val sample = runCatching { JSONObject(evaluate(scenario, """
+                            (()=>{const p=document.querySelector('$panel');return {
+                              phase:p?.getAttribute('data-install-phase'),failure:p?.getAttribute('data-install-failure'),
+                              state:p?.getAttribute('data-install-outcome'),reason:p?.getAttribute('data-install-reason'),
+                              recheck:p?.getAttribute('data-install-recheck'),lookup:p?.getAttribute('data-install-lookup'),detail:p?.getAttribute('data-install-detail')};})()
+                        """, remaining.coerceAtMost(1_000))) }.getOrNull()
+                        if (sample != null) {
+                            phase = sample.optString("phase").takeIf { it in phases } ?: "unavailable"
+                            failure = sample.optString("failure").takeIf { it in failures } ?: "other"
+                            outcome = sample.optString("state").takeIf { it in setOf("idle", "pending", "failed", "uncertain", "installed", "reused") } ?: "unavailable"
+                            reason = sample.optString("reason").takeIf { it in setOf("none", "committedDurabilityUnknown", "commitResponseLost", "verificationUnavailable") } ?: "unavailable"
+                            detail = sample.optString("detail").takeIf { phase == "checkingRelease" && failure == "companion_release_unavailable" && it in selectionDetails } ?: "none"
+                            lookup = sample.optString("lookup").takeIf { phase == "checkingRelease" && failure == "companion_release_unavailable" && it in lookupSteps } ?: "none"
+                            recheck = sample.optString("recheck").takeIf { phase == "verifying" && failure == "companion_release_unavailable" && recheckPattern.matches(it) } ?: "none"
+                            if (outcome == expected || outcome == "failed" || outcome == "uncertain") {
+                                completedWithinBudget = System.nanoTime() < deadline
+                                break
+                            }
                         }
+                        Thread.sleep(200)
                     }
-                    Thread.sleep(200)
+                    if (attempt == 3 || outcome != "failed" || detail != "connect") break
+                    val addresses = runCatching { java.net.InetAddress.getAllByName("api.github.com").joinToString { it.hostAddress.orEmpty() } }.getOrDefault("unresolved")
+                    println("lazysh companion action: iteration=$expected release connect failed attempt=$attempt lookup=$lookup addresses=$addresses")
+                    before = "failed"
+                    completedWithinBudget = false
+                    val keepOn = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    scenario.onActivity { it.window.addFlags(keepOn) }
+                    Thread.sleep(65_000)
+                    scenario.onActivity { it.window.clearFlags(keepOn) }
                 }
                 val observation = "Owned companion result phase=$phase kind=$failure outcome=$outcome reason=$reason detail=$detail recheck=$recheck lookup=$lookup"
                 assertTrue(observation, completedWithinBudget)
