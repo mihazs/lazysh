@@ -1464,7 +1464,7 @@ function nativeCompanionReadiness(action:string,initialOutcome:string){
     ['${JSONObject.quote(panel)}',JSON.stringify(panel)],['${JSONObject.quote("$panel > .tool-bar > button")}',JSON.stringify(panel+' > .tool-bar > button')],
     ['${workspaceButtonVisible(panel, action)}',visible],['${workspaceElementVisible(panel)}',nativeWorkspaceVisibility(panel)],
     ['${workspaceElementVisible("$panel > .tool-bar > button", true)}',nativeWorkspaceVisibility(panel+' > .tool-bar > button',true)],
-    ['${JSONObject.quote(action)}',JSON.stringify(action)],['${JSONObject.quote(before)}',JSON.stringify(initialOutcome)],
+    ['${JSONObject.quote(action)}',JSON.stringify(action)],['${JSONObject.quote(if(reused) "installed" else "idle")}',JSON.stringify(initialOutcome)],
     ...['phases','failures'].map(name=>['${JSONArray('+name+')}',JSON.stringify(JSON.parse('['+new RegExp('val '+name+' = setOf\\(([^)]*)\\)').exec(method)![1]+']'))])
   ];
   let expression=code;for(const [key,value] of values)expression=expression.split(key).join(value);

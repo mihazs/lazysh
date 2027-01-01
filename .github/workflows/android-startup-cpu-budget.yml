@@ -50,7 +50,8 @@ jobs:
           emulator-build: 16428233
           unlock-screen: false
           disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ env.LAZYSH_ANDROID_QR_EMULATOR_PID_FILE }}
+          # The guest copies the runner's resolvers; behind GitHub's egress proxy those answer api.github.com with 127.0.0.2 (#5638).
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -dns-server 168.63.129.16 -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ env.LAZYSH_ANDROID_QR_EMULATOR_PID_FILE }}
           pre-emulator-launch-script: bun tests/support/androidStartup.ts seal
           script: bun tests/support/androidStartup.ts observe
       - name: Verify retirement and prepare next fresh AVD

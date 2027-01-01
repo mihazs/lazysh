@@ -2321,6 +2321,9 @@ jobs:
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           sudo chmod 0600 /dev/kvm
+      # A 127.0.0.100 line marks a runner behind GitHub's egress proxy, so a run shows whether the emulator's -dns-server mattered (#5638).
+      - name: Record the runner's resolvers
+        run: grep '^nameserver' /etc/resolv.conf
       - &android-runtime-emulator
         name: Run native Android instrumentation
         uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
@@ -2339,7 +2342,8 @@ jobs:
           ram-size: &android-owned-ram 3072M
           emulator-boot-timeout: &android-owned-boot 300
           disable-linux-hw-accel: &android-owned-acceleration false
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ runner.temp }}/lazysh-qr-emulator.pid
+          # The guest copies the runner's resolvers; behind GitHub's egress proxy those answer api.github.com with 127.0.0.2 (#5638).
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -dns-server 168.63.129.16 -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ runner.temp }}/lazysh-qr-emulator.pid
           pre-emulator-launch-script: $ANDROID_HOME/emulator/emulator -accel-check
           # The action runs each newline in a separate shell; fold this into one
           # invocation so cleanup runs before the action terminates the emulator.
@@ -3382,7 +3386,8 @@ jobs:
           # The default userdata partition can exceed hosted runner free space.
           disk-size: 4G
           disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ runner.temp }}/lazysh-ntfy-emulator.pid
+          # The guest copies the runner's resolvers; behind GitHub's egress proxy those answer api.github.com with 127.0.0.2 (#5638).
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -dns-server 168.63.129.16 -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ runner.temp }}/lazysh-ntfy-emulator.pid
           script: |
             if [ '${{ matrix.push-variant }}' = 'google' ]; then LAZYSH_ANDROID_QR_EMULATOR_PID_FILE="$RUNNER_TEMP/lazysh-ntfy-emulator.pid" bun run test:android-ntfy:google; else LAZYSH_ANDROID_QR_EMULATOR_PID_FILE="$RUNNER_TEMP/lazysh-ntfy-emulator.pid" bun run test:android-ntfy; fi
       - name: Retain finite ntfy acceptance receipts only
@@ -3431,7 +3436,8 @@ jobs:
           disk-size: 4G
           emulator-boot-timeout: *android-owned-boot
           disable-linux-hw-accel: *android-owned-acceleration
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ runner.temp }}/lazysh-gotify-emulator.pid
+          # The guest copies the runner's resolvers; behind GitHub's egress proxy those answer api.github.com with 127.0.0.2 (#5638).
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -dns-server 168.63.129.16 -accel on -camera-back imagefile:${{ github.workspace }}/apps/client/src-tauri/fixtures/theme-qr-camera-feed.png -camera-front none -qemu -pidfile ${{ runner.temp }}/lazysh-gotify-emulator.pid
           pre-emulator-launch-script: $ANDROID_HOME/emulator/emulator -accel-check
           # The owner refuses to run with a proxy in its environment; clear it for this child only.
           script: >-
