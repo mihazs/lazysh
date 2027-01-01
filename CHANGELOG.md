@@ -10,6 +10,26 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.74.0] - 2027-01-01
+
+### New
+
+- **agents:** rewind a Grok Build conversation from the Agent view on tmux
+- **agents:** answer Codex's new-model page from the Agent view when an agent starts
+- **agents:** send from the Agent view to an agent typed into a plain shell
+- **agents:** step through multi-value Claude Config settings in the Agent view
+
+### Fixed
+
+- **agents:** confirm long, multi-line and tabbed prompts that Claude Code records rewritten
+- **agents:** keep a long paste whole in the dictation draft and preview comment
+- **notifications:** say in the system notification whether a turn failed or waits for you
+- **agents:** keep a new agent's message box while another program holds its pane
+- **windows:** show a Windows host's command errors as plain text, without PowerShell CLIXML
+- **terminal:** keep an ended agent's draft out of the shell that reuses its pane
+- **ui:** let the theme QR scan open the camera in the Linux desktop app
+- **agents:** send the first prompt to an agent typed into a shell on a macOS tmux host
+
 ## [2.73.0] - 2026-12-31
 
 ### New
