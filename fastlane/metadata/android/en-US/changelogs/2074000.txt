@@ -1,0 +1,7 @@
+- rewind a Grok Build conversation from the Agent view on tmux
+- answer Codex's new-model page from the Agent view when an agent starts
+- send from the Agent view to an agent typed into a plain shell
+- step through multi-value Claude Config settings in the Agent view
+- confirm long, multi-line and tabbed prompts that Claude Code records rewritten
+- keep a long paste whole in the dictation draft and preview comment
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.74.0

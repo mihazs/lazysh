@@ -1,5 +1,106 @@
 # @lazysh/client
 
+## 2.74.0
+
+### Minor Changes
+
+- feat(agents): rewind a Grok Build conversation from the Agent view on tmux
+
+  <details><summary>Details</summary>
+
+  **Rewind to an earlier message** and **Edit and resend from here** open Grok Build's own `/rewind` list on an idle agent with an empty box, and highlight the chosen prompt when the list shows it. Choosing and confirming stay your taps; the returned prompt appears in the composer to edit and send. Files are not restored.
+
+  </details>
+- feat(agents): answer Codex's new-model page from the Agent view when an agent starts
+
+  <details><summary>Details</summary>
+
+  The page was read-only. It offers no Cancel, because Esc there takes the highlighted choice.
+
+  </details>
+- feat(agents): send from the Agent view to an agent typed into a plain shell
+
+  <details><summary>Details</summary>
+
+  With no tmux, Zellij or Herdr, type Claude Code or Codex into an SSH or local shell on a Linux host and the Agent view
+  opens its conversation and sends your message to that terminal, after the host proves the agent is in its foreground. Needs
+  the new companion. Claude Code appears after its first message typed in the terminal; `claude -p` and `codex exec` runs
+  get no input. Plain Mosh and ET shells are not covered.
+
+  </details>
+- feat(agents): step through multi-value Claude Config settings in the Agent view
+
+  <details><summary>Details</summary>
+
+  On Claude Code 2.1.354, settings such as **Default permission mode** or **Editor mode** have **Previous value** and
+  **Next value** buttons in the Claude Settings card; they were read-only before. Claude Code saves the change at once. A
+  narrow managed Herdr pane also keeps the card while the keyboard is on such a setting.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): confirm long, multi-line and tabbed prompts that Claude Code records rewritten
+
+  <details><summary>Details</summary>
+
+  A first prompt for a new Claude Code, or a long prompt, could be delivered and still stay in the composer as not confirmed. Claude Code wraps a long paste, turns tabs into four spaces and drops trailing whitespace; the app now sends the text the way Claude Code records it and recognizes the wrapper. Needs the updated companion on the host.
+
+  </details>
+- fix(agents): keep a long paste whole in the dictation draft and preview comment
+
+  <details><summary>Details</summary>
+
+  Both boxes cut a longer paste without saying so, so the cut text could be staged into the prompt. The whole text now stays. A dictation draft over 65,536 characters says why and cannot be staged, and a preview comment over 4,000 characters is refused when you stage it.
+
+  </details>
+- fix(notifications): say in the system notification whether a turn failed or waits for you
+
+  <details><summary>Details</summary>
+
+  A system notification raised from a host's event journal showed only the agent and project, so a failed turn, an approval and a question looked the same. It now names the reason before the project. A plain attention report is unchanged.
+
+  </details>
+- fix(agents): keep a new agent's message box while another program holds its pane
+
+  <details><summary>Details</summary>
+
+  In a freshly started Claude Code or Codex pane on tmux, the Agent view's message box kept losing focus and caret after the agent's first report if another program, such as an external editor, took the pane for a moment.
+
+  </details>
+- fix(windows): show a Windows host's command errors as plain text, without PowerShell CLIXML
+
+  <details><summary>Details</summary>
+
+  A missing companion on a Windows SSH host now reads `lazysh-agent: command not found` instead of
+  the `#< CLIXML` stream with its "Preparing modules for first use" records.
+
+  </details>
+- fix(terminal): keep an ended agent's draft out of the shell that reuses its pane
+
+  <details><summary>Details</summary>
+
+  The Terminal composer shares the Agent draft only while the reported session still runs: a report that
+  ended, or whose process is gone, leaves the terminal with its own draft. The draft stays stored with its
+  conversation.
+
+  </details>
+- fix(ui): let the theme QR scan open the camera in the Linux desktop app
+
+  <details><summary>Details</summary>
+
+  **Scan QR with camera** failed with a camera error on Linux. The app's own window now gets the camera when you start a scan; preview pages shown from a host still cannot ask for it.
+
+  </details>
+- fix(agents): send the first prompt to an agent typed into a shell on a macOS tmux host
+
+  <details><summary>Details</summary>
+
+  Claude Code or Codex typed at a shell prompt in a tmux pane of a Mac, with nothing reported yet, now gets the message box and its
+  one first prompt, as it already did on Linux hosts. No setting changes.
+
+  </details>
+
 ## 2.73.0
 
 ### Minor Changes
